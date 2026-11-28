@@ -181,8 +181,8 @@ module MqttDataProvider {
     \c transient.
 
     @par Credentials and restricted code
-    The refusals above and the \c private:internal members protect the credentials from code restricted by parse
-    options (such as \c PO_NO_FILESYSTEM or \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A
+    The serialization refusal and the \c private:internal members protect the credentials from code restricted by
+    parse options (such as \c PO_NO_FILESYSTEM or \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A
     sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
     the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
 

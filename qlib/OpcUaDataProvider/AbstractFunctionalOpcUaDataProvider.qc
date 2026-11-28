@@ -26,7 +26,7 @@
 public namespace OpcUaDataProvider {
 #! Abstract base data provider for OPC UA data provider classes providing event, message, and API functionality
 /** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the OPC UA client, the connection
-    options and the subscription of AbstractOpcUaDataProvider; the members that hold them are \c transient (qore#7944).
+    options and the OPC UA subscription; the members that hold them are \c transient (qore#7944).
 
     @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
     \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with

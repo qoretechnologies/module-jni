@@ -152,9 +152,10 @@ module AccessDataProvider {
 
     @par Serialization
     An AccessReadDataProvider is serialized with its database data or path; its iterator is \c transient, and a
-    deserialized one makes its own.  An AccessTableReadDataProvider cannot be serialized (\c SERIALIZATION-ERROR), as
-    it could not be restored without its open database; it is got from its AccessReadDataProvider again instead
-    (qore#7944).
+    deserialized AccessReadDataProvider opens its own; a database path of the serialized data is refused to code
+    restricted from the \c FILESYSTEM functional domain.  An AccessTableReadDataProvider cannot be serialized
+    (\c SERIALIZATION-ERROR), as it could not be restored without its open database; it is got from its
+    AccessReadDataProvider again instead (qore#7944).
 
     @section AccessDataProvider_reading Reading Access Databases
 

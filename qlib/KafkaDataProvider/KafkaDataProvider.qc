@@ -29,6 +29,14 @@ public namespace KafkaDataProvider {
     restricted from a functional domain of the connection's clients (\c NETWORK, \c FILESYSTEM) and to sandboxed
     code, also when the host lent the provider to such code, as they can hold the host's credentials and key store
     and trust store settings.  The creator's options are a \c private:internal member (qore#7811).
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the connection and the options
+    with the credentials of their creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class KafkaDataProvider inherits KafkaDataProviderBase {
     public {

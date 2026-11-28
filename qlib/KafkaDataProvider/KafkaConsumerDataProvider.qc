@@ -54,6 +54,15 @@ public namespace KafkaDataProvider {
     reassigned, or with a retriable error, is logged: a later commit of the partition covers its records, and they are
     delivered again only if the partition is reassigned or the consumer restarts first; any other error of the Kafka
     client is logged and stops the consumer (qore#6395).
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the Kafka consumer client,
+    authenticated with the credentials of their creator, and its connection; the members that hold them are \c transient
+    (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDataProviderBase,
         DataProvider::DelayedObservable {

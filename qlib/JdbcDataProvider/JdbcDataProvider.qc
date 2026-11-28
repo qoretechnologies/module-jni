@@ -32,8 +32,8 @@ public namespace JdbcDataProvider {
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the open JDBC connection of their
     creator; the members that hold them are \c transient (qore#7944).
 
-    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
-    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_DATABASE or
+    \c PO_NO_FILESYSTEM) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
     uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
     reflection module, so it is not a credential boundary
 */
