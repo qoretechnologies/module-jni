@@ -123,7 +123,7 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
         # the child does not take the parent's client: it makes its own when it connects, as the parent does; a child
-        # that shared the parent's client disconnected and deleted it when it was destroyed (qore#7967)
+        # that shared the parent's client disconnected and deleted it when it was destroyed (qore#7978)
         url = prev.url;
         copts = prev.copts;
         if (prev.logger) {
@@ -148,7 +148,7 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
 
     #! A copy makes its own client when it connects, as the original does
     /** Before, the copy took the original's client, and the copy's destructor disconnected and deleted it
-        (qore#7967)
+        (qore#7978)
     */
     copy() {
         remove client;

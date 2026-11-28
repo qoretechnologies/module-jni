@@ -2600,7 +2600,7 @@ hash<auto> sub sandboxRuntimeSchema() {
     }
 
     #! The child providers and the copies of a connected provider make their own clients when they connect, and
-    #! leave the provider's client and subscription to it (qore#7967)
+    #! leave the provider's client and subscription to it (qore#7978)
     /** Before the fix, the \c devices child and a copy of a provider took the provider's client, and a copy its
         subscription as well; their destructors disconnected and deleted the client (and a copy's deleted the
         subscription), so that the provider's session was closed and its data-change events stopped

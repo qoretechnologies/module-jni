@@ -499,7 +499,7 @@ module OpcUaDataProvider {
     @par Child providers and copies
     A data provider makes its client when it connects.  Its child providers and its copies do not share it: each
     makes its own client, with a session of its own, when it connects, so they can be used and destroyed in any order
-    without closing the provider's session or its subscription (qore#7967).
+    without closing the provider's session or its subscription (qore#7978).
 
     @section opcuadataproviderexamples OPC UA Data Provider Examples
 
@@ -571,7 +571,7 @@ module OpcUaDataProvider {
       copy also its subscription), and their destructors disconnected and deleted it, so that the provider's session
       was closed and its data-change events stopped; restricted code that was lent a provider could close the host's
       session this way.  The child providers and copies make their own clients when they connect, as the provider
-      does (<a href="https://github.com/qoretechnologies/qore/issues/7967">issue 7967</a>)
+      does (<a href="https://github.com/qoretechnologies/qore/issues/7978">issue 7978</a>, found with issue 7967)
     - <b>Security</b>: the token that the module's own classes pass to the accessors that give the OPC UA client and
       the connection options (AbstractOpcUaDataProvider::getOpcUaClientIntern(), \c getOpcUaOptionsIntern() and the
       others) is now the module's own token object, checked by identity: code outside the module could declare a

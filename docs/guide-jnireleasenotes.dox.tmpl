@@ -139,7 +139,7 @@
         disconnected once, when the last of them is released, in either order; each of them receives its own events
         on the shared connection (the messages that match its topic filter), so that one that is released does not
         take the events of the others with it
-      - OpcUaDataProvider (qore#7967): the \c devices child and a copy of a connected data provider took the
+      - OpcUaDataProvider (qore#7978): the \c devices child and a copy of a connected data provider took the
         provider's client (a copy also its subscription), and their destructors disconnected and deleted it, so that
         the provider's session was closed and its data-change events stopped, also when restricted code that was
         lent the provider created the child; the child providers and copies now make their own clients when they

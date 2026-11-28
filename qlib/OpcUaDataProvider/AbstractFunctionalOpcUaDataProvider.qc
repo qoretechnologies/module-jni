@@ -630,7 +630,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     }
 
     #! A copy has no subscription of its own until it starts its events
-    /** Before, the copy took the original's subscription, and the copy's destructor deleted it (qore#7967)
+    /** Before, the copy took the original's subscription, and the copy's destructor deleted it (qore#7978)
     */
     copy() {
         remove subscription;
