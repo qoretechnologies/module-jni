@@ -31,6 +31,7 @@
 %module-cmd(jni) import org.eclipse.paho.mqttv5.common.MqttException
 %module-cmd(jni) import org.eclipse.paho.mqttv5.common.packet.MqttProperties
 %module-cmd(jni) import org.eclipse.paho.mqttv5.common.packet.UserProperty
+%module-cmd(jni) import org.eclipse.paho.mqttv5.common.util.MqttTopicValidator
 %module-cmd(jni) import org.eclipse.paho.mqttv5.client.MqttCallback
 %module-cmd(jni) import org.eclipse.paho.mqttv5.client.IMqttToken
 %module-cmd(jni) import java.util.ArrayList

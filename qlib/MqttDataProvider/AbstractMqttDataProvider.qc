@@ -72,6 +72,12 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             releases it (qore#7967)
         */
         transient *Priv::MqttSharedClient client;
+
+        #! The registration of the provider's MQTT callback handler with the shared client, if its events are started
+        /** private:internal: a subclass, which restricted code can declare, cannot remove the handler of another
+            provider that shares the client, such as the host's (qore#7967)
+        */
+        transient *Priv::MqttHandlerRegistration mqtt_callback;
     }
 
     private {
@@ -86,9 +92,6 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
 
         #! Encoding for message_format "string"
         string encoding;
-
-        #! MQTT 5 callback reference (prevent GC)
-        transient auto mqtt_callback;
 
         #! No local subscription option (MQTT 5)
         bool no_local = False;
@@ -130,7 +133,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         releaseClient();
     }
 
-    #! A copy shares the client of the original, but not its callback, which delivers the original's events
+    #! A copy shares the client of the original, but not its callback handler, which delivers the original's events
     /** Before, the copy's destructor disconnected and deleted the client that it shared with the original, so that
         the original could not be used any more (qore#7967)
     */
@@ -138,14 +141,14 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         remove mqtt_callback;
     }
 
-    #! Releases this provider's share of the client, and removes the provider's callback from it (qore#7967)
+    #! Releases this provider's share of the client, and removes the provider's callback handler from it (qore#7967)
     private:internal releaseClient() {
         # private:internal: a subclass, which restricted code can declare, cannot release the host's client
         if (!client) {
             return;
         }
-        if (exists mqtt_callback) {
-            client.clearCallback(remove mqtt_callback);
+        if (mqtt_callback) {
+            client.unregisterHandler(remove mqtt_callback);
         }
         client.setReleaseLogger(logger);
         # not delete, which would destroy the client for the other providers that share it
@@ -197,23 +200,28 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         return getSharedClient().connect();
     }
 
-    #! Sets the provider's callback on the MQTT client, for the classes of this module (qore#7967)
-    /** It replaces the callback of another provider that shares the client, as a client has one callback
+    #! Registers the provider's MQTT callback handler with the shared client, for the classes of this module
+    /** The handlers of all providers that share the client are called: with the messages that match the provider's
+        subscription topic filter, and with the other callbacks of the client (connected, disconnected) (qore#7967)
+
+        @param handler the handler, called with the Java method and its arguments
+        @param token a token of the module's code
 
         @throw MQTT-CLIENT-ERROR the provider has released its client
 
         @see getMqttClientIntern()
     */
-    final private setMqttCallbackIntern(auto cb, Priv::CreatorOptions token) {
+    final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
         Priv::MqttSharedClient c = getSharedClient();
-        # the provider's earlier callback is not left on the client
-        if (exists mqtt_callback && mqtt_callback !== cb) {
-            c.clearCallback(mqtt_callback);
+        # the provider's earlier handler is not left on the client
+        if (mqtt_callback) {
+            c.unregisterHandler(remove mqtt_callback);
         }
-        c.setCallback(cb);
-        mqtt_callback = cb;
+        Priv::MqttHandlerRegistration reg(topic, handler);
+        c.registerHandler(reg);
+        mqtt_callback = reg;
     }
 
     #! Returns the shared client, or throws an exception if the provider has released it

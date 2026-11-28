@@ -898,13 +898,45 @@ public class MqttDataProviderTest inherits QUnit::Test {
         auto received = msg_queue.get(10s);
         assertEq(2, received.payload.n, "the parent receives messages after its children and copy are destroyed");
 
+        # a copy that starts its events receives them with observers of its own, and the original keeps its events
+        # when the copy is released; before, the copy's callback replaced the original's, and the copy's release
+        # left the connection without a callback
+        {
+            MqttDataProvider copy = subscriber.copy();
+            Queue copy_queue();
+            copy.registerObserver(new MqttTestObserver(copy_queue));
+            copy.observersReady();
+            publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 3},
+                "qos": 1});
+            assertEq(3, copy_queue.get(10s).payload.n, "a copy that started its events receives them");
+            assertEq(3, msg_queue.get(10s).payload.n, "the original receives its events while the copy does");
+            copy.stopEvents();
+        }
+        # restricted code that is lent the provider starts and stops the events of a copy and of a child
+        {
+            Program p(PO_NEW_STYLE | PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_UNCONTROLLED_APIS);
+            p.loadModule("DataProvider");
+            p.loadModule("MqttDataProvider");
+            p.parse("string sub borrow(object dp) {
+    object c = dp.copy();
+    c.observersReady();
+    c.stopEvents();
+    return \"ok\";
+}", "mqtt-7967-borrower");
+            assertEq("ok", p.callFunction("borrow", subscriber), "the borrower starts and stops a copy's events");
+        }
+        publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 4},
+            "qos": 1});
+        # the next message is the new one: the original received each message once
+        assertEq(4, msg_queue.get(10s).payload.n, "the original keeps its events after copies are released");
+
         # the subscriber is released before its copy and its child: they keep the connection
         MqttDataProvider copy = subscriber.copy();
         AbstractDataProvider child = subscriber.getChildProviderEx("devices");
         subscriber.stopEvents();
         delete subscriber;
         assertEq(0, log.count("MQTT: Disconnected from"), "the copy and the child keep the connection");
-        copy.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 3}, "qos": 1});
+        copy.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 5}, "qos": 1});
         assertEq(1, log.count("MQTT: Connected to server"), "the copy sends on the connection of the original");
         delete copy;
         assertEq(0, log.count("MQTT: Disconnected from"), "the child keeps the connection");

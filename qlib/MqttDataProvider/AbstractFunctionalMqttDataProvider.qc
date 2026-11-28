@@ -623,6 +623,13 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         stop();
     }
 
+    #! A copy has no observers of its own until they are registered with it
+    /** Before, a copy notified the observers of the original when it started its events (qore#7967)
+    */
+    copy() {
+        observer_map = {};
+    }
+
     #! Called when all observers have been added to the object
     /** This method is meant to trigger event generation
     */
@@ -638,8 +645,8 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
     }
 
     #! Stops generating events and releases the provider's share of the client
-    /** The provider's callback is removed from the client, which is disconnected if no other provider shares it: the
-        child providers and the copies of a provider share its client (qore#7967)
+    /** The provider's callback handler is removed from the client, which is disconnected if no other provider shares
+        it: the child providers and the copies of a provider share its client (qore#7967)
     */
     private stop() {
         clearMqttClientIntern(Priv::Token);
@@ -648,10 +655,9 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
     #! Connects and starts receiving messages
     private start() {
         try {
-            # set MqttCallback to handle incoming messages; it is stored as a member to prevent GC
-            lang::Class cb_cls = load_class("org/eclipse/paho/mqttv5/client/MqttCallback");
-            setMqttCallbackIntern(cast<MqttCallback>(
-                implement_interface(new QoreInvocationHandler(\mqttCallbackHandler()), cb_cls)), Priv::Token);
+            # the handler receives the messages of the provider's subscription and the client's other callbacks; the
+            # client can be shared with other providers, whose handlers are called as well (qore#7967)
+            setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token);
 
             connect();
 

@@ -192,8 +192,13 @@ module MqttDataProvider {
     provider's client ID, which a client of their own would take over on the broker.  The provider stays usable
     after its children are created, and any number of them can be created.  The connection stays open while one of
     the providers that share it uses it, and is closed once, when the last of them stops its events or is destroyed,
-    in whichever order they are released.  A client has one callback, so of the providers that share a connection,
-    the one that started its events last receives the messages of the connection's subscriptions (qore#7967).
+    in whichever order they are released; while a child provider or a copy is in use, the connection stays open
+    also after the provider that created it stopped its events.  Each of the providers that share a connection
+    receives its own events: the messages that match its subscription topic filter, and the connected and
+    disconnected events of the connection; a copy starts without observers.  When a provider that shares a
+    connection stops its events, its subscription is removed from the connection if other providers still receive
+    events on it and none of them has the same topic filter; otherwise the subscription is left as a disconnect
+    leaves it (qore#7967).
 
     @section mqttdataprovider_examples MQTT Data Provider Examples
 
@@ -252,8 +257,10 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       connection options into the child: the provider could not send messages any more, a second child could not be
       created, and restricted code that was lent a provider could disable the host's provider this way; the child
       providers and the copies of a provider now share its client, which is disconnected once, when the last of them
-      is released; before, the destructor of a copy disconnected and deleted the client of the original, and the
-      destructor of a child provider disconnected the client that it took from its parent
+      is released, and each of them receives its own events on the shared connection; before, the destructor of a
+      copy disconnected and deleted the client of the original, the destructor of a child provider disconnected the
+      client that it took from its parent, and a copy that started its events took the original's callback and
+      notified the original's observers
       (<a href="https://github.com/qoretechnologies/qore/issues/7967">issue 7967</a>)
     - <b>Behavior change</b>: the data providers of the module (AbstractMqttDataProvider and its subclasses, also
       BusyLightDataProvider) cannot be serialized: serialization raises \c SERIALIZATION-ERROR, as they hold the MQTT

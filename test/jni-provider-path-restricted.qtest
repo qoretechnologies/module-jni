@@ -968,12 +968,18 @@ string sub kafka_subclass_config(object o) { return XKafka::f(o); }
     static auto f(AbstractMqttDataProvider o) { return o.client.getOptions(); }
 }
 "),
+            # a subclass that read another provider's registration could remove its callback handler (qore#7967)
+            ("MQTT callback registration", "private member 'mqtt_callback'", "class XMqtt
+        inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.mqtt_callback; }
+}
+"),
             ("MQTT connect without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
     static auto f(AbstractMqttDataProvider o) { return o.connectMqttClientIntern(); }
 }
 "),
             ("MQTT callback without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
-    static auto f(AbstractMqttDataProvider o) { o.setMqttCallbackIntern(NOTHING); }
+    static auto f(AbstractMqttDataProvider o) { o.setMqttCallbackIntern(sub () {}); }
 }
 "),
             ("MQTT accessor without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {

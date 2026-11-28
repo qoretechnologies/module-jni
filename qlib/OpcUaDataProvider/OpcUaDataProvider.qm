@@ -497,10 +497,9 @@ module OpcUaDataProvider {
     the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
 
     @par Child providers and copies
-    A data provider makes its client when it connects, and closes it when it stops its events or is destroyed.  Its
-    child providers and its copies do not share it: each makes its own client, with a session of its own, when it
-    connects, so they can be used and destroyed in any order without closing the provider's session or its
-    subscription (qore#7967).
+    A data provider makes its client when it connects.  Its child providers and its copies do not share it: each
+    makes its own client, with a session of its own, when it connects, so they can be used and destroyed in any order
+    without closing the provider's session or its subscription (qore#7967).
 
     @section opcuadataproviderexamples OPC UA Data Provider Examples
 
