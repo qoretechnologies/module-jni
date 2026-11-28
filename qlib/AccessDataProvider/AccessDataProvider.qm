@@ -207,8 +207,11 @@ module AccessDataProvider {
 
     @section AccessDataProvider_v1_0 AccessDataProvider Module Version 1.0
     - initial release
-    - the live database iterators of the data providers are \c transient, so serialization does not try to give
-      them; a deserialized data provider makes its own, as before
+    - the live database iterators of the data providers are \c transient, so an AccessReadDataProvider is also
+      serialized after it was used (its serialization failed on the iterator then), and a deserialized one makes its
+      own iterator; an AccessTableReadDataProvider refuses to be serialized (\c SERIALIZATION-ERROR), as it could not
+      be restored without its open database (its serialization always failed on the iterator before); it is got
+      from its AccessReadDataProvider again instead
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - <b>Security</b>: the token that AccessReadDataProvider passes to the constructor of AccessTableReadDataProvider
       that takes a path without the file-system check is now the module's own token object, checked by identity:

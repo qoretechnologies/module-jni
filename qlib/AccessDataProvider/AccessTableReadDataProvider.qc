@@ -125,6 +125,19 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         self += members - ("temp_path", "i");
     }
 
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object reads the table with the iterator that its constructor opens on the database; the iterator is
+        \c transient and the object keeps no path or data to open it again, so an object restored without it could
+        not work; serialization is refused, as it always failed on the iterator before, and the table provider is got
+        from its AccessReadDataProvider again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("an Access table data provider (class %y) cannot be serialized, as it "
+            "holds the open database; get it from its AccessReadDataProvider instead", self.className());
+    }
+
     #! Removes the temporary file, if one was created
     private:internal cleanupTempFile() {
         if (temp_path && is_file(temp_path)) {

@@ -124,8 +124,10 @@
         that hold credentials or live connection state are \c transient as well.  Before, a Kafka data provider
         (with the credentials of its connection) and the OPC UA \c devices child could be serialized and
         deserialized; the others could not, as members that hold Java objects are not serializable.  The live
-        iterators of the AccessDataProvider data providers are \c transient; their serialization is otherwise
-        unchanged
+        iterators of the AccessDataProvider data providers are \c transient, so an AccessReadDataProvider is also
+        serialized after it was used (its serialization failed on the iterator then); an AccessTableReadDataProvider
+        refuses to be serialized, as it could not be restored without its open database (its serialization always
+        failed on the iterator before)
       - OpcUaDataProvider: the \c devices child of a data provider that has not connected yet can be created; it
         raised \c RUNTIME-TYPE-ERROR
     - <b>Behavior change</b> (qore#7738): \c org.qore.jni.QoreJavaDynamicApi.lookup(), which returned a lookup
