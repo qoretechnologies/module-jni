@@ -543,6 +543,13 @@ module OpcUaDataProvider {
 /** @page opcuadataproviderreleasenotes OpcUaDataProvider Release Notes
 
     @section opcuadataproviderv1100 OpcUaDataProvider Module Version 1.10.0
+    - <b>Behavior change</b>: the data providers of the module (AbstractOpcUaDataProvider and its subclasses) cannot be
+      serialized: serialization raises \c SERIALIZATION-ERROR, as the serialized data of the \c devices child gave the
+      options of its parent with the password, also to restricted code that the provider was lent to; the members that
+      hold the creator's credentials or live connection state are \c transient as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - the \c devices child of a data provider that has not connected yet can be created; it raised
+      \c RUNTIME-TYPE-ERROR
     - <b>Security</b>: the token that the module's own classes pass to the accessors that give the OPC UA client and
       the connection options (AbstractOpcUaDataProvider::getOpcUaClientIntern(), \c getOpcUaOptionsIntern() and the
       others) is now the module's own token object, checked by identity: code outside the module could declare a

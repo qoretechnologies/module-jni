@@ -553,10 +553,10 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         /** It gives the client (OpcUaSubscription.getClient()), so subclasses, which restricted code can declare,
             cannot read it (qore#7866)
         */
-        *OpcUaSubscription subscription;
+        transient *OpcUaSubscription subscription;
 
         #! Per-monitored-item data value listener callbacks (prevent GC), which give the subscription
-        list<auto> monitored_item_listeners;
+        transient list<auto> monitored_item_listeners;
     }
 
     private {

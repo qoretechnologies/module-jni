@@ -266,6 +266,11 @@ module FlywayDataProvider {
       does not have, so it is refused; before, such a look-alike let restricted code make the module open a database
       of its choosing with its own driver, bypassing the creator check
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Behavior change</b>: the data providers of the module (FlywayDataProvider and its child providers) cannot be
+      serialized: serialization raises \c SERIALIZATION-ERROR, as they hold the Flyway runner, whose configuration has
+      the database credentials of their creator; the members that hold the creator's credentials or live connection
+      state are \c transient as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
 */
 
 #! Contains all public definitions in the FlywayDataProvider module

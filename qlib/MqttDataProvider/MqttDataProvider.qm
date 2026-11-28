@@ -227,6 +227,11 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
+    - <b>Behavior change</b>: the data providers of the module (AbstractMqttDataProvider and its subclasses, also
+      BusyLightDataProvider) cannot be serialized: serialization raises \c SERIALIZATION-ERROR, as they hold the MQTT
+      client and the connection options with the credentials of their creator (before, their serialization failed on the
+      client); the members that hold the creator's credentials or live connection state are \c transient as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - <b>Security</b>: the token that the module's own classes pass to the accessors that give the MQTT client and
       the connection options (AbstractMqttDataProvider::getMqttClientIntern(), \c getMqttOptionsIntern() and the
       others) is now the module's own token object, checked by identity: code outside the module could declare a

@@ -114,6 +114,20 @@
         checks refuse to it: open a database with its own driver jar (JDBC, Flyway), or read key store files and
         connect to a server of its choosing (Kafka, MQTT); \c getDataProviderSource() and the options methods of
         these connections are now \c final
+      - <b>Behavior change</b>, KafkaDataProvider, MqttDataProvider (also BusyLightDataProvider), OpcUaDataProvider,
+        JakartaJmsDataProvider, JdbcDataProvider and FlywayDataProvider (qore#7944): the data providers and their
+        child providers cannot be serialized (\c SERIALIZATION-ERROR): serialization gives the members of every
+        class of an object's hierarchy, also \c private:internal ones, and %Qore withholds the non-public members
+        of trusted classes only from code that a restricting sandbox governs, so restricted code that a provider was
+        lent to could read the creator's credentials from the serialized data of a Kafka data provider (its
+        connection and options) and of the \c devices child of an OPC UA data provider (its options); the members
+        that hold credentials or live connection state are \c transient as well.  Before, a Kafka data provider
+        (with the credentials of its connection) and the OPC UA \c devices child could be serialized and
+        deserialized; the others could not, as members that hold Java objects are not serializable.  The live
+        iterators of the AccessDataProvider data providers are \c transient; their serialization is otherwise
+        unchanged
+      - OpcUaDataProvider: the \c devices child of a data provider that has not connected yet can be created; it
+        raised \c RUNTIME-TYPE-ERROR
     - <b>Behavior change</b> (qore#7738): \c org.qore.jni.QoreJavaDynamicApi.lookup(), which returned a lookup
       object for the class loader of the Program whose copy of the class it was called on, has been removed; nothing
       in the module used it

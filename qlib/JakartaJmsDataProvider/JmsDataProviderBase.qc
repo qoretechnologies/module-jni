@@ -63,12 +63,25 @@ public const ByteArrayClass = load_class("[B");
 /**
 */
 public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "jakarta-jms", self.className());
+    }
+
     private:internal {
         #! Connection options
         /** They hold the host's credentials, so subclasses, which restricted code can declare, read them only with
             getOptionsIntern() (qore#7944)
         */
-        hash<auto> copts;
+        transient hash<auto> copts;
     }
 
     #! Creates the object from constructor options

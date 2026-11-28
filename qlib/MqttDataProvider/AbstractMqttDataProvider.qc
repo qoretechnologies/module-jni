@@ -28,6 +28,19 @@ public namespace MqttDataProvider {
 /**
 */
 public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvider {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "mqtt", self.className());
+    }
+
     public {
         #! SSL option name mapping from Qore options to Paho Java client properties
         const SslOptionMap = {
@@ -48,10 +61,10 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             subclasses, which restricted code can declare, use them only through the token-gated methods of this
             class (qore#7866)
         */
-        MqttClient client;
+        transient MqttClient client;
 
         #! Connection options
-        MqttConnectionOptions opts;
+        transient MqttConnectionOptions opts;
     }
 
     private {
@@ -68,7 +81,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         string encoding;
 
         #! MQTT 5 callback reference (prevent GC)
-        auto mqtt_callback;
+        transient auto mqtt_callback;
 
         #! No local subscription option (MQTT 5)
         bool no_local = False;

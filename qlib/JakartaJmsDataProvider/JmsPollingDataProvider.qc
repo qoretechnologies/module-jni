@@ -102,19 +102,19 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         # restricted code can declare, cannot read them (qore#7944)
 
         #! The parent JMS data provider
-        JmsDataProvider parent_provider;
+        transient JmsDataProvider parent_provider;
 
         #! Dedicated JMS Connection for this listener (not pooled)
-        *Connection listener_conn;
+        transient *Connection listener_conn;
 
         #! Dedicated transacted JMS Session for this listener; used only by the receive thread
-        *Session listener_session;
+        transient *Session listener_session;
 
         #! The JMS MessageConsumer
-        *MessageConsumer consumer;
+        transient *MessageConsumer consumer;
 
         #! The dead-letter destination for permanently refused messages, if any
-        *Destination dead_letter_dest;
+        transient *Destination dead_letter_dest;
     }
 
     private {

@@ -266,7 +266,7 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
     private:internal {
         #! The consumer: QoreKafkaConsumer.getConsumer() gives the Kafka client, authenticated with the host's
         #! credentials, so subclasses, which restricted code can declare, cannot read it (qore#7866)
-        QoreKafkaConsumer cons;
+        transient QoreKafkaConsumer cons;
     }
 
     private {

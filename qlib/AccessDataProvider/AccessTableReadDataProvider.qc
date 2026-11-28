@@ -41,7 +41,7 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         # private:internal: a subclass, which code restricted from the file system can declare, cannot read or
         # change them (qore#7811)
         #! the iterator object
-        AccessIterator i;
+        transient AccessIterator i;
 
         #! the name of the parent data source
         string name;

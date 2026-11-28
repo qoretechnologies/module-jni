@@ -160,6 +160,12 @@ module KafkaDataProvider {
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
 
     @section kafkadataprovider_v2_1 KafkaDataProvider v2.1
+    - <b>Behavior change</b>: the data providers of the module (KafkaDataProviderBase and its subclasses) cannot be
+      serialized: serialization raises \c SERIALIZATION-ERROR, as the serialized data gave the provider's connection
+      with the credentials of its creator, also to restricted code that the provider was lent to; before, a
+      KafkaDataProvider could be serialized and deserialized with its connection; the members that hold the creator's
+      credentials or live connection state are \c transient as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - <b>Security</b>: the token that the module's own classes pass to KafkaDataProviderBase::getConnectionIntern()
       (and to configureAsyncApiOptionsIntern()) is now the module's own token object, checked by identity: code
       outside the module could declare a class with the name and signature of the token's class, and a subclass that

@@ -28,6 +28,19 @@ public namespace KafkaDataProvider {
 /**
 */
 public class KafkaDataProviderBase inherits AbstractDataProvider {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "kafka", self.className());
+    }
+
     public {
         #! The client options that name a class for the Kafka client to instantiate, with Kafka's own classes, which
         #! every caller may use (the connection sets them as defaults); see checkClassOptions()
@@ -81,7 +94,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     private:internal {
         #! The connection: it can hold the host's credentials and key store and trust store settings, so subclasses,
         #! which code restricted from them can declare, read it only with getConnectionIntern() (qore#7866)
-        KafkaConnection conn;
+        transient KafkaConnection conn;
     }
 
     private {

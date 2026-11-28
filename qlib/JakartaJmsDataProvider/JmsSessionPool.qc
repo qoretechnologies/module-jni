@@ -33,10 +33,10 @@ public class JmsSessionPool {
         # creator, so subclasses, which restricted code can declare, cannot read them (qore#7944)
 
         #! The JMS Connection used to create sessions
-        Connection jms_conn;
+        transient Connection jms_conn;
 
         #! Available sessions
-        list<Session> available = ();
+        transient list<Session> available = ();
     }
 
     private {

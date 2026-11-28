@@ -91,7 +91,7 @@ public class AccessReadDataProvider inherits DataProvider::AbstractDataProvider 
         *binary db_data;
 
         #! the iterator object
-        AccessIterator it;
+        transient AccessIterator it;
 
         #! The name of the object
         string name;

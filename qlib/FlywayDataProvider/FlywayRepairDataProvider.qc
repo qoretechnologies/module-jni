@@ -28,6 +28,19 @@ public namespace FlywayDataProvider {
 /**
 */
 public class FlywayRepairDataProvider inherits DataProvider::AbstractDataProvider {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "flyway", self.className());
+    }
+
     public {
         #! Provider info
         const ProviderInfo = <DataProviderInfo>{
@@ -54,7 +67,7 @@ public class FlywayRepairDataProvider inherits DataProvider::AbstractDataProvide
         # private:internal: the runner's Flyway configuration holds the database credentials of the provider's
         # creator, so subclasses, which restricted code can declare, cannot read it (qore#7944)
         #! The Flyway runner
-        QoreFlywayRunner runner;
+        transient QoreFlywayRunner runner;
     }
 
     #! Creates the object from the runner

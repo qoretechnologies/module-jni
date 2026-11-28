@@ -110,7 +110,9 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
 
     private:internal {
         #! the options of the creator, which a subclass cannot change (qore#7811)
-        *hash<auto> opts;
+        /** They can hold credentials (such as key store passwords), so they are not serialized (qore#7944)
+        */
+        transient *hash<auto> opts;
     }
 
     private static hash<auto> makeConnectionConfig(*hash<auto> opts) {

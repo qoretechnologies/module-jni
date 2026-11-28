@@ -453,6 +453,11 @@ module JakartaJmsDataProvider {
       provider of the child providers and the listener connection and session of the polling provider are
       \c private:internal members, which a subclass cannot read
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Behavior change</b>: the data providers of the module (JmsDataProviderBase and its subclasses) cannot be
+      serialized: serialization raises \c SERIALIZATION-ERROR, as they hold the JMS connection and the connection
+      options with the credentials of their creator (before, their serialization failed on the connection factory); the
+      members that hold the creator's credentials or live connection state are \c transient as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
 */
 
 #! contains all public definitions in the JakartaJmsDataProvider module

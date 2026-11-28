@@ -51,7 +51,7 @@ public class JmsProducerDataProvider inherits JmsDataProviderBase {
         /** It gives the host's broker connection and session pool, so subclasses, which restricted code can declare,
             cannot read it (qore#7944)
         */
-        JmsDataProvider parent_provider;
+        transient JmsDataProvider parent_provider;
     }
 
     #! Creates the object from a parent JmsDataProvider

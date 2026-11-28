@@ -189,13 +189,13 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         # module's classes use the token-gated accessors (qore#7944)
 
         #! The JMS ConnectionFactory
-        ConnectionFactory factory;
+        transient ConnectionFactory factory;
 
         #! The JMS Connection
-        Connection jms_conn;
+        transient Connection jms_conn;
 
         #! The session pool
-        JmsSessionPool session_pool;
+        transient JmsSessionPool session_pool;
     }
 
     #! Creates the object from constructor options

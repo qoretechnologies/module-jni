@@ -161,7 +161,7 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
     private:internal {
         #! The producer: QoreKafkaProducer.getProducer() gives the Kafka client, authenticated with the host's
         #! credentials, so subclasses, which restricted code can declare, cannot read it (qore#7866)
-        QoreKafkaProducer prod;
+        transient QoreKafkaProducer prod;
     }
 
     #! Creates the object from constructor options
