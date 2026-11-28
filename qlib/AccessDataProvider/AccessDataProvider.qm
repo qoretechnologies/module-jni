@@ -150,6 +150,12 @@ module AccessDataProvider {
     together with \c PO_NO_UNCONTROLLED_APIS: code that may use uncontrolled APIs can import Java classes such as
     those of \c java.io and \c java.nio itself.
 
+    @par Serialization
+    An AccessReadDataProvider is serialized with its database data or path; its iterator is \c transient, and a
+    deserialized one makes its own.  An AccessTableReadDataProvider cannot be serialized (\c SERIALIZATION-ERROR), as
+    it could not be restored without its open database; it is got from its AccessReadDataProvider again instead
+    (qore#7944).
+
     @section AccessDataProvider_reading Reading Access Databases
 
     @subsection AccessDataProvider_reading_basic Basic Reading

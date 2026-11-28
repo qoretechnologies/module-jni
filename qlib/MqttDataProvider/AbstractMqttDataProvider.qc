@@ -25,7 +25,16 @@
 #! contains all public definitions in the MqttDataProvider module
 public namespace MqttDataProvider {
 #! Abstract base class for MQTT data provider classes
-/**
+/** The MQTT client and the connection options, with the credentials and key store passwords of the provider's creator,
+    are \c private:internal members, which a subclass cannot read.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the MQTT client and the connection
+    options with the credentials of their creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvider {
     #! Refuses the serialization of the object (qore#7944)

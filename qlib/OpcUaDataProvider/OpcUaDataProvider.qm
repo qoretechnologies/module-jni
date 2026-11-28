@@ -484,6 +484,18 @@ module OpcUaDataProvider {
     The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.
     Data provider consumers reject sandboxed callers with <tt>APP-SANDBOX-ACCESS-DENIED</tt>.
 
+    @par Credentials of the provider's creator
+    The OPC UA client and the connection options of a data provider, with the credentials and key store passwords of its
+    creator, are \c private:internal members, which a subclass cannot read. The data providers and their child providers
+    cannot be serialized (\c SERIALIZATION-ERROR), and the members that hold the client and the options are
+    \c transient.
+
+    @par Credentials and restricted code
+    The refusals above and the \c private:internal members protect the credentials from code restricted by parse
+    options (such as \c PO_NO_FILESYSTEM or \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
+    the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
+
     @section opcuadataproviderexamples OPC UA Data Provider Examples
 
     These examples are with \c qdp, the command-line interface to the Data Provider API.

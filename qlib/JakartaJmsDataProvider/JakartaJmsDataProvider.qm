@@ -211,7 +211,15 @@ module JakartaJmsDataProvider {
     JmsDataProvider::getSessionPool() refuse them (\c PERMISSION-DENIED) to code that is restricted from the
     \c NETWORK or \c FILESYSTEM functional domain, also to the code that the provider was lent to, and to sandboxed
     code; the members that hold them are \c private:internal, so that a subclass that such code declares cannot read
-    them.  Such code uses the provider and its child providers, which use the creator's connection.
+    them.  Such code uses the provider and its child providers, which use the creator's connection.  The data
+    providers cannot be serialized (\c SERIALIZATION-ERROR), and the members that hold the credentials and the
+    connection are \c transient.
+
+    @par Credentials and restricted code
+    The refusals above and the \c private:internal members protect the credentials from code restricted by parse
+    options (such as \c PO_NO_FILESYSTEM or \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
+    the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
 
     @subsection jakartajmsdataprovider_usecases Business Use Cases
 

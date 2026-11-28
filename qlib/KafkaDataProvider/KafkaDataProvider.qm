@@ -140,6 +140,20 @@ module KafkaDataProvider {
     boundary together with \c PO_NO_UNCONTROLLED_APIS: code that may use uncontrolled APIs can import Java classes
     such as those of \c java.io and \c java.nio itself.
 
+    @par Credentials of the provider's creator
+    The connection of a data provider, with the credentials and key store settings of its creator, is a
+    \c private:internal member, which a subclass cannot read; KafkaDataProvider::getClientConfig() returns it to
+    trusted code and refuses it (\c PERMISSION-DENIED) to code restricted from the \c NETWORK or \c FILESYSTEM
+    functional domain, also to the code that the provider was lent to, and to sandboxed code.  The data providers
+    cannot be serialized (\c SERIALIZATION-ERROR), and the members that hold the connection, the creator's options
+    and the clients are \c transient.
+
+    @par Credentials and restricted code
+    The refusals above and the \c private:internal members protect the credentials from code restricted by parse
+    options (such as \c PO_NO_FILESYSTEM or \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
+    the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
+
     @section kafkadataprovider_examples Kafka Data Provider Examples
 
     These examples are with \c qdp, the command-line interface to the Data Provider API.

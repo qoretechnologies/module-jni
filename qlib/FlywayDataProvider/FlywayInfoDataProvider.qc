@@ -25,7 +25,14 @@
 #! Contains all public definitions in the FlywayDataProvider module
 public namespace FlywayDataProvider {
 #! Data provider for retrieving Flyway migration information
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the Flyway runner, whose
+    configuration has the database credentials of their creator; the members that hold them are \c transient
+    (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class FlywayInfoDataProvider inherits DataProvider::AbstractDataProvider {
     #! Refuses the serialization of the object (qore#7944)

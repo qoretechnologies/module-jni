@@ -163,6 +163,9 @@ hash<auto> config = provider.getClientConfig();
 KafkaProducerDataProvider producer(config.connection, config.options);
         @endcode
 
+        @note a sandbox that trusts the code with uncontrolled APIs can read the internals of objects with the
+        reflection module, so it is not a credential boundary (qore#7944)
+
         @since KafkaDataProvider 2.1
     */
     final hash<auto> getClientConfig() {

@@ -25,7 +25,14 @@
 #! Contains all public definitions in the JdbcDataProvider module
 public namespace JdbcDataProvider {
 #! Data provider for listing JDBC database tables
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the query executor and the schema
+    introspector, which use the open JDBC connection of their creator; the members that hold them are \c transient
+    (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JdbcTablesDataProvider inherits DataProvider::AbstractDataProvider {
     #! Refuses the serialization of the object (qore#7944)
@@ -161,7 +168,14 @@ public class JdbcTablesDataProvider inherits DataProvider::AbstractDataProvider 
 }
 
 #! Data provider for a single JDBC database table
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the query executor and the schema
+    introspector, which use the open JDBC connection of their creator; the members that hold them are \c transient
+    (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JdbcTableDataProvider inherits DataProvider::AbstractDataProvider {
     #! Refuses the serialization of the object (qore#7944)

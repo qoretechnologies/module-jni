@@ -95,6 +95,9 @@
         restricted from those domains, and to sandboxed code; the connection, introspector and executor of the data
         providers are \c private:internal members, which a subclass cannot read; a borrower still uses the lent
         provider's child providers
+      - the refusals of qore#7944 protect the credentials from code restricted by parse options and from code that a
+        restricting sandbox governs; a sandbox that trusts the code with uncontrolled APIs lets it read the
+        internals of objects with the reflection module, so it is not a credential boundary
       - <b>Behavior change</b>, FlywayDataProvider (qore#7944): the Flyway runner of the data providers, whose
         Flyway configuration holds the creator's database credentials, is a \c private:internal member, which a
         subclass cannot read

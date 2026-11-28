@@ -25,7 +25,19 @@
 #! contains all public definitions in the JakartaJmsDataProvider module
 public namespace JakartaJmsDataProvider {
 #! Root data provider for JMS messaging functionality
-/**
+/** getConnectionOptions(), getJmsConnection(), getConnectionFactory() and getSessionPool() are \c final and refuse the
+    credentials and the broker connection authenticated with them (\c PERMISSION-DENIED) to code restricted from the
+    \c NETWORK or \c FILESYSTEM functional domain, also to the code that the provider was lent to, and to sandboxed
+    code; the members that hold them are \c private:internal.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the broker connection, the
+    connection factory and the session pool, authenticated with the credentials of their creator; the members that hold
+    them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JmsDataProvider inherits JmsDataProviderBase {
     public {
@@ -271,7 +283,9 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
         @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
 
-        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
     */
     final Connection getJmsConnection() {
         Priv::check_host_secrets("connection");
@@ -286,7 +300,9 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
         @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
 
-        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
     */
     final ConnectionFactory getConnectionFactory() {
         Priv::check_host_secrets("connection factory");
@@ -304,7 +320,9 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
         @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
 
-        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
     */
     final JmsSessionPool getSessionPool() {
         Priv::check_host_secrets("session pool");
@@ -327,7 +345,9 @@ public class JmsDataProvider inherits JmsDataProviderBase {
 hash<auto> opts = provider.getConnectionOptions();
         @endcode
 
-        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
     */
     final hash<auto> getConnectionOptions() {
         Priv::check_host_secrets("connection options");
