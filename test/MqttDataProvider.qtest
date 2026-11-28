@@ -75,6 +75,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("an observer stops events while messages flow and another provider subscribes",
             \callbackStopWhileSubscribingTest());
         addTestCase("a provider started after the connection was lost subscribes again", \reconnectSubscribeTest());
+        addTestCase("an observer stops events while another provider is registered and messages flow",
+            \callbackStopWithRegisteredSharerTest());
 
         try {
             setupConnection();
@@ -1389,6 +1391,76 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq(2, hq.get(10s).payload.n, "the host receives its messages on the new connection as well");
     }
 
+    #! An observer on the client's callback thread stops the events of the only subscribed provider while another
+    #! provider that shares the connection is registered and messages flow (qore#7967)
+    /** The stop made an unsubscribe for the other provider, which waited on the callback thread for the broker's
+        acknowledgement, which the client's receiver thread reads only while the callback thread takes the messages;
+        the subscription stays on the connection now, and the other provider receives its messages
+    */
+    callbackStopWithRegisteredSharerTest() {
+        checkBroker();
+        string topic = "qore/test/7967/cbsharer/" + get_random_string(8);
+        MqttGatedProvider a({"url": mqtt_url, "subscription_topic": topic,
+            "client_id": "QoreTest7967CrHost-" + get_random_string(4)});
+        MqttGatedProvider b = a.copy();
+        b.gate = new Counter(1);
+        b.entered = new Counter(1);
+        Queue bq();
+        b.registerObserver(new MqttTestObserver(bq));
+        a.observersReady();
+        # b registers its handler and waits before it claims the subscription
+        Counter bdone(1);
+        background sub () {
+            on_exit bdone.dec();
+            b.observersReady();
+        }();
+        on_exit {
+            if (b.gate.getCount()) {
+                b.gate.dec();
+            }
+            bdone.waitForZero(60s);
+            b.stopEvents();
+        }
+        assertEq(0, b.entered.waitForZero(30s), "the other provider has registered its handler");
+
+        Counter stopped(1);
+        a.registerObserver(new MqttStoppingObserver(a, stopped, 500));
+        Counter run(1);
+        Counter pdone(1);
+        background sub () {
+            on_exit pdone.dec();
+            MqttDataProvider pc({"url": mqtt_url, "subscription_topic": "unused",
+                "client_id": "QoreTest7967CrPub-" + get_random_string(4)});
+            while (run.getCount()) {
+                pc.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 0},
+                    "qos": 0});
+            }
+        }();
+        on_exit {
+            if (run.getCount()) {
+                run.dec();
+            }
+            pdone.waitForZero(60s);
+        }
+        assertEq(0, stopped.waitForZero(30s), "the stop on the callback thread returns");
+        run.dec();
+        assertEq(0, pdone.waitForZero(60s));
+        # the other provider starts its events on the subscription that stays on the connection
+        b.gate.dec();
+        assertEq(0, bdone.waitForZero(60s), "the other provider starts its events");
+        MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": "unused",
+            "client_id": "QoreTest7967CrPub2-" + get_random_string(4)});
+        publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 1},
+            "qos": 1});
+        # the messages of the flood may come first
+        while (True) {
+            hash<auto> m = bq.get(10s);
+            if (m.payload.n == 1) {
+                break;
+            }
+        }
+    }
+
     #! Fails the test if a configured broker could not be set up, or skips it if none is configured
     private checkBroker() {
         if (setup_error) {
@@ -1713,21 +1785,48 @@ class MqttFailingProvider inherits MqttDataProvider {
     }
 }
 
-#! Stops the events of a provider on its first message, on the client's callback thread
+#! A provider whose start waits before it subscribes, after it registered its callback handler
+class MqttGatedProvider inherits MqttDataProvider {
+    public {
+        #! if set, the start waits until it is zero
+        *Counter gate;
+        #! if set, decremented when the start reaches the gate
+        *Counter entered;
+    }
+
+    constructor(hash<auto> opts) : MqttDataProvider(opts) {
+    }
+
+    private connect() {
+        if (entered) {
+            entered.dec();
+        }
+        if (gate) {
+            gate.waitForZero(60s);
+        }
+        MqttDataProvider::connect();
+    }
+}
+
+#! Stops the events of a provider on one of its messages, on the client's callback thread
 class MqttStoppingObserver inherits Observer {
     private {
-        AbstractDataProvider dp;
+        AbstractFunctionalMqttDataProvider dp;
         Counter stopped;
+        #! the number of messages before the stop
+        int after;
+        int count = 0;
         bool done = False;
         Mutex m();
     }
 
-    constructor(AbstractDataProvider dp, Counter stopped) {
+    constructor(AbstractFunctionalMqttDataProvider dp, Counter stopped, int after = 1) {
         self.dp = dp;
         self.stopped = stopped;
+        self.after = after;
     }
 
-    #! Stops the events of the provider on the first message, on the client's callback thread
+    #! Stops the events of the provider on its message number \c after, on the client's callback thread
     update(string event_id, hash<auto> data) {
         if (event_id != MqttDataProvider::EVENT_MQTT_MESSAGE) {
             return;
@@ -1735,7 +1834,7 @@ class MqttStoppingObserver inherits Observer {
         {
             m.lock();
             on_exit m.unlock();
-            if (done) {
+            if (done || ++count < after) {
                 return;
             }
             done = True;

@@ -203,9 +203,12 @@ module MqttDataProvider {
     their events then; a provider that starts its events later on the same connection receives the messages that
     arrive from then on, and not the retained messages again, which the others would receive as well.  When the
     client connects again (after the connection was lost), the next provider that starts its events subscribes the
-    filter again, for all of them, as a session that starts clean has no subscriptions.  When a provider stops its events,
-    its subscription is removed from the connection if other providers still receive events on it and none of them
-    has subscribed the same filter; otherwise the subscription is left as a disconnect leaves it.  A message that is
+    filter again, for all of them, as a new session has no subscriptions.  When a provider stops
+    its events, the subscription stays on the connection for the others, and ends with the connection (or as a
+    disconnect leaves it in a session that does not start clean); its messages that arrive while no provider has
+    started its events are not delivered.  If the subscribe of the first provider fails, the providers that started
+    their events while it was in progress have no subscription either (its error says how many), until a provider
+    starts its events again.  A message that is
     being given to a provider's observers when it stops its events completes its delivery: an observer can receive
     one event while or just after \c stopEvents() returns, as with a single provider (qore#7967).
 

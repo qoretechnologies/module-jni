@@ -248,8 +248,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         if (!c) {
             return;
         }
-        # without the lock: the unsubscribe waits for the broker, and a handler on the client's callback thread can
-        # stop the provider's events (qore#7967)
+        # without the lock: the release of the last share disconnects the client, which waits for the broker, and a
+        # handler on the client's callback thread can stop the provider's events (qore#7967)
         if (reg) {
             c.unregisterHandler(reg);
         }
@@ -327,8 +327,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             c.registerHandler(reg);
             mqtt_callback = reg;
         }
-        # the provider's earlier handler is not left on the client; without the lock, as the unsubscribe waits for
-        # the broker
+        # the provider's earlier handler is not left on the client
         if (old) {
             c.unregisterHandler(old);
         }
@@ -380,11 +379,18 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         mqtt_sub.setRetainHandling(retain_handling);
         # without the lock: the subscribe waits for the broker, whose acknowledgement the client's receiver thread
         # reads only while the callback thread takes the messages, and a handler there can stop the provider's events
-        if (c.subscribe(reg, mqtt_sub)) {
-            debug("MQTT: Listening on topic: %y (no_local: %y, retain_as_published: %y, retain_handling: %d)",
-                topic, no_local, retain_as_published, retain_handling);
-        } else {
-            debug("MQTT: Listening on topic: %y, which the shared connection has subscribed already", topic);
+        switch (c.subscribe(reg, mqtt_sub)) {
+            case "subscribe":
+                debug("MQTT: Listening on topic: %y (no_local: %y, retain_as_published: %y, retain_handling: %d)",
+                    topic, no_local, retain_as_published, retain_handling);
+                break;
+            case "subscribed":
+                debug("MQTT: Listening on topic: %y, which the shared connection has subscribed already", topic);
+                break;
+            case "pending":
+                debug("MQTT: Listening on topic: %y, which another provider that shares the connection is "
+                    "subscribing", topic);
+                break;
         }
     }
 

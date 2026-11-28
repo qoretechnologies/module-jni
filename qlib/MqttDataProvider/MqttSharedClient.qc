@@ -91,13 +91,15 @@ class MqttHandlerRegistration {
 
     The connection is subscribed to a topic filter once for all the providers that share it: a subscribe that
     another provider repeated would make the broker send the retained messages of the filter again, which all the
-    providers would receive.  A subscription is counted for the connection that made it: when the client connects
-    again, the next provider that starts its events subscribes the filter again, as a session that starts clean has
-    no subscription.
+    providers would receive.  A subscription is recorded for the connection that made it: when the client connects
+    again with a session that starts clean, the next provider that starts its events subscribes the filter again,
+    for all of them.  A subscription is not removed when a provider stops its events: the providers that share a
+    connection have the same topic filter (qore#7979), and it ends with the connection, or as a disconnect leaves
+    it in a session that does not start clean.
 
-    No lock is held during a network round trip (a subscribe, unsubscribe or connect): its acknowledgement is read
-    by the client's receiver thread, which waits for the callback thread when the callback's queue is full, and a
-    handler on the callback thread can stop or start the events of a provider.
+    No lock is held during a network round trip (a subscribe or connect): its acknowledgement is read by the
+    client's receiver thread, which waits for the callback thread when the callback's queue is full, and a handler on
+    the callback thread can stop or start the events of a provider.
 
     It is a separate object from the shared client, so that the client's callback does not keep the shared client
     alive.
@@ -107,14 +109,13 @@ class MqttCallbackDispatcher {
         #! The registered handlers: the registration's unique hash -> the registration
         hash<string, MqttHandlerRegistration> handlers;
 
-        #! The subscriptions of the topic filters: filter -> {count, gen, pending}
-        /** - \c count: the number of subscribed registrations of the filter
-            - \c gen: the connection generation that the subscription was made on, or -1 if it failed
+        #! The subscriptions of the topic filters: filter -> {gen, pending}
+        /** - \c gen: the connection generation that the subscription was made on, or -1 if it failed
             - \c pending: @ref True while a provider subscribes the connection to the filter
         */
         hash<string, hash<auto>> filters;
 
-        #! The connection generation; increased when the client connects
+        #! The connection generation; increased when the client connects with a session that has no subscriptions
         int gen = 0;
 
         #! Serializes the changes of the handlers and the subscriptions; held for no call out of this object
@@ -128,73 +129,81 @@ class MqttCallbackDispatcher {
         handlers{reg.uniqueHash()} = reg;
     }
 
-    #! Increases the connection generation: the client connected, with a session that can have no subscriptions
+    #! Increases the connection generation: the client connected with a session that has no subscriptions
     newConnection() {
         lck.lock();
         on_exit lck.unlock();
         ++gen;
     }
 
-    #! Counts the subscription of a registered handler
-    /** @return the connection generation if the connection is to be subscribed to the handler's filter by the caller
-        (no other provider has subscribed it on the current connection, and none is subscribing it), or @ref nothing
-        if not (it is subscribed or being subscribed, or the handler was removed or counted already)
+    #! Claims the subscription of a registered handler's filter
+    /** @return a hash with the following keys:
+        - \c action: \c "subscribe": the caller subscribes the connection to the filter, and then calls subscribed();
+          \c "subscribed": the connection has the subscription; \c "pending": another provider is subscribing the
+          connection to it; \c "none": the handler was removed, or has claimed already
+        - \c gen: the connection generation, for subscribed()
     */
-    *int claimSubscription(MqttHandlerRegistration reg) {
+    hash<auto> claimSubscription(MqttHandlerRegistration reg) {
         lck.lock();
         on_exit lck.unlock();
         if (!handlers{reg.uniqueHash()} || reg.isSubscribed()) {
-            return;
+            return {"action": "none", "gen": gen};
         }
         reg.setSubscribed(True);
         string topic = reg.getTopic();
         *hash<auto> f = filters{topic};
-        if (f && (f.pending || f.gen == gen)) {
-            ++filters{topic}.count;
-            return;
+        if (f.pending) {
+            return {"action": "pending", "gen": gen};
+        }
+        if (f && f.gen == gen) {
+            return {"action": "subscribed", "gen": gen};
         }
         filters{topic} = {
-            "count": (f.count ?? 0) + 1,
             "gen": gen,
             "pending": True,
         };
-        return gen;
+        return {"action": "subscribe", "gen": gen};
     }
 
     #! Records the result of a subscribe that claimSubscription() gave to the caller
     /** @param reg the registration
         @param sub_gen the connection generation that claimSubscription() returned
-        @param ok @ref True if the subscribe succeeded; if not, the registration's claim is removed, and the filter
-        is subscribed again by the next provider that starts its events
+        @param ok @ref True if the subscribe succeeded; if not, the claims of the filter's handlers, also of those
+        that joined the pending subscribe, are removed, so that the next provider that starts its events subscribes
+        the filter again
+
+        @return the number of other handlers that joined the failed subscribe, which have no subscription now
     */
-    subscribed(MqttHandlerRegistration reg, int sub_gen, bool ok) {
+    int subscribed(MqttHandlerRegistration reg, int sub_gen, bool ok) {
         lck.lock();
         on_exit lck.unlock();
         string topic = reg.getTopic();
-        if (filters{topic}) {
-            filters{topic}.pending = False;
-            filters{topic}.gen = ok ? sub_gen : -1;
+        if (ok) {
+            filters{topic} = {
+                "gen": sub_gen,
+                "pending": False,
+            };
+            return 0;
         }
-        if (!ok) {
-            releaseClaimIntern(reg);
+        remove filters{topic};
+        reg.setSubscribed(False);
+        int joined = 0;
+        foreach MqttHandlerRegistration other in (handlers.iterator()) {
+            if (other !== reg && other.getTopic() == topic && other.isSubscribed()) {
+                other.setSubscribed(False);
+                ++joined;
+            }
         }
+        return joined;
     }
 
-    #! Removes a handler
-    /** @return a hash with the following keys:
-        - \c unsubscribe: @ref True if the connection is to be unsubscribed from the handler's filter: other handlers
-          remain registered, none of them has a subscription of the filter, and none is subscribing it
-    */
-    hash<auto> unregister(MqttHandlerRegistration reg) {
+    #! Removes a handler; the subscription of its filter stays on the connection
+    unregister(MqttHandlerRegistration reg) {
         lck.lock();
         on_exit lck.unlock();
         reg.deactivate();
         remove handlers{reg.uniqueHash()};
-        bool was_subscribed = reg.isSubscribed();
-        releaseClaimIntern(reg);
-        return {
-            "unsubscribe": was_subscribed && handlers.size() > 0 && !filters{reg.getTopic()},
-        };
+        reg.setSubscribed(False);
     }
 
     #! The callback of the Paho client: calls the handlers
@@ -207,14 +216,14 @@ class MqttCallbackDispatcher {
         {
             lck.lock();
             on_exit lck.unlock();
-            # an automatic reconnect: the session can have no subscriptions
+            # an automatic reconnect: the session can have no subscriptions (the callback does not tell)
             if (name == "connectComplete" && args[0]) {
                 ++gen;
             }
             regs = handlers.values() ?? ();
         }
-        # a message is given only to the handlers whose filter it matches: messages of a filter whose handler was
-        # removed can still arrive (in flight before the unsubscribe, or of a session that does not start clean)
+        # a message is given only to the handlers whose filter it matches: messages of a session's earlier
+        # subscriptions can arrive
         if (name == "messageArrived") {
             string msg_topic = args[0];
             regs = (select regs, $1.matches(msg_topic)) ?? ();
@@ -225,18 +234,6 @@ class MqttCallbackDispatcher {
             } catch (hash<ExceptionInfo> ex) {
                 # a handler reports its own errors; one handler's error does not keep the others from their events
             }
-        }
-    }
-
-    #! Removes the count of a handler's subscription; the lock is held
-    private:internal releaseClaimIntern(MqttHandlerRegistration reg) {
-        if (!reg.isSubscribed()) {
-            return;
-        }
-        reg.setSubscribed(False);
-        string topic = reg.getTopic();
-        if (filters{topic} && --filters{topic}.count <= 0 && !filters{topic}.pending) {
-            remove filters{topic};
         }
     }
 }
@@ -250,7 +247,7 @@ class MqttCallbackDispatcher {
     Only the module's providers hold an object of this class, in a \c private:internal member, so other code cannot
     reach the client or the options with the creator's credentials through it.
 
-    No lock of this object or of the dispatcher is held during a subscribe or unsubscribe; \c connect_lck is held
+    No lock of this object or of the dispatcher is held during a subscribe; \c connect_lck is held
     during a connect, which a handler on the client's callback thread can wait for, as before (the connect does not
     need the callback thread)
 */
@@ -321,9 +318,11 @@ class MqttSharedClient {
         if (client.isConnected()) {
             return False;
         }
-        client.connect(opts);
-        # a new connection: a session that starts clean has no subscriptions
-        dispatcher.newConnection();
+        IMqttToken token = client.connectWithResult(opts);
+        # a new connection without a session has no subscriptions; a resumed session keeps them
+        if (!token.getSessionPresent()) {
+            dispatcher.newConnection();
+        }
         return True;
     }
 
@@ -344,39 +343,42 @@ class MqttSharedClient {
 
     #! Subscribes the connection to a provider's topic filter, unless it is subscribed already
     /** The subscription of a topic filter is made once for the providers that share the connection, so that the
-        broker sends its retained messages once (qore#7967); it is made again on a new connection
+        broker sends its retained messages once (qore#7967); it is made again on a new connection without a session
 
-        @return @ref True if the connection was subscribed by this call
+        @return \c "subscribe" if the connection was subscribed by this call, \c "subscribed" if it had the
+        subscription, \c "pending" if another provider is subscribing it (if that subscribe fails, the next provider
+        that starts its events subscribes again), or \c "none" if the handler was removed or had claimed already
+
+        @throw MQTT-SUBSCRIBE-ERROR the subscribe failed; also the providers that joined it have no subscription then
     */
-    bool subscribe(MqttHandlerRegistration reg, MqttSubscription msub) {
-        *int sub_gen = dispatcher.claimSubscription(reg);
-        if (!exists sub_gen) {
-            return False;
+    string subscribe(MqttHandlerRegistration reg, MqttSubscription msub) {
+        hash<auto> claim = dispatcher.claimSubscription(reg);
+        if (claim.action != "subscribe") {
+            return claim.action;
         }
         try {
             client.subscribe((msub,));
         } catch (hash<ExceptionInfo> ex) {
-            dispatcher.subscribed(reg, sub_gen, False);
+            int joined = dispatcher.subscribed(reg, claim.gen, False);
+            if (joined) {
+                rethrow "MQTT-SUBSCRIBE-ERROR", sprintf("%s: %s (%d other provider(s) that share the connection "
+                    "have no subscription of %y until a provider starts its events again)", ex.err, ex.desc, joined,
+                    reg.getTopic()), ex.arg;
+            }
             rethrow;
         }
-        dispatcher.subscribed(reg, sub_gen, True);
-        return True;
+        dispatcher.subscribed(reg, claim.gen, True);
+        return "subscribe";
     }
 
     #! Removes the callback handler of a provider
-    /** If other providers that share the client still receive events, the provider's subscription is removed from
-        the connection, unless another of them has subscribed the same topic filter; otherwise the subscription is
-        left as a disconnect leaves it, in the session of a client that does not start clean
+    /** The subscription of its topic filter stays on the connection: the providers that share it have the same
+        filter (qore#7979), and an unsubscribe waited for the broker, also on the client's callback thread, where a
+        handler can stop a provider's events, and could remove the subscription that another provider had just made;
+        the subscription ends with the connection, or as a disconnect leaves it in a session that does not start clean
     */
     unregisterHandler(MqttHandlerRegistration reg) {
-        hash<auto> h = dispatcher.unregister(reg);
-        if (h.unsubscribe && client.isConnected()) {
-            try {
-                client.unsubscribe(reg.getTopic());
-            } catch (hash<ExceptionInfo> ex) {
-                # the connection can be lost; the subscription ends with the session then
-            }
-        }
+        dispatcher.unregister(reg);
     }
 
     #! Records the logger of a provider, for the disconnect message
