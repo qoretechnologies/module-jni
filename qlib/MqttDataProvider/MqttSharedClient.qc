@@ -216,8 +216,9 @@ class MqttCallbackDispatcher {
         {
             lck.lock();
             on_exit lck.unlock();
-            # an automatic reconnect: the session can have no subscriptions (the callback does not tell)
-            if (name == "connectComplete" && args[0]) {
+            # the connection was lost, or an automatic reconnect was made: the next session can have no subscriptions
+            # (the callbacks do not tell), so the next provider that starts its events subscribes again
+            if (name == "disconnected" || (name == "connectComplete" && args[0])) {
                 ++gen;
             }
             regs = handlers.values() ?? ();
@@ -247,9 +248,9 @@ class MqttCallbackDispatcher {
     Only the module's providers hold an object of this class, in a \c private:internal member, so other code cannot
     reach the client or the options with the creator's credentials through it.
 
-    No lock of this object or of the dispatcher is held during a subscribe; \c connect_lck is held
-    during a connect, which a handler on the client's callback thread can wait for, as before (the connect does not
-    need the callback thread)
+    No lock of this object or of the dispatcher is held during a subscribe; \c connect_lck is held during a connect,
+    which a handler on the client's callback thread can wait for: the connect completes while the callback thread
+    runs the handler of the connected event (test/MqttDataProvider.qtest: connectedEventPublishTest())
 */
 class MqttSharedClient {
     private:internal {
@@ -282,20 +283,68 @@ class MqttSharedClient {
     }
 
     #! Disconnects the client if it is connected; called when the last provider that shares it releases it
+    /** When the last provider is released on the client's callback thread (an observer stops its events), Paho
+        refuses the disconnect there (32107: "Disconnecting is not allowed from a callback method"), so the client is
+        disconnected and released by a background thread
+    */
     destructor() {
-        # the client is released also if the disconnect fails
-        on_exit delete client;
-        if (client.isConnected()) {
-            client.disconnect();
-            *LoggerInterface l;
-            {
-                lck.lock();
-                on_exit lck.unlock();
-                l = logger;
+        *LoggerInterface l;
+        {
+            lck.lock();
+            on_exit lck.unlock();
+            l = logger;
+        }
+        if (!client.isConnected()) {
+            delete client;
+            return;
+        }
+        try {
+            MqttSharedClient::disconnectClient(client, l);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.arg instanceof MqttException && cast<MqttException>(ex.arg).getReasonCode() == 32107) {
+                # on the callback thread: a Java thread disconnects the client and releases it (not a Qore background
+                # thread: the module loads in Programs that may not start threads, PO_NO_THREAD_CONTROL)
+                MqttClient c = client;
+                *LoggerInterface bl = l;
+                Runnable r = cast<Runnable>(implement_interface(new QoreInvocationHandler(
+                    sub (Method m, *list<auto> args) {
+                        if (m.getName() == "run") {
+                            MqttSharedClient::disconnectClient(c, bl, True);
+                        }
+                    }), load_class("java/lang/Runnable")));
+                auto t = new Jni::java::lang::Thread(r, "qore-mqtt-disconnect");
+                t.start();
+                return;
             }
-            if (l) {
-                l.debug("MQTT: Disconnected from %y", client.getServerURI());
+            delete client;
+            rethrow;
+        }
+        delete client;
+    }
+
+    #! Disconnects the client and logs it
+    /** @param c the client
+        @param l the logger for the disconnect message
+        @param release if the client is released when it is disconnected, in a background thread, where an error is
+        logged
+    */
+    private:internal static disconnectClient(MqttClient c, *LoggerInterface l, *bool release) {
+        string uri = c.getServerURI();
+        if (release) {
+            on_exit delete c;
+            try {
+                c.disconnect();
+            } catch (hash<ExceptionInfo> ex) {
+                if (l) {
+                    l.error("MQTT: Error disconnecting from %y: %s: %s", uri, ex.err, ex.desc);
+                }
+                return;
             }
+        } else {
+            c.disconnect();
+        }
+        if (l) {
+            l.debug("MQTT: Disconnected from %y", uri);
         }
     }
 
@@ -357,7 +406,14 @@ class MqttSharedClient {
             return claim.action;
         }
         try {
-            client.subscribe((msub,));
+            IMqttToken token = client.subscribe((msub,));
+            # Paho does not raise an error for a subscription that the broker refused: a reason code of 0x80 or more
+            # in the SUBACK
+            *softlist<int> codes = token.getReasonCodes();
+            if (codes && codes[0] >= 0x80) {
+                throw "MQTT-SUBSCRIBE-ERROR", sprintf("the broker refused the subscription of %y with reason code "
+                    "0x%x", reg.getTopic(), codes[0]);
+            }
         } catch (hash<ExceptionInfo> ex) {
             int joined = dispatcher.subscribed(reg, claim.gen, False);
             if (joined) {

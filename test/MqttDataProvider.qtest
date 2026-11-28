@@ -77,6 +77,7 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("a provider started after the connection was lost subscribes again", \reconnectSubscribeTest());
         addTestCase("an observer stops events while another provider is registered and messages flow",
             \callbackStopWithRegisteredSharerTest());
+        addTestCase("an observer releases the last provider of a connection", \callbackReleasesLastShareTest());
 
         try {
             setupConnection();
@@ -1461,6 +1462,42 @@ public class MqttDataProviderTest inherits QUnit::Test {
         }
     }
 
+    #! An observer on the client's callback thread stops the events of the last provider of a connection, which is
+    #! then released: the client is disconnected (qore#7967)
+    /** Paho refuses a disconnect on the callback thread (32107), so the client was left connected, with its threads,
+        and the process did not exit; it is disconnected by a background thread now
+    */
+    callbackReleasesLastShareTest() {
+        checkBroker();
+        string topic = "qore/test/7967/laststop/" + get_random_string(8);
+        Queue logq();
+        MqttTestLogAppender log(logq);
+        Logger logger("mqtt-7967-laststop", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+        MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": "unused",
+            "client_id": "QoreTest7967LsPub-" + get_random_string(4)});
+        {
+            MqttDataProvider p({"url": mqtt_url, "subscription_topic": topic,
+                "client_id": "QoreTest7967Ls-" + get_random_string(4)});
+            p.setLogger(logger);
+            Counter stopped(1);
+            p.registerObserver(new MqttStoppingObserver(p, stopped));
+            p.observersReady();
+            publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 1},
+                "qos": 1});
+            assertEq(0, stopped.waitForZero(30s), "the observer stops the events");
+        }
+        # the stop released the last share on the callback thread; the client is disconnected in the background
+        while (True) {
+            string msg = logq.get(30s);
+            if (msg.equalPartial("MQTT: Disconnected from")) {
+                break;
+            }
+            assertFalse(msg.equalPartial("MQTT: Error disconnecting"), msg);
+        }
+        assertEq(1, log.count("MQTT: Disconnected from"), "the client is disconnected once");
+    }
+
     #! Fails the test if a configured broker could not be set up, or skips it if none is configured
     private checkBroker() {
         if (setup_error) {
@@ -1897,17 +1934,25 @@ class MqttTestLogAppender inherits LoggerAppenderWithLayout {
     private {
         list<string> messages;
         Mutex lck();
+        #! if set, receives each message as well
+        *Queue queue;
     }
 
-    constructor() : LoggerAppenderWithLayout("mqtt-test", new LoggerLayoutPattern("%m")) {
+    constructor(*Queue queue) : LoggerAppenderWithLayout("mqtt-test", new LoggerLayoutPattern("%m")) {
+        self.queue = queue;
         open();
     }
 
     processEventImpl(int type, auto params) {
         if (type == EVENT_LOG) {
-            lck.lock();
-            on_exit lck.unlock();
-            messages += params;
+            {
+                lck.lock();
+                on_exit lck.unlock();
+                messages += params;
+            }
+            if (queue) {
+                queue.push(params);
+            }
         }
     }
 

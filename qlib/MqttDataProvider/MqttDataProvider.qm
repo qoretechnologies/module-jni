@@ -201,16 +201,26 @@ module MqttDataProvider {
     copy starts without observers).  The connection is subscribed to the filter once, by the first of them that
     starts its events, so the broker sends the filter's retained messages once, to the providers that have started
     their events then; a provider that starts its events later on the same connection receives the messages that
-    arrive from then on, and not the retained messages again, which the others would receive as well.  When the
-    client connects again (after the connection was lost), the next provider that starts its events subscribes the
-    filter again, for all of them, as a new session has no subscriptions.  When a provider stops
-    its events, the subscription stays on the connection for the others, and ends with the connection (or as a
-    disconnect leaves it in a session that does not start clean); its messages that arrive while no provider has
-    started its events are not delivered.  If the subscribe of the first provider fails, the providers that started
-    their events while it was in progress have no subscription either (its error says how many), until a provider
-    starts its events again.  A message that is
-    being given to a provider's observers when it stops its events completes its delivery: an observer can receive
-    one event while or just after \c stopEvents() returns, as with a single provider (qore#7967).
+    arrive from then on, and not the retained messages again, which the others would receive as well.
+
+    After the connection is lost, the next provider that starts its events (and connects the client again)
+    subscribes the filter again, for all of them, as a new session has no subscriptions; the providers that had
+    started their events before receive no messages on the new connection until then, as a single provider did not
+    subscribe again after an automatic reconnect either.  When the broker resumes a session that does not start
+    clean, its subscriptions are kept and the filter is not subscribed again when the client connects; after an
+    automatic reconnect, it is subscribed again by the next provider that starts its events, and the broker sends
+    the retained messages again then.
+
+    When a provider stops its events, the subscription stays on the connection for the others, and ends with the
+    connection (or as a disconnect leaves it in a session that does not start clean); its messages that arrive while
+    no provider has started its events are not delivered.  If the subscribe of the first provider fails, the
+    providers that started their events while it was in progress have no subscription either, until a provider
+    starts its events again: the error, which only the first provider receives, says how many other providers of the
+    connection have no subscription.  A message that is being given to a provider's observers when it stops its
+    events completes its delivery: an observer can receive one event while or just after \c stopEvents() returns, as
+    with a single provider.  When the last provider is released on the client's callback thread (an observer stops
+    its events), the client is disconnected by a background thread, as Paho refuses a disconnect on that thread
+    (qore#7967).
 
     @section mqttdataprovider_examples MQTT Data Provider Examples
 
