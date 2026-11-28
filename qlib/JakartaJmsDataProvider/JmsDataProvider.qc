@@ -209,10 +209,10 @@ public class JmsDataProvider inherits JmsDataProviderBase {
     /** The connection is confined to the members and options that its creator gave it for code that it was lent to
     */
     constructor(*hash<auto> options, Priv::CreatorOptions token) : JmsDataProviderBase(options ?? {}) {
-        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
-        Priv::check_token(token);
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         init(options, True);
     }
 
