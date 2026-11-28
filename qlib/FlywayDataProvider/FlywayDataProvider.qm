@@ -260,6 +260,12 @@ module FlywayDataProvider {
     - <b>Behavior change</b>: the Flyway runner of the data providers, whose Flyway configuration holds the creator's
       database credentials, is a \c private:internal member, which a subclass cannot read
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Security</b>: the data provider reads the options of a connection object given to it through a static method
+      of FlywayConnection that calls the base connection's \c final \c private \c getLentDataProviderSource(),
+      which a look-alike object (of a class that other code declares with the name and signature of FlywayConnection)
+      does not have, so it is refused; before, such a look-alike let restricted code make the module open a database
+      of its choosing with its own driver, bypassing the creator check
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
 */
 
 #! Contains all public definitions in the FlywayDataProvider module

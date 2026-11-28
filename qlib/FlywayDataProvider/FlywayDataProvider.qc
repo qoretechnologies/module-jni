@@ -126,8 +126,9 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
     constructor(FlywayConnection conn, *hash<auto> options) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(FlywayDataProvider::AppName);
-        # the options of the connection's creator for code that was lent the connection (qore#7811)
-        hash<auto> copts = conn.getDataProviderSource(options).getFlywayOptions();
+        # the options of the connection's creator for code that was lent the connection (qore#7811); a static
+        # method of the connection proves the connection is genuine and confines the options (qore#7944)
+        hash<auto> copts = FlywayConnection::getConfiguredSource(conn, options).getFlywayOptions();
         if (options) {
             copts += options;
         }

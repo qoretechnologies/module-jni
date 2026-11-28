@@ -134,8 +134,9 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
     constructor(JdbcConnection conn, *hash<auto> options) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
-        # the options of the connection's creator for code that was lent the connection (qore#7811)
-        hash<auto> copts = conn.getDataProviderSource(options).getJdbcOptions();
+        # the options of the connection's creator for code that was lent the connection (qore#7811); a static
+        # method of the connection proves the connection is genuine and confines the options (qore#7944)
+        hash<auto> copts = JdbcConnection::getConfiguredSource(conn, options).getJdbcOptions();
         if (options) {
             copts += options;
         }
