@@ -122,10 +122,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     private constructor(AbstractOpcUaDataProvider prev) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
-        # the parent makes its client only when it connects; the member is typed, so it cannot take no value
-        if (prev.client) {
-            client = prev.client;
-        }
+        # the child does not take the parent's client: it makes its own when it connects, as the parent does; a child
+        # that shared the parent's client disconnected and deleted it when it was destroyed (qore#7967)
         url = prev.url;
         copts = prev.copts;
         if (prev.logger) {
@@ -146,6 +144,14 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             }
         }
         delete client;
+    }
+
+    #! A copy makes its own client when it connects, as the original does
+    /** Before, the copy took the original's client, and the copy's destructor disconnected and deleted it
+        (qore#7967)
+    */
+    copy() {
+        remove client;
     }
 
     #! Awaits a CompletableFuture with an overall deadline and cooperative cancellation

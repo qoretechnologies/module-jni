@@ -137,6 +137,11 @@
         disconnected and deleted the original's client (\c OBJECT-ALREADY-DELETED).  The child providers and the
         copies of a provider now share its client, one connection with the provider's client ID, which is
         disconnected once, when the last of them is released, in either order
+      - OpcUaDataProvider (qore#7967): the \c devices child and a copy of a connected data provider took the
+        provider's client (a copy also its subscription), and their destructors disconnected and deleted it, so that
+        the provider's session was closed and its data-change events stopped, also when restricted code that was
+        lent the provider created the child; the child providers and copies now make their own clients when they
+        connect, as the provider does
       - the refusals of qore#7944 (the getters, the \c private:internal and \c transient members and the
         serialization refusals) protect the creator's credentials from code restricted by parse options and from
         code that a restricting sandbox governs; a sandbox that trusts the code with uncontrolled APIs lets it read

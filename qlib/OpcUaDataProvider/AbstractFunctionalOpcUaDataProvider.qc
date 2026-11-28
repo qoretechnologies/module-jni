@@ -629,6 +629,14 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         stop();
     }
 
+    #! A copy has no subscription of its own until it starts its events
+    /** Before, the copy took the original's subscription, and the copy's destructor deleted it (qore#7967)
+    */
+    copy() {
+        remove subscription;
+        monitored_item_listeners = ();
+    }
+
     #! Called when all observers have been added to the object
     observersReady() {
         start();

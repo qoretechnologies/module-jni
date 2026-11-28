@@ -10,6 +10,7 @@
 %requires QUnit
 %requires DataProvider
 %requires ConnectionProvider
+%requires Logger
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %requires OpcUaDataProvider
 
@@ -116,6 +117,8 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         addTestCase("generic OPC UA server runtime materializes nested browse paths",
             \genericServerRuntimeNestedPathTest());
         addTestCase("OPC UA integration test", \opcuaIntegrationTest());
+        addTestCase("the child providers and copies of a connected provider leave its client and subscription",
+            \childKeepsParentClientTest());
 
         # Absent optional fixtures skip; configured setup failures must fail the suite.
         setupConnection();
@@ -2596,6 +2599,89 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertEq(5, imported.endpoints.size(), "exported NodeSet2 endpoint count");
     }
 
+    #! The child providers and the copies of a connected provider make their own clients when they connect, and
+    #! leave the provider's client and subscription to it (qore#7967)
+    /** Before the fix, the \c devices child and a copy of a provider took the provider's client, and a copy its
+        subscription as well; their destructors disconnected and deleted the client (and a copy's deleted the
+        subscription), so that the provider's session was closed and its data-change events stopped
+    */
+    childKeepsParentClientTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:7967"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        hash<string, hash<auto>> by_id = map {$1.endpoint_id: $1}, runtime.getSchemaSnapshot().endpoints;
+
+        OpcUaTestLogAppender log();
+        Logger logger("opcua-7967", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+
+        Queue events();
+        OpcUaDataProvider subscriber({
+            "url": runtime.getEndpointUrl(),
+            "monitored_nodes": (by_id.temperature.node_id,),
+            "publishing_interval": 100,
+            "sampling_interval": 50,
+            "auto_reconnect": False,
+        });
+        subscriber.setLogger(logger);
+        subscriber.registerObserver(new OpcUaTestObserver(events));
+        # the provider's destructor stops its events
+        subscriber.observersReady();
+        assertEq(1, log.count("OPC UA: Connected to"), "the subscriber connects");
+
+        # children and copies of the connected provider; a copy makes its own client when it is used
+        {
+            AbstractDataProvider child = subscriber.getChildProviderEx("devices");
+            AbstractDataProvider child2 = subscriber.getChildProviderEx("devices");
+            assertEq("devices", child.getName());
+            assertEq("devices", child2.getName());
+            OpcUaDataProvider copy = subscriber.copy();
+            OpcUaTestLogAppender copy_log();
+            Logger l2("opcua-7967-copy", LoggerLevel::getLevelDebug());
+            l2.addAppender(copy_log);
+            copy.setLogger(l2);
+            assertEq("fixed", copy.doRequest({"action": "read-value", "node_id": by_id.readonly.node_id}).value,
+                "a copy reads with a client of its own");
+            assertEq(1, copy_log.count("OPC UA: Connected to"), "a copy connects with a client of its own");
+            delete copy;
+            assertEq(1, copy_log.count("OPC UA: Disconnected from"), "a copy disconnects its own client");
+            # a copy that is never used has no client to disconnect
+            {
+                OpcUaDataProvider unused = subscriber.copy();
+                assertEq(subscriber.getName(), unused.getName());
+            }
+        }
+        assertEq(0, log.count("OPC UA: Disconnected from"), "the children and copies leave the provider's client");
+
+        # the provider still receives its data-change events on its subscription
+        runtime.publishDataChange("temperature", 7967);
+        bool observed = False;
+        for (int i = 0; i < 16; ++i) {
+            *hash<auto> changed = events.get(EventTimeoutMs);
+            if (changed.value == 7967) {
+                observed = True;
+                break;
+            }
+        }
+        assertTrue(observed, "the provider's subscription delivers after its children and copies are destroyed");
+        # and reads on its own session
+        assertEq("fixed", subscriber.doRequest({"action": "read-value", "node_id": by_id.readonly.node_id}).value,
+            "the provider reads after its children and copies are destroyed");
+        assertEq(1, log.count("OPC UA: Connected to"), "the provider does not connect again");
+
+        # a child of a provider that is destroyed first makes its own client
+        AbstractDataProvider child = subscriber.getChildProviderEx("devices");
+        subscriber.stopEvents();
+        assertEq(1, log.count("OPC UA: Disconnected from"), "the provider disconnects its client when it stops");
+        delete subscriber;
+        assertEq("devices", child.getName(), "a child that outlives its parent");
+        delete child;
+        assertEq(1, log.count("OPC UA: Disconnected from"), "the client is disconnected once");
+    }
+
     private hash<auto> genericServerRuntimeSchema(string ns) {
         return {
             "contract_version": 1,
@@ -2929,6 +3015,33 @@ hash<auto> sub sandboxRuntimeSchema() {
 }
 
 #! Observer class for capturing OPC UA events in integration tests
+#! Records the messages of a logger, which the client's threads can log as well
+class OpcUaTestLogAppender inherits LoggerAppenderWithLayout {
+    private {
+        list<string> messages;
+        Mutex lck();
+    }
+
+    constructor() : LoggerAppenderWithLayout("opcua-test", new LoggerLayoutPattern("%m")) {
+        open();
+    }
+
+    processEventImpl(int type, auto params) {
+        if (type == EVENT_LOG) {
+            lck.lock();
+            on_exit lck.unlock();
+            messages += params;
+        }
+    }
+
+    #! Returns the number of messages that start with the given text
+    int count(string prefix) {
+        lck.lock();
+        on_exit lck.unlock();
+        return (select messages, $1.equalPartial(prefix)).size();
+    }
+}
+
 class OpcUaTestObserver inherits Observer {
     private {
         Queue queue;
