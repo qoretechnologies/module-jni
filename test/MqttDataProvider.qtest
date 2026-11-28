@@ -65,7 +65,7 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("child providers and copies share the connection", \childSharesConnectionTest());
         addTestCase("providers that share a connection receive the messages of their own topic filters",
             \sharedConnectionTopicFilterTest());
-        addTestCase("messages of a released provider's filter do not reach the others", \releasedFilterTest());
+        addTestCase("messages of a session's earlier subscriptions are not delivered", \sessionSubscriptionFilterTest());
 
         try {
             setupConnection();
@@ -948,9 +948,9 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq(1, log.count("MQTT: Disconnected from"), "the client is disconnected once");
     }
 
-    #! Providers that share a connection with different topic filters receive the messages of their own filters
+    #! Providers receive the messages of their topic filters, also when they share a connection
     /** The messages are matched with the topic filter rules of MQTT 5: \c + matches an empty level, and \c # the
-        parent level; a single provider receives every message of its connection, as before (qore#7967)
+        parent level (qore#7967)
     */
     sharedConnectionTopicFilterTest() {
         if (setup_error) {
@@ -981,48 +981,32 @@ public class MqttDataProviderTest inherits QUnit::Test {
             single.stopEvents();
         }
 
-        MqttDataProvider parent({"url": mqtt_url, "subscription_topic": ptopic,
-            "client_id": "QoreTest7967FParent-" + get_random_string(4)});
-        Queue pq();
-        parent.registerObserver(new MqttTestObserver(pq));
-        parent.observersReady();
-
-        # children with filters of their own, with an empty level and the parent level of #
-        MqttTopicChild plus(parent, "qore/test/7967/" + r + "/+/c");
-        Queue plus_q();
-        plus.registerObserver(new MqttTestObserver(plus_q));
-        plus.observersReady();
-        MqttTopicChild hash_child(parent, "qore/test/7967/" + r + "/h/#");
-        Queue hash_q();
-        hash_child.registerObserver(new MqttTestObserver(hash_q));
-        hash_child.observersReady();
-
-        send("qore/test/7967/" + r + "//c", 2);
-        assertEq(2, plus_q.get(10s).payload.n, "+ matches an empty level on a shared connection");
-        send("qore/test/7967/" + r + "/h", 3);
-        assertEq(3, hash_q.get(10s).payload.n, "# matches the parent level on a shared connection");
-        send(ptopic, 4);
-        # the next message of each provider is the one of its own filter
-        assertEq(4, pq.get(10s).payload.n, "the parent receives only the messages of its filter");
-
-        # a child that stops its events is unsubscribed; the others keep theirs
-        plus.stopEvents();
-        send("qore/test/7967/" + r + "/x/c", 5);
-        send("qore/test/7967/" + r + "/h/x", 6);
-        assertEq(6, hash_q.get(10s).payload.n, "the other child keeps its events");
-        send(ptopic, 7);
-        assertEq(7, pq.get(10s).payload.n, "the parent keeps its events");
-        assertEq(0, plus_q.size(), "a stopped child receives no events");
-        hash_child.stopEvents();
-        parent.stopEvents();
+        # a provider and its copy on a shared connection: + matches an empty level, and # the parent level
+        foreach list<string> c in ((("qore/test/7967/" + r + "/+/c"), ("qore/test/7967/" + r + "//c")),
+                (("qore/test/7967/" + r + "/h/#"), ("qore/test/7967/" + r + "/h"))) {
+            MqttDataProvider parent({"url": mqtt_url, "subscription_topic": c[0],
+                "client_id": "QoreTest7967FParent-" + get_random_string(4)});
+            Queue pq();
+            parent.registerObserver(new MqttTestObserver(pq));
+            parent.observersReady();
+            MqttDataProvider copy = parent.copy();
+            Queue cq();
+            copy.registerObserver(new MqttTestObserver(cq));
+            copy.observersReady();
+            send(c[1], 2);
+            assertEq(2, pq.get(10s).payload.n, sprintf("the parent with %y receives %y", c[0], c[1]));
+            assertEq(2, cq.get(10s).payload.n, sprintf("the copy with %y receives %y", c[0], c[1]));
+            copy.stopEvents();
+            parent.stopEvents();
+        }
     }
 
-    #! Messages of a released provider's filter that arrive after it was released reach no other provider
-    /** The parent's observer holds the client's callback thread while a message on the child's filter is received
-        and the child stops its events, so that the message is dispatched after the child's handler was removed: it
-        must not be given to the parent, whose filter it does not match (qore#7967)
+    #! A message of a subscription that the provider did not make reaches none of its observers (qore#7967)
+    /** A session that does not start clean keeps the subscriptions of the client's earlier connection, and the broker
+        delivers their messages on the new connection: they are not given to a provider whose filter they do not
+        match
     */
-    releasedFilterTest() {
+    sessionSubscriptionFilterTest() {
         if (setup_error) {
             throw setup_error.err, sprintf("the configured MQTT connection could not be set up: %s",
                 setup_error.desc), setup_error.arg;
@@ -1033,37 +1017,33 @@ public class MqttDataProviderTest inherits QUnit::Test {
         string r = get_random_string(8);
         string ta = "qore/test/7967/" + r + "/a";
         string tb = "qore/test/7967/" + r + "/b";
+        string client_id = "QoreTest7967Session-" + get_random_string(4);
+        hash<auto> opts = {"url": mqtt_url, "client_id": client_id, "clean_start": False,
+            "session_expiry_interval": 60};
         MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": "unused",
-            "client_id": "QoreTest7967RPub-" + get_random_string(4)});
+            "client_id": "QoreTest7967SPub-" + get_random_string(4)});
         code send = sub (string t, int n) {
             publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": t, "payload": {"n": n},
                 "qos": 1});
         };
 
-        MqttDataProvider parent({"url": mqtt_url, "subscription_topic": ta,
-            "client_id": "QoreTest7967RParent-" + get_random_string(4)});
-        Queue pq();
-        Queue gate();
-        parent.registerObserver(new MqttTestObserver(pq, gate));
-        parent.observersReady();
-        on_exit parent.stopEvents();
-        # the gate is opened before the parent stops, also if the test fails while it holds the callback thread
-        on_exit gate.push(True);
-        MqttTopicChild child(parent, tb);
-        Queue cq();
-        child.registerObserver(new MqttTestObserver(cq));
-        child.observersReady();
-
+        # the session's first connection subscribes to topic a; its disconnect leaves the subscription in the session
+        {
+            MqttDataProvider first(opts + {"subscription_topic": ta});
+            first.registerObserver(new MqttTestObserver(new Queue()));
+            first.observersReady();
+            first.stopEvents();
+        }
+        # the second connection of the session subscribes to topic b; it ends the session when it is released
+        MqttDataProvider second(opts + {"subscription_topic": tb, "session_expiry_interval": 0});
+        Queue q();
+        second.registerObserver(new MqttTestObserver(q));
+        second.observersReady();
+        on_exit second.stopEvents();
         send(ta, 1);
-        # the client's callback thread is held in the parent's observer now
-        assertEq(1, pq.get(10s).payload.n);
         send(tb, 2);
-        # the acknowledgement of the unsubscribe follows message 2 on the connection
-        child.stopEvents();
-        gate.push(True);
-        send(ta, 3);
-        assertEq(3, pq.get(10s).payload.n, "the parent does not receive the message of the child's filter");
-        assertEq(0, cq.size(), "the stopped child receives no events");
+        # messages are delivered in order on the connection: the message of topic a came first, and was not given
+        assertEq(2, q.get(10s).payload.n, "the message of the session's earlier subscription is not delivered");
     }
 
     #! Sends a message with the provider, whose broker cannot be reached: the provider connects with its own client
@@ -1368,23 +1348,6 @@ components:
     }
 }
 
-#! A child provider with a topic filter of its own on the connection of its parent
-class MqttTopicChild inherits AbstractFunctionalMqttDataProvider {
-    constructor(AbstractMqttDataProvider parent, string filter) : AbstractFunctionalMqttDataProvider(parent) {
-        topic = filter;
-    }
-
-    string getName() {
-        return "topic-child";
-    }
-
-    hash<DataProvider::DataProviderInfo> getStaticInfoImpl() {
-        return <DataProviderInfo>{
-            "name": "topic-child",
-        } + AbstractFunctionalMqttDataProvider::ProviderInfo;
-    }
-}
-
 #! Records the messages of a logger, which the Paho client's thread can log as well
 class MqttTestLogAppender inherits LoggerAppenderWithLayout {
     private {
@@ -1416,30 +1379,15 @@ class MqttTestLogAppender inherits LoggerAppenderWithLayout {
 class MqttTestObserver inherits Observer {
     private {
         Queue queue;
-
-        #! If set, the first message holds the client's callback thread until the gate is opened
-        *Queue gate;
     }
 
-    constructor(Queue queue, *Queue gate) {
+    constructor(Queue queue) {
         self.queue = queue;
-        self.gate = gate;
     }
 
     update(string event_id, hash<auto> data) {
         if (event_id == MqttDataProvider::EVENT_MQTT_MESSAGE) {
             queue.push(data);
-            if (gate) {
-                *Queue g = remove gate;
-                # bounded, so that a test that fails before it opens the gate does not hold the thread forever
-                try {
-                    g.get(60s);
-                } catch (hash<ExceptionInfo> ex) {
-                    if (ex.err != "QUEUE-TIMEOUT") {
-                        rethrow;
-                    }
-                }
-            }
         }
     }
 }

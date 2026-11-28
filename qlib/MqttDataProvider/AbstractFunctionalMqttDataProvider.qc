@@ -547,12 +547,9 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             ? AbstractMqttDataProvider::getClient(copts, logger, Priv::Token)
             : AbstractMqttDataProvider::getClient(copts, logger);
         setMqttClientIntern(cinfo, Priv::Token);
-        topic = copts.subscription_topic;
-        qos = copts.subscription_qos;
+        # the subscription is private:internal in the base class (qore#7979)
+        setMqttSubscriptionIntern(copts, Priv::Token);
         message_format = copts.message_format;
-        no_local = copts.no_local ?? False;
-        retain_as_published = copts.retain_as_published ?? False;
-        retain_handling = copts.retain_handling ?? 0;
 %ifdef NoJson
         if (message_format == "json") {
             throw "MESSAGE-FORMAT-ERROR", "cannot support format \"json\" without the json module";
@@ -661,14 +658,8 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
 
             connect();
 
-            # subscribe with MQTT 5 subscription options
-            MqttSubscription mqtt_sub(topic, qos);
-            mqtt_sub.setNoLocal(no_local);
-            mqtt_sub.setRetainAsPublished(retain_as_published);
-            mqtt_sub.setRetainHandling(retain_handling);
-            getMqttClientIntern(Priv::Token).subscribe((mqtt_sub,));
-            debug("MQTT: Listening on topic: %y (no_local: %y, retain_as_published: %y, retain_handling: %d)",
-                topic, no_local, retain_as_published, retain_handling);
+            # subscribe with MQTT 5 subscription options, which a subclass cannot change (qore#7979)
+            subscribeMqttIntern(Priv::Token);
         } catch (hash<ExceptionInfo> ex) {
             if (ex.arg instanceof object && ex.arg.hasCallableMethod("toString")) {
                 LoggerWrapper::error("MQTT: Error subscribing to topic: %s", ex.arg.toString());

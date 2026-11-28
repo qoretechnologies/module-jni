@@ -139,6 +139,10 @@
         disconnected once, when the last of them is released, in either order; each of them receives its own events
         on the shared connection (the messages that match its topic filter), so that one that is released does not
         take the events of the others with it
+      - <b>Security</b>, MqttDataProvider (also BusyLightDataProvider) (qore#7979): the subscription of a data
+        provider's events (the topic filter, the QoS and the subscription options) is held in \c private:internal
+        members: a subclass that code a provider was lent to declared could set them in a child or copy of the lent
+        provider and subscribe the host's connection to a topic filter of its choosing with the host's credentials
       - OpcUaDataProvider (qore#7978): the \c devices child and a copy of a connected data provider took the
         provider's client (a copy also its subscription), and their destructors disconnected and deleted it, so that
         the provider's session was closed and its data-change events stopped, also when restricted code that was

@@ -253,6 +253,13 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
+    - <b>Security</b>: the subscription of a data provider's events (the topic filter, which also routes the
+      messages of a shared connection, the QoS and the \c no_local, \c retain_as_published and \c retain_handling
+      options) is held in \c private:internal members of AbstractMqttDataProvider: a subclass, which code that a
+      provider was lent to can declare, could set them in a child or copy of the lent provider and subscribe the
+      host's connection to a topic filter of its choosing with the host's credentials, or replace the host's
+      subscription with weaker options
+      (<a href="https://github.com/qoretechnologies/qore/issues/7979">issue 7979</a>)
     - fixed a bug where creating the \c devices child of a data provider moved the provider's MQTT client and
       connection options into the child: the provider could not send messages any more, a second child could not be
       created, and restricted code that was lent a provider could disable the host's provider this way; the child

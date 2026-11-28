@@ -78,20 +78,16 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             provider that shares the client, such as the host's (qore#7967)
         */
         transient *Priv::MqttHandlerRegistration mqtt_callback;
-    }
 
-    private {
+        # the subscription and the routing filter of the provider's events are private:internal: a subclass, which
+        # code that the provider was lent to can declare, cannot subscribe the host's connection to a topic filter of
+        # its choosing with the host's credentials, or change the subscription options (qore#7979)
+
         #! Subscription topic filter
         string topic;
 
         #! Subscription QoS
         int qos;
-
-        #! Message payload format
-        string message_format;
-
-        #! Encoding for message_format "string"
-        string encoding;
 
         #! No local subscription option (MQTT 5)
         bool no_local = False;
@@ -101,6 +97,14 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
 
         #! Retain handling subscription option (MQTT 5)
         int retain_handling = 0;
+    }
+
+    private {
+        #! Message payload format
+        string message_format;
+
+        #! Encoding for message_format "string"
+        string encoding;
     }
 
     #! Creates the object without any arguments for child classes
@@ -222,6 +226,39 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         Priv::MqttHandlerRegistration reg(topic, handler);
         c.registerHandler(reg);
         mqtt_callback = reg;
+    }
+
+    #! Sets the subscription of the provider's events from its checked options, for the classes of this module
+    /** @param copts the checked constructor options: \c subscription_topic, \c subscription_qos, \c no_local,
+        \c retain_as_published and \c retain_handling
+        @param token a token of the module's code
+
+        The subscription is \c private:internal: a subclass, which code that the provider was lent to can declare,
+        cannot change it (qore#7979)
+    */
+    final private setMqttSubscriptionIntern(hash<auto> copts, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        topic = copts.subscription_topic;
+        qos = copts.subscription_qos;
+        no_local = copts.no_local ?? False;
+        retain_as_published = copts.retain_as_published ?? False;
+        retain_handling = copts.retain_handling ?? 0;
+    }
+
+    #! Subscribes the shared client to the provider's topic filter, for the classes of this module (qore#7979)
+    /** @throw MQTT-CLIENT-ERROR the provider has released its client
+    */
+    final private subscribeMqttIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        MqttSubscription mqtt_sub(topic, qos);
+        mqtt_sub.setNoLocal(no_local);
+        mqtt_sub.setRetainAsPublished(retain_as_published);
+        mqtt_sub.setRetainHandling(retain_handling);
+        getSharedClient().getClient().subscribe((mqtt_sub,));
+        debug("MQTT: Listening on topic: %y (no_local: %y, retain_as_published: %y, retain_handling: %d)",
+            topic, no_local, retain_as_published, retain_handling);
     }
 
     #! Returns the shared client, or throws an exception if the provider has released it

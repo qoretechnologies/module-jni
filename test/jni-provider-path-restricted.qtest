@@ -974,6 +974,37 @@ string sub kafka_subclass_config(object o) { return XKafka::f(o); }
     static auto f(AbstractMqttDataProvider o) { return o.mqtt_callback; }
 }
 "),
+            # a subclass that set the subscription of a lent provider's child or copy subscribed the host's connection
+            # to a topic filter of its choosing, with the host's credentials (qore#7979)
+            ("MQTT subscription topic", "(private member|bareword) 'topic'", "class XMqtt
+        inherits AbstractFunctionalMqttDataProvider {
+    constructor(AbstractMqttDataProvider p) : AbstractFunctionalMqttDataProvider(p) { topic = \"#\"; }
+}
+"),
+            ("MQTT subscription QoS", "(private member|bareword) 'qos'", "class XMqtt
+        inherits AbstractFunctionalMqttDataProvider {
+    constructor(AbstractMqttDataProvider p) : AbstractFunctionalMqttDataProvider(p) { qos = 0; }
+}
+"),
+            ("MQTT subscription option", "(private member|bareword) 'retain_handling'", "class XMqtt
+        inherits AbstractFunctionalMqttDataProvider {
+    constructor(AbstractMqttDataProvider p) : AbstractFunctionalMqttDataProvider(p) { retain_handling = 2; }
+}
+"),
+            ("MQTT subscription topic of another provider", "private member 'topic'", "class XMqtt
+        inherits AbstractMqttDataProvider {
+    static f(AbstractMqttDataProvider o) { o.topic = \"#\"; }
+}
+"),
+            ("MQTT subscription setter without the token", "argument 'token'", "class XMqtt
+        inherits AbstractMqttDataProvider {
+    static f(AbstractMqttDataProvider o) { o.setMqttSubscriptionIntern({\"subscription_topic\": \"#\"}); }
+}
+"),
+            ("MQTT subscribe without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static f(AbstractMqttDataProvider o) { o.subscribeMqttIntern(); }
+}
+"),
             ("MQTT connect without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
     static auto f(AbstractMqttDataProvider o) { return o.connectMqttClientIntern(); }
 }
