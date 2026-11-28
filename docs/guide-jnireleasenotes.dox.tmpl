@@ -71,6 +71,70 @@
         subscription and the Kafka producer and consumer, which give the clients; the MQTT callback handlers are
         \c private:internal methods, and the creator's options of an MQTT connection are checked without a virtual
         call, which an override of \c checkOptions() in a subclass received
+      - <b>Behavior change</b>, JakartaJmsDataProvider (qore#7944):
+        JakartaJmsDataProvider::JmsDataProvider::getConnectionOptions(), which returns the creator's connection
+        options with the credentials, and \c getJmsConnection(), \c getConnectionFactory() and \c getSessionPool(),
+        which give the connection to the broker authenticated with them, are \c final and refuse them with
+        \c PERMISSION-DENIED, as KafkaDataProvider::KafkaDataProvider::getClientConfig() does, to code that is
+        restricted from the \c NETWORK or \c FILESYSTEM functional domain, or that the provider was lent to and that
+        is restricted from those domains, and to sandboxed code; the connection options, the factory, the
+        connection, the session pool, the parent provider of the child providers and the listener connection and
+        session of the polling provider are \c private:internal members, which a subclass cannot read, and the
+        creator's options are checked without a virtual call; a borrower still uses the lent provider and its
+        child providers, which use the host's connection.  The module's token-gated code (the accessors of its
+        classes, and the variants that take the options of a connection's creator) accepts only the module's own
+        token object: code outside the module could declare a class with the name and signature of the token's
+        class, which the type checks accept, and call it; and the child providers read the members of their parent
+        provider with static methods of the module's classes and call no method of it, as a parent of a class that
+        other code declares with the name and signature of JakartaJmsDataProvider::JmsDataProvider would receive
+        the token
+      - <b>Behavior change</b>, JdbcDataProvider (qore#7944): JdbcDataProvider::JdbcDataProvider::getConnection(),
+        \c getIntrospector() and \c getExecutor(), which give the open JDBC connection authenticated with the
+        creator's credentials, are \c final and refuse it with \c PERMISSION-DENIED to code that is restricted from
+        the \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain, or that the provider was lent to and that is
+        restricted from those domains, and to sandboxed code; the connection, introspector and executor of the data
+        providers are \c private:internal members, which a subclass cannot read; a borrower still uses the lent
+        provider's child providers
+      - <b>Behavior change</b>, FlywayDataProvider (qore#7944): the Flyway runner of the data providers, whose
+        Flyway configuration holds the creator's database credentials, is a \c private:internal member, which a
+        subclass cannot read
+      - <b>Security</b>, KafkaDataProvider, MqttDataProvider, OpcUaDataProvider and AccessDataProvider (qore#7944):
+        the token-gated methods of these modules (the accessors of the connection, client or options that hold the
+        host's credentials, and the constructor of AccessDataProvider::AccessTableReadDataProvider that takes a
+        path without the file-system check) now accept only the module's own token object, checked by identity:
+        code outside a module could declare a class with the name and signature of the token's class, which the
+        type checks accept, and a subclass could pass such a token to the accessor it reaches to read the host's
+        credentials
+      - <b>Security</b>, JdbcDataProvider, FlywayDataProvider, KafkaDataProvider and MqttDataProvider (also
+        BusyLightDataProvider) (qore#7944): the data providers read the options of a connection object given to them
+        through a static method of the connection class (\c getConfiguredSource()) that calls the base connection's
+        \c final \c private \c getLentDataProviderSource(), which cannot be called on a look-alike object (of a
+        class that other code declares with the name and signature of the module's connection), so it is refused;
+        before, such a look-alike let restricted code make the module use options of its choosing that the creator
+        checks refuse to it: open a database with its own driver jar (JDBC, Flyway), or read key store files and
+        connect to a server of its choosing (Kafka, MQTT); \c getDataProviderSource() and the options methods of
+        these connections are now \c final
+      - <b>Behavior change</b>, KafkaDataProvider, MqttDataProvider (also BusyLightDataProvider), OpcUaDataProvider,
+        JakartaJmsDataProvider, JdbcDataProvider and FlywayDataProvider (qore#7944): the data providers and their
+        child providers cannot be serialized (\c SERIALIZATION-ERROR): serialization gives the members of every
+        class of an object's hierarchy, also \c private:internal ones, and %Qore withholds the non-public members
+        of trusted classes only from code that a restricting sandbox governs, so restricted code that a provider was
+        lent to could read the creator's credentials from the serialized data of a Kafka data provider (its
+        connection and options) and of the \c devices child of an OPC UA data provider (its options); the members
+        that hold credentials or live connection state are \c transient as well.  Before, a Kafka data provider
+        (with the credentials of its connection) and the OPC UA \c devices child could be serialized and
+        deserialized; the others could not, as members that hold Java objects are not serializable.  The live
+        iterators of the AccessDataProvider data providers are \c transient, so an AccessReadDataProvider is also
+        serialized after it was used (its serialization failed on the iterator then); an AccessTableReadDataProvider
+        refuses to be serialized, as it could not be restored without its open database (its serialization always
+        failed on the iterator before)
+      - OpcUaDataProvider: the \c devices child of a data provider that has not connected yet can be created; it
+        raised \c RUNTIME-TYPE-ERROR
+      - the refusals of qore#7944 (the getters, the \c private:internal and \c transient members and the
+        serialization refusals) protect the creator's credentials from code restricted by parse options and from
+        code that a restricting sandbox governs; a sandbox that trusts the code with uncontrolled APIs lets it read
+        the internals of objects with the reflection module (a rule of %Qore, qore#7737), so it is not a credential
+        boundary
     - <b>Behavior change</b> (qore#7738): \c org.qore.jni.QoreJavaDynamicApi.lookup(), which returned a lookup
       object for the class loader of the Program whose copy of the class it was called on, has been removed; nothing
       in the module used it

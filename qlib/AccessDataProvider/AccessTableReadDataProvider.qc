@@ -41,7 +41,7 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         # private:internal: a subclass, which code restricted from the file system can declare, cannot read or
         # change them (qore#7811)
         #! the iterator object
-        AccessIterator i;
+        transient AccessIterator i;
 
         #! the name of the parent data source
         string name;
@@ -72,6 +72,8 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
     constructor(string db_path, string name, string table_name, Priv::CreatorOptions token) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(AccessDataProvider::AppName);
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         self.i = new AccessIterator(db_path, table_name);
         self.name = name;
         self.table_name = table_name;
@@ -121,6 +123,19 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
     */
     private:internal deserializeMembers(hash<auto> members) {
         self += members - ("temp_path", "i");
+    }
+
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object reads the table with the iterator that its constructor opens on the database; the iterator is
+        \c transient and the object does not reopen the database (it keeps no data, and for a database given as data
+        no path), so an object restored without it could not work; serialization is refused, as it always failed on
+        the iterator before, and the table provider is got from its AccessReadDataProvider again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("an Access table data provider (class %y) cannot be serialized, as it "
+            "holds the open database; get it from its AccessReadDataProvider instead", self.className());
     }
 
     #! Removes the temporary file, if one was created

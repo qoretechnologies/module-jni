@@ -25,9 +25,31 @@
 #! contains all public definitions in the MqttDataProvider module
 public namespace MqttDataProvider {
 #! Abstract base class for MQTT data provider classes
-/**
+/** The MQTT client and the connection options, with the credentials and key store passwords of the provider's creator,
+    are \c private:internal members, which a subclass cannot read.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the MQTT client and the connection
+    options with the credentials of their creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvider {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "mqtt", self.className());
+    }
+
     public {
         #! SSL option name mapping from Qore options to Paho Java client properties
         const SslOptionMap = {
@@ -48,10 +70,10 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             subclasses, which restricted code can declare, use them only through the token-gated methods of this
             class (qore#7866)
         */
-        MqttClient client;
+        transient MqttClient client;
 
         #! Connection options
-        MqttConnectionOptions opts;
+        transient MqttConnectionOptions opts;
     }
 
     private {
@@ -68,7 +90,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         string encoding;
 
         #! MQTT 5 callback reference (prevent GC)
-        auto mqtt_callback;
+        transient auto mqtt_callback;
 
         #! No local subscription option (MQTT 5)
         bool no_local = False;
@@ -128,6 +150,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         classes can call it; a subclass that other code declares cannot
     */
     final private *MqttClient getMqttClientIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return client;
     }
 
@@ -135,6 +159,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     /** @see getMqttClientIntern()
     */
     final private *MqttConnectionOptions getMqttOptionsIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return opts;
     }
 
@@ -145,6 +171,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         @see getMqttClientIntern()
     */
     final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         client = cinfo.client;
         opts = cinfo.opts;
     }
@@ -153,6 +181,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     /** @see getMqttClientIntern()
     */
     final private clearMqttClientIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         delete client;
     }
 
@@ -191,6 +221,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         host lent it to (ConnectionProvider's getLentTargetSource())
     */
     static hash<auto> getClient(hash<auto> copts, *LoggerInterface logger, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return AbstractMqttDataProvider::getClientIntern(copts, logger);
     }
 

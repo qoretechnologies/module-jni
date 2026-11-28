@@ -457,12 +457,28 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         @throw PERMISSION-DENIED the calling code is restricted from a domain of the connection's clients, and the
         connection's members are not the ones that its creator set, or the options can change the target
     */
-    KafkaConnection getDataProviderSource(*hash<auto> constructor_options) {
+    final KafkaConnection getDataProviderSource(*hash<auto> constructor_options) {
         return cast<KafkaConnection>(getLentDataProviderSource(constructor_options));
     }
 
+    #! Returns the confined source connection for a data provider, and proves the connection is genuine (qore#7944)
+    /** The data providers call this static method instead of getDataProviderSource() on a connection object given to
+        them: that method is public and overridable, so an object of a class that other code declares with the name
+        and signature of this class (which the type check of the parameter accepts) would run its own.
+        getLentDataProviderSource() is a \c final \c private method of the base connection class, which cannot be
+        called on such a look-alike object from this class, so this method is refused for one; for a genuine
+        connection it confines the members and options for a restricted borrower exactly as getDataProviderSource()
+        does.
+    */
+    static KafkaConnection getConfiguredSource(KafkaConnection conn, *hash<auto> constructor_options) {
+        return cast<KafkaConnection>(conn.getLentDataProviderSource(constructor_options));
+    }
+
     #! Returns options that can be used to create Kafka data providers
-    hash<auto> getKafkaOptions() {
+    /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
+        connection without a subclass overriding it
+    */
+    final hash<auto> getKafkaOptions() {
         hash<auto> opts = self.opts + {
             "bootstrap.servers": real_url,
         };

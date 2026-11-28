@@ -100,6 +100,9 @@ class ProviderPathTestLocation inherits AbstractFileLocationHandler {
 */
 class JniProviderPathRestrictedTest inherits QUnit::Test {
     public {
+        #! a fake secret that host providers hold, to check that a forged token does not receive it
+        const HostSecret = "host-secret-7944";
+
         #! the modules that the restricted Programs use
         const Modules = ("jni", "DataProvider", "ConnectionProvider", "FileLocationHandler", "JdbcDataProvider",
             "JakartaJmsDataProvider", "KafkaDataProvider", "FlywayDataProvider", "AccessDataProvider",
@@ -437,6 +440,8 @@ string sub kafka_own_client_config(object conn) {
             \kafkaClientConfigTest());
         addTestCase("a subclass cannot read the client or connection options of an MQTT or OPC UA data provider",
             \clientMemberTest());
+        addTestCase("a forged module token is refused by the token-gated code of every module",
+            \forgedModuleTokenTest());
         addTestCase("deserialized Access data providers take no path of restricted code", \deserializationTest());
         addTestCase("restricted callers keep what does not name a path", \restrictedAllowedTest());
         addTestCase("sandbox policy refuses the classpath and request files", \sandboxTest());
@@ -1071,6 +1076,151 @@ string sub probe(object c) {
 }
 ", "jni-provider-path-checkoptions");
             assertEq("not called", p.callFunction("probe", mconn), r.label + ": checkOptions() override");
+        }
+    }
+
+    #! A token class of the restricted code's own, with the name and signature of the module's token class, passes
+    #! the type check of a token parameter, so the module's token-gated code checks the token by identity (qore#7944)
+    /** Before the fix, a subclass that restricted code declares could pass such a token to the \c final \c private
+        accessors that give the host's connection, client or options (KafkaDataProvider::getConnectionIntern(),
+        AbstractMqttDataProvider::getMqttClientIntern()/getMqttOptionsIntern(),
+        AbstractOpcUaDataProvider::getOpcUaOptionsIntern()), or to the constructor of
+        AccessDataProvider::AccessTableReadDataProvider that takes a path without the file-system check; now each is
+        refused with \c PERMISSION-DENIED
+    */
+    forgedModuleTokenTest() {
+        # host providers that hold a fake secret; none connects when constructed
+        KafkaDataProvider kafka_dp({"server": "127.0.0.1:1", "ssl.keystore.password": HostSecret});
+        MqttDataProvider mqtt_dp({"url": "tcp://127.0.0.1:1", "subscription_topic": "t",
+            "username": "u", "password": HostSecret});
+        OpcUaDataProvider opcua_dp({"url": "opc.tcp://127.0.0.1:1"});
+        KafkaConnection kafka_conn("k", "k", "kafka://127.0.0.1:1", {}, {"ssl.keystore.password": HostSecret});
+
+        # [the label, the host provider to attack, the subclass source with a forged token and an attack() function]
+        list<hash<auto>> cases = (
+            {
+                "label": "Kafka getConnectionIntern()",
+                "provider": kafka_dp,
+                "code": "class XKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) { return o.getConnectionIntern(new Priv::CreatorOptions()).opts; }
+}
+auto sub attack(object o) { return XKafka::f(o); }
+",
+            },
+            {
+                "label": "MQTT getMqttClientIntern()",
+                "provider": mqtt_dp,
+                "code": "class XMqtt inherits MqttDataProvider {
+    static auto f(MqttDataProvider o) { return o.getMqttClientIntern(new Priv::CreatorOptions()); }
+}
+auto sub attack(object o) { return XMqtt::f(o); }
+",
+            },
+            {
+                "label": "MQTT getMqttOptionsIntern()",
+                "provider": mqtt_dp,
+                "code": "class XMqtt inherits MqttDataProvider {
+    static auto f(MqttDataProvider o) { return o.getMqttOptionsIntern(new Priv::CreatorOptions()); }
+}
+auto sub attack(object o) { return XMqtt::f(o); }
+",
+            },
+            {
+                "label": "OPC UA getOpcUaOptionsIntern()",
+                "provider": opcua_dp,
+                "code": "class XOpcUa inherits OpcUaDataProvider {
+    static auto f(OpcUaDataProvider o) { return o.getOpcUaOptionsIntern(new Priv::ModuleToken()); }
+}
+auto sub attack(object o) { return XOpcUa::f(o); }
+",
+            },
+            {
+                "label": "OPC UA getOpcUaClientIntern()",
+                "provider": opcua_dp,
+                "code": "class XOpcUa inherits OpcUaDataProvider {
+    static auto f(OpcUaDataProvider o) { return o.getOpcUaClientIntern(new Priv::ModuleToken()); }
+}
+auto sub attack(object o) { return XOpcUa::f(o); }
+",
+            },
+            {
+                # the static client factory that takes a token skips the file-option check of the calling code; it is
+                # reachable without a subclass
+                "label": "MQTT getClient() with a token",
+                "provider": "tcp://127.0.0.1:1",
+                "code": "auto sub attack(string url) {
+    return AbstractMqttDataProvider::getClient({\"url\": url, \"client_id\": \"x\"}, NOTHING,
+        new Priv::CreatorOptions()).typeCode();
+}
+",
+            },
+            {
+                # the producer constructor that takes a token uses the options of a parent's creator unchecked
+                "label": "Kafka producer constructor with a token",
+                "provider": kafka_conn,
+                "code": "auto sub attack(object c) {
+    return new KafkaProducerDataProvider(c, NOTHING, new Priv::CreatorOptions()).getName();
+}
+",
+            },
+            {
+                "label": "Kafka configureAsyncApiOptionsIntern()",
+                "provider": kafka_dp,
+                "code": "class XKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) {
+        o.configureAsyncApiOptionsIntern({}, new Priv::CreatorOptions());
+        return \"configured\";
+    }
+}
+auto sub attack(object o) { return XKafka::f(o); }
+",
+            },
+            {
+                # the AccessTableReadDataProvider constructor that takes a path and a token skips the file-system
+                # check of the calling code; a forged token would let restricted code open an arbitrary path
+                "label": "Access path-and-token constructor",
+                "provider": accdb,
+                "code": "auto sub attack(string path) {
+    return new AccessTableReadDataProvider(path, \"n\", \"t\", new Priv::CreatorOptions()).getName();
+}
+",
+            },
+        );
+
+        # the parse option restrictions of the test, also with the network restricted, and a sandbox that denies the
+        # file system and the network (and trusts the code with uncontrolled APIs)
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(False);
+        sm.setNetworkDefaultPolicy(False);
+        foreach string dir in ((ENV.QORE_MODULE_DIR ?? "").split(PathSep)) {
+            if (dir.val()) {
+                sm.addFilesystemAllowedPath(dir, QSEC_READ);
+            }
+        }
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../qlib"), QSEC_READ);
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../build"), QSEC_READ);
+        list<hash<auto>> restrictions = Restrictions + (
+            {"label": "PO_NO_FILESYSTEM|PO_NO_NETWORK|PO_NO_UNCONTROLLED_APIS",
+                "opts": PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_UNCONTROLLED_APIS},
+            {"label": "sandbox", "opts": 0, "sandbox": sm},
+        );
+        foreach hash<auto> r in (restrictions) {
+            foreach hash<auto> c in (cases) {
+                # the restricted code declares a Priv namespace with a token class of its own: both the module's
+                # CreatorOptions and the OPC UA ModuleToken, so the same mechanism is covered for every module
+                string forged = "namespace Priv {\n    class CreatorOptions {}\n    class ModuleToken {}\n}\n";
+                Program p = getProgram(r.opts, r.sandbox, forged + c.code);
+                string rv;
+                try {
+                    rv = sprintf("ok: %y", p.callFunction("attack", c.provider));
+                } catch (hash<ExceptionInfo> ex) {
+                    rv = ex.err + ": " + ex.desc;
+                }
+                assertRegex("^PERMISSION-DENIED: the calling code may not use the token-gated code of the",
+                    rv, sprintf("%s: %s: %s", r.label, c.label, rv));
+                assertEq(-1, rv.find(HostSecret), sprintf("%s: %s: the secret is not received", r.label, c.label));
+            }
         }
     }
 

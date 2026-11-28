@@ -25,7 +25,13 @@
 #! contains all public definitions in the OpcUaDataProvider module
 public namespace OpcUaDataProvider {
 #! Abstract base data provider for OPC UA data provider classes providing event, message, and API functionality
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the OPC UA client, the connection
+    options and the OPC UA subscription; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvider,
         DataProvider::DelayedObservable {
@@ -33,14 +39,14 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     /** private:internal: a subclass, which restricted code can declare, cannot call it
     */
     private:internal *OpcUaClient opcClient() {
-        return getOpcUaClientIntern(new Priv::ModuleToken());
+        return getOpcUaClientIntern(Priv::Token);
     }
 
     #! Returns the constructor options of the client (qore#7866)
     /** private:internal: a subclass, which restricted code can declare, cannot call it
     */
     private:internal hash<auto> opcOpts() {
-        return getOpcUaOptionsIntern(new Priv::ModuleToken());
+        return getOpcUaOptionsIntern(Priv::Token);
     }
 
     public {
@@ -553,10 +559,10 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         /** It gives the client (OpcUaSubscription.getClient()), so subclasses, which restricted code can declare,
             cannot read it (qore#7866)
         */
-        *OpcUaSubscription subscription;
+        transient *OpcUaSubscription subscription;
 
         #! Per-monitored-item data value listener callbacks (prevent GC), which give the subscription
-        list<auto> monitored_item_listeners;
+        transient list<auto> monitored_item_listeners;
     }
 
     private {
@@ -605,7 +611,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 options.url);
         }
         hash<auto> checked_opts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options);
-        setOpcUaOptionsIntern(checked_opts, new Priv::ModuleToken());
+        setOpcUaOptionsIntern(checked_opts, Priv::Token);
         api_schema_snapshot = resolveApiManagementSchema(checked_opts);
         if (!checked_opts.url && !api_schema_snapshot) {
             throw "CONSTRUCTOR-ERROR", "OPC UA data provider requires `url` for client operations or a schema "
@@ -648,13 +654,13 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         delete subscription;
         # clear to an empty list (not NOTHING) so a restart can append listeners again
         monitored_item_listeners = ();
-        clearOpcUaClientIntern(new Priv::ModuleToken());
+        clearOpcUaClientIntern(Priv::Token);
     }
 
     #! Connects, creates subscription, and starts monitoring
     private start() {
         try {
-            setOpcUaClientIntern(getClient(opcOpts(), logger), new Priv::ModuleToken());
+            setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
             awaitFuture(opcClient().connectAsync(), "connect");
             debug("OPC UA: Connected to %y", url);
 
@@ -1853,7 +1859,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "for schema/API-management use only and cannot perform client operations";
         }
         if (!opcClient()) {
-            setOpcUaClientIntern(getClient(opcOpts(), logger), new Priv::ModuleToken());
+            setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
             awaitFuture(opcClient().connectAsync(), "connect");
             debug("OPC UA: Connected to %y", url);
         }
@@ -1874,8 +1880,8 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         } catch () {
             # ignore disconnect errors
         }
-        clearOpcUaClientIntern(new Priv::ModuleToken());
-        setOpcUaClientIntern(getClient(opcOpts(), logger), new Priv::ModuleToken());
+        clearOpcUaClientIntern(Priv::Token);
+        setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
         awaitFuture(opcClient().connectAsync(), "reconnect");
         debug("OPC UA: Reconnected to %y", url);
     }
