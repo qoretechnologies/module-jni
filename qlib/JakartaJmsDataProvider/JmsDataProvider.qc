@@ -334,28 +334,28 @@ hash<auto> opts = provider.getConnectionOptions();
         return getOptionsIntern(Priv::Token);
     }
 
-    #! Returns the connection options for the module's child providers (qore#7944)
-    /** Only the module's own token is accepted (Priv::check_token())
+    #! Returns the session pool of a data provider for the module's child providers (qore#7944)
+    /** Only the module's own token is accepted (Priv::check_token()).
+
+        No method of the object given is called: the type check of the parameter also accepts an object of a class
+        that other code declares with the name and signature of this class, whose methods would receive the token;
+        such an object has no member of this class, so reading the member fails
     */
-    final hash<auto> getConnectionOptionsIntern(Priv::CreatorOptions token) {
+    static JmsSessionPool getSessionPoolOf(JmsDataProvider provider, Priv::CreatorOptions token) {
         Priv::check_token(token);
-        return getOptionsIntern(token);
+        return provider.session_pool;
     }
 
-    #! Returns the session pool for the module's child providers (qore#7944)
-    /** Only the module's own token is accepted (Priv::check_token())
-    */
-    final JmsSessionPool getSessionPoolIntern(Priv::CreatorOptions token) {
-        Priv::check_token(token);
-        return session_pool;
-    }
+    #! Returns the connection factory of a data provider for the module's child providers (qore#7944)
+    /** Only the module's own token is accepted (Priv::check_token()).
 
-    #! Returns the connection factory for the module's child providers (qore#7944)
-    /** Only the module's own token is accepted (Priv::check_token())
+        No method of the object given is called: the type check of the parameter also accepts an object of a class
+        that other code declares with the name and signature of this class, whose methods would receive the token;
+        such an object has no member of this class, so reading the member fails
     */
-    final ConnectionFactory getConnectionFactoryIntern(Priv::CreatorOptions token) {
+    static ConnectionFactory getConnectionFactoryOf(JmsDataProvider provider, Priv::CreatorOptions token) {
         Priv::check_token(token);
-        return factory;
+        return provider.factory;
     }
 
     #! Returns data provider static info

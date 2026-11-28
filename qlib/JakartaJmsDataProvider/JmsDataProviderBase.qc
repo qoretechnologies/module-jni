@@ -87,6 +87,18 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
         return copts;
     }
 
+    #! Returns the connection options of a data provider for the classes of this module (qore#7944)
+    /** Only the module's own token is accepted (Priv::check_token()).
+
+        No method of the object given is called: the type check of the parameter also accepts an object of a class
+        that other code declares with the name and signature of this class, whose methods would receive the token;
+        such an object has no member of this class, so reading the member fails
+    */
+    static hash<auto> getOptionsOf(JmsDataProviderBase provider, Priv::CreatorOptions token) {
+        Priv::check_token(token);
+        return provider.copts;
+    }
+
     #! Sets the connection options for the classes of this module (qore#7944)
     final private setOptionsIntern(hash<auto> copts, Priv::CreatorOptions token) {
         Priv::check_token(token);

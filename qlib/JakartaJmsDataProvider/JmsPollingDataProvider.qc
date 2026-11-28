@@ -152,7 +152,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
     #! Creates the object from a parent JmsDataProvider
     constructor(JmsDataProvider parent)
-            : JmsDataProviderBase(parent.getConnectionOptionsIntern(Priv::Token)) {
+            : JmsDataProviderBase(JmsDataProviderBase::getOptionsOf(parent, Priv::Token)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         parent_provider = parent;
@@ -254,7 +254,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
         try {
             # create a dedicated connection and transacted session (not pooled) for the listener
-            ConnectionFactory factory = parent_provider.getConnectionFactoryIntern(Priv::Token);
+            ConnectionFactory factory = JmsDataProvider::getConnectionFactoryOf(parent_provider, Priv::Token);
             listener_conn = JmsDataProviderBase::createJmsConnection(factory, copts);
             listener_session = listener_conn.createSession(Session::SESSION_TRANSACTED);
 

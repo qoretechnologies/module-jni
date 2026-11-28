@@ -84,7 +84,10 @@
         child providers, which use the host's connection.  The module's token-gated code (the accessors of its
         classes, and the variants that take the options of a connection's creator) accepts only the module's own
         token object: code outside the module could declare a class with the name and signature of the token's
-        class, which the type checks accept, and call it
+        class, which the type checks accept, and call it; and the child providers read the members of their parent
+        provider with static methods of the module's classes and call no method of it, as a parent of a class that
+        other code declares with the name and signature of JakartaJmsDataProvider::JmsDataProvider would receive
+        the token
       - <b>Behavior change</b>, JdbcDataProvider (qore#7944): JdbcDataProvider::JdbcDataProvider::getConnection(),
         \c getIntrospector() and \c getExecutor(), which give the open JDBC connection authenticated with the
         creator's credentials, are \c final and refuse it with \c PERMISSION-DENIED to code that is restricted from
