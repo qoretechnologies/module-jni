@@ -118,11 +118,19 @@ class MqttCallbackDispatcher {
         #! The connection generation; increased when the client connects with a session that has no subscriptions
         int gen = 0;
 
-        #! If the connection was lost (the disconnected callback) and the client has not connected again since
-        /** A claim made while it is set subscribes the filter again: the client can have reconnected automatically
-            before the connected callback is dispatched
+        #! The number of connection losses (disconnected callbacks)
+        int losses = 0;
+
+        #! The number of connection losses when the connection was last known to be live: the client connected, or
+        #! a subscribe succeeded with no loss since its claim
+        /** While it differs from \c losses, a claim subscribes the filter again: the client can have reconnected
+            automatically before the connected callback is dispatched, and a late disconnected callback is cleared by
+            the next subscribe that succeeds
         */
-        bool lost = False;
+        int seen_losses = 0;
+
+        #! The number of subscribe claims, which identifies the claim of a pending subscribe
+        int claims = 0;
 
         #! Serializes the changes of the handlers and the subscriptions; held for no call out of this object
         Mutex lck();
@@ -145,7 +153,7 @@ class MqttCallbackDispatcher {
         if (!session_present) {
             ++gen;
         }
-        lost = False;
+        seen_losses = losses;
     }
 
     #! Claims the subscription of a registered handler's filter
@@ -154,47 +162,68 @@ class MqttCallbackDispatcher {
           \c "subscribed": the connection has the subscription; \c "pending": another provider is subscribing the
           connection to it; \c "none": the handler was removed, or has claimed already
         - \c gen: the connection generation, for subscribed()
+        - \c losses: the number of connection losses, for subscribed()
     */
     hash<auto> claimSubscription(MqttHandlerRegistration reg) {
         lck.lock();
         on_exit lck.unlock();
+        hash<auto> rv = {"gen": gen, "losses": losses};
         if (!handlers{reg.uniqueHash()} || reg.isSubscribed()) {
-            return {"action": "none", "gen": gen};
+            return rv + {"action": "none"};
         }
         reg.setSubscribed(True);
         string topic = reg.getTopic();
         *hash<auto> f = filters{topic};
-        if (f.pending) {
-            return {"action": "pending", "gen": gen};
+        # a subscription, made or pending, counts only for the current connection that is known to be live
+        bool current = f && f.gen == gen && losses == seen_losses;
+        if (current && f.pending) {
+            return rv + {"action": "pending"};
         }
-        if (f && f.gen == gen && !lost) {
-            return {"action": "subscribed", "gen": gen};
+        if (current) {
+            return rv + {"action": "subscribed"};
         }
+        # the caller takes over the subscription; the result of a pending subscribe of an earlier connection is
+        # ignored
         filters{topic} = {
             "gen": gen,
             "pending": True,
+            "claim": ++claims,
         };
-        return {"action": "subscribe", "gen": gen};
+        return rv + {"action": "subscribe", "claim": claims};
     }
 
     #! Records the result of a subscribe that claimSubscription() gave to the caller
     /** @param reg the registration
-        @param sub_gen the connection generation that claimSubscription() returned
+        @param claim the hash that claimSubscription() returned
         @param ok @ref True if the subscribe succeeded; if not, the claims of the filter's handlers, also of those
         that joined the pending subscribe, are removed, so that the next provider that starts its events subscribes
         the filter again
 
         @return the number of other handlers that joined the failed subscribe, which have no subscription now
+
+        The result is ignored if another provider took the subscription over in the meantime, for a newer
+        connection
     */
-    int subscribed(MqttHandlerRegistration reg, int sub_gen, bool ok) {
+    int subscribed(MqttHandlerRegistration reg, hash<auto> claim, bool ok) {
         lck.lock();
         on_exit lck.unlock();
         string topic = reg.getTopic();
+        if (filters{topic}.claim != claim.claim) {
+            # taken over: this result is of an earlier connection
+            if (!ok) {
+                reg.setSubscribed(False);
+            }
+            return 0;
+        }
         if (ok) {
             filters{topic} = {
-                "gen": sub_gen,
+                "gen": claim.gen,
                 "pending": False,
             };
+            # no loss since the claim: the connection was live when the subscribe succeeded
+            if (losses == claim.losses) {
+                seen_losses = losses;
+            }
             return 0;
         }
         remove filters{topic};
@@ -233,10 +262,10 @@ class MqttCallbackDispatcher {
             # dispatched; an automatic reconnect can have a session without subscriptions (the callback does not
             # tell), so the next provider that starts its events subscribes again
             if (name == "disconnected") {
-                lost = True;
+                ++losses;
             } else if (name == "connectComplete" && args[0]) {
                 ++gen;
-                lost = False;
+                seen_losses = losses;
             }
             regs = handlers.values() ?? ();
         }
@@ -468,7 +497,7 @@ class MqttSharedClient {
                 }
             }
         } catch (hash<ExceptionInfo> ex) {
-            int joined = dispatcher.subscribed(reg, claim.gen, False);
+            int joined = dispatcher.subscribed(reg, claim, False);
             if (joined) {
                 string desc = ex.err == "MQTT-SUBSCRIBE-ERROR" ? ex.desc : sprintf("%s: %s", ex.err, ex.desc);
                 rethrow "MQTT-SUBSCRIBE-ERROR", sprintf("%s (%d other provider(s) that share the connection have no "
@@ -477,7 +506,7 @@ class MqttSharedClient {
             }
             rethrow;
         }
-        dispatcher.subscribed(reg, claim.gen, True);
+        dispatcher.subscribed(reg, claim, True);
         return "subscribe";
     }
 
