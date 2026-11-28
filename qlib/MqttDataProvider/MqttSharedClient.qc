@@ -67,6 +67,11 @@ class MqttHandlerRegistration {
                 return False;
             }
             filter = f;
+        } else if (filter.equalPartial("$queue/")) {
+            # the shared-subscription prefixes of some brokers (ex: EMQX), which receive the messages of their filter
+            filter = filter.substr(7);
+        } else if (filter.equalPartial("$exclusive/")) {
+            filter = filter.substr(11);
         }
         return MqttHandlerRegistration::topicMatches(filter, msg_topic);
     }
@@ -74,6 +79,17 @@ class MqttHandlerRegistration {
     #! Returns @ref True if the topic matches the topic filter (MQTT 5, 4.7)
     static bool topicMatches(string filter, string msg_topic) {
         list<string> f = MqttHandlerRegistration::getLevels(filter);
+        # a malformed filter, which the broker refuses, matches no topic: "#" only as the last level, and a wildcard
+        # only as a whole level (4.7.1)
+        foreach string level in (f) {
+            if ((level == "#" && $# != (f.size() - 1))
+                    || (level != "#" && level != "+" && (level.find("#") >= 0 || level.find("+") >= 0))) {
+                return False;
+            }
+        }
+        if (!filter.val()) {
+            return False;
+        }
         list<string> t = MqttHandlerRegistration::getLevels(msg_topic);
         # wildcards at the first level do not match topics that start with $ (4.7.2)
         if (msg_topic.equalPartial("$") && (f[0] == "+" || f[0] == "#")) {
@@ -166,10 +182,9 @@ class MqttCallbackDispatcher {
             on_exit lck.unlock();
             regs = handlers.values() ?? ();
         }
-        # a message is given only to the handlers whose filter it matches, unless all have the same filter, as the
-        # children and copies of a provider have: then all of them subscribed it, and the broker's matching stands
-        if (method.getName() == "messageArrived" && regs.size() > 1
-                && (select regs, $1.getTopic() != regs[0].getTopic())) {
+        # a message is given only to the handlers whose filter it matches: messages of a filter whose handler was
+        # removed can still arrive (in flight before the unsubscribe, or of a session that does not start clean)
+        if (method.getName() == "messageArrived") {
             string msg_topic = args[0];
             regs = (select regs, $1.matches(msg_topic)) ?? ();
         }
