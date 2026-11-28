@@ -665,7 +665,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 LoggerWrapper::error("MQTT: Error subscribing to topic: %s", ex.arg.toString());
                 rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
             }
-            LoggerWrapper::error("MQTT: Error subscribing to topic: %s", ex.err, ex.desc);
+            LoggerWrapper::error("MQTT: Error subscribing to topic: %s: %s", ex.err, ex.desc);
             rethrow;
         }
     }

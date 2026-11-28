@@ -118,6 +118,12 @@ class MqttCallbackDispatcher {
         #! The connection generation; increased when the client connects with a session that has no subscriptions
         int gen = 0;
 
+        #! If the connection was lost (the disconnected callback) and the client has not connected again since
+        /** A claim made while it is set subscribes the filter again: the client can have reconnected automatically
+            before the connected callback is dispatched
+        */
+        bool lost = False;
+
         #! Serializes the changes of the handlers and the subscriptions; held for no call out of this object
         Mutex lck();
     }
@@ -129,11 +135,17 @@ class MqttCallbackDispatcher {
         handlers{reg.uniqueHash()} = reg;
     }
 
-    #! Increases the connection generation: the client connected with a session that has no subscriptions
-    newConnection() {
+    #! Records a connect of the client
+    /** @param session_present if the broker resumed a session, which keeps its subscriptions; if not, the connection
+        generation is increased, so that the next provider that starts its events subscribes again
+    */
+    connected(bool session_present) {
         lck.lock();
         on_exit lck.unlock();
-        ++gen;
+        if (!session_present) {
+            ++gen;
+        }
+        lost = False;
     }
 
     #! Claims the subscription of a registered handler's filter
@@ -155,7 +167,7 @@ class MqttCallbackDispatcher {
         if (f.pending) {
             return {"action": "pending", "gen": gen};
         }
-        if (f && f.gen == gen) {
+        if (f && f.gen == gen && !lost) {
             return {"action": "subscribed", "gen": gen};
         }
         filters{topic} = {
@@ -216,10 +228,15 @@ class MqttCallbackDispatcher {
         {
             lck.lock();
             on_exit lck.unlock();
-            # the connection was lost, or an automatic reconnect was made: the next session can have no subscriptions
-            # (the callbacks do not tell), so the next provider that starts its events subscribes again
-            if (name == "disconnected" || (name == "connectComplete" && args[0])) {
+            # the connection was lost: a provider that starts its events before the client connects again through a
+            # provider subscribes again, as an automatic reconnect can have been made before its callback is
+            # dispatched; an automatic reconnect can have a session without subscriptions (the callback does not
+            # tell), so the next provider that starts its events subscribes again
+            if (name == "disconnected") {
+                lost = True;
+            } else if (name == "connectComplete" && args[0]) {
                 ++gen;
+                lost = False;
             }
             regs = handlers.values() ?? ();
         }
@@ -295,7 +312,18 @@ class MqttSharedClient {
             l = logger;
         }
         if (!client.isConnected()) {
-            delete client;
+            # not connected: an automatic reconnect cycle of the client, if any, is stopped
+            on_exit delete client;
+            try {
+                client.disconnectForcibly(0, 0, False);
+            } catch (hash<ExceptionInfo> ex) {
+                # the client is not connecting
+            }
+            try {
+                client.close();
+            } catch (hash<ExceptionInfo> ex) {
+                # the client could not be closed; it is released
+            }
             return;
         }
         try {
@@ -304,17 +332,17 @@ class MqttSharedClient {
             if (ex.arg instanceof MqttException && cast<MqttException>(ex.arg).getReasonCode() == 32107) {
                 # on the callback thread: a Java thread disconnects the client and releases it (not a Qore background
                 # thread: the module loads in Programs that may not start threads, PO_NO_THREAD_CONTROL)
-                MqttClient c = client;
-                *LoggerInterface bl = l;
-                Runnable r = cast<Runnable>(implement_interface(new QoreInvocationHandler(
-                    sub (Method m, *list<auto> args) {
-                        if (m.getName() == "run") {
-                            MqttSharedClient::disconnectClient(c, bl, True);
-                        }
-                    }), load_class("java/lang/Runnable")));
-                auto t = new Jni::java::lang::Thread(r, "qore-mqtt-disconnect");
-                t.start();
-                return;
+                try {
+                    MqttSharedClient::disconnectInThread(client, l);
+                    return;
+                } catch (hash<ExceptionInfo> ex1) {
+                    # the client is left connected: its threads run until the process ends
+                    if (l) {
+                        l.error("MQTT: Error disconnecting from %y: the client cannot be disconnected on its callback "
+                            "thread, and no thread could be started to disconnect it: %s: %s", client.getServerURI(),
+                            ex1.err, ex1.desc);
+                    }
+                }
             }
             delete client;
             rethrow;
@@ -322,17 +350,39 @@ class MqttSharedClient {
         delete client;
     }
 
+    #! Disconnects and releases the client in a Java thread
+    private:internal static disconnectInThread(MqttClient client, *LoggerInterface logger) {
+        MqttClient c = client;
+        *LoggerInterface bl = logger;
+        Runnable r = cast<Runnable>(implement_interface(new QoreInvocationHandler(
+            sub (Method m, *list<auto> args) {
+                if (m.getName() != "run") {
+                    return;
+                }
+                # the logger is released when the thread is done, not when Java collects the thread
+                on_exit remove bl;
+                try {
+                    MqttSharedClient::disconnectClient(c, bl, True);
+                } catch (hash<ExceptionInfo> ex) {
+                    # the thread has no caller: an error of the logger is not raised
+                }
+            }), load_class("java/lang/Runnable")));
+        auto t = new Jni::java::lang::Thread(r, "qore-mqtt-disconnect");
+        t.start();
+    }
+
     #! Disconnects the client and logs it
     /** @param c the client
         @param l the logger for the disconnect message
-        @param release if the client is released when it is disconnected, in a background thread, where an error is
+        @param release if the client is released when it is disconnected, in a thread of its own, where an error is
         logged
     */
     private:internal static disconnectClient(MqttClient c, *LoggerInterface l, *bool release) {
-        string uri = c.getServerURI();
         if (release) {
             on_exit delete c;
+            *string uri;
             try {
+                uri = c.getServerURI();
                 c.disconnect();
             } catch (hash<ExceptionInfo> ex) {
                 if (l) {
@@ -340,9 +390,13 @@ class MqttSharedClient {
                 }
                 return;
             }
-        } else {
-            c.disconnect();
+            if (l) {
+                l.debug("MQTT: Disconnected from %y", uri);
+            }
+            return;
         }
+        string uri = c.getServerURI();
+        c.disconnect();
         if (l) {
             l.debug("MQTT: Disconnected from %y", uri);
         }
@@ -369,9 +423,7 @@ class MqttSharedClient {
         }
         IMqttToken token = client.connectWithResult(opts);
         # a new connection without a session has no subscriptions; a resumed session keeps them
-        if (!token.getSessionPresent()) {
-            dispatcher.newConnection();
-        }
+        dispatcher.connected(token.getSessionPresent());
         return True;
     }
 
@@ -409,17 +461,19 @@ class MqttSharedClient {
             IMqttToken token = client.subscribe((msub,));
             # Paho does not raise an error for a subscription that the broker refused: a reason code of 0x80 or more
             # in the SUBACK
-            *softlist<int> codes = token.getReasonCodes();
-            if (codes && codes[0] >= 0x80) {
-                throw "MQTT-SUBSCRIBE-ERROR", sprintf("the broker refused the subscription of %y with reason code "
-                    "0x%x", reg.getTopic(), codes[0]);
+            foreach int code in (token.getReasonCodes()) {
+                if (code >= 0x80) {
+                    throw "MQTT-SUBSCRIBE-ERROR", sprintf("the broker refused the subscription of %y with reason "
+                        "code 0x%x", reg.getTopic(), code);
+                }
             }
         } catch (hash<ExceptionInfo> ex) {
             int joined = dispatcher.subscribed(reg, claim.gen, False);
             if (joined) {
-                rethrow "MQTT-SUBSCRIBE-ERROR", sprintf("%s: %s (%d other provider(s) that share the connection "
-                    "have no subscription of %y until a provider starts its events again)", ex.err, ex.desc, joined,
-                    reg.getTopic()), ex.arg;
+                string desc = ex.err == "MQTT-SUBSCRIBE-ERROR" ? ex.desc : sprintf("%s: %s", ex.err, ex.desc);
+                rethrow "MQTT-SUBSCRIBE-ERROR", sprintf("%s (%d other provider(s) that share the connection have no "
+                    "subscription of %y until a provider starts its events again)", desc, joined, reg.getTopic()),
+                    ex.arg;
             }
             rethrow;
         }

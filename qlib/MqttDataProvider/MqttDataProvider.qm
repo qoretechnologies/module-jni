@@ -206,10 +206,12 @@ module MqttDataProvider {
     After the connection is lost, the next provider that starts its events (and connects the client again)
     subscribes the filter again, for all of them, as a new session has no subscriptions; the providers that had
     started their events before receive no messages on the new connection until then, as a single provider did not
-    subscribe again after an automatic reconnect either.  When the broker resumes a session that does not start
-    clean, its subscriptions are kept and the filter is not subscribed again when the client connects; after an
-    automatic reconnect, it is subscribed again by the next provider that starts its events, and the broker sends
-    the retained messages again then.
+    subscribe again after an automatic reconnect either.  When a provider connects the client again and the broker
+    resumes a session that does not start clean, its subscriptions are kept and the filter is not subscribed again;
+    after an automatic reconnect, and when a provider starts its events after the connection was lost and before the
+    client connects again through a provider, the filter is subscribed again by the next provider that starts its
+    events (the reconnect callback does not tell if the session was resumed), and the broker sends the retained
+    messages again then.
 
     When a provider stops its events, the subscription stays on the connection for the others, and ends with the
     connection (or as a disconnect leaves it in a session that does not start clean); its messages that arrive while
