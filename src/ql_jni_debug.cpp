@@ -220,6 +220,39 @@ static QoreValue f_dbg_jni_get_class_ptr(const QoreListNode* args, RuntimeConfig
     return static_cast<int64>(reinterpret_cast<intptr_t>(cls));
 }
 
+//! Returns the flags of a class of the given Program (qore#7984)
+/** A hash with the keys \c lang (the language of the class), \c relaxed_abstract_match (if the abstract variants
+    are matched with relaxed rules), \c member_gate (if the class has a \c memberGate() method; the flag for member
+    gate access has no getter) and \c public_members (if the class or a parent class declares public members).
+    DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_get_class_flags(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    const QoreObject* obj = get_param_value(args, 0).get<const QoreObject>();
+    ReferenceHolder<QoreProgram> pgm(static_cast<QoreProgram*>(obj->getReferencedPrivateData(CID_PROGRAM,
+        xsink)), xsink);
+    if (!pgm) {
+        return QoreValue();
+    }
+    const QoreStringNode* path = get_param_value(args, 1).get<const QoreStringNode>();
+    TempEncodingHelper str(path, QCS_UTF8, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    const QoreClass* cls = pgm->findClass(str->c_str(), xsink);
+    if (!cls) {
+        if (!*xsink) {
+            xsink->raiseException("DBG-JNI-ERROR", "class '%s' not found", str->c_str());
+        }
+        return QoreValue();
+    }
+    ReferenceHolder<QoreHashNode> h(new QoreHashNode(autoTypeInfo), xsink);
+    h->setKeyValue("lang", new QoreStringNode(cls->getLanguage()), xsink);
+    h->setKeyValue("relaxed_abstract_match", cls->getRelaxedAbstractMatch(), xsink);
+    h->setKeyValue("member_gate", cls->hasMemberGate(), xsink);
+    h->setKeyValue("public_members", cls->hasPublicMembersInHierarchy(), xsink);
+    return h.release();
+}
+
 //! Clears the compilation cache of the given Program as a Java compiler does when it ends (qore#6855)
 /** Returns False if the Program has no jni data.  DEBUG builds only.
 */
@@ -1018,6 +1051,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         nothingTypeInfo, 2, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm", stringTypeInfo, QoreValue(), "import");
     ns.addBuiltinVariant("dbg_jni_get_class_ptr", f_dbg_jni_get_class_ptr, QCF_NO_FLAGS, QDOM_DEFAULT,
         bigIntTypeInfo, 2, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm", stringTypeInfo, QoreValue(), "path");
+    ns.addBuiltinVariant("dbg_jni_get_class_flags", f_dbg_jni_get_class_flags, QCF_NO_FLAGS, QDOM_DEFAULT,
+        hashTypeInfo, 2, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm", stringTypeInfo, QoreValue(), "path");
     ns.addBuiltinVariant("dbg_jni_clear_compilation_cache", f_dbg_jni_clear_compilation_cache, QCF_NO_FLAGS,
         QDOM_DEFAULT, boolTypeInfo, 1, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm");
     ns.addBuiltinVariant("dbg_jni_compilation_cache_size", f_dbg_jni_compilation_cache_size, QCF_NO_FLAGS,
