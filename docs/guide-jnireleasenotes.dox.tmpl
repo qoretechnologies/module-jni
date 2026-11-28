@@ -130,6 +130,13 @@
         failed on the iterator before)
       - OpcUaDataProvider: the \c devices child of a data provider that has not connected yet can be created; it
         raised \c RUNTIME-TYPE-ERROR
+      - MqttDataProvider (also BusyLightDataProvider) (qore#7967): creating the \c devices child of a data provider
+        moved the provider's MQTT client and connection options into the child, so that the provider could not send
+        messages any more (\c RUNTIME-TYPE-ERROR) and a second child could not be created, and restricted code that
+        was lent a provider could disable the host's provider this way; the destructor of a copy of a provider
+        disconnected and deleted the original's client (\c OBJECT-ALREADY-DELETED).  The child providers and the
+        copies of a provider now share its client, one connection with the provider's client ID, which is
+        disconnected once, when the last of them is released, in either order
       - the refusals of qore#7944 (the getters, the \c private:internal and \c transient members and the
         serialization refusals) protect the creator's credentials from code restricted by parse options and from
         code that a restricting sandbox governs; a sandbox that trusts the code with uncontrolled APIs lets it read

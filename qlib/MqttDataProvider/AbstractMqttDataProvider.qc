@@ -65,15 +65,13 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     }
 
     private:internal {
-        #! The MQTT client itself
-        /** It and the connection options hold the host's credentials and key store and trust store passwords, so
-            subclasses, which restricted code can declare, use them only through the token-gated methods of this
-            class (qore#7866)
+        #! The MQTT client and its connection options, which the provider shares with its children and copies
+        /** The client and the connection options hold the host's credentials and key store and trust store
+            passwords, so subclasses, which restricted code can declare, use them only through the token-gated
+            methods of this class (qore#7866); the client is disconnected when the last provider that shares it
+            releases it (qore#7967)
         */
-        transient MqttClient client;
-
-        #! Connection options
-        transient MqttConnectionOptions opts;
+        transient *Priv::MqttSharedClient client;
     }
 
     private {
@@ -112,8 +110,9 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     private constructor(AbstractMqttDataProvider prev) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(MqttDataProvider::AppName);
-        client = remove prev.client;
-        opts = remove prev.opts;
+        # the child shares the parent's client, which stays the parent's as well: a child that took it left the
+        # parent without a client, so that it could not be used, and no further child could be created (qore#7967)
+        client = prev.client;
         topic = prev.topic;
         qos = prev.qos;
         message_format = prev.message_format;
@@ -126,12 +125,31 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         }
     }
 
+    #! Releases the client; it is disconnected when the last provider that shares it releases it (qore#7967)
     destructor() {
-        if (client && client.isConnected()) {
-            client.disconnect();
-            debug("MQTT: Disconnected from %y", client.getServerURI());
+        releaseClient();
+    }
+
+    #! A copy shares the client of the original, but not its callback, which delivers the original's events
+    /** Before, the copy's destructor disconnected and deleted the client that it shared with the original, so that
+        the original could not be used any more (qore#7967)
+    */
+    copy() {
+        remove mqtt_callback;
+    }
+
+    #! Releases this provider's share of the client, and removes the provider's callback from it (qore#7967)
+    private:internal releaseClient() {
+        # private:internal: a subclass, which restricted code can declare, cannot release the host's client
+        if (!client) {
+            return;
         }
-        delete client;
+        if (exists mqtt_callback) {
+            client.clearCallback(remove mqtt_callback);
+        }
+        client.setReleaseLogger(logger);
+        # not delete, which would destroy the client for the other providers that share it
+        remove client;
     }
 
     #! Returns how the payload of a received message is decoded
@@ -152,7 +170,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private *MqttClient getMqttClientIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return client;
+        return client ? client.getClient() : NOTHING;
     }
 
     #! Returns the connection options of the MQTT client for the classes of this module (qore#7866)
@@ -161,7 +179,50 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private *MqttConnectionOptions getMqttOptionsIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return opts;
+        return client ? client.getOptions() : NOTHING;
+    }
+
+    #! Connects the MQTT client unless it is connected, for the classes of this module (qore#7967)
+    /** The providers that share the client can connect it at the same time; it is connected once
+
+        @return @ref True if the client was connected by this call, @ref False if it was connected already
+
+        @throw MQTT-CLIENT-ERROR the provider has released its client
+
+        @see getMqttClientIntern()
+    */
+    final private bool connectMqttClientIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        return getSharedClient().connect();
+    }
+
+    #! Sets the provider's callback on the MQTT client, for the classes of this module (qore#7967)
+    /** It replaces the callback of another provider that shares the client, as a client has one callback
+
+        @throw MQTT-CLIENT-ERROR the provider has released its client
+
+        @see getMqttClientIntern()
+    */
+    final private setMqttCallbackIntern(auto cb, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        Priv::MqttSharedClient c = getSharedClient();
+        # the provider's earlier callback is not left on the client
+        if (exists mqtt_callback && mqtt_callback !== cb) {
+            c.clearCallback(mqtt_callback);
+        }
+        c.setCallback(cb);
+        mqtt_callback = cb;
+    }
+
+    #! Returns the shared client, or throws an exception if the provider has released it
+    private:internal Priv::MqttSharedClient getSharedClient() {
+        if (!client) {
+            throw "MQTT-CLIENT-ERROR", sprintf("the %y data provider has no MQTT client: it was released when the "
+                "provider stopped its events", getName());
+        }
+        return client;
     }
 
     #! Sets the MQTT client and its connection options for the classes of this module (qore#7866)
@@ -173,17 +234,21 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        client = cinfo.client;
-        opts = cinfo.opts;
+        # an earlier client of the provider is released, not deleted, as other providers can share it (qore#7967)
+        releaseClient();
+        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts);
     }
 
-    #! Releases the MQTT client for the classes of this module (qore#7866)
-    /** @see getMqttClientIntern()
+    #! Releases the provider's share of the MQTT client for the classes of this module (qore#7866)
+    /** The provider's callback is removed from the client, and the client is disconnected if no other provider
+        shares it (qore#7967)
+
+        @see getMqttClientIntern()
     */
     final private clearMqttClientIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        delete client;
+        releaseClient();
     }
 
     #! The options that name local files that the client reads

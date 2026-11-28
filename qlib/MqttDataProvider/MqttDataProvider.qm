@@ -186,6 +186,15 @@ module MqttDataProvider {
     sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
     the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
 
+    @par Child providers and copies share the connection
+    The child providers of a data provider (the \c devices child and its children, such as the \c busylight child of
+    the BusyLightDataProvider module) and its copies share its MQTT client: one connection to the broker with the
+    provider's client ID, which a client of their own would take over on the broker.  The provider stays usable
+    after its children are created, and any number of them can be created.  The connection stays open while one of
+    the providers that share it uses it, and is closed once, when the last of them stops its events or is destroyed,
+    in whichever order they are released.  A client has one callback, so of the providers that share a connection,
+    the one that started its events last receives the messages of the connection's subscriptions (qore#7967).
+
     @section mqttdataprovider_examples MQTT Data Provider Examples
 
     These examples are with \c qdp, the command-line interface to the Data Provider API.
@@ -239,6 +248,13 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
+    - fixed a bug where creating the \c devices child of a data provider moved the provider's MQTT client and
+      connection options into the child: the provider could not send messages any more, a second child could not be
+      created, and restricted code that was lent a provider could disable the host's provider this way; the child
+      providers and the copies of a provider now share its client, which is disconnected once, when the last of them
+      is released; before, the destructor of a copy disconnected and deleted the client of the original, and the
+      destructor of a child provider disconnected the client that it took from its parent
+      (<a href="https://github.com/qoretechnologies/qore/issues/7967">issue 7967</a>)
     - <b>Behavior change</b>: the data providers of the module (AbstractMqttDataProvider and its subclasses, also
       BusyLightDataProvider) cannot be serialized: serialization raises \c SERIALIZATION-ERROR, as they hold the MQTT
       client and the connection options with the credentials of their creator (before, their serialization failed on the

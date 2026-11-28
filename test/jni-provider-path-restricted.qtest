@@ -959,8 +959,21 @@ string sub kafka_subclass_config(object o) { return XKafka::f(o); }
     static auto f(AbstractMqttDataProvider o) { return o.client; }
 }
 "),
-            ("MQTT connection options", "private member 'opts'", "class XMqtt inherits AbstractMqttDataProvider {
-    static auto f(AbstractMqttDataProvider o) { return o.opts; }
+            # the client member holds the client and the connection options, which the children share (qore#7967)
+            ("MQTT connection options", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.getMqttOptionsIntern(); }
+}
+"),
+            ("MQTT shared client", "private member 'client'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.client.getOptions(); }
+}
+"),
+            ("MQTT connect without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.connectMqttClientIntern(); }
+}
+"),
+            ("MQTT callback without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { o.setMqttCallbackIntern(NOTHING); }
 }
 "),
             ("MQTT accessor without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
@@ -1053,6 +1066,54 @@ string sub client(object o) { return XOpcUa::client(o); }
             assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("call", opcua, "opcClient"), r.label
                 + ": opcClient() by name");
         }
+
+        # the private:internal helpers of AbstractMqttDataProvider, which give the shared client or release the
+        # provider's share of it, are refused to a subclass when it calls them; the provider still has its client
+        # (qore#7967)
+        MqttDataProvider mqtt({"url": "tcp://127.0.0.1:1", "connect_timeout": 1});
+        foreach hash<auto> r in (restrictions) {
+            Program p(PO_NEW_STYLE | r.opts);
+            map p.loadModule($1), Modules;
+            p.parse("class XMqtt inherits AbstractMqttDataProvider {
+    static string call(AbstractMqttDataProvider o, string m) {
+        try {
+            call_object_method(o, m);
+            return \"called\";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+    static string shared(AbstractMqttDataProvider o) {
+        try {
+            o.getSharedClient();
+            return \"called\";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+    static string release(AbstractMqttDataProvider o) {
+        try {
+            o.releaseClient();
+            return \"called\";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+}
+string sub call(object o, string m) { return XMqtt::call(o, m); }
+string sub shared(object o) { return XMqtt::shared(o); }
+string sub release(object o) { return XMqtt::release(o); }
+", "jni-provider-path-mqtt-helpers");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("shared", mqtt), r.label + ": getSharedClient()");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("release", mqtt), r.label + ": releaseClient()");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("call", mqtt, "getSharedClient"), r.label
+                + ": getSharedClient() by name");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("call", mqtt, "releaseClient"), r.label
+                + ": releaseClient() by name");
+        }
+        assertThrows("SEND-MESSAGE-ERROR", "Unable to connect to server", sub () {
+            mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967", "payload": "x"});
+        }, NOTHING, "the MQTT provider keeps its client");
 
         # the creator's options of an MQTT connection, with its passwords, are checked without a virtual call: an
         # override of checkOptions() in a subclass does not receive them

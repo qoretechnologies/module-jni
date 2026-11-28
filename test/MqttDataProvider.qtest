@@ -15,6 +15,7 @@
 %requires ConnectionProvider
 %requires MqttDataProvider
 %requires AsyncApi
+%requires Logger
 
 %exec-class MqttDataProviderTest
 
@@ -34,6 +35,10 @@ public class MqttDataProviderTest inherits QUnit::Test {
         };
 
         const OptionColumn = 22;
+
+        #! The options of a provider whose broker cannot be reached: no server listens on the port
+        const UnreachableOpts = {"url": "tcp://127.0.0.1:1", "connect_timeout": 1};
+
         const AsyncApiChannel = "messages";
         const SiemensDatabusChannel = "databusDpValue";
     }
@@ -56,6 +61,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("provider info", \providerInfoTest());
         addTestCase("example event data", \exampleEventDataTest());
         addTestCase("MQTT integration test", \mqttIntegrationTest());
+        addTestCase("child providers and copies share the client", \childSharesClientTest());
+        addTestCase("child providers and copies share the connection", \childSharesConnectionTest());
 
         try {
             setupConnection();
@@ -784,6 +791,135 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq(test_topic + "/reply", received.response_topic, "the response topic arrives with the message");
     }
 
+    #! The child providers and the copies of a provider share its client, which stays the provider's (qore#7967)
+    /** Before the fix, the devices child took the client and the connection options of its parent: the parent could
+        not send any more (RUNTIME-TYPE-ERROR), and a second child could not be created; and the destructor of a copy
+        disconnected and deleted the client of the original (OBJECT-ALREADY-DELETED).  No broker is used: a provider
+        that has its client tries to connect to a port where no server listens
+    */
+    childSharesClientTest() {
+        MqttDataProvider parent(UnreachableOpts);
+        AbstractDataProvider c1 = parent.getChildProviderEx("devices");
+        assertEq("devices", c1.getName());
+        assertConnectRefused(parent, "the parent after its child is created");
+
+        # several children of the same parent
+        AbstractDataProvider c2 = parent.getChildProviderEx("devices");
+        AbstractDataProvider c3 = parent.getChildProviderEx("devices");
+        assertEq("devices", c2.getName(), "a second child");
+        assertEq("devices", c3.getName(), "a third child");
+        assertConnectRefused(parent, "the parent after three children are created");
+
+        # children destroyed before their parent
+        delete c1;
+        delete c2;
+        assertConnectRefused(parent, "the parent after its children are destroyed");
+
+        # a copy destroyed before the original
+        {
+            MqttDataProvider copy = parent.copy();
+            assertConnectRefused(copy, "a copy");
+        }
+        assertConnectRefused(parent, "the original after its copy is destroyed");
+
+        # the original and its parent destroyed before a copy and a child
+        MqttDataProvider copy = parent.copy();
+        delete parent;
+        assertConnectRefused(copy, "a copy that outlives the original");
+        assertEq("devices", copy.getChildProviderEx("devices").getName(), "a child of the copy");
+        assertEq("devices", c3.getName(), "a child that outlives its parent");
+        delete copy;
+        assertEq("devices", c3.getName(), "a child that outlives its parent and its copy");
+        delete c3;
+
+        # a provider that stopped its events has released its client: it says so
+        MqttDataProvider stopped(UnreachableOpts);
+        stopped.stopEvents();
+        assertThrows("SEND-MESSAGE-ERROR", "MQTT-CLIENT-ERROR.*has no MQTT client", sub () {
+            stopped.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967", "payload": "x"});
+        }, NOTHING, "a provider that stopped its events");
+        # its child and copy have no client either
+        assertThrows("SEND-MESSAGE-ERROR", "MQTT-CLIENT-ERROR", sub () {
+            MqttDataProvider stopped_copy = stopped.copy();
+            stopped_copy.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967",
+                "payload": "x"});
+        }, NOTHING, "the copy of a provider that stopped its events");
+    }
+
+    #! The child providers and the copies of a provider share its connection to the broker (qore#7967)
+    /** The client is disconnected once, when the last provider that shares it releases it, in either order; before
+        the fix, the parent's client was taken by its child, whose destructor disconnected it, so that the parent
+        received no more messages
+    */
+    childSharesConnectionTest() {
+        if (setup_error) {
+            throw setup_error.err, sprintf("the configured MQTT connection could not be set up: %s",
+                setup_error.desc), setup_error.arg;
+        }
+        if (!mqtt_url) {
+            testSkip("no MQTT connection configured (set MQTT_CONNECTION or use -c)");
+        }
+
+        string topic = "qore/test/7967/" + get_random_string(8);
+        MqttTestLogAppender log();
+        Logger logger("mqtt-7967", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+
+        MqttDataProvider subscriber({"url": mqtt_url, "subscription_topic": topic,
+            "client_id": "QoreTest7967Sub-" + get_random_string(4)});
+        subscriber.setLogger(logger);
+        Queue msg_queue();
+        subscriber.registerObserver(new MqttTestObserver(msg_queue));
+        subscriber.observersReady();
+        assertEq(1, log.count("MQTT: Connected to server"), "the subscriber connects");
+
+        MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": "unused",
+            "client_id": "QoreTest7967Pub-" + get_random_string(4)});
+
+        # children and a copy are created and destroyed while the subscriber is connected
+        {
+            AbstractDataProvider child = subscriber.getChildProviderEx("devices");
+            AbstractDataProvider child2 = subscriber.getChildProviderEx("devices");
+            assertEq("devices", child.getName());
+            assertEq("devices", child2.getName());
+            MqttDataProvider copy = subscriber.copy();
+            # the copy sends with the shared connection; the subscriber receives the message on it
+            copy.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 1},
+                "qos": 1});
+            auto received = msg_queue.get(10s);
+            assertEq(1, received.payload.n, "a copy sends with the shared connection");
+        }
+        assertEq(0, log.count("MQTT: Disconnected from"), "the children and the copy leave the connection open");
+        assertEq(1, log.count("MQTT: Connected to server"), "the connection is not made again");
+
+        # the subscriber still receives its messages
+        publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 2},
+            "qos": 1});
+        auto received = msg_queue.get(10s);
+        assertEq(2, received.payload.n, "the parent receives messages after its children and copy are destroyed");
+
+        # the subscriber is released before its copy and its child: they keep the connection
+        MqttDataProvider copy = subscriber.copy();
+        AbstractDataProvider child = subscriber.getChildProviderEx("devices");
+        subscriber.stopEvents();
+        delete subscriber;
+        assertEq(0, log.count("MQTT: Disconnected from"), "the copy and the child keep the connection");
+        copy.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 3}, "qos": 1});
+        assertEq(1, log.count("MQTT: Connected to server"), "the copy sends on the connection of the original");
+        delete copy;
+        assertEq(0, log.count("MQTT: Disconnected from"), "the child keeps the connection");
+        delete child;
+        # the client is disconnected once, when the last provider that shares it releases it
+        assertEq(1, log.count("MQTT: Disconnected from"), "the client is disconnected once");
+    }
+
+    #! Sends a message with the provider, whose broker cannot be reached: the provider connects with its own client
+    private assertConnectRefused(AbstractDataProvider dp, string label) {
+        assertThrows("SEND-MESSAGE-ERROR", "Unable to connect to server", sub () {
+            dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967", "payload": "x"});
+        }, NOTHING, label);
+    }
+
     private usageIntern() {
         TestReporter::usageIntern(OptionColumn);
         printOption("-c,--connection=ARG", "set connection name", OptionColumn);
@@ -1076,6 +1212,33 @@ components:
             sprintf("%s option should allow file data", name));
         assertTrue(opt.type[0].getTag(DTT_FromLocation) ?? False,
             sprintf("%s option should allow locations", name));
+    }
+}
+
+#! Records the messages of a logger, which the Paho client's thread can log as well
+class MqttTestLogAppender inherits LoggerAppenderWithLayout {
+    private {
+        list<string> messages;
+        Mutex lck();
+    }
+
+    constructor() : LoggerAppenderWithLayout("mqtt-test", new LoggerLayoutPattern("%m")) {
+        open();
+    }
+
+    processEventImpl(int type, auto params) {
+        if (type == EVENT_LOG) {
+            lck.lock();
+            on_exit lck.unlock();
+            messages += params;
+        }
+    }
+
+    #! Returns the number of messages that start with the given text
+    int count(string prefix) {
+        lck.lock();
+        on_exit lck.unlock();
+        return (select messages, $1.equalPartial(prefix)).size();
     }
 }
 

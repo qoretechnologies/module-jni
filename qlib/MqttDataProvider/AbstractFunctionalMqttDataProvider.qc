@@ -637,25 +637,21 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         stop();
     }
 
-    #! Disconnects the client and stops generating events
+    #! Stops generating events and releases the provider's share of the client
+    /** The provider's callback is removed from the client, which is disconnected if no other provider shares it: the
+        child providers and the copies of a provider share its client (qore#7967)
+    */
     private stop() {
-        Priv::CreatorOptions token = Priv::Token;
-        *MqttClient mc = getMqttClientIntern(token);
-        if (mc && mc.isConnected()) {
-            mc.disconnect();
-            debug("MQTT: Disconnected from %y", mc.getServerURI());
-        }
-        clearMqttClientIntern(token);
+        clearMqttClientIntern(Priv::Token);
     }
 
     #! Connects and starts receiving messages
     private start() {
         try {
-            # set MqttCallback to handle incoming messages; store as member to prevent GC
+            # set MqttCallback to handle incoming messages; it is stored as a member to prevent GC
             lang::Class cb_cls = load_class("org/eclipse/paho/mqttv5/client/MqttCallback");
-            mqtt_callback = cast<MqttCallback>(
-                implement_interface(new QoreInvocationHandler(\mqttCallbackHandler()), cb_cls));
-            getMqttClientIntern(Priv::Token).setCallback(mqtt_callback);
+            setMqttCallbackIntern(cast<MqttCallback>(
+                implement_interface(new QoreInvocationHandler(\mqttCallbackHandler()), cb_cls)), Priv::Token);
 
             connect();
 
@@ -692,14 +688,10 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
 
     #! Connects to the server if necessary
     private connect() {
-        Priv::CreatorOptions token = Priv::Token;
-        MqttClient mc = getMqttClientIntern(token);
-        if (mc.isConnected()) {
-            return;
+        # the client can be shared with other providers, which can connect it at the same time (qore#7967)
+        if (connectMqttClientIntern(Priv::Token)) {
+            debug("MQTT: Connected to server %y", getMqttClientIntern(Priv::Token).getServerURI());
         }
-        debug("MQTT: Connecting to server %y", mc.getServerURI());
-        mc.connect(getMqttOptionsIntern(token));
-        debug("MQTT: Connected to server %y", mc.getServerURI());
     }
 
     #! Reports an error raised in an MQTT callback
