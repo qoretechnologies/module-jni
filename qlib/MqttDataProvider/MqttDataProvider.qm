@@ -200,8 +200,10 @@ module MqttDataProvider {
     that match the filter, and the connected and disconnected events of the connection, with observers of its own (a
     copy starts without observers).  The connection is subscribed to the filter once, by the first of them that
     starts its events, so the broker sends the filter's retained messages once, to the providers that have started
-    their events then; a provider that starts its events later receives the messages that arrive from then on, and
-    not the retained messages again, which the others would receive as well.  When a provider stops its events,
+    their events then; a provider that starts its events later on the same connection receives the messages that
+    arrive from then on, and not the retained messages again, which the others would receive as well.  When the
+    client connects again (after the connection was lost), the next provider that starts its events subscribes the
+    filter again, for all of them, as a session that starts clean has no subscriptions.  When a provider stops its events,
     its subscription is removed from the connection if other providers still receive events on it and none of them
     has subscribed the same filter; otherwise the subscription is left as a disconnect leaves it.  A message that is
     being given to a provider's observers when it stops its events completes its delivery: an observer can receive

@@ -236,17 +236,24 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     #! Releases this provider's share of the client, and removes the provider's callback handler from it (qore#7967)
     private:internal releaseClient() {
         # private:internal: a subclass, which restricted code can declare, cannot release the host's client
-        cb_lck.lock();
-        on_exit cb_lck.unlock();
-        if (!client) {
+        *Priv::MqttSharedClient c;
+        *Priv::MqttHandlerRegistration reg;
+        {
+            cb_lck.lock();
+            on_exit cb_lck.unlock();
+            # not delete, which would destroy the client for the other providers that share it
+            c = remove client;
+            reg = remove mqtt_callback;
+        }
+        if (!c) {
             return;
         }
-        if (mqtt_callback) {
-            client.unregisterHandler(remove mqtt_callback);
+        # without the lock: the unsubscribe waits for the broker, and a handler on the client's callback thread can
+        # stop the provider's events (qore#7967)
+        if (reg) {
+            c.unregisterHandler(reg);
         }
-        client.setReleaseLogger(logger);
-        # not delete, which would destroy the client for the other providers that share it
-        remove client;
+        c.setReleaseLogger(logger);
     }
 
     #! Returns how the payload of a received message is decoded
@@ -308,17 +315,23 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        # concurrent starts of the provider leave one registration
-        cb_lck.lock();
-        on_exit cb_lck.unlock();
-        Priv::MqttSharedClient c = getSharedClient();
-        # the provider's earlier handler is not left on the client
-        if (mqtt_callback) {
-            c.unregisterHandler(remove mqtt_callback);
-        }
         Priv::MqttHandlerRegistration reg(topic, handler);
-        c.registerHandler(reg);
-        mqtt_callback = reg;
+        Priv::MqttSharedClient c;
+        *Priv::MqttHandlerRegistration old;
+        # concurrent starts of the provider leave one registration
+        {
+            cb_lck.lock();
+            on_exit cb_lck.unlock();
+            c = getSharedClient();
+            old = remove mqtt_callback;
+            c.registerHandler(reg);
+            mqtt_callback = reg;
+        }
+        # the provider's earlier handler is not left on the client; without the lock, as the unsubscribe waits for
+        # the broker
+        if (old) {
+            c.unregisterHandler(old);
+        }
     }
 
     #! Sets the subscription of the provider's events from its checked options, for the classes of this module
@@ -349,18 +362,25 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private subscribeMqttIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        cb_lck.lock();
-        on_exit cb_lck.unlock();
-        Priv::MqttSharedClient c = getSharedClient();
-        if (!mqtt_callback) {
-            throw "MQTT-CLIENT-ERROR", sprintf("the %y data provider cannot subscribe: its events are not started",
-                getName());
+        Priv::MqttSharedClient c;
+        Priv::MqttHandlerRegistration reg;
+        {
+            cb_lck.lock();
+            on_exit cb_lck.unlock();
+            c = getSharedClient();
+            if (!mqtt_callback) {
+                throw "MQTT-CLIENT-ERROR", sprintf("the %y data provider cannot subscribe: its events are not "
+                    "started", getName());
+            }
+            reg = mqtt_callback;
         }
         MqttSubscription mqtt_sub(topic, qos);
         mqtt_sub.setNoLocal(no_local);
         mqtt_sub.setRetainAsPublished(retain_as_published);
         mqtt_sub.setRetainHandling(retain_handling);
-        if (c.subscribe(mqtt_callback, mqtt_sub)) {
+        # without the lock: the subscribe waits for the broker, whose acknowledgement the client's receiver thread
+        # reads only while the callback thread takes the messages, and a handler there can stop the provider's events
+        if (c.subscribe(reg, mqtt_sub)) {
             debug("MQTT: Listening on topic: %y (no_local: %y, retain_as_published: %y, retain_handling: %d)",
                 topic, no_local, retain_as_published, retain_handling);
         } else {

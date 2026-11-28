@@ -91,7 +91,13 @@ class MqttHandlerRegistration {
 
     The connection is subscribed to a topic filter once for all the providers that share it: a subscribe that
     another provider repeated would make the broker send the retained messages of the filter again, which all the
-    providers would receive.
+    providers would receive.  A subscription is counted for the connection that made it: when the client connects
+    again, the next provider that starts its events subscribes the filter again, as a session that starts clean has
+    no subscription.
+
+    No lock is held during a network round trip (a subscribe, unsubscribe or connect): its acknowledgement is read
+    by the client's receiver thread, which waits for the callback thread when the callback's queue is full, and a
+    handler on the callback thread can stop or start the events of a provider.
 
     It is a separate object from the shared client, so that the client's callback does not keep the shared client
     alive.
@@ -101,10 +107,17 @@ class MqttCallbackDispatcher {
         #! The registered handlers: the registration's unique hash -> the registration
         hash<string, MqttHandlerRegistration> handlers;
 
-        #! The number of subscribed registrations of each topic filter
-        hash<string, int> subscriptions;
+        #! The subscriptions of the topic filters: filter -> {count, gen, pending}
+        /** - \c count: the number of subscribed registrations of the filter
+            - \c gen: the connection generation that the subscription was made on, or -1 if it failed
+            - \c pending: @ref True while a provider subscribes the connection to the filter
+        */
+        hash<string, hash<auto>> filters;
 
-        #! Serializes the changes of the handlers and the subscriptions; the handlers are called without it
+        #! The connection generation; increased when the client connects
+        int gen = 0;
+
+        #! Serializes the changes of the handlers and the subscriptions; held for no call out of this object
         Mutex lck();
     }
 
@@ -115,42 +128,72 @@ class MqttCallbackDispatcher {
         handlers{reg.uniqueHash()} = reg;
     }
 
+    #! Increases the connection generation: the client connected, with a session that can have no subscriptions
+    newConnection() {
+        lck.lock();
+        on_exit lck.unlock();
+        ++gen;
+    }
+
     #! Counts the subscription of a registered handler
-    /** @return @ref True if the connection is to be subscribed to the handler's filter: no other registration has
-        subscribed it; @ref False if it is subscribed already, or the handler was removed or counted already
+    /** @return the connection generation if the connection is to be subscribed to the handler's filter by the caller
+        (no other provider has subscribed it on the current connection, and none is subscribing it), or @ref nothing
+        if not (it is subscribed or being subscribed, or the handler was removed or counted already)
     */
-    bool claimSubscription(MqttHandlerRegistration reg) {
+    *int claimSubscription(MqttHandlerRegistration reg) {
         lck.lock();
         on_exit lck.unlock();
         if (!handlers{reg.uniqueHash()} || reg.isSubscribed()) {
-            return False;
+            return;
         }
         reg.setSubscribed(True);
         string topic = reg.getTopic();
-        return ++subscriptions{topic} == 1;
+        *hash<auto> f = filters{topic};
+        if (f && (f.pending || f.gen == gen)) {
+            ++filters{topic}.count;
+            return;
+        }
+        filters{topic} = {
+            "count": (f.count ?? 0) + 1,
+            "gen": gen,
+            "pending": True,
+        };
+        return gen;
     }
 
-    #! Removes the count of a handler's subscription, whose subscribe failed
-    releaseClaim(MqttHandlerRegistration reg) {
+    #! Records the result of a subscribe that claimSubscription() gave to the caller
+    /** @param reg the registration
+        @param sub_gen the connection generation that claimSubscription() returned
+        @param ok @ref True if the subscribe succeeded; if not, the registration's claim is removed, and the filter
+        is subscribed again by the next provider that starts its events
+    */
+    subscribed(MqttHandlerRegistration reg, int sub_gen, bool ok) {
         lck.lock();
         on_exit lck.unlock();
-        releaseClaimIntern(reg);
+        string topic = reg.getTopic();
+        if (filters{topic}) {
+            filters{topic}.pending = False;
+            filters{topic}.gen = ok ? sub_gen : -1;
+        }
+        if (!ok) {
+            releaseClaimIntern(reg);
+        }
     }
 
     #! Removes a handler
     /** @return a hash with the following keys:
-        - \c others: @ref True if other handlers remain registered
-        - \c topic_in_use: @ref True if another registration still has the subscription of the same topic filter
+        - \c unsubscribe: @ref True if the connection is to be unsubscribed from the handler's filter: other handlers
+          remain registered, none of them has a subscription of the filter, and none is subscribing it
     */
     hash<auto> unregister(MqttHandlerRegistration reg) {
         lck.lock();
         on_exit lck.unlock();
         reg.deactivate();
         remove handlers{reg.uniqueHash()};
+        bool was_subscribed = reg.isSubscribed();
         releaseClaimIntern(reg);
         return {
-            "others": handlers.size() > 0,
-            "topic_in_use": subscriptions{reg.getTopic()} > 0,
+            "unsubscribe": was_subscribed && handlers.size() > 0 && !filters{reg.getTopic()},
         };
     }
 
@@ -159,15 +202,20 @@ class MqttCallbackDispatcher {
         it is removed completes that call
     */
     dispatch(Method method, *list<auto> args) {
+        string name = method.getName();
         list<MqttHandlerRegistration> regs;
         {
             lck.lock();
             on_exit lck.unlock();
+            # an automatic reconnect: the session can have no subscriptions
+            if (name == "connectComplete" && args[0]) {
+                ++gen;
+            }
             regs = handlers.values() ?? ();
         }
         # a message is given only to the handlers whose filter it matches: messages of a filter whose handler was
         # removed can still arrive (in flight before the unsubscribe, or of a session that does not start clean)
-        if (method.getName() == "messageArrived") {
+        if (name == "messageArrived") {
             string msg_topic = args[0];
             regs = (select regs, $1.matches(msg_topic)) ?? ();
         }
@@ -187,8 +235,8 @@ class MqttCallbackDispatcher {
         }
         reg.setSubscribed(False);
         string topic = reg.getTopic();
-        if (--subscriptions{topic} <= 0) {
-            remove subscriptions{topic};
+        if (filters{topic} && --filters{topic}.count <= 0 && !filters{topic}.pending) {
+            remove filters{topic};
         }
     }
 }
@@ -202,8 +250,9 @@ class MqttCallbackDispatcher {
     Only the module's providers hold an object of this class, in a \c private:internal member, so other code cannot
     reach the client or the options with the creator's credentials through it.
 
-    Lock order: a provider's lock, then \c sub_lck, then the dispatcher's lock; \c lck and \c connect_lck are taken
-    alone or under the provider's lock
+    No lock of this object or of the dispatcher is held during a subscribe or unsubscribe; \c connect_lck is held
+    during a connect, which a handler on the client's callback thread can wait for, as before (the connect does not
+    need the callback thread)
 */
 class MqttSharedClient {
     private:internal {
@@ -224,9 +273,6 @@ class MqttSharedClient {
 
         #! Serializes the connects of the providers that share the client
         Mutex connect_lck();
-
-        #! Serializes the subscribes and unsubscribes of the providers that share the client
-        Mutex sub_lck();
 
         #! Serializes setting the callback and the logger
         Mutex lck();
@@ -276,6 +322,8 @@ class MqttSharedClient {
             return False;
         }
         client.connect(opts);
+        # a new connection: a session that starts clean has no subscriptions
+        dispatcher.newConnection();
         return True;
     }
 
@@ -294,24 +342,24 @@ class MqttSharedClient {
         dispatcher.register(reg);
     }
 
-    #! Subscribes the connection to a provider's topic filter, unless another provider has subscribed it already
+    #! Subscribes the connection to a provider's topic filter, unless it is subscribed already
     /** The subscription of a topic filter is made once for the providers that share the connection, so that the
-        broker sends its retained messages once (qore#7967)
+        broker sends its retained messages once (qore#7967); it is made again on a new connection
 
         @return @ref True if the connection was subscribed by this call
     */
     bool subscribe(MqttHandlerRegistration reg, MqttSubscription msub) {
-        sub_lck.lock();
-        on_exit sub_lck.unlock();
-        if (!dispatcher.claimSubscription(reg)) {
+        *int sub_gen = dispatcher.claimSubscription(reg);
+        if (!exists sub_gen) {
             return False;
         }
         try {
             client.subscribe((msub,));
         } catch (hash<ExceptionInfo> ex) {
-            dispatcher.releaseClaim(reg);
+            dispatcher.subscribed(reg, sub_gen, False);
             rethrow;
         }
+        dispatcher.subscribed(reg, sub_gen, True);
         return True;
     }
 
@@ -321,10 +369,8 @@ class MqttSharedClient {
         left as a disconnect leaves it, in the session of a client that does not start clean
     */
     unregisterHandler(MqttHandlerRegistration reg) {
-        sub_lck.lock();
-        on_exit sub_lck.unlock();
         hash<auto> h = dispatcher.unregister(reg);
-        if (h.others && !h.topic_in_use && client.isConnected()) {
+        if (h.unsubscribe && client.isConnected()) {
             try {
                 client.unsubscribe(reg.getTopic());
             } catch (hash<ExceptionInfo> ex) {

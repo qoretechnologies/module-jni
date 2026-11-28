@@ -72,6 +72,9 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("a constructor that fails after the client is made closes it", \constructorFailureTest());
         addTestCase("a message is published from the connected event", \connectedEventPublishTest());
         addTestCase("a borrower's Program that registered first is destroyed", \borrowerProgramDestroyedTest());
+        addTestCase("an observer stops events while messages flow and another provider subscribes",
+            \callbackStopWhileSubscribingTest());
+        addTestCase("a provider started after the connection was lost subscribes again", \reconnectSubscribeTest());
 
         try {
             setupConnection();
@@ -1201,7 +1204,7 @@ public class MqttDataProviderTest inherits QUnit::Test {
             if (running.getCount()) {
                 running.dec();
             }
-            done.waitForZero();
+            done.waitForZero(60s);
         }
         for (int i = 0; i < N; ++i) {
             publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": i},
@@ -1218,7 +1221,7 @@ public class MqttDataProviderTest inherits QUnit::Test {
             ++seen{m.payload.n};
         }
         running.dec();
-        done.waitForZero();
+        assertEq(0, done.waitForZero(60s), "the churn threads end");
         assertEq(N, seen.size(), "the host receives every message");
         assertEq((), (select keys seen, seen{$1} > 1) ?? (), "the host receives each message once");
         assertEq({}, errs, "the churn raises no errors");
@@ -1300,6 +1303,90 @@ public class MqttDataProviderTest inherits QUnit::Test {
         publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 1},
             "qos": 1});
         assertEq(1, hq.get(10s).payload.n, "the host receives its events after the borrower's Program is gone");
+    }
+
+    #! An observer on the client's callback thread stops the events of a provider while messages flow on the shared
+    #! connection and another provider subscribes (qore#7967)
+    /** A subscribe waits for its acknowledgement, which the client's receiver thread reads only while the callback
+        thread takes the messages; a lock held during the subscribe that the observer waited for deadlocked both
+    */
+    callbackStopWhileSubscribingTest() {
+        checkBroker();
+        string topic = "qore/test/7967/cbstop/" + get_random_string(8);
+        MqttDataProvider host({"url": mqtt_url, "subscription_topic": topic,
+            "client_id": "QoreTest7967CsHost-" + get_random_string(4)});
+        host.observersReady();
+        # keeps the connection and its subscription after the host stops its events
+        MqttDataProvider keeper = host.copy();
+        host.stopEvents();
+
+        # messages flow until the rounds are done
+        Counter run(1);
+        Counter pdone(1);
+        background sub () {
+            on_exit pdone.dec();
+            MqttDataProvider pc({"url": mqtt_url, "subscription_topic": "unused",
+                "client_id": "QoreTest7967CsPub-" + get_random_string(4)});
+            while (run.getCount()) {
+                pc.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 0},
+                    "qos": 0});
+            }
+        }();
+        on_exit {
+            if (run.getCount()) {
+                run.dec();
+            }
+            pdone.waitForZero(60s);
+        }
+
+        for (int i = 0; i < 10; ++i) {
+            MqttDataProvider c = keeper.copy();
+            Counter stopped(1);
+            c.registerObserver(new MqttStoppingObserver(c, stopped));
+            # the subscribe of the copy runs while the observer of the previous copy, or of this one, stops events
+            c.observersReady();
+            assertEq(0, stopped.waitForZero(30s), "round " + i + ": the observer stops the events");
+            delete c;
+        }
+    }
+
+    #! A provider that starts its events after the connection was lost subscribes the new connection (qore#7967)
+    /** A session that starts clean has no subscriptions: the subscription counted for the earlier connection is
+        made again on the new one
+    */
+    reconnectSubscribeTest() {
+        checkBroker();
+        string topic = "qore/test/7967/reconnect/" + get_random_string(8);
+        string client_id = "QoreTest7967Re-" + get_random_string(4);
+        MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": "unused",
+            "client_id": "QoreTest7967RePub-" + get_random_string(4)});
+        MqttDataProvider host({"url": mqtt_url, "subscription_topic": topic, "client_id": client_id});
+        Queue hq();
+        Queue hev();
+        host.registerObserver(new MqttEventObserver(hq, hev));
+        host.observersReady();
+        on_exit host.stopEvents();
+        publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 1},
+            "qos": 1});
+        assertEq(1, hq.get(10s).payload.n);
+
+        # another client with the same client ID takes over the session: the host's connection is closed
+        {
+            MqttDataProvider taker({"url": mqtt_url, "subscription_topic": "unused", "client_id": client_id});
+            taker.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic + "/x", "payload": "x",
+                "qos": 1});
+            while (hev.get(10s) != MqttDataProvider::EVENT_MQTT_DISCONNECTED) {
+            }
+        }
+        MqttDataProvider copy = host.copy();
+        Queue cq();
+        copy.registerObserver(new MqttEventObserver(cq, new Queue()));
+        copy.observersReady();
+        on_exit copy.stopEvents();
+        publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 2},
+            "qos": 1});
+        assertEq(2, cq.get(10s).payload.n, "the copy receives its messages on the new connection");
+        assertEq(2, hq.get(10s).payload.n, "the host receives its messages on the new connection as well");
     }
 
     #! Fails the test if a configured broker could not be set up, or skips it if none is configured
@@ -1623,6 +1710,59 @@ class MqttFailingProvider inherits MqttDataProvider {
         sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967/ctor", "payload": "x",
             "qos": 1});
         throw "MQTT-TEST-FAILURE", "the constructor fails after the client is connected";
+    }
+}
+
+#! Stops the events of a provider on its first message, on the client's callback thread
+class MqttStoppingObserver inherits Observer {
+    private {
+        AbstractDataProvider dp;
+        Counter stopped;
+        bool done = False;
+        Mutex m();
+    }
+
+    constructor(AbstractDataProvider dp, Counter stopped) {
+        self.dp = dp;
+        self.stopped = stopped;
+    }
+
+    #! Stops the events of the provider on the first message, on the client's callback thread
+    update(string event_id, hash<auto> data) {
+        if (event_id != MqttDataProvider::EVENT_MQTT_MESSAGE) {
+            return;
+        }
+        {
+            m.lock();
+            on_exit m.unlock();
+            if (done) {
+                return;
+            }
+            done = True;
+        }
+        dp.stopEvents();
+        stopped.dec();
+    }
+}
+
+#! Records the messages and the other events of a provider
+class MqttEventObserver inherits Observer {
+    private {
+        Queue messages;
+        Queue events;
+    }
+
+    constructor(Queue messages, Queue events) {
+        self.messages = messages;
+        self.events = events;
+    }
+
+    update(string event_id, hash<auto> data) {
+        if (event_id == MqttDataProvider::EVENT_MQTT_MESSAGE) {
+            messages.push(data);
+        } else {
+            events.push(event_id);
+        }
     }
 }
 
