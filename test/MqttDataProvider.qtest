@@ -63,6 +63,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("MQTT integration test", \mqttIntegrationTest());
         addTestCase("child providers and copies share the client", \childSharesClientTest());
         addTestCase("child providers and copies share the connection", \childSharesConnectionTest());
+        addTestCase("providers that share a connection receive the messages of their own topic filters",
+            \sharedConnectionTopicFilterTest());
 
         try {
             setupConnection();
@@ -912,7 +914,7 @@ public class MqttDataProviderTest inherits QUnit::Test {
             assertEq(3, msg_queue.get(10s).payload.n, "the original receives its events while the copy does");
             copy.stopEvents();
         }
-        # restricted code that is lent the provider starts and stops the events of a copy and of a child
+        # restricted code that is lent the provider starts and stops the events of a copy
         {
             Program p(PO_NEW_STYLE | PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_UNCONTROLLED_APIS);
             p.loadModule("DataProvider");
@@ -943,6 +945,75 @@ public class MqttDataProviderTest inherits QUnit::Test {
         delete child;
         # the client is disconnected once, when the last provider that shares it releases it
         assertEq(1, log.count("MQTT: Disconnected from"), "the client is disconnected once");
+    }
+
+    #! Providers that share a connection with different topic filters receive the messages of their own filters
+    /** The messages are matched with the topic filter rules of MQTT 5: \c + matches an empty level, and \c # the
+        parent level; a single provider receives every message of its connection, as before (qore#7967)
+    */
+    sharedConnectionTopicFilterTest() {
+        if (setup_error) {
+            throw setup_error.err, sprintf("the configured MQTT connection could not be set up: %s",
+                setup_error.desc), setup_error.arg;
+        }
+        if (!mqtt_url) {
+            testSkip("no MQTT connection configured (set MQTT_CONNECTION or use -c)");
+        }
+        string r = get_random_string(8);
+        string ptopic = "qore/test/7967/" + r + "/p";
+        MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": "unused",
+            "client_id": "QoreTest7967FPub-" + get_random_string(4)});
+        code send = sub (string t, int n) {
+            publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": t, "payload": {"n": n},
+                "qos": 1});
+        };
+
+        # a single provider: + matches an empty level
+        {
+            MqttDataProvider single({"url": mqtt_url, "subscription_topic": "qore/+/" + r,
+                "client_id": "QoreTest7967FSingle-" + get_random_string(4)});
+            Queue q();
+            single.registerObserver(new MqttTestObserver(q));
+            single.observersReady();
+            send("qore//" + r, 1);
+            assertEq(1, q.get(10s).payload.n, "a single provider receives a message with an empty level");
+            single.stopEvents();
+        }
+
+        MqttDataProvider parent({"url": mqtt_url, "subscription_topic": ptopic,
+            "client_id": "QoreTest7967FParent-" + get_random_string(4)});
+        Queue pq();
+        parent.registerObserver(new MqttTestObserver(pq));
+        parent.observersReady();
+
+        # children with filters of their own, with an empty level and the parent level of #
+        MqttTopicChild plus(parent, "qore/test/7967/" + r + "/+/c");
+        Queue plus_q();
+        plus.registerObserver(new MqttTestObserver(plus_q));
+        plus.observersReady();
+        MqttTopicChild hash_child(parent, "qore/test/7967/" + r + "/h/#");
+        Queue hash_q();
+        hash_child.registerObserver(new MqttTestObserver(hash_q));
+        hash_child.observersReady();
+
+        send("qore/test/7967/" + r + "//c", 2);
+        assertEq(2, plus_q.get(10s).payload.n, "+ matches an empty level on a shared connection");
+        send("qore/test/7967/" + r + "/h", 3);
+        assertEq(3, hash_q.get(10s).payload.n, "# matches the parent level on a shared connection");
+        send(ptopic, 4);
+        # the next message of each provider is the one of its own filter
+        assertEq(4, pq.get(10s).payload.n, "the parent receives only the messages of its filter");
+
+        # a child that stops its events is unsubscribed; the others keep theirs
+        plus.stopEvents();
+        send("qore/test/7967/" + r + "/x/c", 5);
+        send("qore/test/7967/" + r + "/h/x", 6);
+        assertEq(6, hash_q.get(10s).payload.n, "the other child keeps its events");
+        send(ptopic, 7);
+        assertEq(7, pq.get(10s).payload.n, "the parent keeps its events");
+        assertEq(0, plus_q.size(), "a stopped child receives no events");
+        hash_child.stopEvents();
+        parent.stopEvents();
     }
 
     #! Sends a message with the provider, whose broker cannot be reached: the provider connects with its own client
@@ -1244,6 +1315,23 @@ components:
             sprintf("%s option should allow file data", name));
         assertTrue(opt.type[0].getTag(DTT_FromLocation) ?? False,
             sprintf("%s option should allow locations", name));
+    }
+}
+
+#! A child provider with a topic filter of its own on the connection of its parent
+class MqttTopicChild inherits AbstractFunctionalMqttDataProvider {
+    constructor(AbstractMqttDataProvider parent, string filter) : AbstractFunctionalMqttDataProvider(parent) {
+        topic = filter;
+    }
+
+    string getName() {
+        return "topic-child";
+    }
+
+    hash<DataProvider::DataProviderInfo> getStaticInfoImpl() {
+        return <DataProviderInfo>{
+            "name": "topic-child",
+        } + AbstractFunctionalMqttDataProvider::ProviderInfo;
     }
 }
 

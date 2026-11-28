@@ -54,18 +54,59 @@ class MqttHandlerRegistration {
     }
 
     #! Returns @ref True if a message on the given topic matches the provider's subscription topic filter
+    /** The topic filter rules of MQTT 5 (4.7): \c + matches one level, also an empty one, \c # matches the remaining
+        levels and the parent level, and neither matches a topic that starts with \c $ at the first level; Paho's
+        \c MqttTopicValidator.isMatched() does not match empty levels with \c +, so it is not used
+    */
     bool matches(string msg_topic) {
         string filter = topic;
         # a shared subscription ($share/<group>/<filter>) receives the messages of its filter
-        if (filter =~ /^\$share\//) {
-            filter = (filter =~ x/^\$share\/[^\/]+\/(.*)$/)[0] ?? filter;
+        if (filter.equalPartial("$share/")) {
+            *string f = (filter =~ x/^\$share\/[^\/]+\/(.*)$/)[0];
+            if (!exists f) {
+                return False;
+            }
+            filter = f;
         }
-        try {
-            return MqttTopicValidator::isMatched(filter, msg_topic);
-        } catch (hash<ExceptionInfo> ex) {
-            # a filter that the validator refuses matches no topic
+        return MqttHandlerRegistration::topicMatches(filter, msg_topic);
+    }
+
+    #! Returns @ref True if the topic matches the topic filter (MQTT 5, 4.7)
+    static bool topicMatches(string filter, string msg_topic) {
+        list<string> f = MqttHandlerRegistration::getLevels(filter);
+        list<string> t = MqttHandlerRegistration::getLevels(msg_topic);
+        # wildcards at the first level do not match topics that start with $ (4.7.2)
+        if (msg_topic.equalPartial("$") && (f[0] == "+" || f[0] == "#")) {
             return False;
         }
+        for (int i = 0; i < f.size(); ++i) {
+            if (f[i] == "#") {
+                return True;
+            }
+            if (i >= t.size()) {
+                return False;
+            }
+            if (f[i] != "+" && f[i] != t[i]) {
+                return False;
+            }
+        }
+        return f.size() == t.size();
+    }
+
+    #! Returns the levels of a topic or topic filter, also the empty ones
+    static list<string> getLevels(string str) {
+        list<string> levels = ();
+        int start = 0;
+        while (True) {
+            int i = str.find("/", start);
+            if (i < 0) {
+                levels += str.substr(start) ?? "";
+                break;
+            }
+            levels += str.substr(start, i - start) ?? "";
+            start = i + 1;
+        }
+        return levels;
     }
 }
 
@@ -125,7 +166,10 @@ class MqttCallbackDispatcher {
             on_exit lck.unlock();
             regs = handlers.values() ?? ();
         }
-        if (method.getName() == "messageArrived") {
+        # a message is given only to the handlers whose filter it matches, unless all have the same filter, as the
+        # children and copies of a provider have: then all of them subscribed it, and the broker's matching stands
+        if (method.getName() == "messageArrived" && regs.size() > 1
+                && (select regs, $1.getTopic() != regs[0].getTopic())) {
             string msg_topic = args[0];
             regs = (select regs, $1.matches(msg_topic)) ?? ();
         }
