@@ -205,6 +205,14 @@ module JakartaJmsDataProvider {
     A connection that host code lent to such code creates its data provider only from the members and options that
     its creator gave it (\c ConnectionProvider::AbstractConnection::getLentDataProviderSource()).
 
+    The connection options of a data provider hold the credentials of its creator, and its connection, connection
+    factory and session pool are authenticated with them: JmsDataProvider::getConnectionOptions(),
+    JmsDataProvider::getJmsConnection(), JmsDataProvider::getConnectionFactory() and
+    JmsDataProvider::getSessionPool() refuse them (\c PERMISSION-DENIED) to code that is restricted from the
+    \c NETWORK or \c FILESYSTEM functional domain, also to the code that the provider was lent to, and to sandboxed
+    code; the members that hold them are \c private:internal, so that a subclass that such code declares cannot read
+    them.  Such code uses the provider and its child providers, which use the creator's connection.
+
     @subsection jakartajmsdataprovider_usecases Business Use Cases
 
     JMS is the standard Java messaging API used across enterprise systems. Common use cases include:
@@ -437,6 +445,14 @@ module JakartaJmsDataProvider {
       provider options (also none that name no path, such as \c destination, \c message_selector, \c client_id or
       \c session_mode) and change none of its members, so that it cannot make the data provider read the files that
       the options name (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
+    - <b>Behavior change</b>: JmsDataProvider::getConnectionOptions(), JmsDataProvider::getJmsConnection(),
+      JmsDataProvider::getConnectionFactory() and JmsDataProvider::getSessionPool() are \c final and refuse the
+      creator's credentials and the connection authenticated with them to code that is restricted from the
+      \c NETWORK or \c FILESYSTEM functional domain, also to the code that the provider was lent to, and to
+      sandboxed code (\c PERMISSION-DENIED); the connection options, factory, connection and session pool, the parent
+      provider of the child providers and the listener connection and session of the polling provider are
+      \c private:internal members, which a subclass cannot read
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
 */
 
 #! contains all public definitions in the JakartaJmsDataProvider module
@@ -461,6 +477,26 @@ sub check_path_option(string option) {
     if (SandboxManager::isLentToRestricted(DOM_FILESYSTEM)) {
         throw "PERMISSION-DENIED", sprintf("the calling code may not use the jakarta-jms option %y, which names "
             "local files, as it is restricted from the FILESYSTEM functional domain", option);
+    }
+}
+
+#! Refuses the host's credentials and broker connection of a data provider to restricted or sandboxed code (qore#7944)
+/** @param what what the calling code reads, for the error
+
+    @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+    \c NETWORK or \c FILESYSTEM functional domain, or is sandboxed
+*/
+sub check_host_secrets(string what) {
+    # the connection options hold the host's credentials, and the connection and its sessions are authenticated
+    # with them
+    if (SandboxManager::isLentToRestricted(DOM_NETWORK | DOM_FILESYSTEM)) {
+        throw "PERMISSION-DENIED", sprintf("the calling code may not read the %s of a jakarta-jms data provider, as "
+            "it is restricted from the NETWORK or FILESYSTEM functional domain", what);
+    }
+    # sandboxed code receives no host credentials either
+    if (!SandboxManager::callerMayReceiveHostSecrets()) {
+        throw "PERMISSION-DENIED", sprintf("the calling code may not read the %s of a jakarta-jms data provider, as "
+            "sandboxed code receives no host credentials", what);
     }
 }
 

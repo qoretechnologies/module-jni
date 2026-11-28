@@ -49,7 +49,9 @@ public class FlywayValidateDataProvider inherits DataProvider::AbstractDataProvi
 
     }
 
-    private {
+    private:internal {
+        # private:internal: the runner's Flyway configuration holds the database credentials of the provider's
+        # creator, so subclasses, which restricted code can declare, cannot read it (qore#7944)
         #! The Flyway runner
         QoreFlywayRunner runner;
     }

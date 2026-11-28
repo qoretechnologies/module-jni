@@ -78,7 +78,9 @@ public class JdbcTablesDataProvider inherits DataProvider::AbstractDataProvider 
         };
     }
 
-    private {
+    private:internal {
+        # private:internal: they use the JDBC connection of the provider's creator, so subclasses, which restricted
+        # code can declare, cannot read them (qore#7944)
         #! The schema introspector
         JdbcSchemaIntrospector introspector;
 
@@ -162,7 +164,11 @@ public class JdbcTableDataProvider inherits DataProvider::AbstractDataProvider {
     private {
         #! The table name
         string table_name;
+    }
 
+    private:internal {
+        # private:internal: they use the JDBC connection of the provider's creator, so subclasses, which restricted
+        # code can declare, cannot read them (qore#7944)
         #! The schema introspector
         JdbcSchemaIntrospector introspector;
 

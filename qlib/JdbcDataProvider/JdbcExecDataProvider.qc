@@ -79,7 +79,9 @@ public class JdbcExecDataProvider inherits DataProvider::AbstractDataProvider {
         };
     }
 
-    private {
+    private:internal {
+        # private:internal: it uses the JDBC connection of the provider's creator, so subclasses, which restricted
+        # code can declare, cannot read it (qore#7944)
         #! The query executor
         JdbcQueryExecutor executor;
     }

@@ -71,6 +71,27 @@
         subscription and the Kafka producer and consumer, which give the clients; the MQTT callback handlers are
         \c private:internal methods, and the creator's options of an MQTT connection are checked without a virtual
         call, which an override of \c checkOptions() in a subclass received
+      - <b>Behavior change</b>, JakartaJmsDataProvider (qore#7944):
+        JakartaJmsDataProvider::JmsDataProvider::getConnectionOptions(), which returns the creator's connection
+        options with the credentials, and \c getJmsConnection(), \c getConnectionFactory() and \c getSessionPool(),
+        which give the connection to the broker authenticated with them, are \c final and refuse them with
+        \c PERMISSION-DENIED, as KafkaDataProvider::KafkaDataProvider::getClientConfig() does, to code that is
+        restricted from the \c NETWORK or \c FILESYSTEM functional domain, or that the provider was lent to and that
+        is restricted from those domains, and to sandboxed code; the connection options, the factory, the
+        connection, the session pool, the parent provider of the child providers and the listener connection and
+        session of the polling provider are \c private:internal members, which a subclass cannot read, and the
+        creator's options are checked without a virtual call; a borrower still uses the lent provider and its
+        child providers, which use the host's connection
+      - <b>Behavior change</b>, JdbcDataProvider (qore#7944): JdbcDataProvider::JdbcDataProvider::getConnection(),
+        \c getIntrospector() and \c getExecutor(), which give the open JDBC connection authenticated with the
+        creator's credentials, are \c final and refuse it with \c PERMISSION-DENIED to code that is restricted from
+        the \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain, or that the provider was lent to and that is
+        restricted from those domains, and to sandboxed code; the connection, introspector and executor of the data
+        providers are \c private:internal members, which a subclass cannot read; a borrower still uses the lent
+        provider's child providers
+      - <b>Behavior change</b>, FlywayDataProvider (qore#7944): the Flyway runner of the data providers, whose
+        Flyway configuration holds the creator's database credentials, is a \c private:internal member, which a
+        subclass cannot read
     - <b>Behavior change</b> (qore#7738): \c org.qore.jni.QoreJavaDynamicApi.lookup(), which returned a lookup
       object for the class loader of the Program whose copy of the class it was called on, has been removed; nothing
       in the module used it

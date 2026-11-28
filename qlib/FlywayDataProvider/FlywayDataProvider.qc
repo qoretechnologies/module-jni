@@ -91,10 +91,14 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
         const ChildList = ("migrate", "info", "validate", "clean", "repair");
     }
 
-    private {
+    private:internal {
+        # private:internal: the runner's Flyway configuration holds the database credentials of the provider's
+        # creator, so subclasses, which restricted code can declare, cannot read it (qore#7944)
         #! The Flyway runner object
         QoreFlywayRunner runner;
+    }
 
+    private {
         #! The name of the provider
         string name = "flyway";
     }

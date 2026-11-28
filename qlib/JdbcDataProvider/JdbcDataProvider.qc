@@ -88,7 +88,11 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
         const ChildList = ("tables", "query", "exec");
     }
 
-    private {
+    private:internal {
+        # private:internal: the JDBC connection, and the introspector and executor that use it, are open and
+        # authenticated with the credentials of the provider's creator, so subclasses, which restricted code can
+        # declare, cannot read them (qore#7944)
+
         #! The JDBC connection
         auto connection;
 
@@ -97,7 +101,9 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
 
         #! The query executor
         JdbcQueryExecutor executor;
+    }
 
+    private {
         #! The name of the provider
         string name = "jdbc-dp";
     }
@@ -151,17 +157,50 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
     }
 
     #! Returns the JDBC connection
-    auto getConnection() {
+    /** @return the open \c java.sql.Connection, authenticated with the credentials of the provider's creator
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()");
+        such code uses the provider's child data providers
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+    */
+    final auto getConnection() {
+        Priv::check_host_secrets("connection");
         return connection;
     }
 
     #! Returns the schema introspector
-    JdbcSchemaIntrospector getIntrospector() {
+    /** @return the schema introspector, which uses the provider's JDBC connection
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()");
+        such code uses the provider's child data providers
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+    */
+    final JdbcSchemaIntrospector getIntrospector() {
+        Priv::check_host_secrets("schema introspector");
         return introspector;
     }
 
     #! Returns the query executor
-    JdbcQueryExecutor getExecutor() {
+    /** @return the query executor, which uses the provider's JDBC connection
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()");
+        such code uses the provider's child data providers
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+    */
+    final JdbcQueryExecutor getExecutor() {
+        Priv::check_host_secrets("query executor");
         return executor;
     }
 

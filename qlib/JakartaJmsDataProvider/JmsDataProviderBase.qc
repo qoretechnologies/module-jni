@@ -63,8 +63,11 @@ public const ByteArrayClass = load_class("[B");
 /**
 */
 public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
-    private {
+    private:internal {
         #! Connection options
+        /** They hold the host's credentials, so subclasses, which restricted code can declare, read them only with
+            getOptionsIntern() (qore#7944)
+        */
         hash<auto> copts;
     }
 
@@ -72,6 +75,19 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
     constructor(hash<auto> copts) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
+        self.copts = copts;
+    }
+
+    #! Returns the connection options for the classes of this module
+    /** The token is a class of the module that code outside it cannot name or create, so only the module's own
+        classes can read the options; a subclass that other code declares cannot (qore#7944)
+    */
+    final private hash<auto> getOptionsIntern(Priv::CreatorOptions token) {
+        return copts;
+    }
+
+    #! Sets the connection options for the classes of this module (qore#7944)
+    final private setOptionsIntern(hash<auto> copts, Priv::CreatorOptions token) {
         self.copts = copts;
     }
 

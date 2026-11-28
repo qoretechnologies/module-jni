@@ -183,7 +183,11 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         };
     }
 
-    private {
+    private:internal {
+        # private:internal: the factory, the connection and the session pool give the host's broker connection,
+        # authenticated with its credentials, so subclasses, which restricted code can declare, cannot read them; the
+        # module's classes use the token-gated accessors (qore#7944)
+
         #! The JMS ConnectionFactory
         ConnectionFactory factory;
 
@@ -217,8 +221,10 @@ public class JmsDataProvider inherits JmsDataProviderBase {
     private:internal init(*hash<auto> options, bool creator_options) {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
-        hash<auto> validated_opts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options);
-        copts = validated_opts;
+        # not a virtual call: the options can be those of a connection's creator, with its password, which an
+        # override of checkOptions() in a subclass would receive (qore#7944)
+        hash<auto> copts = AbstractDataProvider::checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options);
+        setOptionsIntern(copts, new Priv::CreatorOptions());
 
         # create connection factory
         factory = creator_options
@@ -254,23 +260,97 @@ public class JmsDataProvider inherits JmsDataProviderBase {
     }
 
     #! Returns the JMS Connection
-    Connection getJmsConnection() {
+    /** The connection to the broker is authenticated with the credentials of the provider's creator.
+
+        @return the JMS Connection
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+    */
+    final Connection getJmsConnection() {
+        Priv::check_host_secrets("connection");
         return jms_conn;
     }
 
     #! Returns the JMS ConnectionFactory
-    ConnectionFactory getConnectionFactory() {
+    /** @return the JMS ConnectionFactory, which is configured for the broker of the provider's creator
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+    */
+    final ConnectionFactory getConnectionFactory() {
+        Priv::check_host_secrets("connection factory");
         return factory;
     }
 
     #! Returns the session pool
-    JmsSessionPool getSessionPool() {
+    /** The sessions are created with the connection to the broker, authenticated with the credentials of the
+        provider's creator.
+
+        @return the session pool
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+    */
+    final JmsSessionPool getSessionPool() {
+        Priv::check_host_secrets("session pool");
         return session_pool;
     }
 
-    #! Returns connection options
-    hash<auto> getConnectionOptions() {
-        return copts;
+    #! Returns the connection options
+    /** The options are the ones that the provider's creator gave it, with the credentials (\c username and
+        \c password).
+
+        @return the connection options
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @par Example:
+        @code{.py}
+hash<auto> opts = provider.getConnectionOptions();
+        @endcode
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code
+    */
+    final hash<auto> getConnectionOptions() {
+        Priv::check_host_secrets("connection options");
+        return getOptionsIntern(new Priv::CreatorOptions());
+    }
+
+    #! Returns the connection options for the module's child providers (qore#7944)
+    /** The token is a class of the module that code outside it cannot name or create
+    */
+    final hash<auto> getConnectionOptionsIntern(Priv::CreatorOptions token) {
+        return getOptionsIntern(token);
+    }
+
+    #! Returns the session pool for the module's child providers (qore#7944)
+    /** The token is a class of the module that code outside it cannot name or create
+    */
+    final JmsSessionPool getSessionPoolIntern(Priv::CreatorOptions token) {
+        return session_pool;
+    }
+
+    #! Returns the connection factory for the module's child providers (qore#7944)
+    /** The token is a class of the module that code outside it cannot name or create
+    */
+    final ConnectionFactory getConnectionFactoryIntern(Priv::CreatorOptions token) {
+        return factory;
     }
 
     #! Returns data provider static info

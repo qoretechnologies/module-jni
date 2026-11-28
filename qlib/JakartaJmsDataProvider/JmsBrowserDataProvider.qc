@@ -43,13 +43,17 @@ public class JmsBrowserDataProvider inherits JmsDataProviderBase {
         });
     }
 
-    private {
+    private:internal {
         #! The parent JMS data provider
+        /** It gives the host's broker connection and session pool, so subclasses, which restricted code can declare,
+            cannot read it (qore#7944)
+        */
         JmsDataProvider parent_provider;
     }
 
     #! Creates the object from a parent JmsDataProvider
-    constructor(JmsDataProvider parent) : JmsDataProviderBase(parent.getConnectionOptions()) {
+    constructor(JmsDataProvider parent)
+            : JmsDataProviderBase(parent.getConnectionOptionsIntern(new Priv::CreatorOptions())) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         parent_provider = parent;
@@ -74,13 +78,15 @@ public class JmsBrowserDataProvider inherits JmsDataProviderBase {
         # cancellation point before blocking JNI operations
         sleep(0);
 
+        hash<auto> copts = getOptionsIntern(new Priv::CreatorOptions());
+
         string dest_str = req.destination ?? copts.destination;
         if (!dest_str.val()) {
             throw "JMS-BROWSER-ERROR", "no destination specified; provide 'destination' in the request "
                 "or set the 'destination' constructor option";
         }
 
-        JmsSessionPool pool = parent_provider.getSessionPool();
+        JmsSessionPool pool = parent_provider.getSessionPoolIntern(new Priv::CreatorOptions());
         Session session = pool.acquire(copts.connection_timeout_ms ?? 5000);
         on_exit pool.release(session);
 
