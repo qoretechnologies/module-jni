@@ -543,6 +543,12 @@ module OpcUaDataProvider {
 /** @page opcuadataproviderreleasenotes OpcUaDataProvider Release Notes
 
     @section opcuadataproviderv1100 OpcUaDataProvider Module Version 1.10.0
+    - <b>Security</b>: the token that the module's own classes pass to the accessors that give the OPC UA client and
+      the connection options (AbstractOpcUaDataProvider::getOpcUaClientIntern(), \c getOpcUaOptionsIntern() and the
+      others) is now the module's own token object, checked by identity: code outside the module could declare a
+      class with the name and signature of the token's class, and a subclass that restricted code declares could
+      pass such a token to an accessor and read the host's client and credentials
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - initial release
     - <b>Behavior change</b>: the options of OpcUaConnection name local files (the keystore and truststore, and the
       schema and NodeSet2 locations), so for code restricted from the \c FILESYSTEM functional domain that the host lent
@@ -566,6 +572,25 @@ namespace Priv {
     takes one cannot be called by other code, also not by a subclass that other code declares
 */
 class ModuleToken {
+}
+
+#! The token of the module's own code: the only token that the module's token-gated code accepts (qore#7944)
+/** Code outside the module can declare a class with the same name and signature in a namespace of its own, which the
+    type check of a parameter accepts as ModuleToken, so the token-gated code of the module checks the object that it is
+    given with check_token(): this object is never given to code outside the module
+*/
+const Token = new ModuleToken();
+
+#! Refuses a token other than the module's own (qore#7944)
+/** @param token the token given to token-gated code
+
+    @throw PERMISSION-DENIED the token is not the module's own token
+*/
+sub check_token(ModuleToken token) {
+    if (token !== Token) {
+        throw "PERMISSION-DENIED", "the calling code may not use the token-gated code of the opcua module, as the "
+            "token given is not the module's own";
+    }
 }
 
 #! OPC UA logo

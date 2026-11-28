@@ -180,6 +180,8 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
             : KafkaDataProviderBase(conn.getDataProviderSource()) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         init(options, True);
     }
 
@@ -198,11 +200,11 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
             LoggerWrapper::debug("KafkaProducerDataProvider::constructor() options: %y", options);
         }
         *hash<auto> copts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, ctx + options)
-            + getConnectionIntern(new Priv::CreatorOptions()).getKafkaOptions();
+            + getConnectionIntern(Priv::Token).getKafkaOptions();
         # before anything else is done with the options: they can name classes for the client to instantiate
         # (qore#5742)
         KafkaDataProviderBase::checkClassOptions(copts ?? {});
-        KafkaDataProviderBase::configureAsyncApiOptionsIntern(copts, new Priv::CreatorOptions());
+        KafkaDataProviderBase::configureAsyncApiOptionsIntern(copts, Priv::Token);
         removeAsyncApiOptions(\copts);
         # add default values automatically
         map copts{$1.key} = $1.value.default_value, ConstructorOptions.pairIterator(),

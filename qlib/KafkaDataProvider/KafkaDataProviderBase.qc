@@ -104,6 +104,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         classes can read the connection; a subclass that other code declares cannot (qore#7866)
     */
     final private KafkaConnection getConnectionIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return conn;
     }
 
@@ -147,7 +149,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     configureAsyncApiOptions(hash<auto> opts) {
         # the locations of a caller that the provider may have been lent to (qore#7811)
         KafkaDataProviderBase::checkAsyncApiLocations(opts);
-        KafkaDataProviderBase::configureAsyncApiOptionsIntern(opts, new Priv::CreatorOptions());
+        KafkaDataProviderBase::configureAsyncApiOptionsIntern(opts, Priv::Token);
     }
 
     #! Refuses AsyncAPI locations of the file system to code restricted from it that the provider was lent to
@@ -170,6 +172,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         call it, and it is final and called qualified, so that no override receives the token (qore#7811)
     */
     final private configureAsyncApiOptionsIntern(hash<auto> opts, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         *AsyncApi::AsyncApi3Schema new_validator = asyncapi_validator;
         *string new_channel = asyncapi_channel;
         *string asyncapi_url;

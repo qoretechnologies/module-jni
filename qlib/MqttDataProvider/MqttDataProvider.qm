@@ -227,6 +227,12 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
+    - <b>Security</b>: the token that the module's own classes pass to the accessors that give the MQTT client and
+      the connection options (AbstractMqttDataProvider::getMqttClientIntern(), \c getMqttOptionsIntern() and the
+      others) is now the module's own token object, checked by identity: code outside the module could declare a
+      class with the name and signature of the token's class, and a subclass that restricted code declares could
+      pass such a token to an accessor and read the host's client and credentials
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - <b>Behavior change</b>: the clients of MqttConnection (also of BusyLightConnection) read the keystore and
       truststore files of its options, so it declares the \c FILESYSTEM domain: code restricted from it cannot create
       such a connection, and the data provider of a connection that host code lent to such code is created only from the
@@ -298,5 +304,24 @@ const MqttLogo = File::readTextFile(get_script_dir() + "/mqtt-logo.svg");
     the creator of a connection gave it, which are not checked again for the calling code
 */
 class CreatorOptions {
+}
+
+#! The token of the module's own code: the only token that the module's token-gated code accepts (qore#7944)
+/** Code outside the module can declare a class with the same name and signature in a namespace of its own, which the
+    type check of a parameter accepts as CreatorOptions, so the token-gated code of the module checks the object that
+    it is given with check_token(): this object is never given to code outside the module
+*/
+const Token = new CreatorOptions();
+
+#! Refuses a token other than the module's own (qore#7944)
+/** @param token the token given to token-gated code
+
+    @throw PERMISSION-DENIED the token is not the module's own token
+*/
+sub check_token(CreatorOptions token) {
+    if (token !== Token) {
+        throw "PERMISSION-DENIED", "the calling code may not use the token-gated code of the mqtt module, as the "
+            "token given is not the module's own";
+    }
 }
 }

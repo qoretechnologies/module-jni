@@ -204,7 +204,7 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
         # lent the connection to, also when a subclass calls this method directly (qore#7811)
         MqttConnection src = cast<MqttConnection>(getLentTargetSource(rtopts));
         hash<auto> copts = MqttDataProvider::getClient(src.orig_opts + {"url": src.real_url} + rtopts, logger,
-            new Priv::CreatorOptions());
+            Priv::Token);
         if (connect) {
             copts.client.connect(copts.opts);
         }

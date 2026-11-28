@@ -72,6 +72,8 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
     constructor(string db_path, string name, string table_name, Priv::CreatorOptions token) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(AccessDataProvider::AppName);
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         self.i = new AccessIterator(db_path, table_name);
         self.name = name;
         self.table_name = table_name;

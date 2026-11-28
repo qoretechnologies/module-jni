@@ -537,9 +537,9 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         }
         configureAsyncApiOptions(copts);
         hash<auto> cinfo = creator_options
-            ? AbstractMqttDataProvider::getClient(copts, logger, new Priv::CreatorOptions())
+            ? AbstractMqttDataProvider::getClient(copts, logger, Priv::Token)
             : AbstractMqttDataProvider::getClient(copts, logger);
-        setMqttClientIntern(cinfo, new Priv::CreatorOptions());
+        setMqttClientIntern(cinfo, Priv::Token);
         topic = copts.subscription_topic;
         qos = copts.subscription_qos;
         message_format = copts.message_format;
@@ -632,7 +632,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
 
     #! Disconnects the client and stops generating events
     private stop() {
-        Priv::CreatorOptions token();
+        Priv::CreatorOptions token = Priv::Token;
         *MqttClient mc = getMqttClientIntern(token);
         if (mc && mc.isConnected()) {
             mc.disconnect();
@@ -648,7 +648,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             lang::Class cb_cls = load_class("org/eclipse/paho/mqttv5/client/MqttCallback");
             mqtt_callback = cast<MqttCallback>(
                 implement_interface(new QoreInvocationHandler(\mqttCallbackHandler()), cb_cls));
-            getMqttClientIntern(new Priv::CreatorOptions()).setCallback(mqtt_callback);
+            getMqttClientIntern(Priv::Token).setCallback(mqtt_callback);
 
             connect();
 
@@ -657,7 +657,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             mqtt_sub.setNoLocal(no_local);
             mqtt_sub.setRetainAsPublished(retain_as_published);
             mqtt_sub.setRetainHandling(retain_handling);
-            getMqttClientIntern(new Priv::CreatorOptions()).subscribe((mqtt_sub,));
+            getMqttClientIntern(Priv::Token).subscribe((mqtt_sub,));
             debug("MQTT: Listening on topic: %y (no_local: %y, retain_as_published: %y, retain_handling: %d)",
                 topic, no_local, retain_as_published, retain_handling);
         } catch (hash<ExceptionInfo> ex) {
@@ -680,12 +680,12 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         @param retained if the broker retains the message
     */
     private publishIntern(string topic, binary payload, int qos, bool retained) {
-        getMqttClientIntern(new Priv::CreatorOptions()).publish(topic, payload, qos, retained);
+        getMqttClientIntern(Priv::Token).publish(topic, payload, qos, retained);
     }
 
     #! Connects to the server if necessary
     private connect() {
-        Priv::CreatorOptions token();
+        Priv::CreatorOptions token = Priv::Token;
         MqttClient mc = getMqttClientIntern(token);
         if (mc.isConnected()) {
             return;
@@ -988,7 +988,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                         mqtt_msg.setProperties(props);
                     }
 
-                    getMqttClientIntern(new Priv::CreatorOptions()).publish(msg.topic, mqtt_msg);
+                    getMqttClientIntern(Priv::Token).publish(msg.topic, mqtt_msg);
                     debug("MQTT: Published topic: %y qos: %y payload: %y retained: %y", msg.topic,
                         msg.qos, msg.payload, msg.retained);
                     break;

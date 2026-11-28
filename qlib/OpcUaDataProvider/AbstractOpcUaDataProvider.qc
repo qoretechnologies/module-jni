@@ -49,6 +49,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         classes can call it; a subclass that other code declares cannot
     */
     final private *OpcUaClient getOpcUaClientIntern(Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return client;
     }
 
@@ -56,6 +58,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     /** @see getOpcUaClientIntern()
     */
     final private setOpcUaClientIntern(OpcUaClient c, Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         client = c;
     }
 
@@ -63,6 +67,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     /** @see getOpcUaClientIntern()
     */
     final private clearOpcUaClientIntern(Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         delete client;
     }
 
@@ -70,6 +76,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     /** @see getOpcUaClientIntern()
     */
     final private hash<auto> getOpcUaOptionsIntern(Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return copts;
     }
 
@@ -77,6 +85,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     /** @see getOpcUaClientIntern()
     */
     final private setOpcUaOptionsIntern(hash<auto> opts, Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         copts = opts;
     }
 

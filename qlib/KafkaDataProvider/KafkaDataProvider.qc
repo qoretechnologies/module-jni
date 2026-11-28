@@ -173,7 +173,7 @@ KafkaProducerDataProvider producer(config.connection, config.options);
                 "provider, as sandboxed code receives no host credentials";
         }
         return {
-            "connection": getConnectionIntern(new Priv::CreatorOptions()),
+            "connection": getConnectionIntern(Priv::Token),
             "options": opts,
         };
     }
@@ -207,7 +207,7 @@ KafkaProducerDataProvider producer(config.connection, config.options);
     private *DataProvider::AbstractDataProvider getChildProviderImpl(string name) {
         if (*Class cls = ChildMap{name}) {
             # the options of this object's creator (qore#7811)
-            Priv::CreatorOptions token();
+            Priv::CreatorOptions token = Priv::Token;
             return cls.newObject(getConnectionIntern(token), opts, token);
         }
     }

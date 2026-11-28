@@ -128,6 +128,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         classes can call it; a subclass that other code declares cannot
     */
     final private *MqttClient getMqttClientIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return client;
     }
 
@@ -135,6 +137,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     /** @see getMqttClientIntern()
     */
     final private *MqttConnectionOptions getMqttOptionsIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return opts;
     }
 
@@ -145,6 +149,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         @see getMqttClientIntern()
     */
     final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         client = cinfo.client;
         opts = cinfo.opts;
     }
@@ -153,6 +159,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     /** @see getMqttClientIntern()
     */
     final private clearMqttClientIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         delete client;
     }
 
@@ -191,6 +199,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         host lent it to (ConnectionProvider's getLentTargetSource())
     */
     static hash<auto> getClient(hash<auto> copts, *LoggerInterface logger, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return AbstractMqttDataProvider::getClientIntern(copts, logger);
     }
 
