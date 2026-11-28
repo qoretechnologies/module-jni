@@ -100,7 +100,10 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     private constructor(AbstractOpcUaDataProvider prev) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
-        client = prev.client;
+        # the parent makes its client only when it connects; the member is typed, so it cannot take no value
+        if (prev.client) {
+            client = prev.client;
+        }
         url = prev.url;
         copts = prev.copts;
         if (prev.logger) {
