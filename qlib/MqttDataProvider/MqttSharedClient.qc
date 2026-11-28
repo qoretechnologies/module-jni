@@ -35,6 +35,13 @@ class MqttHandlerRegistration {
 
         #! The handler, called with the Java method of the callback and its arguments
         code handler;
+
+        #! If the handler is registered; cleared when it is removed, so that a dispatch that began before that does
+        #! not call it any more
+        bool active = True;
+
+        #! If the provider's subscription is counted in the connection's subscriptions
+        bool subscribed = False;
     }
 
     #! Creates the registration
@@ -48,89 +55,43 @@ class MqttHandlerRegistration {
         return topic;
     }
 
-    #! Calls the handler
+    #! Calls the handler unless it was removed
     call(Method method, *list<auto> args) {
-        handler(method, args);
+        if (active) {
+            handler(method, args);
+        }
+    }
+
+    #! Marks the handler removed
+    deactivate() {
+        active = False;
+    }
+
+    #! Returns @ref True if the provider's subscription is counted in the connection's subscriptions
+    bool isSubscribed() {
+        return subscribed;
+    }
+
+    #! Sets if the provider's subscription is counted in the connection's subscriptions
+    setSubscribed(bool subscribed) {
+        self.subscribed = subscribed;
     }
 
     #! Returns @ref True if a message on the given topic matches the provider's subscription topic filter
-    /** The topic filter rules of MQTT 5 (4.7): \c + matches one level, also an empty one, \c # matches the remaining
-        levels and the parent level, and neither matches a topic that starts with \c $ at the first level; Paho's
-        \c MqttTopicValidator.isMatched() does not match empty levels with \c +, so it is not used
-    */
     bool matches(string msg_topic) {
-        string filter = topic;
-        # a shared subscription ($share/<group>/<filter>) receives the messages of its filter
-        if (filter.equalPartial("$share/")) {
-            *string f = (filter =~ x/^\$share\/[^\/]+\/(.*)$/)[0];
-            if (!exists f) {
-                return False;
-            }
-            filter = f;
-        } else if (filter.equalPartial("$queue/")) {
-            # the shared-subscription prefixes of some brokers (ex: EMQX), which receive the messages of their filter
-            filter = filter.substr(7);
-        } else if (filter.equalPartial("$exclusive/")) {
-            filter = filter.substr(11);
-        }
-        return MqttHandlerRegistration::topicMatches(filter, msg_topic);
-    }
-
-    #! Returns @ref True if the topic matches the topic filter (MQTT 5, 4.7)
-    static bool topicMatches(string filter, string msg_topic) {
-        list<string> f = MqttHandlerRegistration::getLevels(filter);
-        # a malformed filter, which the broker refuses, matches no topic: "#" only as the last level, and a wildcard
-        # only as a whole level (4.7.1)
-        foreach string level in (f) {
-            if ((level == "#" && $# != (f.size() - 1))
-                    || (level != "#" && level != "+" && (level.find("#") >= 0 || level.find("+") >= 0))) {
-                return False;
-            }
-        }
-        if (!filter.val()) {
-            return False;
-        }
-        list<string> t = MqttHandlerRegistration::getLevels(msg_topic);
-        # wildcards at the first level do not match topics that start with $ (4.7.2)
-        if (msg_topic.equalPartial("$") && (f[0] == "+" || f[0] == "#")) {
-            return False;
-        }
-        for (int i = 0; i < f.size(); ++i) {
-            if (f[i] == "#") {
-                return True;
-            }
-            if (i >= t.size()) {
-                return False;
-            }
-            if (f[i] != "+" && f[i] != t[i]) {
-                return False;
-            }
-        }
-        return f.size() == t.size();
-    }
-
-    #! Returns the levels of a topic or topic filter, also the empty ones
-    static list<string> getLevels(string str) {
-        list<string> levels = ();
-        int start = 0;
-        while (True) {
-            int i = str.find("/", start);
-            if (i < 0) {
-                levels += str.substr(start) ?? "";
-                break;
-            }
-            levels += str.substr(start, i - start) ?? "";
-            start = i + 1;
-        }
-        return levels;
+        return AbstractMqttDataProvider::topicFilterMatches(topic, msg_topic);
     }
 }
 
-#! Calls the callback handlers of the providers that share an MQTT client (qore#7967)
+#! Calls the callback handlers of the providers that share an MQTT client, and counts their subscriptions (qore#7967)
 /** The Paho client has one callback, which calls this object: each message is given to the handlers whose
     subscription topic filter it matches, and the client's other callbacks (connected, disconnected) to all handlers,
-    so that the providers that share a client receive their own events, and one that is released does not take the
-    events of the others with it.
+    so that the providers that share a client receive the events of the connection, and one that is released does
+    not take the events of the others with it.
+
+    The connection is subscribed to a topic filter once for all the providers that share it: a subscribe that
+    another provider repeated would make the broker send the retained messages of the filter again, which all the
+    providers would receive.
 
     It is a separate object from the shared client, so that the client's callback does not keep the shared client
     alive.
@@ -140,7 +101,10 @@ class MqttCallbackDispatcher {
         #! The registered handlers: the registration's unique hash -> the registration
         hash<string, MqttHandlerRegistration> handlers;
 
-        #! Serializes the changes of the handlers; the handlers are called without it
+        #! The number of subscribed registrations of each topic filter
+        hash<string, int> subscriptions;
+
+        #! Serializes the changes of the handlers and the subscriptions; the handlers are called without it
         Mutex lck();
     }
 
@@ -151,30 +115,49 @@ class MqttCallbackDispatcher {
         handlers{reg.uniqueHash()} = reg;
     }
 
+    #! Counts the subscription of a registered handler
+    /** @return @ref True if the connection is to be subscribed to the handler's filter: no other registration has
+        subscribed it; @ref False if it is subscribed already, or the handler was removed or counted already
+    */
+    bool claimSubscription(MqttHandlerRegistration reg) {
+        lck.lock();
+        on_exit lck.unlock();
+        if (!handlers{reg.uniqueHash()} || reg.isSubscribed()) {
+            return False;
+        }
+        reg.setSubscribed(True);
+        string topic = reg.getTopic();
+        return ++subscriptions{topic} == 1;
+    }
+
+    #! Removes the count of a handler's subscription, whose subscribe failed
+    releaseClaim(MqttHandlerRegistration reg) {
+        lck.lock();
+        on_exit lck.unlock();
+        releaseClaimIntern(reg);
+    }
+
     #! Removes a handler
     /** @return a hash with the following keys:
         - \c others: @ref True if other handlers remain registered
-        - \c topic_in_use: @ref True if a remaining handler has the same subscription topic filter
+        - \c topic_in_use: @ref True if another registration still has the subscription of the same topic filter
     */
     hash<auto> unregister(MqttHandlerRegistration reg) {
         lck.lock();
         on_exit lck.unlock();
+        reg.deactivate();
         remove handlers{reg.uniqueHash()};
-        string topic = reg.getTopic();
-        bool topic_in_use = False;
-        foreach MqttHandlerRegistration other in (handlers.iterator()) {
-            if (other.getTopic() == topic) {
-                topic_in_use = True;
-                break;
-            }
-        }
+        releaseClaimIntern(reg);
         return {
             "others": handlers.size() > 0,
-            "topic_in_use": topic_in_use,
+            "topic_in_use": subscriptions{reg.getTopic()} > 0,
         };
     }
 
     #! The callback of the Paho client: calls the handlers
+    /** A handler that is removed while a dispatch runs is not called any more; one that a dispatch is calling when
+        it is removed completes that call
+    */
     dispatch(Method method, *list<auto> args) {
         list<MqttHandlerRegistration> regs;
         {
@@ -196,6 +179,18 @@ class MqttCallbackDispatcher {
             }
         }
     }
+
+    #! Removes the count of a handler's subscription; the lock is held
+    private:internal releaseClaimIntern(MqttHandlerRegistration reg) {
+        if (!reg.isSubscribed()) {
+            return;
+        }
+        reg.setSubscribed(False);
+        string topic = reg.getTopic();
+        if (--subscriptions{topic} <= 0) {
+            remove subscriptions{topic};
+        }
+    }
 }
 
 #! An MQTT client and its connection options, which a data provider shares with its children and copies (qore#7967)
@@ -206,6 +201,9 @@ class MqttCallbackDispatcher {
 
     Only the module's providers hold an object of this class, in a \c private:internal member, so other code cannot
     reach the client or the options with the creator's credentials through it.
+
+    Lock order: a provider's lock, then \c sub_lck, then the dispatcher's lock; \c lck and \c connect_lck are taken
+    alone or under the provider's lock
 */
 class MqttSharedClient {
     private:internal {
@@ -221,11 +219,14 @@ class MqttSharedClient {
         #! The callback set on the client, which calls the dispatcher; set when the first handler is registered
         auto callback;
 
-        #! The logger of the provider that released the client last, for the disconnect message
+        #! The logger of the provider that released the client or set its logger last, for the disconnect message
         *LoggerInterface logger;
 
         #! Serializes the connects of the providers that share the client
         Mutex connect_lck();
+
+        #! Serializes the subscribes and unsubscribes of the providers that share the client
+        Mutex sub_lck();
 
         #! Serializes setting the callback and the logger
         Mutex lck();
@@ -293,16 +294,35 @@ class MqttSharedClient {
         dispatcher.register(reg);
     }
 
+    #! Subscribes the connection to a provider's topic filter, unless another provider has subscribed it already
+    /** The subscription of a topic filter is made once for the providers that share the connection, so that the
+        broker sends its retained messages once (qore#7967)
+
+        @return @ref True if the connection was subscribed by this call
+    */
+    bool subscribe(MqttHandlerRegistration reg, MqttSubscription msub) {
+        sub_lck.lock();
+        on_exit sub_lck.unlock();
+        if (!dispatcher.claimSubscription(reg)) {
+            return False;
+        }
+        try {
+            client.subscribe((msub,));
+        } catch (hash<ExceptionInfo> ex) {
+            dispatcher.releaseClaim(reg);
+            rethrow;
+        }
+        return True;
+    }
+
     #! Removes the callback handler of a provider
     /** If other providers that share the client still receive events, the provider's subscription is removed from
-        the connection, unless another of them has the same topic filter; otherwise the subscription is left as a
-        disconnect leaves it, in the session of a client that does not start clean
-
-        @note the providers that share a client have the same topic filter, as the children and copies of a provider
-        take its filter, which a subclass cannot change (qore#7979); the unsubscribe is kept for providers of the
-        module with filters of their own
+        the connection, unless another of them has subscribed the same topic filter; otherwise the subscription is
+        left as a disconnect leaves it, in the session of a client that does not start clean
     */
     unregisterHandler(MqttHandlerRegistration reg) {
+        sub_lck.lock();
+        on_exit sub_lck.unlock();
         hash<auto> h = dispatcher.unregister(reg);
         if (h.others && !h.topic_in_use && client.isConnected()) {
             try {
@@ -313,7 +333,7 @@ class MqttSharedClient {
         }
     }
 
-    #! Records the logger of a provider that releases the client, for the disconnect message
+    #! Records the logger of a provider, for the disconnect message
     setReleaseLogger(*LoggerInterface logger) {
         lck.lock();
         on_exit lck.unlock();

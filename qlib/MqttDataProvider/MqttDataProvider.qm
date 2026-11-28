@@ -193,12 +193,19 @@ module MqttDataProvider {
     after its children are created, and any number of them can be created.  The connection stays open while one of
     the providers that share it uses it, and is closed once, when the last of them stops its events or is destroyed,
     in whichever order they are released; while a child provider or a copy is in use, the connection stays open
-    also after the provider that created it stopped its events.  Each of the providers that share a connection
-    receives its own events: the messages that match its subscription topic filter, and the connected and
-    disconnected events of the connection; a copy starts without observers.  When a provider that shares a
-    connection stops its events, its subscription is removed from the connection if other providers still receive
-    events on it and none of them has the same topic filter; otherwise the subscription is left as a disconnect
-    leaves it (qore#7967).
+    also after the provider that created it stopped its events.
+
+    The providers that share a connection have the same subscription topic filter and options, which a subclass
+    cannot change (qore#7979).  Each of them that has started its events receives the messages of the connection
+    that match the filter, and the connected and disconnected events of the connection, with observers of its own (a
+    copy starts without observers).  The connection is subscribed to the filter once, by the first of them that
+    starts its events, so the broker sends the filter's retained messages once, to the providers that have started
+    their events then; a provider that starts its events later receives the messages that arrive from then on, and
+    not the retained messages again, which the others would receive as well.  When a provider stops its events,
+    its subscription is removed from the connection if other providers still receive events on it and none of them
+    has subscribed the same filter; otherwise the subscription is left as a disconnect leaves it.  A message that is
+    being given to a provider's observers when it stops its events completes its delivery: an observer can receive
+    one event while or just after \c stopEvents() returns, as with a single provider (qore#7967).
 
     @section mqttdataprovider_examples MQTT Data Provider Examples
 
@@ -260,11 +267,17 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       host's connection to a topic filter of its choosing with the host's credentials, or replace the host's
       subscription with weaker options
       (<a href="https://github.com/qoretechnologies/qore/issues/7979">issue 7979</a>)
+    - added AbstractMqttDataProvider::topicFilterMatches(), which matches a topic with an MQTT 5 subscription topic
+      filter, also a shared subscription's
+      (<a href="https://github.com/qoretechnologies/qore/issues/7967">issue 7967</a>)
     - fixed a bug where creating the \c devices child of a data provider moved the provider's MQTT client and
       connection options into the child: the provider could not send messages any more, a second child could not be
       created, and restricted code that was lent a provider could disable the host's provider this way; the child
       providers and the copies of a provider now share its client, which is disconnected once, when the last of them
-      is released, and each of them receives its own events on the shared connection; before, the destructor of a
+      is released; each of them that started its events receives the connection's messages that match the topic
+      filter with observers of its own, the connection is subscribed to the filter once, so a retained message is
+      delivered once, and one that is released does not take the events of the others with it (see
+      @ref mqttdataproviderintro); before, the destructor of a
       copy disconnected and deleted the client of the original, the destructor of a child provider disconnected the
       client that it took from its parent, and a copy that started its events took the original's callback and
       notified the original's observers
