@@ -105,12 +105,15 @@
         code outside a module could declare a class with the name and signature of the token's class, which the
         type checks accept, and a subclass could pass such a token to the accessor it reaches to read the host's
         credentials
-      - <b>Security</b>, JdbcDataProvider and FlywayDataProvider (qore#7944): the data providers read the options of
-        a connection object given to them through a static method of the connection class that calls the base
-        connection's \c final \c private \c getLentDataProviderSource(), which a look-alike object (of a class
-        that other code declares with the name and signature of the module's connection) does not have, so it is
-        refused; before, such a look-alike let code restricted from the \c DATABASE or \c FILESYSTEM functional
-        domain make the module open a database of its choosing with its own driver, bypassing the creator check
+      - <b>Security</b>, JdbcDataProvider, FlywayDataProvider, KafkaDataProvider and MqttDataProvider (also
+        BusyLightDataProvider) (qore#7944): the data providers read the options of a connection object given to them
+        through a static method of the connection class (\c getConfiguredSource()) that calls the base connection's
+        \c final \c private \c getLentDataProviderSource(), which cannot be called on a look-alike object (of a
+        class that other code declares with the name and signature of the module's connection), so it is refused;
+        before, such a look-alike let restricted code make the module use options of its choosing that the creator
+        checks refuse to it: open a database with its own driver jar (JDBC, Flyway), or read key store files and
+        connect to a server of its choosing (Kafka, MQTT); \c getDataProviderSource() and the options methods of
+        these connections are now \c final
     - <b>Behavior change</b> (qore#7738): \c org.qore.jni.QoreJavaDynamicApi.lookup(), which returned a lookup
       object for the class loader of the Program whose copy of the class it was called on, has been removed; nothing
       in the module used it

@@ -1094,6 +1094,7 @@ string sub probe(object c) {
         MqttDataProvider mqtt_dp({"url": "tcp://127.0.0.1:1", "subscription_topic": "t",
             "username": "u", "password": HostSecret});
         OpcUaDataProvider opcua_dp({"url": "opc.tcp://127.0.0.1:1"});
+        KafkaConnection kafka_conn("k", "k", "kafka://127.0.0.1:1", {}, {"ssl.keystore.password": HostSecret});
 
         # [the label, the host provider to attack, the subclass source with a forged token and an attack() function]
         list<hash<auto>> cases = (
@@ -1143,6 +1144,38 @@ auto sub attack(object o) { return XOpcUa::f(o); }
 ",
             },
             {
+                # the static client factory that takes a token skips the file-option check of the calling code; it is
+                # reachable without a subclass
+                "label": "MQTT getClient() with a token",
+                "provider": "tcp://127.0.0.1:1",
+                "code": "auto sub attack(string url) {
+    return AbstractMqttDataProvider::getClient({\"url\": url, \"client_id\": \"x\"}, NOTHING,
+        new Priv::CreatorOptions()).typeCode();
+}
+",
+            },
+            {
+                # the producer constructor that takes a token uses the options of a parent's creator unchecked
+                "label": "Kafka producer constructor with a token",
+                "provider": kafka_conn,
+                "code": "auto sub attack(object c) {
+    return new KafkaProducerDataProvider(c, NOTHING, new Priv::CreatorOptions()).getName();
+}
+",
+            },
+            {
+                "label": "Kafka configureAsyncApiOptionsIntern()",
+                "provider": kafka_dp,
+                "code": "class XKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) {
+        o.configureAsyncApiOptionsIntern({}, new Priv::CreatorOptions());
+        return \"configured\";
+    }
+}
+auto sub attack(object o) { return XKafka::f(o); }
+",
+            },
+            {
                 # the AccessTableReadDataProvider constructor that takes a path and a token skips the file-system
                 # check of the calling code; a forged token would let restricted code open an arbitrary path
                 "label": "Access path-and-token constructor",
@@ -1154,12 +1187,30 @@ auto sub attack(object o) { return XOpcUa::f(o); }
             },
         );
 
-        foreach hash<auto> r in (Restrictions) {
+        # the parse option restrictions of the test, also with the network restricted, and a sandbox that denies the
+        # file system and the network (and trusts the code with uncontrolled APIs)
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(False);
+        sm.setNetworkDefaultPolicy(False);
+        foreach string dir in ((ENV.QORE_MODULE_DIR ?? "").split(PathSep)) {
+            if (dir.val()) {
+                sm.addFilesystemAllowedPath(dir, QSEC_READ);
+            }
+        }
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../qlib"), QSEC_READ);
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../build"), QSEC_READ);
+        list<hash<auto>> restrictions = Restrictions + (
+            {"label": "PO_NO_FILESYSTEM|PO_NO_NETWORK|PO_NO_UNCONTROLLED_APIS",
+                "opts": PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_UNCONTROLLED_APIS},
+            {"label": "sandbox", "opts": 0, "sandbox": sm},
+        );
+        foreach hash<auto> r in (restrictions) {
             foreach hash<auto> c in (cases) {
                 # the restricted code declares a Priv namespace with a token class of its own: both the module's
                 # CreatorOptions and the OPC UA ModuleToken, so the same mechanism is covered for every module
                 string forged = "namespace Priv {\n    class CreatorOptions {}\n    class ModuleToken {}\n}\n";
-                Program p = getProgram(r.opts, NOTHING, forged + c.code);
+                Program p = getProgram(r.opts, r.sandbox, forged + c.code);
                 string rv;
                 try {
                     rv = sprintf("ok: %y", p.callFunction("attack", c.provider));

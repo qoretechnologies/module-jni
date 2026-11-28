@@ -165,6 +165,13 @@ module KafkaDataProvider {
       outside the module could declare a class with the name and signature of the token's class, and a subclass that
       restricted code declares could pass such a token to the accessor and read the host's connection and
       credentials (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Security</b>: the data providers read a connection object given to them through the static
+      KafkaConnection::getConfiguredSource(), which calls the base connection's \c final \c private
+      \c getLentDataProviderSource() and so refuses a look-alike object of a class that other code declares with the
+      name and signature of KafkaConnection; before, such a look-alike let restricted code make the clients read key
+      store files and connect to servers of its choosing; KafkaConnection::getDataProviderSource() and
+      KafkaConnection::getKafkaOptions() are now \c final
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - <b>Behavior change</b>: the data providers of a connection that host code lent to code restricted from a domain of
       its clients are created only from the members and options that its creator gave it, also when that code creates
       them itself from the connection or with library code: such code can give them no options (also none that name no

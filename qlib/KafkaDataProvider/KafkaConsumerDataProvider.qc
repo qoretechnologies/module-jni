@@ -293,7 +293,8 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
 
     #! Creates the object from a connection object
     constructor(KafkaConnection conn, *hash<auto> options)
-            : KafkaDataProviderBase(conn.getDataProviderSource(options)) {
+            # a static method of the connection proves the connection is genuine and confines it (qore#7944)
+            : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn, options)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         init(options, False);
@@ -304,7 +305,8 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         the options are those that the parent's creator gave it
     */
     constructor(KafkaConnection conn, *hash<auto> options, Priv::CreatorOptions token)
-            : KafkaDataProviderBase(conn.getDataProviderSource()) {
+            # a static method of the connection proves the connection is genuine (qore#7944)
+            : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)

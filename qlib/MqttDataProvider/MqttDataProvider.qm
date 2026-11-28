@@ -233,6 +233,12 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       class with the name and signature of the token's class, and a subclass that restricted code declares could
       pass such a token to an accessor and read the host's client and credentials
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Security</b>: the data provider (also BusyLightDataProvider's) reads a connection object given to it through
+      the static MqttConnection::getConfiguredSource(), which calls the base connection's \c final \c private
+      \c getLentDataProviderSource() and so refuses a look-alike object of a class that other code declares with the
+      name and signature of MqttConnection; before, such a look-alike let restricted code make the client read key
+      store files and connect to a server of its choosing; MqttConnection::getDataProviderSource() is now \c final
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - <b>Behavior change</b>: the clients of MqttConnection (also of BusyLightConnection) read the keystore and
       truststore files of its options, so it declares the \c FILESYSTEM domain: code restricted from it cannot create
       such a connection, and the data provider of a connection that host code lent to such code is created only from the

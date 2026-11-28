@@ -513,7 +513,8 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
     constructor(MqttConnection conn, *hash<auto> options) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(MqttDataProvider::AppName);
-        MqttConnection src = conn.getDataProviderSource(options);
+        # a static method of the connection proves the connection is genuine and confines it (qore#7944)
+        MqttConnection src = MqttConnection::getConfiguredSource(conn, options);
         init(src.orig_opts - "disable_automatic_pings" + {"url": src.real_url} + options, True);
     }
 
