@@ -201,7 +201,7 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         # domain of its clients (ConnectionProvider's getLentDataProviderSource(); qore#7811)
         JmsConnection src = cast<JmsConnection>(getLentDataProviderSource(constructor_options));
         return new JmsDataProvider(src.orig_opts + {"url": src.url} + constructor_options,
-            new Priv::CreatorOptions());
+            Priv::Token);
     }
 
     #! Returns the ConnectionSchemeInfo hash for this object
@@ -232,7 +232,7 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         JmsConnection src = cast<JmsConnection>(getLentTargetSource(rtopts));
         hash<auto> copts = src.orig_opts + {"url": src.url} + rtopts;
         # ConnectionProvider confines the members and runtime options for code that the host lent the connection to
-        ConnectionFactory factory = JmsDataProviderBase::createConnectionFactory(copts, new Priv::CreatorOptions());
+        ConnectionFactory factory = JmsDataProviderBase::createConnectionFactory(copts, Priv::Token);
         if (!connect) {
             return new JmsConnectionWrapper(factory);
         }

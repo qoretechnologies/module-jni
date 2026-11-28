@@ -152,7 +152,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
     #! Creates the object from a parent JmsDataProvider
     constructor(JmsDataProvider parent)
-            : JmsDataProviderBase(parent.getConnectionOptionsIntern(new Priv::CreatorOptions())) {
+            : JmsDataProviderBase(parent.getConnectionOptionsIntern(Priv::Token)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         parent_provider = parent;
@@ -241,7 +241,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
             return;
         }
 
-        hash<auto> copts = getOptionsIntern(new Priv::CreatorOptions());
+        hash<auto> copts = getOptionsIntern(Priv::Token);
         *string dest_str = copts.destination;
         if (!dest_str.val()) {
             throw "JMS-POLLING-ERROR", "no destination specified; set the 'destination' constructor option";
@@ -254,7 +254,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
         try {
             # create a dedicated connection and transacted session (not pooled) for the listener
-            ConnectionFactory factory = parent_provider.getConnectionFactoryIntern(new Priv::CreatorOptions());
+            ConnectionFactory factory = parent_provider.getConnectionFactoryIntern(Priv::Token);
             listener_conn = JmsDataProviderBase::createJmsConnection(factory, copts);
             listener_session = listener_conn.createSession(Session::SESSION_TRANSACTED);
 
@@ -450,7 +450,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         the host's authenticated session (qore#7944)
     */
     private:internal reject(Message msg) {
-        hash<auto> copts = getOptionsIntern(new Priv::CreatorOptions());
+        hash<auto> copts = getOptionsIntern(Priv::Token);
         if (dead_letter_dest) {
             try {
                 MessageProducer prod = listener_session.createProducer(dead_letter_dest);
@@ -522,7 +522,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
     #! Returns the redelivery delay in milliseconds of a message delivered the given number of times
     private int getDelay(int attempt) {
-        hash<auto> copts = getOptionsIntern(new Priv::CreatorOptions());
+        hash<auto> copts = getOptionsIntern(Priv::Token);
         int delay = min(MaxRefusalDelayMs, max(1, int(copts.refusal_delay_ms ?? DefaultRefusalDelayMs)));
         int max_delay = min(MaxRefusalDelayMs, max(delay,
             int(copts.max_refusal_delay_ms ?? DefaultMaxRefusalDelayMs)));

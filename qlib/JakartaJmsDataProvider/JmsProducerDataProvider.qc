@@ -56,7 +56,7 @@ public class JmsProducerDataProvider inherits JmsDataProviderBase {
 
     #! Creates the object from a parent JmsDataProvider
     constructor(JmsDataProvider parent)
-            : JmsDataProviderBase(parent.getConnectionOptionsIntern(new Priv::CreatorOptions())) {
+            : JmsDataProviderBase(parent.getConnectionOptionsIntern(Priv::Token)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         parent_provider = parent;
@@ -81,9 +81,9 @@ public class JmsProducerDataProvider inherits JmsDataProviderBase {
         # cancellation point before blocking JNI operations
         sleep(0);
 
-        hash<auto> copts = getOptionsIntern(new Priv::CreatorOptions());
+        hash<auto> copts = getOptionsIntern(Priv::Token);
 
-        JmsSessionPool pool = parent_provider.getSessionPoolIntern(new Priv::CreatorOptions());
+        JmsSessionPool pool = parent_provider.getSessionPoolIntern(Priv::Token);
         Session session = pool.acquire(copts.connection_timeout_ms ?? 5000);
         on_exit pool.release(session);
 
@@ -173,12 +173,12 @@ public class JmsProducerDataProvider inherits JmsDataProviderBase {
         # cancellation point before blocking JNI operations
         sleep(0);
 
-        hash<auto> copts = getOptionsIntern(new Priv::CreatorOptions());
+        hash<auto> copts = getOptionsIntern(Priv::Token);
 
         try {
             switch (message_id) {
                 case MESSAGE_JMS_SEND: {
-                    JmsSessionPool pool = parent_provider.getSessionPoolIntern(new Priv::CreatorOptions());
+                    JmsSessionPool pool = parent_provider.getSessionPoolIntern(Priv::Token);
                     Session session = pool.acquire(copts.connection_timeout_ms ?? 5000);
                     on_exit pool.release(session);
 

@@ -79,15 +79,17 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
     }
 
     #! Returns the connection options for the classes of this module
-    /** The token is a class of the module that code outside it cannot name or create, so only the module's own
-        classes can read the options; a subclass that other code declares cannot (qore#7944)
+    /** Only the module's own token is accepted (Priv::check_token()), so only the module's own classes can read the
+        options; a subclass that other code declares cannot (qore#7944)
     */
     final private hash<auto> getOptionsIntern(Priv::CreatorOptions token) {
+        Priv::check_token(token);
         return copts;
     }
 
     #! Sets the connection options for the classes of this module (qore#7944)
     final private setOptionsIntern(hash<auto> copts, Priv::CreatorOptions token) {
+        Priv::check_token(token);
         self.copts = copts;
     }
 
@@ -110,6 +112,8 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
         it to (ConnectionProvider's getLentTargetSource() and getLentDataProviderSource())
     */
     static ConnectionFactory createConnectionFactory(hash<auto> copts, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return JmsDataProviderBase::createConnectionFactoryIntern(copts, False);
     }
 

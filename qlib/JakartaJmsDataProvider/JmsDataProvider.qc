@@ -209,6 +209,8 @@ public class JmsDataProvider inherits JmsDataProviderBase {
     /** The connection is confined to the members and options that its creator gave it for code that it was lent to
     */
     constructor(*hash<auto> options, Priv::CreatorOptions token) : JmsDataProviderBase(options ?? {}) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         init(options, True);
@@ -224,11 +226,11 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         # not a virtual call: the options can be those of a connection's creator, with its password, which an
         # override of checkOptions() in a subclass would receive (qore#7944)
         hash<auto> copts = AbstractDataProvider::checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options);
-        setOptionsIntern(copts, new Priv::CreatorOptions());
+        setOptionsIntern(copts, Priv::Token);
 
         # create connection factory
         factory = creator_options
-            ? JmsDataProviderBase::createConnectionFactory(copts, new Priv::CreatorOptions())
+            ? JmsDataProviderBase::createConnectionFactory(copts, Priv::Token)
             : JmsDataProviderBase::createConnectionFactory(copts);
 
         # create JMS connection
@@ -329,27 +331,30 @@ hash<auto> opts = provider.getConnectionOptions();
     */
     final hash<auto> getConnectionOptions() {
         Priv::check_host_secrets("connection options");
-        return getOptionsIntern(new Priv::CreatorOptions());
+        return getOptionsIntern(Priv::Token);
     }
 
     #! Returns the connection options for the module's child providers (qore#7944)
-    /** The token is a class of the module that code outside it cannot name or create
+    /** Only the module's own token is accepted (Priv::check_token())
     */
     final hash<auto> getConnectionOptionsIntern(Priv::CreatorOptions token) {
+        Priv::check_token(token);
         return getOptionsIntern(token);
     }
 
     #! Returns the session pool for the module's child providers (qore#7944)
-    /** The token is a class of the module that code outside it cannot name or create
+    /** Only the module's own token is accepted (Priv::check_token())
     */
     final JmsSessionPool getSessionPoolIntern(Priv::CreatorOptions token) {
+        Priv::check_token(token);
         return session_pool;
     }
 
     #! Returns the connection factory for the module's child providers (qore#7944)
-    /** The token is a class of the module that code outside it cannot name or create
+    /** Only the module's own token is accepted (Priv::check_token())
     */
     final ConnectionFactory getConnectionFactoryIntern(Priv::CreatorOptions token) {
+        Priv::check_token(token);
         return factory;
     }
 

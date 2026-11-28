@@ -510,4 +510,23 @@ const JmsLogo = File::readTextFile(get_script_dir() + "/jms-logo.svg");
 */
 class CreatorOptions {
 }
+
+#! The token of the module's own code: the only token that the module's token-gated code accepts (qore#7944)
+/** Code outside the module can declare a class with the same name and signature in a namespace of its own, which the
+    type check of a parameter accepts as CreatorOptions, so the token-gated code of the module checks the object that
+    it is given with check_token(): this object is never given to code outside the module
+*/
+const Token = new CreatorOptions();
+
+#! Refuses a token other than the module's own (qore#7944)
+/** @param token the token given to token-gated code
+
+    @throw PERMISSION-DENIED the token is not the module's own token
+*/
+sub check_token(CreatorOptions token) {
+    if (token !== Token) {
+        throw "PERMISSION-DENIED", "the calling code may not use the token-gated code of the jakarta-jms module, as "
+            "the token given is not the module's own";
+    }
+}
 }
