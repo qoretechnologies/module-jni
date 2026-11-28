@@ -211,14 +211,18 @@ module MqttDataProvider {
     After an automatic reconnect (also one that the client made before its callbacks were dispatched, so that a
     provider that starts its events finds the client connected), the filter is subscribed again by the next provider
     that starts its events, as the reconnect callback does not tell if the session was resumed, and the broker sends
-    the retained messages again then.
+    the retained messages again then.  The filter is also subscribed again, once, when a disconnected event is
+    received after a provider connected the client again, as the event cannot tell which connection it was of.  The
+    providers that start their events at once after a connection change join one subscribe.
 
     When a provider stops its events, the subscription stays on the connection for the others, and ends with the
     connection (or as a disconnect leaves it in a session that does not start clean); its messages that arrive while
     no provider has started its events are not delivered.  If the subscribe of the first provider fails, the
     providers that started their events while it was in progress have no subscription either, until a provider
     starts its events again: the error, which only the first provider receives, says how many other providers of the
-    connection have no subscription.  A message that is being given to a provider's observers when it stops its
+    connection have no subscription; a provider whose subscribe of an earlier connection fails after another
+    provider took the subscription over on the new connection receives no error, as that subscribe covers it.  A
+    message that is being given to a provider's observers when it stops its
     events completes its delivery: an observer can receive one event while or just after \c stopEvents() returns, as
     with a single provider.  When the last provider is released on the client's callback thread (an observer stops
     its events), the client is disconnected by a Java thread, as Paho refuses a disconnect on that thread.  A client
