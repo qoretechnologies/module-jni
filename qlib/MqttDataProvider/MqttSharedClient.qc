@@ -297,6 +297,10 @@ class MqttSharedClient {
     /** If other providers that share the client still receive events, the provider's subscription is removed from
         the connection, unless another of them has the same topic filter; otherwise the subscription is left as a
         disconnect leaves it, in the session of a client that does not start clean
+
+        @note the providers that share a client have the same topic filter, as the children and copies of a provider
+        take its filter, which a subclass cannot change (qore#7979); the unsubscribe is kept for providers of the
+        module with filters of their own
     */
     unregisterHandler(MqttHandlerRegistration reg) {
         hash<auto> h = dispatcher.unregister(reg);

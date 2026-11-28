@@ -1034,16 +1034,19 @@ public class MqttDataProviderTest inherits QUnit::Test {
             first.observersReady();
             first.stopEvents();
         }
-        # the second connection of the session subscribes to topic b; it ends the session when it is released
+        # a message of topic a while the session is offline: the broker keeps it for the session
+        send(ta, 1);
+        # the second connection of the session subscribes to topic b; it ends the session when it is released; the
+        # broker delivers the kept message when the session connects, before the subscription to topic b is made
         MqttDataProvider second(opts + {"subscription_topic": tb, "session_expiry_interval": 0});
         Queue q();
         second.registerObserver(new MqttTestObserver(q));
         second.observersReady();
         on_exit second.stopEvents();
-        send(ta, 1);
         send(tb, 2);
-        # messages are delivered in order on the connection: the message of topic a came first, and was not given
+        # the message of topic a came first on the connection, and was not given to the provider
         assertEq(2, q.get(10s).payload.n, "the message of the session's earlier subscription is not delivered");
+        assertEq(0, q.size(), "no other message is delivered");
     }
 
     #! Sends a message with the provider, whose broker cannot be reached: the provider connects with its own client
