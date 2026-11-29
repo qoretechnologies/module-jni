@@ -211,7 +211,7 @@ DLLLOCAL void dbg_jni_abstract_resolve_contended();
 //! Records a thread in the abstract-method resolution of a class, and holds it there if the gate of
 //! Jni::dbg_jni_arm_abstract_resolve_gate() is armed for \a jpath (qore#7993)
 /** @param qc the class resolved: its copies share its ID, as they share its private data
-    @param jpath the internal Java name of the class
+    @param jpath the internal Java name of the class, or nullptr (the gate then does not hold the thread)
     @param copy true for the resolution of a Program's copy of a class, false for that of a class that is created
     @param contended true if dbg_jni_abstract_resolve_contended() was called for this resolution
 */

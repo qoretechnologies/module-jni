@@ -50,7 +50,8 @@ public class JniConcurrentAbstractResolveTest inherits QUnit::Test {
             return call_function_args("Jni::org::qore::jni::" + name, args);
         } catch (hash<ExceptionInfo> ex) {
             if (ex.err == "NO-FUNCTION") {
-                testSkip("the jni module's debug functions require a debug build");
+                testSkip(sprintf("the jni module has no debug function %y: it is a release build, or a build "
+                    "without the abstract-resolution debug functions of qore#7993", name));
             }
             rethrow;
         }

@@ -1055,7 +1055,7 @@ void dbg_jni_abstract_resolve_enter(const QoreClass& qc, const char* jpath, bool
         ++(first ? ar_create_first : ar_create_again);
     }
     ar_cond.notify_all();
-    if (ar_gate_armed && ar_gate_jpath == jpath) {
+    if (ar_gate_armed && jpath && ar_gate_jpath == jpath) {
         ar_gate_armed = false;
         ar_gate_entered = true;
         ar_cond.notify_all();

@@ -1138,8 +1138,9 @@ namespace {
     not call Java, load a module, run Qore code or call back into the module.  So it cannot be part of a cycle with
     the Program parse locks, codeGenLock, m or the JVM's class initialization locks.
 
-    It does not protect the threads that only read the data, such as a call of a method of the class in another
-    Program while a copy is resolved; that needs libqore's resolution of a copy to leave the shared data unchanged.
+    It does not protect the threads that only read the data, such as code that uses or is parsed against the class
+    in another Program while a copy is resolved; that needs libqore's resolution of a copy to leave the shared data
+    unchanged.
 */
 std::mutex abstract_resolve_lock;
 
@@ -1279,16 +1280,17 @@ void QoreJniClassMap::addClassToProgram(JniQoreClass* qc, const char* jpath, Qor
 
     assert(new_qc->getManagedUserData());
 
+    // issue #5056: resolve abstract methods for copied class; this is done while the copy is still owned here and
+    // before it is entered in the map, so that an exception leaves neither a leaked copy nor a map entry for it
+    jni_resolve_abstract_methods(*new_qc, jpath, true);
+
     // create entry for class in map
     {
         JniClassMapLocker al;
         jpc->add(jpath, new_qc.get());
     }
 
-    JniQoreClass* saved_qc = new_qc.release();
-    // issue #5056: resolve abstract methods for copied class
-    jni_resolve_abstract_methods(*saved_qc, jpath, true);
-    ns->addSystemClass(saved_qc);
+    ns->addSystemClass(new_qc.release());
 }
 
 // ACC opcodes

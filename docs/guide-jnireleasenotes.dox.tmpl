@@ -9,9 +9,11 @@
     - Fixed a crash (\c SIGSEGV in \c qore_class_private::runtimeUpdateAbstractAncestors()) when several threads
       imported the same Java classes into their own Programs at the same time: the abstract methods of a Program's
       copy of a class were resolved by the threads at once, and the copies share the data of the class; the
-      resolution of the abstract methods of the Java classes is now serialized.  A thread that calls a method of a
-      class while another thread imports the class into a Program can still race with the resolution of the copy
-      until %Qore's resolution of a copy leaves the shared data unchanged (qore#7993)
+      resolution of the abstract methods of the Java classes is now serialized.  As the resolution of a copy still
+      rebuilds the shared data of the class, a thread that uses or parses code against the class (calls its methods,
+      looks up their variants while parsing, or parses a %Qore subclass of it) while another thread imports the
+      class into a Program can still race with it, until %Qore's resolution of a copy leaves the shared data
+      unchanged (qore#7993)
     - <b>Security</b> (qore#7867): code restricted from the filesystem, the network, external processes,
       uncontrolled APIs or embedded logic by parse options that chooses a \c jdbc connection can only use the
       allow-listed client/server drivers, URL forms and parameters (see @ref jdbc_restricted_choosers)
