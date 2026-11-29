@@ -61,6 +61,10 @@ sub assign_value() {
         addTestCase("a final static field whose value cannot be read", \brokenConstantTest());
         addTestCase("a build that fails after its partial class is used", \incompleteTest());
         addTestCase("a build that fails once its members are added", \populateFailTest());
+        addTestCase("a class that refers to its own type is built again after its build fails", \selfRefTest());
+        addTestCase("listing the constructors fails before the build", \constructorsFailTest());
+        addTestCase("listing the inherited methods of a class with varargs methods fails",
+            \inheritedMethodsFailTest());
         set_return_value(main());
     }
 
@@ -206,6 +210,99 @@ string sub arg() {
         assertTrue(p.callFunction("is_base"));
         assertEq("FailedParentChild", p.callFunction("qore_arg"));
         assertEq("org.qore.jni.test.FailedParentChild", p.callFunction("java_arg"));
+    }
+
+    selfRefTest() {
+        Program p = getProgram();
+        if (!setFailPoint("class-populate")) {
+            return;
+        }
+        on_exit clearFailPoint();
+        # the class uses its own partial class only: it is not kept when its build fails
+        assertThrows("JNI-ERROR", "DBG-JNI-FAIL-POINT: class-populate", \p.issueModuleCmd(),
+            ("jni", "import org.qore.jni.test.SelfRefClass"));
+        clearFailPoint();
+        *string err;
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_get_class_ptr", p, "Jni::org::qore::jni::test::SelfRefClass");
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex.err;
+        }
+        assertEq("DBG-JNI-ERROR", err, "the class whose build failed is not published");
+        # it is built again, with its members
+        p.issueModuleCmd("jni", "import org.qore.jni.test.SelfRefClass");
+        p.parse("int sub v() { Jni::org::qore::jni::test::SelfRefClass c(); return c.self().v(); }", "self-ref");
+        assertEq(6, p.callFunction("v"));
+    }
+
+    constructorsFailTest() {
+        Program p = getProgram();
+        if (!setFailPoint("class-constructors")) {
+            return;
+        }
+        on_exit clearFailPoint();
+        # the error is raised before the parent class FailedParentBase, which uses the class, is built
+        assertThrows("JNI-ERROR", "DBG-JNI-FAIL-POINT: class-constructors", \p.issueModuleCmd(),
+            ("jni", "import org.qore.jni.test.FailedParentChild"));
+        clearFailPoint();
+        foreach string cls in (("FailedParentChild", "FailedParentBase")) {
+            *string err;
+            try {
+                call_function("Jni::org::qore::jni::dbg_jni_get_class_ptr", p, "Jni::org::qore::jni::test::" + cls);
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+            assertEq("DBG-JNI-ERROR", err, cls + " is not created");
+        }
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentChild");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentBase");
+        checkProgram(p);
+    }
+
+    inheritedMethodsFailTest() {
+        Program p = getProgram();
+        if (!setFailPoint("inherited-methods")) {
+            return;
+        }
+        on_exit clearFailPoint();
+        # VarargsBoth inherits VarargsFixedBase.m(String) and has m(String...): the variants cannot be chosen as Java
+        # chooses the methods, so the build fails
+        assertThrows("JNI-ERROR", "DBG-JNI-FAIL-POINT: inherited-methods", \p.issueModuleCmd(),
+            ("jni", "import org.qore.jni.test.VarargsBoth"));
+        clearFailPoint();
+        # it is built again: the variant of the parent class is called for one argument, as Java calls the method with
+        # fixed parameters
+        p.issueModuleCmd("jni", "import org.qore.jni.test.VarargsBoth");
+        p.parse("
+string sub one() { Jni::org::qore::jni::test::VarargsBoth b(); return b.m(\"a\"); }
+string sub two() { Jni::org::qore::jni::test::VarargsBoth b(); return b.m(\"a\", \"b\"); }
+", "inherited-methods");
+        assertEq("fixedbase(a)", p.callFunction("one"));
+        assertEq("both:String[String:a, String:b]", p.callFunction("two"));
+    }
+
+    #! sets a debug fail point that fails the next time it is reached on this thread; returns False if skipped
+    private bool setFailPoint(string point) {
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_fail_point", point, 0);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+            testSkip("the jni module's debug functions require a debug build");
+            return False;
+        }
+        return True;
+    }
+
+    private clearFailPoint() {
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_fail_point");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+        }
     }
 
     private Program getProgram() {

@@ -165,6 +165,12 @@ enum class DbgJniFailPoint {
     //! QoreJniClassMap::populateQoreClass() fails once the members of the class are added (jni::BasicException;
     //! qore#7985)
     ClassPopulate,
+    //! listing the constructors of a class before it is built fails with a Java exception (jni::JavaException;
+    //! qore#7985)
+    ClassConstructors,
+    //! listing the inherited methods of a class with varargs methods fails with a Java exception
+    //! (jni::JavaException; qore#7985)
+    InheritedMethods,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

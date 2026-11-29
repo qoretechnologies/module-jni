@@ -375,6 +375,8 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"classpath", DbgJniFailPoint::Classpath},
     {"governed-stack", DbgJniFailPoint::GovernedStack},
     {"class-populate", DbgJniFailPoint::ClassPopulate},
+    {"class-constructors", DbgJniFailPoint::ClassConstructors},
+    {"inherited-methods", DbgJniFailPoint::InheritedMethods},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip) {
@@ -414,7 +416,9 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     and leaves its Java exception pending, so that a test can make a call fail while it has entered a Program - see
     test/jni-native-handles.qtest), \c "class-populate" (the build of a class fails once its members are added, so
     that a test can make a build fail after its partial class was used by another class: qore#7985, see
-    test/jni-failed-parent-dependents.qtest).  The point is passed \a skip times on the thread and fails when it is reached the
+    test/jni-failed-parent-dependents.qtest), \c "class-constructors" (listing the constructors of a class before it
+    is built fails with a Java exception) and \c "inherited-methods" (listing the inherited methods of a class with
+    varargs methods fails with a Java exception; both qore#7985).  The point is passed \a skip times on the thread and fails when it is reached the
     next time, so that a test can make a later check of a call fail.  The point fails only on the thread that set it
     (the module is torn down on the thread that ends the process), so that a test can prove that the C++ exception
     thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
@@ -434,8 +438,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
     }
     if (dbg_jni_set_fail_point(point->c_str(), skip)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
-            "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\" or "
-            "\"class-populate\"",
+            "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
+            "\"class-populate\", \"class-constructors\" or \"inherited-methods\"",
             point->c_str());
     }
     return QoreValue();

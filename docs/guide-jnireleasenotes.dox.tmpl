@@ -14,11 +14,10 @@
       - <b>Behavior change</b>: a Java class with a final static field whose value cannot be read or converted to
         %Qore (ex: a map whose entries raise an exception) is now imported; the field is read when it is used, which
         raises the error of the value then (also each time it is used), instead of the import failing; the field
-        cannot be assigned
+        cannot be assigned.  A member of another class whose type is such a class now has that type, with no warning,
+        instead of \c auto, as the class can be imported
       - an error listing the constructors of a class is raised before a class built in the meantime can use the
-        partial class, as for its methods and fields; an error listing the inherited methods of a class with varargs
-        methods no longer makes its build fail: the variants of the parent classes are called for the arguments that
-        they take
+        partial class, as for its methods and fields
       - a build that fails anyway after a class built in the meantime used its partial class (ex: an interface of the
         class whose initialization fails, after its superclass used the class for the type of a member) publishes
         the partial class as the %Qore class of the Java class, with the parent classes and members it has: it stays

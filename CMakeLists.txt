@@ -1356,6 +1356,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/IncompleteBroken.java
     test/java/src/org/qore/jni/test/IncompleteChild.java
     test/java/src/org/qore/jni/test/BrokenConstant.java
+    test/java/src/org/qore/jni/test/SelfRefClass.java
     test/java/src/org/qore/jni/test/StaticMethods.java
     test/java/src/org/qore/jni/test/ValueTypeMapping.java
     test/java/src/org/qore/jni/test/StringFactory.java

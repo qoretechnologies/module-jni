@@ -803,6 +803,13 @@ static void jni_check_java_names(Class* jc) {
     // the constructors are listed here too, as the methods and the fields are above: an error listing them (ex: a
     // NoClassDefFoundError for a parameter type) is raised before the partial class of the class can be used by
     // another class, so that the build does not fail after that (qore#7985)
+#ifdef DEBUG
+    // a test fail point: listing the constructors fails with a Java exception (qore#7985)
+    if (dbg_jni_fail_at(DbgJniFailPoint::ClassConstructors)) {
+        jni_throw_runtime_exception(*env, "DBG-JNI-FAIL-POINT: class-constructors");
+        throw JavaException();
+    }
+#endif
     LocalReference<jobjectArray> constructors = jc->getDeclaredConstructors();
 }
 
@@ -1267,6 +1274,38 @@ constexpr int ACC_ENUM = 0x4000; // class(?) field inner
 constexpr int ACC_MANDATED = 0x8000; // parameter
 
 namespace {
+//! The marker of the innermost class build in progress on the thread, if any (qore#7985)
+/** A partial class that a type or parent class lookup of a build in progress finds is handed out to another class
+    only when the innermost build is another class's: a class referring to its own type (ex: a method returning it)
+    does not hand it out.  The marker is only compared, never dereferenced: it can be deleted before the build
+    returns.
+*/
+thread_local QoreJniClassMapBase::ClassCreateInProgress* jni_current_class_build = nullptr;
+
+//! Sets the innermost class build in progress on the thread while it exists
+class JniCurrentClassBuildHelper {
+public:
+    DLLLOCAL JniCurrentClassBuildHelper(QoreJniClassMapBase::ClassCreateInProgress* marker)
+            : prev(jni_current_class_build) {
+        jni_current_class_build = marker;
+    }
+
+    DLLLOCAL ~JniCurrentClassBuildHelper() {
+        jni_current_class_build = prev;
+    }
+
+private:
+    QoreJniClassMapBase::ClassCreateInProgress* prev;
+};
+
+//! Records that the partial class of the marker, which is built on this thread, is given by a type or parent class
+//! lookup to the class being built, unless it is the same class; called with m held (qore#7985)
+void jni_note_partial_use(QoreJniClassMapBase::ClassCreateInProgress& marker) {
+    if (jni_current_class_build != &marker) {
+        marker.handed_out = true;
+    }
+}
+
 // RAII finalizer for a class-creation-in-progress marker installed by createClassInNamespace().
 // On success the owner calls commit() (under m, from the publish critical section); on any early
 // exit or exception the destructor removes the marker, wakes waiters (which then re-resolve the
@@ -1375,8 +1414,8 @@ JniQoreClass* QoreJniClassMap::findClassOrSelfPartial(QoreJniClassMapBase& map, 
     }
     QoreJniClassMapBase::in_progress_class_map_t::iterator i = map.jcmap_inprogress.find(std::string(slash.c_str()));
     if (i != map.jcmap_inprogress.end() && i->second->tid == q_gettid()) {
-        // the class built in the meantime can keep the partial class (qore#7985)
-        i->second->handed_out = true;
+        // a class built in the meantime can keep the partial class (qore#7985)
+        jni_note_partial_use(*i->second);
         return i->second->partial;
     }
     return nullptr;
@@ -1426,7 +1465,9 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                     assert(ip->partial);
                     existing_rv = ip->partial;
                     same_thread_partial = true;
-                    // the class built in the meantime can keep the partial class (qore#7985)
+                    // the caller can keep the partial class, also during the build of the class itself (ex: a Qore
+                    // object of the class made for a Java object of the class while its static initializer runs)
+                    // (qore#7985)
                     ip->handed_out = true;
                     break;
                 }
@@ -1470,6 +1511,8 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     // we own the marker: guarantee it is finalized (removed + waiters woken) on every exit path,
     // including exceptions from the Java-calling build below
     ClassCreateMarkerFinalizer fin(map, jpath_key, marker);
+    // the innermost build on the thread while this class is built (qore#7985); restored when the build returns
+    JniCurrentClassBuildHelper current_build(marker);
 
     // save pointer to java class info in JniQoreClass
     qc->setManagedUserData(jc_holder.release());
@@ -2878,18 +2921,17 @@ bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
     std::vector<JniVariant> group;
     Env env;
-    LocalReference<jobjectArray> methods;
-    try {
-        methods = env.callObjectMethod(jc->getJavaObject(), Globals::methodClassGetMethods,
-            nullptr).as<jobjectArray>();
-    } catch (jni::JavaException& e) {
-        // the inherited methods cannot be listed (ex: a NoClassDefFoundError for a type of an inherited method): the
-        // build does not fail, as the partial class of the class can be used by another class (qore#7985); the
-        // variant for separate arguments is not added either, so that the variant of the parent class, which calls
-        // the Java method of the object, is called for these arguments
-        e.ignore();
-        return true;
+#ifdef DEBUG
+    // a test fail point: listing the inherited methods fails with a Java exception (qore#7985)
+    if (dbg_jni_fail_at(DbgJniFailPoint::InheritedMethods)) {
+        jni_throw_runtime_exception(*env, "DBG-JNI-FAIL-POINT: inherited-methods");
+        throw JavaException();
     }
+#endif
+    // an error listing the inherited methods (ex: a NoClassDefFoundError for a type of an inherited method) makes the
+    // build fail: the variants cannot be chosen as Java chooses the methods (qore#7985)
+    LocalReference<jobjectArray> methods = env.callObjectMethod(jc->getJavaObject(), Globals::methodClassGetMethods,
+        nullptr).as<jobjectArray>();
     for (jsize i = 0, e = methods ? env.getArrayLength(methods) : 0; i < e; ++i) {
         LocalReference<jobject> m = env.getObjectArrayElement(methods, i);
         // check the name before creating the method
