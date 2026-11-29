@@ -227,6 +227,8 @@ public class TikaReadDataProvider inherits DataProvider::AbstractDataProvider {
 #! Location-based MIME detection for the detect action
 public class TikaDetectDataProvider inherits TikaReadDataProvider {
     constructor(hash<auto> options) : TikaReadDataProvider({"metadata_only": True} + options) {
+        # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
+        DataProviderActionCatalog::checkSandboxAccess(TikaDataProvider::AppName);
     }
 }
 } # TikaDataProvider namespace
