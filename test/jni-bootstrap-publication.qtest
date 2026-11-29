@@ -96,6 +96,9 @@ string sub f() { Jni::java::lang::Throwable t(\"child\"); return t.getMessage() 
         try {
             return call_function("Jni::org::qore::jni::dbg_jni_populated_after_publish");
         } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
             testSkip("the jni module's debug functions require a debug build");
         }
     }

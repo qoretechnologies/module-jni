@@ -21,7 +21,8 @@ class JniInheritedDefaultMethodTest inherits QUnit::Test {
         #! the classes of the test, the interface with the abstract method first
         const Classes = ("DefaultMethodBase", "DefaultMethodDefault", "DefaultMethodAbstract", "DefaultMethodConcrete",
             "DefaultMethodOverride", "DefaultMethodDirect", "GenericDefaultBase", "GenericDefaultImpl",
-            "GenericDefaultAbstract", "GenericDefaultConcrete");
+            "GenericDefaultAbstract", "GenericDefaultConcrete", "DiamondA", "DiamondJ1", "DiamondJ2", "DiamondK",
+            "DiamondS", "Diamond", "DiamondMulti", "DiamondSub", "DiamondOver");
 
         #! the code of the Programs that import the classes
         const Code = "
@@ -84,6 +85,33 @@ hash<auto> sub check_generic() {
     };
 }
 
+class QoreDiamond inherits Jni::org::qore::jni::test::Diamond {
+}
+
+class QoreDiamondOver inherits Jni::org::qore::jni::test::Diamond {
+    string m() {
+        return \"QoreDiamondOver.m\";
+    }
+}
+
+object sub make(string cls) {
+    return create_object(cls);
+}
+
+hash<auto> sub check_diamond(object o) {
+    Jni::org::qore::jni::test::DiamondA a = o;
+    Jni::org::qore::jni::test::DiamondS s = o;
+    Jni::org::qore::jni::test::DiamondJ1 j = o;
+    return {
+        \"m\": call_object_method(o, \"m\"),
+        \"a_m\": a.m(),
+        \"s_m\": s.m(),
+        \"j1_m\": j.m(),
+        \"a_r\": a.r(),
+        \"methods\": get_method_list(o),
+    };
+}
+
 list<string> sub array_list_methods() {
     return get_method_list(new Jni::java::util::ArrayList());
 }
@@ -101,6 +129,7 @@ auto sub new_abstract() {
         addTestCase("a Qore subclass of the class", \qoreSubclassTest());
         addTestCase("a class that implements the interface with the abstract method first", \directTest());
         addTestCase("a default method implementing a generic abstract method", \genericTest());
+        addTestCase("default methods overriding each other, and Java and Qore subclasses", \diamondTest());
         addTestCase("a default method that implements no abstract method", \otherDefaultsTest());
         addTestCase("an abstract class cannot be instantiated", \abstractTest());
         set_return_value(main());
@@ -142,6 +171,32 @@ auto sub new_abstract() {
         assertEq("GenericDefaultImpl.g:x", h.g);
         assertEq("GenericDefaultImpl.g:y", h.base_g);
         assertEq("GenericDefaultImpl.g:z", h.abstract_g);
+    }
+
+    diamondTest() {
+        Program p = getProgram(Classes);
+        # the method of the most specific interface, or of the class that overrides it, is called through each type
+        hash<string, string> expected = {
+            "Jni::org::qore::jni::test::Diamond": "DiamondJ2.m",
+            "Jni::org::qore::jni::test::DiamondMulti": "DiamondK.m",
+            "Jni::org::qore::jni::test::DiamondSub": "DiamondJ2.m",
+            "Jni::org::qore::jni::test::DiamondOver": "DiamondOver.m",
+            "QoreDiamond": "DiamondJ2.m",
+            "QoreDiamondOver": "QoreDiamondOver.m",
+        };
+        foreach hash<auto> i in (expected.pairIterator()) {
+            hash<auto> h = p.callFunction("check_diamond", p.callFunction("make", i.key));
+            assertEq(i.value, h.m, i.key);
+            assertEq(i.value, h.a_m, i.key);
+            assertEq(i.value, h.s_m, i.key);
+            assertEq(i.value, h.j1_m, i.key);
+            assertEq("DiamondJ1.r", h.a_r, i.key);
+            if (i.key =~ /^Jni::/) {
+                # each Java class has the variants of the inherited default methods
+                assertTrue(inlist("m", h.methods), sprintf("%s: %y", i.key, h.methods));
+                assertTrue(inlist("r", h.methods), sprintf("%s: %y", i.key, h.methods));
+            }
+        }
     }
 
     otherDefaultsTest() {

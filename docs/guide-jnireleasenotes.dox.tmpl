@@ -17,7 +17,12 @@
       methods that it inherits and that implement an abstract declaration, so that a call of the method is not
       resolved to the abstract declaration, which a lookup in the parent classes in declaration order finds first (a
       call of \c m() through \c A, also on an object of a %Qore subclass of \c B, failed with
-      \c RUNTIME-OVERLOAD-ERROR); such a class lists these methods with get_method_list() (qore#7702)
+      \c RUNTIME-OVERLOAD-ERROR); such a class lists these methods with get_method_list(), and each Java subclass has
+      its own copies of the variants of the default methods that it inherits (qore#7702)
+    - get_method_list() reflects the changes above for some JDK classes; the methods are called as before: it no
+      longer lists \c equals() and \c hashCode() for \c java.util.TreeMap, \c ArrayDeque, \c TreeSet,
+      \c LinkedHashMap and \c LinkedHashSet, and lists \c reversed() for \c java.util.ArrayList, \c Vector,
+      \c TreeMap, \c ArrayDeque and \c TreeSet (with JDK 21 or later) (qore#7702)
     - <b>Security</b> (qore#7867): code restricted from the filesystem, the network, external processes,
       uncontrolled APIs or embedded logic by parse options that chooses a \c jdbc connection can only use the
       allow-listed client/server drivers, URL forms and parameters (see @ref jdbc_restricted_choosers)

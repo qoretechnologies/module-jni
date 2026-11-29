@@ -1352,6 +1352,15 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/GenericDefaultImpl.java
     test/java/src/org/qore/jni/test/GenericDefaultAbstract.java
     test/java/src/org/qore/jni/test/GenericDefaultConcrete.java
+    test/java/src/org/qore/jni/test/DiamondA.java
+    test/java/src/org/qore/jni/test/DiamondJ1.java
+    test/java/src/org/qore/jni/test/DiamondJ2.java
+    test/java/src/org/qore/jni/test/DiamondK.java
+    test/java/src/org/qore/jni/test/DiamondS.java
+    test/java/src/org/qore/jni/test/Diamond.java
+    test/java/src/org/qore/jni/test/DiamondMulti.java
+    test/java/src/org/qore/jni/test/DiamondSub.java
+    test/java/src/org/qore/jni/test/DiamondOver.java
     test/java/src/org/qore/jni/test/StaticMethods.java
     test/java/src/org/qore/jni/test/ValueTypeMapping.java
     test/java/src/org/qore/jni/test/StringFactory.java
