@@ -113,6 +113,19 @@ class JniProviderPathRestrictedTest inherits QUnit::Test {
         const RequestLocationModules = ("OdsDataProvider", "ExcelDataProvider", "WordDataProvider",
             "OpcUaDataProvider", "KafkaDataProvider");
 
+        #! True if Qore refuses sandboxed code the non-public methods of the objects that its sandbox did not create
+        /** At tenant isolation, the default, Qore refuses the code of a class that sandboxed code declares the
+            non-public methods of an object that its sandbox did not create (\c SANDBOX-OBJECT-ACCESS-ERROR), before
+            the module checks the token (qore#7102).  These owner rules came with the same Qore change (AOT3) as the
+            parse define \c QORE_HAVE_SANDBOX_OBJECT_OWNER_CHECK, which Qore has no narrower feature flag for; code
+            restricted by parse options is not governed by them
+        */
+%ifdef QORE_HAVE_SANDBOX_OBJECT_OWNER_CHECK
+        const OwnerRules = True;
+%else
+        const OwnerRules = False;
+%endif
+
         #! the parse options of the restricted Programs
         const Restrictions = (
             {"label": "PO_NO_FILESYSTEM", "opts": PO_NO_FILESYSTEM},
@@ -1086,7 +1099,8 @@ string sub probe(object c) {
         AbstractMqttDataProvider::getMqttClientIntern()/getMqttOptionsIntern(),
         AbstractOpcUaDataProvider::getOpcUaOptionsIntern()), or to the constructor of
         AccessDataProvider::AccessTableReadDataProvider that takes a path without the file-system check; now each is
-        refused with \c PERMISSION-DENIED
+        refused with \c PERMISSION-DENIED; with Qore's owner rules (see OwnerRules), sandboxed code is refused the
+        non-public accessors by Qore before, with \c SANDBOX-OBJECT-ACCESS-ERROR
     */
     forgedModuleTokenTest() {
         # host providers that hold a fake secret; none connects when constructed
@@ -1096,10 +1110,12 @@ string sub probe(object c) {
         OpcUaDataProvider opcua_dp({"url": "opc.tcp://127.0.0.1:1"});
         KafkaConnection kafka_conn("k", "k", "kafka://127.0.0.1:1", {}, {"ssl.keystore.password": HostSecret});
 
-        # [the label, the host provider to attack, the subclass source with a forged token and an attack() function]
+        # [the label, the host provider to attack, the subclass source with a forged token and an attack() function,
+        # and the non-public method of the provider that the subclass calls, if any]
         list<hash<auto>> cases = (
             {
                 "label": "Kafka getConnectionIntern()",
+                "method": "getConnectionIntern",
                 "provider": kafka_dp,
                 "code": "class XKafka inherits KafkaDataProvider {
     static auto f(KafkaDataProvider o) { return o.getConnectionIntern(new Priv::CreatorOptions()).opts; }
@@ -1109,6 +1125,7 @@ auto sub attack(object o) { return XKafka::f(o); }
             },
             {
                 "label": "MQTT getMqttClientIntern()",
+                "method": "getMqttClientIntern",
                 "provider": mqtt_dp,
                 "code": "class XMqtt inherits MqttDataProvider {
     static auto f(MqttDataProvider o) { return o.getMqttClientIntern(new Priv::CreatorOptions()); }
@@ -1118,6 +1135,7 @@ auto sub attack(object o) { return XMqtt::f(o); }
             },
             {
                 "label": "MQTT getMqttOptionsIntern()",
+                "method": "getMqttOptionsIntern",
                 "provider": mqtt_dp,
                 "code": "class XMqtt inherits MqttDataProvider {
     static auto f(MqttDataProvider o) { return o.getMqttOptionsIntern(new Priv::CreatorOptions()); }
@@ -1127,6 +1145,7 @@ auto sub attack(object o) { return XMqtt::f(o); }
             },
             {
                 "label": "OPC UA getOpcUaOptionsIntern()",
+                "method": "getOpcUaOptionsIntern",
                 "provider": opcua_dp,
                 "code": "class XOpcUa inherits OpcUaDataProvider {
     static auto f(OpcUaDataProvider o) { return o.getOpcUaOptionsIntern(new Priv::ModuleToken()); }
@@ -1136,6 +1155,7 @@ auto sub attack(object o) { return XOpcUa::f(o); }
             },
             {
                 "label": "OPC UA getOpcUaClientIntern()",
+                "method": "getOpcUaClientIntern",
                 "provider": opcua_dp,
                 "code": "class XOpcUa inherits OpcUaDataProvider {
     static auto f(OpcUaDataProvider o) { return o.getOpcUaClientIntern(new Priv::ModuleToken()); }
@@ -1165,6 +1185,7 @@ auto sub attack(object o) { return XOpcUa::f(o); }
             },
             {
                 "label": "Kafka configureAsyncApiOptionsIntern()",
+                "method": "configureAsyncApiOptionsIntern",
                 "provider": kafka_dp,
                 "code": "class XKafka inherits KafkaDataProvider {
     static auto f(KafkaDataProvider o) {
@@ -1217,8 +1238,17 @@ auto sub attack(object o) { return XKafka::f(o); }
                 } catch (hash<ExceptionInfo> ex) {
                     rv = ex.err + ": " + ex.desc;
                 }
-                assertRegex("^PERMISSION-DENIED: the calling code may not use the token-gated code of the",
-                    rv, sprintf("%s: %s: %s", r.label, c.label, rv));
+                # with the owner rules, Qore refuses the sandboxed code's subclass the non-public method of the
+                # host's provider before the module checks the token
+                if (OwnerRules && r.sandbox && c.method) {
+                    assertRegex(sprintf("^SANDBOX-OBJECT-ACCESS-ERROR: the code of class 'X[A-Za-z]+', which sandboxed "
+                        "code declared, cannot call non-public method '%s\\(\\)' of an object of class '%s' that "
+                        "its sandbox did not create$", c.method, c.provider.className()), rv,
+                        sprintf("%s: %s: %s", r.label, c.label, rv));
+                } else {
+                    assertRegex("^PERMISSION-DENIED: the calling code may not use the token-gated code of the",
+                        rv, sprintf("%s: %s: %s", r.label, c.label, rv));
+                }
                 assertEq(-1, rv.find(HostSecret), sprintf("%s: %s: the secret is not received", r.label, c.label));
             }
         }
