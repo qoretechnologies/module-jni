@@ -1178,6 +1178,102 @@
         "app.RXhjZWw.short_desc": {
           "source": "Read and write Excel spreadsheets",
           "message": "Excel-Tabellen lesen und schreiben"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.desc": {
+          "source": "Fill named cells and table rows in an existing XLSX workbook.",
+          "message": "Füllt benannte Zellen und Tabellenzeilen in einer vorhandenen XLSX-Arbeitsmappe."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.display_name": {
+          "source": "Fill Excel Template",
+          "message": "Excel-Vorlage ausfüllen"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.desc": {
+          "source": "Map each named cell to a scalar and each table to records keyed by column name.",
+          "message": "Ordnen Sie jeder benannten Zelle einen Einzelwert und jeder Tabelle Datensätze mit Spaltennamen als Schlüsseln zu."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.display_name": {
+          "source": "Field Mappings",
+          "message": "Feldzuordnungen"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.short_desc": {
+          "source": "Values keyed by target name",
+          "message": "Werte nach Zielname"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.desc": {
+          "source": "Write the completed XLSX to this FileLocationHandler location.",
+          "message": "Schreibt das fertige XLSX-Dokument über FileLocationHandler an dieses Ziel."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.display_name": {
+          "source": "Output Location",
+          "message": "Ausgabeziel"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.short_desc": {
+          "source": "Optional destination for the rendered XLSX",
+          "message": "Optionales Ziel für das ausgefüllte XLSX-Dokument"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.desc": {
+          "source": "An XLSX template supplied as bytes. Provide exactly one of template_data and template_path.",
+          "message": "Eine Excel-Vorlage im Format .xlsx als Bytes. Geben Sie genau einen der Parameter template_data und template_path an."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.display_name": {
+          "source": "Template Data",
+          "message": "Vorlagendaten"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.short_desc": {
+          "source": "Original XLSX bytes",
+          "message": "Bytes der ursprünglichen XLSX-Datei"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.desc": {
+          "source": "A location readable through FileLocationHandler, as an alternative to template_data.",
+          "message": "Ein über FileLocationHandler lesbarer Speicherort als Alternative zu template_data."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.display_name": {
+          "source": "Template Location",
+          "message": "Speicherort der Vorlage"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.short_desc": {
+          "source": "Location of the original XLSX",
+          "message": "Speicherort der ursprünglichen XLSX-Datei"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.short_desc": {
+          "source": "Fill Excel Template",
+          "message": "Excel-Vorlage ausfüllen"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.desc": {
+          "source": "List writable named cells and table columns in an XLSX template.",
+          "message": "Listet beschreibbare benannte Zellen und Tabellenspalten einer XLSX-Vorlage auf."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.display_name": {
+          "source": "Inspect Excel Template",
+          "message": "Excel-Vorlage untersuchen"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.desc": {
+          "source": "An XLSX template supplied as bytes. Provide exactly one of template_data and template_path.",
+          "message": "Eine Excel-Vorlage im Format .xlsx als Bytes. Geben Sie genau einen der Parameter template_data und template_path an."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.display_name": {
+          "source": "Template Data",
+          "message": "Vorlagendaten"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.short_desc": {
+          "source": "Original XLSX bytes",
+          "message": "Bytes der ursprünglichen XLSX-Datei"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.desc": {
+          "source": "A location readable through FileLocationHandler, as an alternative to template_data.",
+          "message": "Ein über FileLocationHandler lesbarer Speicherort als Alternative zu template_data."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.display_name": {
+          "source": "Template Location",
+          "message": "Speicherort der Vorlage"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.short_desc": {
+          "source": "Location of the original XLSX",
+          "message": "Speicherort der ursprünglichen XLSX-Datei"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
+          "source": "Inspect Excel Template",
+          "message": "Excel-Vorlage untersuchen"
         }
       }
     }
