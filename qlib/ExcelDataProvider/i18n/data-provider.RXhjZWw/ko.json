@@ -1178,6 +1178,102 @@
         "app.RXhjZWw.short_desc": {
           "source": "Read and write Excel spreadsheets",
           "message": "Excel 스프레드시트 읽기 및 쓰기"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.desc": {
+          "source": "Fill named cells and table rows in an existing XLSX workbook.",
+          "message": "기존 XLSX 통합 문서에서 이름이 지정된 셀과 표의 행을 채웁니다."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.display_name": {
+          "source": "Fill Excel Template",
+          "message": "Excel 서식 파일 채우기"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.desc": {
+          "source": "Map each named cell to a scalar and each table to records keyed by column name.",
+          "message": "이름이 지정된 각 셀에 스칼라 값을 매핑하고 각 표에 열 이름을 키로 하는 레코드를 매핑합니다."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.display_name": {
+          "source": "Field Mappings",
+          "message": "필드 매핑"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.short_desc": {
+          "source": "Values keyed by target name",
+          "message": "대상 이름을 키로 하는 값"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.desc": {
+          "source": "Write the completed XLSX to this FileLocationHandler location.",
+          "message": "완성된 XLSX를 FileLocationHandler로 이 위치에 씁니다."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.display_name": {
+          "source": "Output Location",
+          "message": "출력 위치"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.short_desc": {
+          "source": "Optional destination for the rendered XLSX",
+          "message": "생성된 XLSX의 선택적 저장 위치"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.desc": {
+          "source": "An XLSX template supplied as bytes. Provide exactly one of template_data and template_path.",
+          "message": "바이트로 제공하는 Excel .xlsx 서식 파일입니다. template_data와 template_path 중 하나만 지정하세요."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.display_name": {
+          "source": "Template Data",
+          "message": "서식 파일 데이터"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.short_desc": {
+          "source": "Original XLSX bytes",
+          "message": "원본 XLSX 바이트"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.desc": {
+          "source": "A location readable through FileLocationHandler, as an alternative to template_data.",
+          "message": "template_data 대신 지정할 수 있는 FileLocationHandler로 읽을 수 있는 위치입니다."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.display_name": {
+          "source": "Template Location",
+          "message": "서식 파일 위치"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.short_desc": {
+          "source": "Location of the original XLSX",
+          "message": "원본 XLSX 위치"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.short_desc": {
+          "source": "Fill Excel Template",
+          "message": "Excel 서식 파일 채우기"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.desc": {
+          "source": "List writable named cells and table columns in an XLSX template.",
+          "message": "XLSX 템플릿에서 쓸 수 있는 이름이 지정된 셀과 표 열을 나열합니다."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.display_name": {
+          "source": "Inspect Excel Template",
+          "message": "Excel 서식 파일 검사"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.desc": {
+          "source": "An XLSX template supplied as bytes. Provide exactly one of template_data and template_path.",
+          "message": "바이트로 제공하는 Excel .xlsx 서식 파일입니다. template_data와 template_path 중 하나만 지정하세요."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.display_name": {
+          "source": "Template Data",
+          "message": "서식 파일 데이터"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.short_desc": {
+          "source": "Original XLSX bytes",
+          "message": "원본 XLSX 바이트"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.desc": {
+          "source": "A location readable through FileLocationHandler, as an alternative to template_data.",
+          "message": "template_data 대신 지정할 수 있는 FileLocationHandler로 읽을 수 있는 위치입니다."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.display_name": {
+          "source": "Template Location",
+          "message": "서식 파일 위치"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.short_desc": {
+          "source": "Location of the original XLSX",
+          "message": "원본 XLSX 위치"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
+          "source": "Inspect Excel Template",
+          "message": "Excel 서식 파일 검사"
         }
       }
     }
