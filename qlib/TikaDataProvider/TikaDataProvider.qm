@@ -32,17 +32,38 @@
 %requires Util
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-tika.jar
-%module-cmd(jni) add-relative-classpath ./jar/tika-core-3.0.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/tika-parser-html-module-3.0.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/tika-parser-text-module-3.0.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/tika-parser-xml-module-3.0.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-codec-1.17.1.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-csv-1.12.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-io-2.17.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/jsoup-1.18.1.jar
-%module-cmd(jni) add-relative-classpath ./jar/juniversalchardet-2.5.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/slf4j-api-2.0.16.jar
-%module-cmd(jni) add-relative-classpath ./jar/slf4j-nop-2.0.16.jar
+%module-cmd(jni) add-relative-classpath ./jar/angus-activation-2.0.3.jar
+%module-cmd(jni) add-relative-classpath ./jar/bcjmail-jdk18on-1.87.jar
+%module-cmd(jni) add-relative-classpath ./jar/bcpkix-jdk18on-1.87.jar
+%module-cmd(jni) add-relative-classpath ./jar/bcprov-jdk18on-1.87.jar
+%module-cmd(jni) add-relative-classpath ./jar/bcutil-jdk18on-1.87.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-codec-1.23.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-csv-1.14.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-io-2.22.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-logging-1.4.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/fontbox-3.0.8.jar
+%module-cmd(jni) add-relative-classpath ./jar/istack-commons-runtime-4.1.2.jar
+%module-cmd(jni) add-relative-classpath ./jar/jakarta.activation-api-2.1.4.jar
+%module-cmd(jni) add-relative-classpath ./jar/jakarta.xml.bind-api-4.0.5.jar
+%module-cmd(jni) add-relative-classpath ./jar/jaxb-core-4.0.9.jar
+%module-cmd(jni) add-relative-classpath ./jar/jaxb-runtime-4.0.9.jar
+%module-cmd(jni) add-relative-classpath ./jar/jempbox-1.8.17.jar
+%module-cmd(jni) add-relative-classpath ./jar/jsoup-1.24.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/juniversalchardet-2.5.2.jar
+%module-cmd(jni) add-relative-classpath ./jar/pdfbox-3.0.8.jar
+%module-cmd(jni) add-relative-classpath ./jar/pdfbox-io-3.0.8.jar
+%module-cmd(jni) add-relative-classpath ./jar/pdfbox-tools-3.0.8.jar
+%module-cmd(jni) add-relative-classpath ./jar/picocli-4.7.7.jar
+%module-cmd(jni) add-relative-classpath ./jar/slf4j-api-2.0.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/slf4j-nop-2.0.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/tika-core-3.4.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/tika-parser-html-module-3.4.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/tika-parser-pdf-module-3.4.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/tika-parser-text-module-3.4.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/tika-parser-xml-module-3.4.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/tika-parser-xmp-commons-3.4.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/txw2-4.0.9.jar
+%module-cmd(jni) add-relative-classpath ./jar/xmpbox-3.0.8.jar
 
 %module-cmd(jni) import org.qore.dataprovider.tika.TikaExtractor
 
@@ -70,10 +91,10 @@ module TikaDataProvider {
             "desc": "Detect content types and extract text from documents using "
                 "[Apache Tika](https://tika.apache.org/).\n\n"
                 "**Capabilities**:\n"
-                "- Extract text content from HTML, XML, plain text, and other formats\n"
+                "- Extract text content from digital PDF, HTML, XML, and plain text\n"
                 "- Detect MIME content types automatically\n"
                 "- Extract document metadata (author, title, creation date, etc.)\n\n"
-                "Additional format support (PDF, Office, images) can be enabled by adding "
+                "Additional format support (Office, images) can be enabled by adding "
                 "Tika parser module JARs to the Java classpath.",
             "groups": (DataProvider::AppGroup::Documents,),
             "logo": TikaLogo,
@@ -94,7 +115,8 @@ module TikaDataProvider {
                 "- `content` — the extracted text content\n"
                 "- `content_type` — the detected MIME type\n"
                 "- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n"
-                "- `content_length` — the length of the extracted text content\n\n"
+                "- `content_length` — the original input size in bytes\n"
+                "- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\n"
                 "Tika automatically detects the file format and applies the appropriate parser.",
             "action_code": DPAT_FIND,
             "output_type": TikaExtractionDataType,
@@ -119,7 +141,8 @@ module TikaDataProvider {
                 "- `content` — the extracted text content\n"
                 "- `content_type` — the detected MIME type\n"
                 "- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n"
-                "- `content_length` — the length of the extracted text content\n\n"
+                "- `content_length` — the original input size in bytes\n"
+                "- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\n"
                 "Use this action when the file content is already available in memory as binary data.",
             "action_code": DPAT_FIND,
             "output_type": TikaExtractionDataType,
@@ -146,7 +169,7 @@ module TikaDataProvider {
                 "This is faster than full extraction when only the MIME type is needed.",
             "action_code": DPAT_FIND,
             "output_type": TikaExtractionDataType,
-            "cls": "TikaDataProvider::TikaReadDataProvider",
+            "cls": "TikaDataProvider::TikaDetectDataProvider",
             "options": DataProviderActionCatalog::getActionOptionFromFields(
                 TikaReadDataProvider::ConstructorOptions{"path",}, {
                     "preselected": True,
@@ -155,6 +178,7 @@ module TikaDataProvider {
                 }
             ) + DataProviderActionCatalog::getActionOptionFromFields(
                 TikaReadDataProvider::ConstructorOptions{"metadata_only",}, {
+                    "default_value": True,
                     "preselected": True,
                     "loc": "constructor",
                 }
@@ -176,10 +200,10 @@ module TikaDataProvider {
 
     The %TikaDataProvider module provides a data provider API for universal content detection and text
     extraction through the @ref dataproviderintro "DataProvider" API using
-    <a href="https://tika.apache.org/">Apache Tika</a> 3.0.
+    <a href="https://tika.apache.org/">Apache Tika</a> 3.4.
 
     Apache Tika detects and extracts metadata and text from hundreds of different file types (such as
-    HTML, XML, plain text, and more). This module wraps Tika's extraction capabilities in a read-only
+    digital PDF, HTML, XML, and plain text). This module wraps Tika's extraction capabilities in a read-only
     data provider that returns a single record per file containing the extracted content, detected MIME
     type, and metadata.
 
@@ -232,7 +256,15 @@ module TikaDataProvider {
     - \c content: The extracted text content (empty string when \c metadata_only is \c True)
     - \c content_type: The detected MIME type (e.g., \c "text/html", \c "application/xml")
     - \c metadata: A hash of extracted metadata keys and values
-    - \c content_length: The length of the extracted text content
+    - \c content_length: The input size in bytes for extraction, or zero for metadata-only detection
+
+    - \c extraction_status: \c extracted when a parser found text, \c no_text when a parser returned
+      only whitespace or no text, \c unsupported_parser when the detected format has no content parser,
+      or \c metadata_only when only detection was requested
+
+    Digital PDFs with embedded text can be read directly. A blank page and an image-only PDF can both yield
+    \c no_text. Callers can use this status to request OCR or review. Parser failures on corrupt input and
+    errors reading a location propagate as exceptions. The \c detect action defaults to metadata-only mode.
 
     @section TikaDataProvider_errors Error Handling
 

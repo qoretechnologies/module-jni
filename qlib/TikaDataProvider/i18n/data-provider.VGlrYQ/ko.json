@@ -40,8 +40,8 @@
           "message": "전체 콘텐츠를 추출하지 않고 파일의 MIME 유형 감지"
         },
         "app.VGlrYQ.action.ZXh0cmFjdA.desc": {
-          "source": "Extracts text content, metadata, and MIME type from a file at a specific file location using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the length of the extracted text content\n\nTika automatically detects the file format and applies the appropriate parser.",
-          "message": "Apache Tika를 사용하여 특정 파일 위치에 있는 파일에서 텍스트 콘텐츠, 메타데이터 및 MIME 유형을 추출합니다.\n\n다음 항목이 포함된 단일 레코드를 반환합니다:\n- `content` — 추출된 텍스트 콘텐츠\n- `content_type` — 감지된 MIME 유형\n- `metadata` — 추출된 메타데이터 해시(작성자, 제목, 날짜 등)\n- `content_length` — 추출된 텍스트 콘텐츠의 길이\n\nTika는 파일 형식을 자동으로 감지하고 적절한 파서를 적용합니다."
+          "source": "Extracts text content, metadata, and MIME type from a file at a specific file location using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the original input size in bytes\n- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\nTika automatically detects the file format and applies the appropriate parser.",
+          "message": "Apache Tika를 사용하여 특정 파일 위치에 있는 파일에서 텍스트 콘텐츠, 메타데이터 및 MIME 유형을 추출합니다.\n\n다음 항목이 포함된 단일 레코드를 반환합니다:\n- `content` — 추출된 텍스트 콘텐츠\n- `content_type` — 감지된 MIME 유형\n- `metadata` — 추출된 메타데이터 해시(작성자, 제목, 날짜 등)\n- `content_length` — 원본 입력 데이터의 바이트 수\n- `extraction_status` — `extracted`, `no_text` 또는 `unsupported_parser`\n\nTika는 파일 형식을 자동으로 감지하고 적절한 파서를 적용합니다."
         },
         "app.VGlrYQ.action.ZXh0cmFjdA.display_name": {
           "source": "Extract Content from File",
@@ -64,8 +64,8 @@
           "message": "파일에서 텍스트 콘텐츠 및 메타데이터 추출"
         },
         "app.VGlrYQ.action.ZXh0cmFjdC1kYXRh.desc": {
-          "source": "Extracts text content, metadata, and MIME type from inline binary data using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the length of the extracted text content\n\nUse this action when the file content is already available in memory as binary data.",
-          "message": "Apache Tika를 사용하여 인라인 바이너리 데이터에서 텍스트 콘텐츠, 메타데이터 및 MIME 유형을 추출합니다.\n\n다음 항목이 포함된 단일 레코드를 반환합니다:\n- `content` — 추출된 텍스트 콘텐츠\n- `content_type` — 감지된 MIME 유형\n- `metadata` — 추출된 메타데이터 해시(작성자, 제목, 날짜 등)\n- `content_length` — 추출된 텍스트 콘텐츠의 길이\n\n파일 콘텐츠가 메모리에 바이너리 데이터로 이미 있는 경우 이 작업을 사용합니다."
+          "source": "Extracts text content, metadata, and MIME type from inline binary data using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the original input size in bytes\n- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\nUse this action when the file content is already available in memory as binary data.",
+          "message": "Apache Tika를 사용하여 인라인 바이너리 데이터에서 텍스트 콘텐츠, 메타데이터 및 MIME 유형을 추출합니다.\n\n다음 항목이 포함된 단일 레코드를 반환합니다:\n- `content` — 추출된 텍스트 콘텐츠\n- `content_type` — 감지된 MIME 유형\n- `metadata` — 추출된 메타데이터 해시(작성자, 제목, 날짜 등)\n- `content_length` — 원본 입력 데이터의 바이트 수\n- `extraction_status` — `extracted`, `no_text` 또는 `unsupported_parser`\n\n파일 콘텐츠가 메모리에 바이너리 데이터로 이미 있는 경우 이 작업을 사용합니다."
         },
         "app.VGlrYQ.action.ZXh0cmFjdC1kYXRh.display_name": {
           "source": "Extract Content from Inline Data",
@@ -88,8 +88,8 @@
           "message": "인라인 바이너리 데이터에서 텍스트 콘텐츠 및 메타데이터 추출"
         },
         "app.VGlrYQ.desc": {
-          "source": "Detect content types and extract text from documents using [Apache Tika](https://tika.apache.org/).\n\n**Capabilities**:\n- Extract text content from HTML, XML, plain text, and other formats\n- Detect MIME content types automatically\n- Extract document metadata (author, title, creation date, etc.)\n\nAdditional format support (PDF, Office, images) can be enabled by adding Tika parser module JARs to the Java classpath.",
-          "message": "[Apache Tika](https://tika.apache.org/)를 사용하여 문서에서 콘텐츠 유형을 감지하고 텍스트를 추출합니다.\n\n**기능**:\n- HTML, XML, 일반 텍스트 및 기타 형식에서 텍스트 콘텐츠 추출\n- MIME 콘텐츠 유형 자동 감지\n- 문서 메타데이터 추출(작성자, 제목, 작성 날짜 등)\n\nJava 클래스패스에 Tika 파서 모듈 JAR를 추가하여 추가 형식 지원(PDF, Office, 이미지)을 활성화할 수 있습니다."
+          "source": "Detect content types and extract text from documents using [Apache Tika](https://tika.apache.org/).\n\n**Capabilities**:\n- Extract text content from digital PDF, HTML, XML, and plain text\n- Detect MIME content types automatically\n- Extract document metadata (author, title, creation date, etc.)\n\nAdditional format support (Office, images) can be enabled by adding Tika parser module JARs to the Java classpath.",
+          "message": "[Apache Tika](https://tika.apache.org/)를 사용하여 문서에서 콘텐츠 유형을 감지하고 텍스트를 추출합니다.\n\n**기능**:\n- 디지털 PDF, HTML, XML, 일반 텍스트 및 기타 형식에서 텍스트 콘텐츠 추출\n- MIME 콘텐츠 유형 자동 감지\n- 문서 메타데이터 추출(작성자, 제목, 작성 날짜 등)\n\nJava 클래스패스에 Tika 파서 모듈 JAR를 추가하여 추가 형식 지원(Office, 이미지)을 활성화할 수 있습니다."
         },
         "app.VGlrYQ.display_name": {
           "source": "Apache Tika",
