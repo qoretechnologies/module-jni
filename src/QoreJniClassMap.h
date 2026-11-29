@@ -107,6 +107,8 @@ public:
     struct ClassCreateInProgress {
         int tid;                            //!< the thread building the class
         JniQoreClass* partial;              //!< the not-yet-populated class (same-thread self-reference)
+        //! if \a partial was given to a class built in the meantime, which can keep it (qore#7985)
+        bool handed_out = false;
     };
     // markers keyed by java path (ex 'java/lang/Object'); guarded by QoreJniClassMap::m
     typedef std::map<std::string, ClassCreateInProgress*> in_progress_class_map_t;
@@ -470,8 +472,10 @@ protected:
         @param params the parameter types
         @param pgm the program the types are resolved in
 
-        @return true if the variant was added; false if no public Java method with fixed parameters has the
-        parameter types (ex: the parent's variant is one of a varargs method)
+        @return true if the variant was added, or if the inherited methods cannot be listed (then no variant is added,
+        and the parent's variant is called for these arguments, assuming that it is one of a public Java method with
+        fixed parameters; qore#7985); false if no public Java method with fixed parameters has the parameter types
+        (ex: the parent's variant is one of a varargs method)
     */
     DLLLOCAL bool addInheritedFixedArityVariant(JniQoreClass& qc, Class* jc, const char* name, bool is_static,
             const type_vec_t& params, QoreProgram* pgm);

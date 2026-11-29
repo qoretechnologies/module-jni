@@ -162,6 +162,9 @@ enum class DbgJniFailPoint {
     //! jni_check_governed_caller_reaches()): its Java call fails, and leaves its Java exception pending
     //! (jni::JavaException)
     GovernedStack,
+    //! QoreJniClassMap::populateQoreClass() fails once the members of the class are added (jni::BasicException;
+    //! qore#7985)
+    ClassPopulate,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

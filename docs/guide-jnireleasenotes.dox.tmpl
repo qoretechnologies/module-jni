@@ -6,6 +6,24 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: when building the %Qore class of a Java class failed, a class built in the meantime that used its
+      partial class (ex: a subclass made for the type of a member) stayed published, referring to the partial class,
+      which was dropped; a later build of the class made a second %Qore class for the same Java class, so that an
+      object of the subclass was not an object of the class (\c RUNTIME-OVERLOAD-ERROR, \c PARSE-TYPE-ERROR)
+      (qore#7985):
+      - <b>Behavior change</b>: a Java class with a final static field whose value cannot be read or converted to
+        %Qore (ex: a map whose entries raise an exception) is now imported; the field is read when it is used, which
+        raises the error of the value then (also each time it is used), instead of the import failing; the field
+        cannot be assigned
+      - an error listing the constructors of a class is raised before a class built in the meantime can use the
+        partial class, as for its methods and fields; an error listing the inherited methods of a class with varargs
+        methods no longer makes its build fail: the variants of the parent classes are called for the arguments that
+        they take
+      - a build that fails anyway after a class built in the meantime used its partial class (ex: an interface of the
+        class whose initialization fails, after its superclass used the class for the type of a member) publishes
+        the partial class as the %Qore class of the Java class, with the parent classes and members it has: it stays
+        incomplete for the life of the process, so that there is only one %Qore class for the Java class; the import
+        that failed still gets the original error, and later imports get the incomplete class
     - <b>Security</b> (qore#7867): code restricted from the filesystem, the network, external processes,
       uncontrolled APIs or embedded logic by parse options that chooses a \c jdbc connection can only use the
       allow-listed client/server drivers, URL forms and parameters (see @ref jdbc_restricted_choosers)

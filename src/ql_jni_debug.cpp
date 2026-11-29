@@ -374,6 +374,7 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"native-cleanup-stop", DbgJniFailPoint::NativeCleanupStop},
     {"classpath", DbgJniFailPoint::Classpath},
     {"governed-stack", DbgJniFailPoint::GovernedStack},
+    {"class-populate", DbgJniFailPoint::ClassPopulate},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip) {
@@ -411,7 +412,9 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     added on the calling thread, as for an entry that cannot be added: qore#6779, see test/jni-classpath-error.qtest),
     \c "governed-stack" (the Java call of the check that the Java code on the thread's stack reaches a Program fails,
     and leaves its Java exception pending, so that a test can make a call fail while it has entered a Program - see
-    test/jni-native-handles.qtest).  The point is passed \a skip times on the thread and fails when it is reached the
+    test/jni-native-handles.qtest), \c "class-populate" (the build of a class fails once its members are added, so
+    that a test can make a build fail after its partial class was used by another class: qore#7985, see
+    test/jni-failed-parent-dependents.qtest).  The point is passed \a skip times on the thread and fails when it is reached the
     next time, so that a test can make a later check of a call fail.  The point fails only on the thread that set it
     (the module is torn down on the thread that ends the process), so that a test can prove that the C++ exception
     thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
@@ -431,7 +434,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
     }
     if (dbg_jni_set_fail_point(point->c_str(), skip)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
-            "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\" or \"governed-stack\"",
+            "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\" or "
+            "\"class-populate\"",
             point->c_str());
     }
     return QoreValue();

@@ -1342,6 +1342,20 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/ClosureTest2.java
     test/java/src/org/qore/jni/test/ClosureTest3.java
     test/java/src/org/qore/jni/test/StaticFields.java
+    test/java/src/org/qore/jni/test/FailedParentBase.java
+    test/java/src/org/qore/jni/test/FailedParentChild.java
+    test/java/src/org/qore/jni/test/CycleBase.java
+    test/java/src/org/qore/jni/test/CycleChild.java
+    test/java/src/org/qore/jni/test/CycleOther.java
+    test/java/src/org/qore/jni/test/CycleMap.java
+    test/java/src/org/qore/jni/test/NestedParentBase.java
+    test/java/src/org/qore/jni/test/NestedParentMid.java
+    test/java/src/org/qore/jni/test/NestedParentLeaf.java
+    test/java/src/org/qore/jni/test/NestedParentSibling.java
+    test/java/src/org/qore/jni/test/IncompleteSuper.java
+    test/java/src/org/qore/jni/test/IncompleteBroken.java
+    test/java/src/org/qore/jni/test/IncompleteChild.java
+    test/java/src/org/qore/jni/test/BrokenConstant.java
     test/java/src/org/qore/jni/test/StaticMethods.java
     test/java/src/org/qore/jni/test/ValueTypeMapping.java
     test/java/src/org/qore/jni/test/StringFactory.java
