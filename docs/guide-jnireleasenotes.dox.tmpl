@@ -6,6 +6,18 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - The %Qore classes created when the module is initialized (\c java.lang.Object, \c java.lang.Class,
+      \c java.time.ZonedDateTime and the other classes the module uses itself, with their parent classes and the
+      classes of their members) are published in their namespaces once all of them have their members, as all other
+      classes are, and their abstract methods are resolved with their members, as for the classes imported later
+      (qore#7702)
+    - Fixed: a Java class that inherits an abstract method through one parent and a default method implementing it
+      through an interface (ex: <tt>class B extends S implements J</tt>, where the abstract class \c S implements
+      \c A, which declares \c m(), and \c J extends \c A with a default \c m()) has the variants of the default
+      methods that it inherits and that implement an abstract declaration, so that a call of the method is not
+      resolved to the abstract declaration, which a lookup in the parent classes in declaration order finds first (a
+      call of \c m() through \c A, also on an object of a %Qore subclass of \c B, failed with
+      \c RUNTIME-OVERLOAD-ERROR); such a class lists these methods with get_method_list() (qore#7702)
     - <b>Security</b> (qore#7867): code restricted from the filesystem, the network, external processes,
       uncontrolled APIs or embedded logic by parse options that chooses a \c jdbc connection can only use the
       allow-listed client/server drivers, URL forms and parameters (see @ref jdbc_restricted_choosers)

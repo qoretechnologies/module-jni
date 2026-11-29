@@ -1342,6 +1342,16 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/ClosureTest2.java
     test/java/src/org/qore/jni/test/ClosureTest3.java
     test/java/src/org/qore/jni/test/StaticFields.java
+    test/java/src/org/qore/jni/test/DefaultMethodBase.java
+    test/java/src/org/qore/jni/test/DefaultMethodDefault.java
+    test/java/src/org/qore/jni/test/DefaultMethodAbstract.java
+    test/java/src/org/qore/jni/test/DefaultMethodConcrete.java
+    test/java/src/org/qore/jni/test/DefaultMethodOverride.java
+    test/java/src/org/qore/jni/test/DefaultMethodDirect.java
+    test/java/src/org/qore/jni/test/GenericDefaultBase.java
+    test/java/src/org/qore/jni/test/GenericDefaultImpl.java
+    test/java/src/org/qore/jni/test/GenericDefaultAbstract.java
+    test/java/src/org/qore/jni/test/GenericDefaultConcrete.java
     test/java/src/org/qore/jni/test/StaticMethods.java
     test/java/src/org/qore/jni/test/ValueTypeMapping.java
     test/java/src/org/qore/jni/test/StringFactory.java
