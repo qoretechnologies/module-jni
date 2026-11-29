@@ -1,0 +1,163 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+# The abstract-method resolution of a Java class is serialized across threads (qore#7993).  A Program's copy of a
+# class shares the class's private data, and resolving it rewrites that shared data (the method map, the inheritance
+# lists of the methods and the abstract method map) with no lock in libqore, so threads that imported the same class
+# into their own Programs at the same time crashed in qore_class_private::runtimeUpdateAbstractAncestors().  A debug
+# gate holds one thread in the resolution of a class while a second thread imports the class into another Program:
+# the second thread must wait for the lock of the resolution instead of entering it.
+
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires jni
+
+%exec-class JniConcurrentAbstractResolveTest
+
+#! The bound on a blocking wait: a hang guard only, never a timing assertion
+const HangGuard = 60s;
+
+#! The class imported: a concrete class whose interfaces declare abstract methods that it implements
+const ClassName = "java.util.concurrent.LinkedBlockingDeque";
+const ClassPath = "java/util/concurrent/LinkedBlockingDeque";
+
+#! The code run in each Program: creating the object fails if the abstract methods are not resolved
+const Code = "int sub run() {
+    Jni::java::util::concurrent::LinkedBlockingDeque d();
+    d.offerFirst(\"b\");
+    d.offerFirst(\"a\");
+    return d.size();
+}
+string sub first() {
+    Jni::java::util::concurrent::LinkedBlockingDeque d();
+    d.offerLast(\"x\");
+    d.offerFirst(\"y\");
+    return d.peekFirst();
+}";
+
+public class JniConcurrentAbstractResolveTest inherits QUnit::Test {
+    constructor() : Test("JniConcurrentAbstractResolveTest", "1.0") {
+        addTestCase("a thread waits for the resolution of a class that another thread is in", \contendedTest());
+        addTestCase("a Program's copy of a class is resolved after the class", \copyAfterCreateTest());
+        set_return_value(main());
+    }
+
+    #! calls a debug function of the module, or skips the case in a release build
+    private auto dbg(string name, softlist<auto> args = ()) {
+        try {
+            return call_function_args("Jni::org::qore::jni::" + name, args);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err == "NO-FUNCTION") {
+                testSkip("the jni module's debug functions require a debug build");
+            }
+            rethrow;
+        }
+    }
+
+    #! a new Program with the jni module
+    private Program getProgram() {
+        return new Program(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+    }
+
+    #! imports the class into a Program in a background thread; pushes "ok" or the error on the queue
+    private startImport(Program p, Queue q) {
+        background sub () {
+            try {
+                p.issueModuleCmd("jni", "import " + ClassName);
+                q.push("ok");
+            } catch (hash<ExceptionInfo> ex) {
+                q.push(sprintf("%s: %s", ex.err, ex.desc));
+            }
+        }();
+    }
+
+    #! checks that the class works in a Program it was imported into
+    private checkProgram(Program p, string label) {
+        p.parse(Code, label);
+        assertEq(2, p.callFunction("run"), label + ": the object of the class is created and used");
+        assertEq("y", p.callFunction("first"), label + ": the methods of the class are called");
+    }
+
+    contendedTest() {
+        hash<auto> before = dbg("dbg_jni_abstract_resolve_stats");
+
+        # the class is created, and resolved for the first time, in a Program of this thread
+        Program p0 = getProgram();
+        p0.issueModuleCmd("jni", "import " + ClassName);
+
+        Program p1 = getProgram();
+        Program p2 = getProgram();
+        Queue q1();
+        Queue q2();
+
+        # the first thread is held in the resolution of its copy of the class
+        dbg("dbg_jni_arm_abstract_resolve_gate", ClassPath);
+        bool released;
+        on_exit if (!released) {
+            dbg("dbg_jni_release_abstract_resolve_gate");
+        }
+        startImport(p1, q1);
+        assertTrue(dbg("dbg_jni_wait_abstract_resolve_gate", HangGuard.durationMilliseconds()),
+            "a thread is held in the resolution of the class");
+
+        # the second thread imports the class into another Program while the first one is held
+        startImport(p2, q2);
+        hash<auto> c = dbg("dbg_jni_wait_abstract_resolve_contender", HangGuard.durationMilliseconds());
+        assertFalse(c.timeout, "the second thread reached the resolution");
+        assertEq(1, c.inside, "only the held thread is in a resolution");
+        assertEq(1, c.waiting, "the second thread waits for the lock of the resolution");
+
+        dbg("dbg_jni_release_abstract_resolve_gate");
+        released = True;
+        assertEq("ok", q1.get(HangGuard.durationMilliseconds()), "the first import succeeded");
+        assertEq("ok", q2.get(HangGuard.durationMilliseconds()), "the second import succeeded");
+
+        hash<auto> after = dbg("dbg_jni_abstract_resolve_stats");
+        assertEq(1, after.max_inside, "no two resolutions were in progress at once");
+        assertEq(before.overlap_same_class, after.overlap_same_class, "no resolution of a class overlapped another");
+        assertEq(before.overlap_other_class, after.overlap_other_class,
+            "no resolution of another class overlapped one");
+
+        map checkProgram($1, "p" + $#), (p0, p1, p2);
+    }
+
+    copyAfterCreateTest() {
+        # a class that no other case imports
+        const string Other = "java.util.zip.CRC32C";
+
+        hash<auto> before = dbg("dbg_jni_abstract_resolve_stats");
+        Program p0 = getProgram();
+        p0.issueModuleCmd("jni", "import " + Other);
+        hash<auto> created = dbg("dbg_jni_abstract_resolve_stats");
+        assertGt(before.create_first, created.create_first, "the class created is resolved");
+        assertEq(before.create_again, created.create_again, "a class created is resolved once when it is created");
+        assertEq(before.copy_first, created.copy_first,
+            "no copy of a class is resolved before the class itself");
+
+        Program p1 = getProgram();
+        p1.issueModuleCmd("jni", "import " + Other);
+        hash<auto> copied = dbg("dbg_jni_abstract_resolve_stats");
+        assertEq(created.create_first, copied.create_first, "no class is created for the second Program");
+        # the module passes the copy to the resolution, under the lock (a resolution that libqore makes a no-op for a
+        # copy is still counted)
+        assertGt(created.copy_again, copied.copy_again, "the copy of the class is passed to the resolution");
+        assertEq(created.copy_first, copied.copy_first,
+            "no copy of a class is resolved before the class itself");
+
+        # the class works in both Programs
+        map checkCrc($1, "p" + $#), (p0, p1);
+    }
+
+    #! checks that the CRC32C class works in a Program it was imported into
+    private checkCrc(Program p, string label) {
+        p.parse("int sub crc() {
+    Jni::java::util::zip::CRC32C c();
+    c.update(binary(\"123456789\"));
+    return c.getValue();
+}", label);
+        # the CRC-32C check value of "123456789"
+        assertEq(0xe3069283, p.callFunction("crc"), label + ": the methods of the class are called");
+    }
+}
