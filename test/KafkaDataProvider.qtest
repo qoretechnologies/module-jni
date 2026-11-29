@@ -43,6 +43,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("factory child option forwarding", \factoryChildOptionForwardingTest());
         addTestCase("action registration", \actionRegistrationTest());
         addTestCase("event data types", \eventDataTypeTest());
+        addTestCase("refusal redelivery in the provider info", \refusalRedeliveryInfoTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka refused record redelivery", \kafkaRefusalTest());
@@ -255,6 +256,12 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             sprintf("%s option should allow file data", name));
         assertTrue(opt.type[0].getTag(DTT_FromLocation) ?? False,
             sprintf("%s option should allow locations", name));
+    }
+
+    #! the consumer reports that a refused record is delivered again (qore#7559)
+    refusalRedeliveryInfoTest() {
+        assertTrue(KafkaConsumerDataProvider::ProviderInfo.supports_refusal_redelivery);
+        assertTrue(KafkaConsumerDataProvider::ProviderInfo.supports_observable);
     }
 
     kafkaIntegrationTest() {

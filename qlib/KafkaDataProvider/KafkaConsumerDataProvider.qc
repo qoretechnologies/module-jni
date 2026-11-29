@@ -72,6 +72,8 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             "name": "consumer",
             "desc": "Data provider for listening to KAFKA messages",
             "supports_observable": True,
+            #! a refused message is delivered again (qore#7559)
+            "supports_refusal_redelivery": True,
             "constructor_options": ConstructorOptions,
         };
 
