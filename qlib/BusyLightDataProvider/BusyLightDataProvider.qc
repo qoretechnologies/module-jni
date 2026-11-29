@@ -124,7 +124,7 @@ public class BusyLightDataProvider inherits MqttDataProvider::AbstractFunctional
                 LoggerWrapper::error("Busylight: Error sending MQTT message: %s", ex.arg.toString());
                 rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
             }
-            LoggerWrapper::error("Busylight: Error sending MQTT message: %s", ex.err, ex.desc);
+            LoggerWrapper::error("Busylight: Error sending MQTT message: %s: %s", ex.err, ex.desc);
             rethrow;
         }
     }

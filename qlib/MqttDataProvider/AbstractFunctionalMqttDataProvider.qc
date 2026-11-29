@@ -1030,7 +1030,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 LoggerWrapper::error("MQTT: Error sending message: %s", ex.arg.toString());
                 rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
             }
-            LoggerWrapper::error("MQTT: Error sending message: %s", ex.err, ex.desc);
+            LoggerWrapper::error("MQTT: Error sending message: %s: %s", ex.err, ex.desc);
             rethrow;
         }
     }
