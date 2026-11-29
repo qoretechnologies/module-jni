@@ -91,7 +91,7 @@ public class AccessReadDataProvider inherits DataProvider::AbstractDataProvider 
         *binary db_data;
 
         #! the iterator object
-        AccessIterator it;
+        transient AccessIterator it;
 
         #! The name of the object
         string name;
@@ -258,7 +258,7 @@ public class AccessReadDataProvider inherits DataProvider::AbstractDataProvider 
                     return new AccessTableReadDataProvider({"data": db_data, "table_name": child_name});
                 }
                 # the path of this object's creator (qore#7811)
-                return new AccessTableReadDataProvider(getDbPath(), name, child_name, new Priv::CreatorOptions());
+                return new AccessTableReadDataProvider(getDbPath(), name, child_name, Priv::Token);
             }
         }
     }

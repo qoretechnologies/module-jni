@@ -166,12 +166,27 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         @throw PERMISSION-DENIED the calling code is restricted from a domain of the connection's clients, and the
         connection's members are not the ones that its creator set, or the options can change the target
     */
-    JdbcConnection getDataProviderSource(*hash<auto> constructor_options) {
+    final JdbcConnection getDataProviderSource(*hash<auto> constructor_options) {
         return cast<JdbcConnection>(getLentDataProviderSource(constructor_options));
     }
 
+    #! Returns the confined source connection for a data provider, and proves the connection is genuine (qore#7944)
+    /** The data providers call this static method instead of getDataProviderSource() on a connection object given to
+        them: that method is public and overridable, so an object of a class that other code declares with the name
+        and signature of this class (which the type check of the parameter accepts) would run its own.
+        getLentDataProviderSource() is a \c final \c private method of the base connection class, which such a
+        look-alike object does not have, so this method is refused for one; for a genuine connection it confines the
+        members and options for a restricted borrower exactly as getDataProviderSource() does.
+    */
+    static JdbcConnection getConfiguredSource(JdbcConnection conn, *hash<auto> constructor_options) {
+        return cast<JdbcConnection>(conn.getLentDataProviderSource(constructor_options));
+    }
+
     #! Returns options that can be used to create JDBC data providers
-    hash<auto> getJdbcOptions() {
+    /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
+        connection without a subclass overriding it
+    */
+    final hash<auto> getJdbcOptions() {
         return self.opts + {
             "url": real_url ?? url,
         };

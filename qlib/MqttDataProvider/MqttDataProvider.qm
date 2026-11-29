@@ -174,6 +174,18 @@ module MqttDataProvider {
     boundary together with \c PO_NO_UNCONTROLLED_APIS: code that may use uncontrolled APIs can import Java classes
     such as those of \c java.io and \c java.nio itself.
 
+    @par Credentials of the provider's creator
+    The MQTT client and the connection options of a data provider, with the credentials and key store passwords of its
+    creator, are \c private:internal members, which a subclass cannot read. The data providers and their child providers
+    cannot be serialized (\c SERIALIZATION-ERROR), and the members that hold the client and the options are
+    \c transient.
+
+    @par Credentials and restricted code
+    The serialization refusal and the \c private:internal members protect the credentials from code restricted by
+    parse options (such as \c PO_NO_FILESYSTEM or \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
+    the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
+
     @section mqttdataprovider_examples MQTT Data Provider Examples
 
     These examples are with \c qdp, the command-line interface to the Data Provider API.
@@ -227,6 +239,23 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
+    - <b>Behavior change</b>: the data providers of the module (AbstractMqttDataProvider and its subclasses, also
+      BusyLightDataProvider) cannot be serialized: serialization raises \c SERIALIZATION-ERROR, as they hold the MQTT
+      client and the connection options with the credentials of their creator (before, their serialization failed on the
+      client); the members that hold the creator's credentials or live connection state are \c transient as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Security</b>: the token that the module's own classes pass to the accessors that give the MQTT client and
+      the connection options (AbstractMqttDataProvider::getMqttClientIntern(), \c getMqttOptionsIntern() and the
+      others) is now the module's own token object, checked by identity: code outside the module could declare a
+      class with the name and signature of the token's class, and a subclass that restricted code declares could
+      pass such a token to an accessor and read the host's client and credentials
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Security</b>: the data provider (also BusyLightDataProvider's) reads a connection object given to it through
+      the static MqttConnection::getConfiguredSource(), which calls the base connection's \c final \c private
+      \c getLentDataProviderSource() and so refuses a look-alike object of a class that other code declares with the
+      name and signature of MqttConnection; before, such a look-alike let restricted code make the client read key
+      store files and connect to a server of its choosing; MqttConnection::getDataProviderSource() is now \c final
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - <b>Behavior change</b>: the clients of MqttConnection (also of BusyLightConnection) read the keystore and
       truststore files of its options, so it declares the \c FILESYSTEM domain: code restricted from it cannot create
       such a connection, and the data provider of a connection that host code lent to such code is created only from the
@@ -298,5 +327,24 @@ const MqttLogo = File::readTextFile(get_script_dir() + "/mqtt-logo.svg");
     the creator of a connection gave it, which are not checked again for the calling code
 */
 class CreatorOptions {
+}
+
+#! The token of the module's own code: the only token that the module's token-gated code accepts (qore#7944)
+/** Code outside the module can declare a class with the same name and signature in a namespace of its own, which the
+    type check of a parameter accepts as CreatorOptions, so the token-gated code of the module checks the object that
+    it is given with check_token(): this object is never given to code outside the module
+*/
+const Token = new CreatorOptions();
+
+#! Refuses a token other than the module's own (qore#7944)
+/** @param token the token given to token-gated code
+
+    @throw PERMISSION-DENIED the token is not the module's own token
+*/
+sub check_token(CreatorOptions token) {
+    if (token !== Token) {
+        throw "PERMISSION-DENIED", "the calling code may not use the token-gated code of the mqtt module, as the "
+            "token given is not the module's own";
+    }
 }
 }

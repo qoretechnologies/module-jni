@@ -60,18 +60,70 @@ public namespace JakartaJmsDataProvider {
 public const ByteArrayClass = load_class("[B");
 
 #! Base class for JMS data provider classes with shared JNI imports and utility methods
-/**
+/** The connection options, with the credentials of the provider's creator, are a \c private:internal member, which a
+    subclass cannot read.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the connection options with the
+    credentials of their creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
-    private {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "jakarta-jms", self.className());
+    }
+
+    private:internal {
         #! Connection options
-        hash<auto> copts;
+        /** They hold the host's credentials, so subclasses, which restricted code can declare, read them only with
+            getOptionsIntern() (qore#7944)
+        */
+        transient hash<auto> copts;
     }
 
     #! Creates the object from constructor options
     constructor(hash<auto> copts) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
+        self.copts = copts;
+    }
+
+    #! Returns the connection options for the classes of this module
+    /** Only the module's own token is accepted (Priv::check_token()), so only the module's own classes can read the
+        options; a subclass that other code declares cannot (qore#7944)
+    */
+    final private hash<auto> getOptionsIntern(Priv::CreatorOptions token) {
+        Priv::check_token(token);
+        return copts;
+    }
+
+    #! Returns the connection options of a data provider for the classes of this module (qore#7944)
+    /** Only the module's own token is accepted (Priv::check_token()).
+
+        No method of the object given is called: the type check of the parameter also accepts an object of a class
+        that other code declares with the name and signature of this class, whose methods would receive the token;
+        such an object has no member of this class, so reading the member fails
+    */
+    static hash<auto> getOptionsOf(JmsDataProviderBase provider, Priv::CreatorOptions token) {
+        Priv::check_token(token);
+        return provider.copts;
+    }
+
+    #! Sets the connection options for the classes of this module (qore#7944)
+    final private setOptionsIntern(hash<auto> copts, Priv::CreatorOptions token) {
+        Priv::check_token(token);
         self.copts = copts;
     }
 
@@ -94,6 +146,8 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
         it to (ConnectionProvider's getLentTargetSource() and getLentDataProviderSource())
     */
     static ConnectionFactory createConnectionFactory(hash<auto> copts, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         return JmsDataProviderBase::createConnectionFactoryIntern(copts, False);
     }
 

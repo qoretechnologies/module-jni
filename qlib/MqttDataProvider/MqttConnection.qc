@@ -147,8 +147,21 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
 
         @return the object to take the options of the data provider from
     */
-    MqttConnection getDataProviderSource(*hash<auto> constructor_options) {
+    final MqttConnection getDataProviderSource(*hash<auto> constructor_options) {
         return cast<MqttConnection>(getLentDataProviderSource(constructor_options));
+    }
+
+    #! Returns the confined source connection for a data provider, and proves the connection is genuine (qore#7944)
+    /** The data providers call this static method instead of getDataProviderSource() on a connection object given to
+        them: that method is public and overridable, so an object of a class that other code declares with the name
+        and signature of this class (which the type check of the parameter accepts) would run its own.
+        getLentDataProviderSource() is a \c final \c private method of the base connection class, which cannot be
+        called on such a look-alike object from this class, so this method is refused for one; for a genuine
+        connection it confines the members and options for a restricted borrower exactly as getDataProviderSource()
+        does.
+    */
+    static MqttConnection getConfiguredSource(MqttConnection conn, *hash<auto> constructor_options) {
+        return cast<MqttConnection>(conn.getLentDataProviderSource(constructor_options));
     }
 
     #! Returns the string type for the first data provider type
@@ -204,7 +217,7 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
         # lent the connection to, also when a subclass calls this method directly (qore#7811)
         MqttConnection src = cast<MqttConnection>(getLentTargetSource(rtopts));
         hash<auto> copts = MqttDataProvider::getClient(src.orig_opts + {"url": src.real_url} + rtopts, logger,
-            new Priv::CreatorOptions());
+            Priv::Token);
         if (connect) {
             copts.client.connect(copts.opts);
         }

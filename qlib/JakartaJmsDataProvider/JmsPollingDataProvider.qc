@@ -62,6 +62,15 @@ public const JMS_MESSAGE_REJECTED_ERR = "JMS-MESSAGE-REJECTED";
       unless the session or the connection is closed, which stops the provider (see isActive()).
     - As each message is committed separately, the provider makes a round trip to the broker for every message
       whatever the \c session_mode option.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold their parent provider and the
+    listener connection and session, authenticated with the credentials of their creator; the members that hold them are
+    \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::DelayedObservable {
     public {
@@ -96,22 +105,28 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         const ReceiveErrorDelayMs = 1000;
     }
 
-    private {
+    private:internal {
+        # private:internal: the parent gives the host's broker connection and session pool, and the listener's
+        # connection, session and consumer are authenticated with the host's credentials, so subclasses, which
+        # restricted code can declare, cannot read them (qore#7944)
+
         #! The parent JMS data provider
-        JmsDataProvider parent_provider;
+        transient JmsDataProvider parent_provider;
 
         #! Dedicated JMS Connection for this listener (not pooled)
-        *Connection listener_conn;
+        transient *Connection listener_conn;
 
         #! Dedicated transacted JMS Session for this listener; used only by the receive thread
-        *Session listener_session;
+        transient *Session listener_session;
 
         #! The JMS MessageConsumer
-        *MessageConsumer consumer;
+        transient *MessageConsumer consumer;
 
         #! The dead-letter destination for permanently refused messages, if any
-        *Destination dead_letter_dest;
+        transient *Destination dead_letter_dest;
+    }
 
+    private {
         #! Whether the provider is running
         bool running = False;
 
@@ -145,7 +160,8 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
     }
 
     #! Creates the object from a parent JmsDataProvider
-    constructor(JmsDataProvider parent) : JmsDataProviderBase(parent.getConnectionOptions()) {
+    constructor(JmsDataProvider parent)
+            : JmsDataProviderBase(JmsDataProviderBase::getOptionsOf(parent, Priv::Token)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         parent_provider = parent;
@@ -234,6 +250,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
             return;
         }
 
+        hash<auto> copts = getOptionsIntern(Priv::Token);
         *string dest_str = copts.destination;
         if (!dest_str.val()) {
             throw "JMS-POLLING-ERROR", "no destination specified; set the 'destination' constructor option";
@@ -246,7 +263,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
         try {
             # create a dedicated connection and transacted session (not pooled) for the listener
-            ConnectionFactory factory = parent_provider.getConnectionFactory();
+            ConnectionFactory factory = JmsDataProvider::getConnectionFactoryOf(parent_provider, Priv::Token);
             listener_conn = JmsDataProviderBase::createJmsConnection(factory, copts);
             listener_session = listener_conn.createSession(Session::SESSION_TRANSACTED);
 
@@ -438,7 +455,11 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
     }
 
     #! Handles a permanently refused message: moves it to the dead-letter destination or acknowledges it
-    private reject(Message msg) {
+    /** private:internal: an override in a subclass, which restricted code can declare, would receive the messages of
+        the host's authenticated session (qore#7944)
+    */
+    private:internal reject(Message msg) {
+        hash<auto> copts = getOptionsIntern(Priv::Token);
         if (dead_letter_dest) {
             try {
                 MessageProducer prod = listener_session.createProducer(dead_letter_dest);
@@ -510,6 +531,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
     #! Returns the redelivery delay in milliseconds of a message delivered the given number of times
     private int getDelay(int attempt) {
+        hash<auto> copts = getOptionsIntern(Priv::Token);
         int delay = min(MaxRefusalDelayMs, max(1, int(copts.refusal_delay_ms ?? DefaultRefusalDelayMs)));
         int max_delay = min(MaxRefusalDelayMs, max(delay,
             int(copts.max_refusal_delay_ms ?? DefaultMaxRefusalDelayMs)));

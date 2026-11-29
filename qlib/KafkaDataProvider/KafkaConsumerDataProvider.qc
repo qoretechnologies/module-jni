@@ -54,6 +54,15 @@ public namespace KafkaDataProvider {
     reassigned, or with a retriable error, is logged: a later commit of the partition covers its records, and they are
     delivered again only if the partition is reassigned or the consumer restarts first; any other error of the Kafka
     client is logged and stops the consumer (qore#6395).
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the Kafka consumer client,
+    authenticated with the credentials of their creator, and its connection; the members that hold them are \c transient
+    (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDataProviderBase,
         DataProvider::DelayedObservable {
@@ -266,7 +275,7 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
     private:internal {
         #! The consumer: QoreKafkaConsumer.getConsumer() gives the Kafka client, authenticated with the host's
         #! credentials, so subclasses, which restricted code can declare, cannot read it (qore#7866)
-        QoreKafkaConsumer cons;
+        transient QoreKafkaConsumer cons;
     }
 
     private {
@@ -293,7 +302,8 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
 
     #! Creates the object from a connection object
     constructor(KafkaConnection conn, *hash<auto> options)
-            : KafkaDataProviderBase(conn.getDataProviderSource(options)) {
+            # a static method of the connection proves the connection is genuine and confines it (qore#7944)
+            : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn, options)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         init(options, False);
@@ -304,9 +314,12 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         the options are those that the parent's creator gave it
     */
     constructor(KafkaConnection conn, *hash<auto> options, Priv::CreatorOptions token)
-            : KafkaDataProviderBase(conn.getDataProviderSource()) {
+            # a static method of the connection proves the connection is genuine (qore#7944)
+            : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         init(options, True);
     }
 
@@ -325,11 +338,11 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             LoggerWrapper::debug("KafkaConsumerDataProvider::constructor() options: %y", options);
         }
         *hash<auto> copts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, ctx + options)
-            + getConnectionIntern(new Priv::CreatorOptions()).getKafkaOptions();
+            + getConnectionIntern(Priv::Token).getKafkaOptions();
         # before anything else is done with the options: they can name classes for the client to instantiate
         # (qore#5742)
         KafkaDataProviderBase::checkClassOptions(copts ?? {});
-        KafkaDataProviderBase::configureAsyncApiOptionsIntern(copts, new Priv::CreatorOptions());
+        KafkaDataProviderBase::configureAsyncApiOptionsIntern(copts, Priv::Token);
         removeAsyncApiOptions(\copts);
         # add default values automatically
         map copts{$1.key} = $1.value.default_value, ConstructorOptions.pairIterator(),

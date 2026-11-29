@@ -28,8 +28,29 @@ public namespace JdbcDataProvider {
 /** The SQL must return one result set, whose rows are returned.  Every result after it is read, so that the
     errors of later statements are raised (some JDBC drivers, such as the SQL Server driver, report them only when
     their result is reached); a second result set raises an exception.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the query executor, which uses the
+    open JDBC connection of their creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_DATABASE or
+    \c PO_NO_FILESYSTEM) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JdbcQueryDataProvider inherits DataProvider::AbstractDataProvider {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "jdbc-dp", self.className());
+    }
+
     public {
         #! Provider info
         const ProviderInfo = <DataProviderInfo>{
@@ -78,9 +99,11 @@ public class JdbcQueryDataProvider inherits DataProvider::AbstractDataProvider {
         };
     }
 
-    private {
+    private:internal {
+        # private:internal: it uses the JDBC connection of the provider's creator, so subclasses, which restricted
+        # code can declare, cannot read it (qore#7944)
         #! The query executor
-        JdbcQueryExecutor executor;
+        transient JdbcQueryExecutor executor;
     }
 
     #! Creates the object from the executor
