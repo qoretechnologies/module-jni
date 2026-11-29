@@ -194,7 +194,7 @@ public class TikaReadDataProvider inherits DataProvider::AbstractDataProvider {
     private AbstractDataProviderRecordIterator searchRecordsImpl(*hash<auto> where_cond,
             *hash<auto> search_options) {
         checkExtractor();
-        hash<auto> result = metadataOnly ? extractor.extractMetadata() : extractor.extractContent();
+        hash<auto> result = metadataOnly ? extractor.detectRecord() : extractor.extractContent();
         return new DefaultRecordIterator(new ListIterator((result,)), where_cond, search_options,
             getRecordType());
     }
@@ -209,10 +209,12 @@ public class TikaReadDataProvider inherits DataProvider::AbstractDataProvider {
                 AbstractDataProviderType::get(StringType)),
             "content_type": new QoreDataField("content_type", "The detected MIME type",
                 AbstractDataProviderType::get(StringType)),
+            "extraction_status": new QoreDataField("extraction_status", "The outcome of content extraction",
+                AbstractDataProviderType::get(StringType)),
             "metadata": new QoreDataField("metadata", "A hash of extracted metadata",
                 AbstractDataProviderType::get(AutoHashType)),
             "content_length": new QoreDataField("content_length",
-                "The length of the extracted text content",
+                "The input size in bytes for extraction, or zero for metadata-only detection",
                 AbstractDataProviderType::get(IntType)),
         };
     }
@@ -220,6 +222,11 @@ public class TikaReadDataProvider inherits DataProvider::AbstractDataProvider {
     #! Returns data provider static info
     private hash<DataProviderInfo> getStaticInfoImpl() {
         return ProviderInfo;
+    }
+}
+#! Location-based MIME detection for the detect action
+public class TikaDetectDataProvider inherits TikaReadDataProvider {
+    constructor(hash<auto> options) : TikaReadDataProvider({"metadata_only": True} + options) {
     }
 }
 } # TikaDataProvider namespace

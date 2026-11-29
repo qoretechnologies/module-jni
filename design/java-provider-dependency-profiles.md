@@ -72,3 +72,13 @@ never has to infer qualification from logs.
 
 When a provider dependency changes, update its `.qm` classpath directive, update the committed JAR, regenerate the
 checksum inventory, rebuild all provider qmods, and run `check-java-logging.sh` against an empty install prefix.
+
+## Tika parser profile
+
+TikaDataProvider ships the Tika 3.4.0 text, HTML, XML and PDF modules. PDFBox extracts digital PDF
+text. Blank pages and image-only PDFs can yield `no_text`; the provider does not bundle an OCR parser.
+The parser list and runtime dependencies are resolved by `maven/tika/pom.xml`. To refresh them, run
+`mvn -f maven/tika/pom.xml dependency:copy-dependencies -DincludeScope=runtime` into an empty output
+directory. Update the Tika module classpath, JAR checksums and Debian/RPM vendor inventories together.
+The Tika action tests check the shipped parser profile through inline bytes and a registered location
+handler, including the `unsupported_parser` result for a detected format outside the profile.

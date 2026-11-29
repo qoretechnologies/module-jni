@@ -27,17 +27,6 @@
 # Add classpaths BEFORE module requires
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/qore-dataprovider-tika.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/commons-codec-1.17.1.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/commons-csv-1.12.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/commons-io-2.17.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/jsoup-1.18.1.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/juniversalchardet-2.5.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/slf4j-api-2.0.16.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/slf4j-nop-2.0.16.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/tika-core-3.0.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/tika-parser-html-module-3.0.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/tika-parser-text-module-3.0.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/tika-parser-xml-module-3.0.0.jar
 
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %requires QUnit
@@ -45,10 +34,48 @@
 %requires DataProvider
 %requires jni
 %requires TikaDataProvider
+%requires FileLocationHandler
 
 %module-cmd(jni) import org.qore.dataprovider.tika.TikaTestHelper
 
 %exec-class TikaDataProviderTest
+
+# The action must resolve extension schemes through the binary-stream API.
+class TikaFixtureLocation inherits AbstractFileLocationHandler {
+    private InputStream getBinaryStreamImpl(string scheme, string location, *hash<auto> opts) {
+        if (location == "unavailable") {
+            throw "FIXTURE-READ-ERROR", "fixture transport failed";
+        }
+        if (location == "pixel.png" || location == "broken.pdf") {
+            return new BinaryInputStream(testDocument(location));
+        }
+        return new BinaryInputStream(ReadOnlyFile::readBinaryFile(get_script_dir() + "/tika-pdf/" + location));
+    }
+    static binary testDocument(string location) {
+        if (location == "broken.pdf") {
+            return binary("%PDF-1.7\ntruncated document\n");
+        }
+        # One pixel PNG. The distribution detects images and has no PNG text parser.
+        return parse_base64_string("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAA"
+            "gABSK+kcQAAAABJRU5ErkJggg==");
+    }
+    private binary getBinaryFileImpl(string scheme, string location, *hash<auto> opts) { throw "UNSUPPORTED", "file"; }
+    private string getTextFileImpl(string scheme, string location, *hash<auto> opts) { throw "UNSUPPORTED", "text"; }
+    private AbstractPollOperation getIoPollerForLocationImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "poll";
+    }
+    private StreamReader getStreamReaderImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "text stream";
+    }
+    private OutputStreamWrapper getOutputStreamImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "output";
+    }
+    private writeFileImpl(string scheme, string location, data contents, *hash<auto> opts) {
+        throw "UNSUPPORTED", "write";
+    }
+    private hash<string, hash<FileHandlerOptionInfo>> getReadOptionsImpl() { return {}; }
+    private hash<string, hash<FileHandlerOptionInfo>> getWriteOptionsImpl() { return {}; }
+}
 
 public class TikaDataProviderTest inherits QUnit::Test {
     private {
@@ -63,6 +90,10 @@ public class TikaDataProviderTest inherits QUnit::Test {
         test_data_dir = script_dir + "/tika-test-data";
         mkdir_ex(test_data_dir, 0755, True);
 
+        FileLocationHandler::registerHandler("tikafixture", new TikaFixtureLocation());
+        addTestCase("digital and textless PDF actions", \testPdfActions());
+        addTestCase("unavailable parser and MIME detection", \testUnsupportedParser());
+        addTestCase("corrupt PDF actions", \testCorruptPdf());
         addTestCase("extract HTML", \testExtractHtml());
         addTestCase("extract XML", \testExtractXml());
         addTestCase("extract plain text", \testExtractPlainText());
@@ -77,6 +108,69 @@ public class TikaDataProviderTest inherits QUnit::Test {
         addTestCase("test helper", \testHelper());
 
         set_return_value(main());
+    }
+
+    private static hash<auto> actionResult(string name, hash<auto> options) {
+        auto action = DataProviderActionCatalog::getAppActionEx("Tika", name);
+        AbstractDataProvider provider = DataProviderActionCatalog::getDataProviderForAction(action, \options);
+        list<hash<auto>> records = map $1, provider.searchRecords();
+        return records[0];
+    }
+
+    private testPdfActions() {
+        foreach string name in (("shipments", "blank", "image-only")) {
+            string file = name + ".pdf";
+            binary data = ReadOnlyFile::readBinaryFile(get_script_dir() + "/tika-pdf/" + file);
+            auto direct = actionResult("extract-data", {"data": data});
+            auto located = actionResult("extract", {"path": "tikafixture://" + file});
+            assertEq(direct.content, located.content);
+            foreach hash<auto> result in ((direct, located)) {
+                assertEq("application/pdf", result.content_type);
+                if (name == "shipments") {
+                    assertTrue(result.content.find("Shipment 001 confirmed") >= 0);
+                    assertTrue(result.content.find("Shipment 002 confirmed") >= 0);
+                    assertEq("extracted", result.extraction_status);
+                } else {
+                    assertEq("", trim(result.content));
+                    assertEq("no_text", result.extraction_status);
+                }
+            }
+        }
+        assertThrows("FIXTURE-READ-ERROR", sub () {
+            actionResult("extract", {"path": "tikafixture://unavailable"});
+        });
+    }
+
+    private testUnsupportedParser() {
+        binary bytes = TikaFixtureLocation::testDocument("pixel.png");
+        auto direct = actionResult("extract-data", {"data": bytes});
+        auto located = actionResult("extract", {"path": "tikafixture://pixel.png"});
+        foreach hash<auto> result in ((direct, located)) {
+            assertEq("image/png", result.content_type);
+            assertEq("unsupported_parser", result.extraction_status);
+            assertEq("", trim(result.content));
+            assertEq(bytes.size(), result.content_length);
+        }
+        auto detected = actionResult("detect", {"path": "tikafixture://pixel.png"});
+        assertEq("metadata_only", detected.extraction_status);
+        assertEq("image/png", detected.content_type);
+        assertEq("image/png", detected.metadata{"Content-Type"});
+        assertEq("", detected.content);
+        assertEq(0, detected.content_length);
+    }
+
+    private testCorruptPdf() {
+        foreach string action in (("extract-data", "extract")) {
+            hash<auto> options = action == "extract-data"
+                ? {"data": TikaFixtureLocation::testDocument("broken.pdf")}
+                : {"path": "tikafixture://broken.pdf"};
+            assertThrows("JNI-ERROR", "org.apache.tika.exception.TikaException", sub () {
+                actionResult(action, options);
+            });
+        }
+        auto detected = actionResult("detect", {"path": "tikafixture://broken.pdf"});
+        assertEq("application/pdf", detected.content_type);
+        assertEq("metadata_only", detected.extraction_status);
     }
 
     private testExtractHtml() {
@@ -174,7 +268,10 @@ public class TikaDataProviderTest inherits QUnit::Test {
     }
 
     private testActionRegistration() {
-        assertEq(True, DataProviderActionCatalog::getApp("Tika").val());
+        foreach string name in (("extract", "extract-data", "detect")) {
+            auto action = DataProviderActionCatalog::getAppActionEx("Tika", name);
+            assertTrue(action.output_type.getFields().hasKey("extraction_status"));
+        }
     }
 
     private testEmptyProvider() {
