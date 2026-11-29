@@ -147,23 +147,30 @@ class MqttCallbackDispatcher {
     }
 
     #! Records that a provider connects the client: the connection changes
-    connecting() {
+    /** @return the new connection epoch, for connected()
+    */
+    int connecting() {
         lck.lock();
         on_exit lck.unlock();
-        ++epoch;
+        return ++epoch;
     }
 
     #! Records a connect of the client
     /** @param session_present if the broker resumed a session, which keeps its subscriptions; if not, the session
         generation is increased, so that the next provider that starts its events subscribes again
+        @param conn_epoch the epoch that connecting() returned: the connection is recorded as live only if the epoch
+        has not changed since, as a loss or an automatic reconnect of the new connection can have been dispatched
+        before this call
     */
-    connected(bool session_present) {
+    connected(bool session_present, int conn_epoch) {
         lck.lock();
         on_exit lck.unlock();
         if (!session_present) {
             ++gen;
         }
-        live_epoch = epoch;
+        if (epoch == conn_epoch) {
+            live_epoch = epoch;
+        }
     }
 
     #! Claims the subscription of a registered handler's filter
@@ -461,10 +468,10 @@ class MqttSharedClient {
             return False;
         }
         # the connection changes: a claim made from now on is not covered by a subscription of the earlier one
-        dispatcher.connecting();
+        int conn_epoch = dispatcher.connecting();
         IMqttToken token = client.connectWithResult(opts);
         # a new connection without a session has no subscriptions; a resumed session keeps them
-        dispatcher.connected(token.getSessionPresent());
+        dispatcher.connected(token.getSessionPresent(), conn_epoch);
         return True;
     }
 

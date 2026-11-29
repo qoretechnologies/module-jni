@@ -656,7 +656,20 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             # client can be shared with other providers, whose handlers are called as well (qore#7967)
             setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token);
 
-            connect();
+            # the provider's events can be stopped as soon as its handler is registered (ex: by an observer on the
+            # client's callback thread, when the shared connection is subscribed already): then there is nothing more
+            # to start
+            if (!getMqttClientIntern(Priv::Token)) {
+                return;
+            }
+            try {
+                connect();
+            } catch (hash<ExceptionInfo> ex) {
+                if (ex.err == "MQTT-CLIENT-ERROR" && !getMqttClientIntern(Priv::Token)) {
+                    return;
+                }
+                rethrow;
+            }
 
             # subscribe with MQTT 5 subscription options, which a subclass cannot change (qore#7979)
             subscribeMqttIntern(Priv::Token);

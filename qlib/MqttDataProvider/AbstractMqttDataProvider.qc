@@ -366,11 +366,13 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         {
             cb_lck.lock();
             on_exit cb_lck.unlock();
-            c = getSharedClient();
-            if (!mqtt_callback) {
-                throw "MQTT-CLIENT-ERROR", sprintf("the %y data provider cannot subscribe: its events are not "
-                    "started", getName());
+            # the provider's events were stopped while they were started (ex: an observer on the client's callback
+            # thread stopped them when it received a message of the connection's subscription): nothing to subscribe
+            if (!client || !mqtt_callback) {
+                debug("MQTT: the events were stopped before the subscription to topic %y", topic);
+                return;
             }
+            c = client;
             reg = mqtt_callback;
         }
         MqttSubscription mqtt_sub(topic, qos);
