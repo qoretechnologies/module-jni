@@ -358,18 +358,27 @@ void QoreJniClassMap::staticInitBackground(ExceptionSink* xsink, void* pgm_ptr) 
 
 #ifdef DEBUG
 void QoreJniClassMap::dbgStartupOtherThread(QoreProgram* pgm) {
-    std::string result;
+    // the lookups: a class that is not in the class map yet, a class that is (java.lang.Object), and the latter
+    // through findLoadClass() (load_class()); each result is printed on its own line
+    std::vector<std::string> results;
     // the thread is joined while this thread initializes the module: it must not wait for this thread
-    std::thread t([this, pgm, &result] () {
+    std::thread t([this, pgm, &results] () {
         QoreForeignThreadHelper qfth;
-        {
+        for (int i = 0; i < 3; ++i) {
+            static const char* labels[] = {"missing", "present", "load"};
+            std::string result;
             ExceptionSink xsink;
             try {
                 Env env;
-                // a class of the JDK, which is created in the global class map, with the Program of the
-                // initialization, which has the class loader
-                JniQoreClass* qc = findCreateQoreClass(env, "java.util.ArrayList", pgm);
-                result = qc ? std::string("created ") + qc->getName() : std::string("no class");
+                if (i == 2) {
+                    LocalReference<jclass> jc(findLoadClass("java/lang/Object", pgm));
+                    result = jc ? "found" : "not found";
+                } else {
+                    // classes of the JDK, which are created in the global class map, with the Program of the
+                    // initialization, which has the class loader
+                    JniQoreClass* qc = findCreateQoreClass(env, i ? "java.lang.Object" : "java.util.ArrayList", pgm);
+                    result = qc ? std::string("created ") + qc->getName() : std::string("no class");
+                }
             } catch (jni::Exception& e) {
                 e.convert(&xsink);
             }
@@ -378,11 +387,14 @@ void QoreJniClassMap::dbgStartupOtherThread(QoreProgram* pgm) {
                 result = std::string("refused: ") + desc->c_str();
                 xsink.clear();
             }
+            results.push_back(std::string(labels[i]) + ": " + result);
         }
         Jvm::threadCleanup();
     });
     t.join();
-    fprintf(stderr, "jni-dbg: startup other thread: %s\n", result.c_str());
+    for (auto& i : results) {
+        fprintf(stderr, "jni-dbg: startup other thread: %s\n", i.c_str());
+    }
     fflush(stderr);
 }
 #endif
@@ -427,6 +439,30 @@ void QoreJniClassMap::init(QoreProgram* pgm, bool already_initialized) {
         throw XsinkException(xsink);
     }
 }
+
+//! Records a failure of initIntern(), at any point, so that no class is created or used then (qore#7985)
+class QoreJniClassMap::InitFailureGuard {
+public:
+    DLLLOCAL InitFailureGuard(QoreJniClassMap& map) : map(map) {
+    }
+
+    DLLLOCAL ~InitFailureGuard() {
+        if (!ok) {
+            JniClassMapLocker al;
+            map.bootstrap_failed = true;
+            map.bootstrap_tid.store(0, std::memory_order_relaxed);
+        }
+    }
+
+    //! the initialization succeeded
+    DLLLOCAL void commit() {
+        ok = true;
+    }
+
+private:
+    QoreJniClassMap& map;
+    bool ok = false;
+};
 
 //! Publishes the classes that initIntern() created, and ends the deferral of their publication (qore#7702)
 /** publish() publishes classes that can be used: initIntern() resolves their abstract methods first, and they are
@@ -553,6 +589,10 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     // (qore#7702); if the initialization fails, they are published as they are, so that their namespaces own them
     assert(!bootstrap_tid.load(std::memory_order_relaxed));
     bootstrap_tid.store(q_gettid(), std::memory_order_relaxed);
+    // any failure of the initialization, also after its classes are published, is recorded, so that no class is
+    // created or used then (qore#7985); declared before the publisher, so that it records a failure after the
+    // publisher has published the classes for their namespaces
+    InitFailureGuard init_guard(*this);
     BootstrapPublisher publisher(*this);
 
     // add "Object" class
@@ -627,6 +667,13 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     }
     publisher.publish();
 
+#ifdef DEBUG
+    // a test fail point: the initialization fails once its classes are published (qore#7985)
+    if (dbg_jni_fail_at(DbgJniFailPoint::InitTail)) {
+        throw BasicException("DBG-JNI-FAIL-POINT: init-tail");
+    }
+#endif
+
     // add low-level API classes
     {
         QoreNamespace* org = new QoreNamespace("Jni::org");
@@ -677,6 +724,9 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
         assert(!program_jns);
         program_jns = default_jns->copy();
     }
+
+    // the initialization succeeded
+    init_guard.commit();
 }
 
 void QoreJniClassMap::destroy(ExceptionSink& xsink) {
@@ -711,6 +761,8 @@ jclass QoreJniClassMap::findLoadClass(const char* jpath, QoreProgram* pgm) {
     // m; it cannot reach Java or module loading (see JniClassMapLocker)
     {
         JniClassMapLocker al;
+        // before the cache is searched (qore#7985)
+        checkUsable(jpath);
         jcmap_t::iterator i = jcmap.find(jpath);
         if (i != jcmap.end()) {
             qc = i->second;
@@ -734,6 +786,7 @@ jclass QoreJniClassMap::findLoadClass(const char* jpath, QoreProgram* pgm) {
             // re-check the caches under a brief m: another thread may have created the class after
             // the fast path released m above
             JniClassMapLocker al;
+            checkUsable(jpath);
             jcmap_t::iterator i = jcmap.find(jpath);
             if (i != jcmap.end()) {
                 qc = i->second;
@@ -1052,6 +1105,8 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, co
     {
         // brief m for the program-local class-map lookup (never returns a half-built class)
         JniClassMapLocker al;
+        // before the map is searched (qore#7985)
+        checkUsable(jpath);
         if (JniQoreClass* qc = jpc->find(jpath)) {
             return qc;
         }
@@ -1149,6 +1204,8 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClass(Env& env, const char* name, Q
         }
         {
             JniClassMapLocker al;
+            // before the cache is searched (qore#7985)
+            checkUsable(jpath.c_str());
             rv = findInternal(jpath.c_str());
             if (rv && pgm) {
                 // class is in global cache but NOT in our Program - add it below (outside m)
@@ -1205,6 +1262,8 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInBase(Env& env, QoreString& n
         JniQoreClass* qc;
         {
             JniClassMapLocker al;
+            // before the cache is searched (qore#7985)
+            checkUsable(jpath);
             qc = find(jpath);
         }
         if (qc) {
@@ -1674,10 +1733,27 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
 }
 }
 
+void QoreJniClassMap::checkUsable(const char* jpath) const {
+    // the classes of a failed initialization are destroyed by its rollback (qore#7985)
+    if (bootstrap_failed) {
+        throw BasicException(QoreStringMaker("cannot use Java class '%s': the initialization of the jni module "
+            "failed", jni_utf8_to_default(jpath).c_str()).c_str());
+    }
+    // the classes of the initialization are not published while it runs: another thread is refused instead of
+    // waiting, which it would otherwise do with the locks it holds (ex: the parse lock of a Program) and for an
+    // initialization that can fail (qore#7985)
+    int btid = bootstrap_tid.load(std::memory_order_relaxed);
+    if (btid && btid != q_gettid()) {
+        throw BasicException(QoreStringMaker("cannot use Java class '%s' while the jni module is initialized by "
+            "another thread", jni_utf8_to_default(jpath).c_str()).c_str());
+    }
+}
+
 JniQoreClass* QoreJniClassMap::findClassOrSelfPartial(QoreJniClassMapBase& map, const char* jpath) {
     QoreString slash(jpath);
     slash.replaceAll(".", "/");
     JniClassMapLocker al;
+    checkUsable(slash.c_str());
     if (JniQoreClass* qc = map.findInternal(slash.c_str())) {
         return qc;
     }
@@ -1718,27 +1794,19 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     {
         JniClassMapLocker al;
         while (true) {
+            // before any class is found: refused while another thread initializes the module, and once the
+            // initialization has failed (qore#7985)
+            checkUsable(jpath);
             // duplicate: same Qore class name already fully present in the namespace (e.g. the same
             // Java class loaded from multiple JARs, or committed by a concurrent creator we waited on)
             if (JniQoreClass* dup = static_cast<JniQoreClass*>(ns->findLocalClass(qc->getName()))) {
                 existing_rv = dup;
                 break;
             }
-            // after a failed initialization, the rollback destroys the class map with its classes (qore#7985)
-            if (bootstrap_failed) {
-                throw BasicException(QoreStringMaker("cannot create the Qore class of Java class '%s': the "
-                    "initialization of the jni module failed", jni_utf8_to_default(jpath).c_str()).c_str());
-            }
             // while the module is initialized, a class is in the map before it is published (qore#7702); only the
-            // thread that initializes the module creates and uses such classes: as the cache key of a class, its
-            // signature hash, is set when it is published (qore#8111), and a class that is not published cannot be
-            // added to a Program, another thread is refused instead of waiting, which could otherwise wait with
-            // the parse lock of a Program and for an initialization that fails (qore#7985)
-            if (int btid = bootstrap_tid.load(std::memory_order_relaxed)) {
-                if (btid != mytid) {
-                    throw BasicException(QoreStringMaker("cannot create the Qore class of Java class '%s' while the "
-                        "jni module is initialized by another thread", jni_utf8_to_default(jpath).c_str()).c_str());
-                }
+            // thread that initializes the module creates and uses such classes (see checkUsable())
+            if (bootstrap_tid.load(std::memory_order_relaxed)) {
+                assert(bootstrap_tid.load(std::memory_order_relaxed) == mytid);
                 if (JniQoreClass* dup = map.findInternal(jpath)) {
                     existing_rv = dup;
                     existing_unpublished = true;

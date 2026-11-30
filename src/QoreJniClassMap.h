@@ -538,9 +538,14 @@ private:
     //! the thread that runs initIntern(), while it runs; the classes that it creates meanwhile are published at its end
     std::atomic<int> bootstrap_tid{0};
 
-    //! if initIntern() failed: no class can be created then, as the rollback of the initialization destroys the class
-    //! map; guarded by m (qore#7985)
+    //! if initIntern() failed, at any point: no class can be created or used then, as the rollback of the
+    //! initialization destroys the class map; guarded by m (qore#7985)
     bool bootstrap_failed = false;
+
+    //! Throws an exception if the calling thread cannot use the class map: while another thread initializes the
+    //! module, as the classes of the initialization are not published yet, or once the initialization has failed, as
+    //! its rollback destroys the class map (qore#7985); called with m held before the map or a namespace is searched
+    DLLLOCAL void checkUsable(const char* jpath) const;
 
     //! the classes created by initIntern(), in the order they were built, with their namespaces
     /** They are published in their namespaces at the end of initIntern(), once the members of all of them have been
@@ -560,6 +565,8 @@ private:
 
     class BootstrapPublisher;
     friend class BootstrapPublisher;
+    class InitFailureGuard;
+    friend class InitFailureGuard;
 
     DLLLOCAL void initIntern(QoreProgram* pgm);
 

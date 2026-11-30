@@ -180,6 +180,8 @@ enum class DbgJniFailPoint {
     //! listing the inherited methods of a class with varargs methods fails with a Java exception
     //! (jni::JavaException; qore#7985)
     InheritedMethods,
+    //! the initialization of the module fails once its classes are published (jni::BasicException; qore#7985)
+    InitTail,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

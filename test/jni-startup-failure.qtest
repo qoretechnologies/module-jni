@@ -110,25 +110,34 @@ public class JniStartupFailureTest inherits QUnit::Test {
 
     otherThreadTest() {
         checkDebug();
-        # another thread tries to create a class while the classes of the initialization are not published: it is
+        # another thread looks up classes while the classes of the initialization are not published: a class that is
+        # not in the class map, a class that is (java.lang.Object), and the latter with load_class(); each lookup is
         # refused at once; it does not wait for the initialization, which joins it (it hung before the fix)
         hash<auto> res = runChild("", "QORE_JNI_DBG_STARTUP_OTHER_THREAD=1");
         checkChildEnded(res, "other thread");
-        assertRegex("jni-dbg: startup other thread: refused: cannot create the Qore class of Java class "
-            "'java/util/ArrayList' while the jni module is initialized by another thread", res.out);
+        checkRefused(res.out, " while the jni module is initialized by another thread", "other thread");
         assertRegex("result: loaded: 1\n", res.out, "the module is loaded and usable");
     }
 
     failedOtherThreadTest() {
         checkDebug();
-        # another thread tries to create a class once the initialization has failed, before its rollback destroys the
-        # class map: it is refused
-        foreach string point in ("class-constructors", "class-populate") {
+        # another thread looks up classes once the initialization has failed, before its rollback destroys the class
+        # map: also a class that is in the class map, and after a failure once the classes are published
+        # (init-tail); each lookup is refused
+        foreach string point in ("class-constructors", "class-populate", "init-tail") {
             hash<auto> res = runChild(point, "QORE_JNI_DBG_STARTUP_OTHER_THREAD=failed");
             checkChildEnded(res, point + ": other thread after the failure");
-            assertRegex("jni-dbg: startup other thread: refused: cannot create the Qore class of Java class "
-                "'java/util/ArrayList': the initialization of the jni module failed", res.out, point);
+            checkRefused(res.out, ": the initialization of the jni module failed", point);
             assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: " + point, res.out, point);
+        }
+    }
+
+    #! checks that the three lookups of the other thread were refused with the given reason
+    private checkRefused(string out, string reason, string label) {
+        foreach hash<auto> i in ({"label": "missing", "cls": "java/util/ArrayList"},
+                {"label": "present", "cls": "java/lang/Object"}, {"label": "load", "cls": "java/lang/Object"}) {
+            assertRegex("jni-dbg: startup other thread: " + i.label + ": refused: cannot use Java class '" + i.cls
+                + "'" + quoteRegex(reason), out, label + ": " + i.label);
         }
     }
 
