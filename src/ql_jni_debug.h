@@ -64,7 +64,8 @@ DLLLOCAL void dbg_jni_run_class_build_gate(const char* jpath);
 DLLLOCAL void dbg_jni_class_create_waiting(const char* jpath);
 
 //! Holds the thread that was woken from its wait for the creation of the class with the internal name \a jpath, once,
-//! if a wake gate is armed for it (see Jni::dbg_jni_arm_class_wake_gate()); called with no lock held
+//! if a wake gate is armed for it (see Jni::dbg_jni_arm_class_wake_gate()), then fails if the \c "class-wake" fail
+//! point is set for the thread; called with no lock held
 DLLLOCAL void dbg_jni_run_class_wake_gate(const char* jpath);
 
 //! The points of a call at which a gate set with Jni::dbg_jni_set_context_gate() can run
@@ -201,6 +202,9 @@ enum class DbgJniFailPoint {
     InheritedMethods,
     //! the initialization of the module fails once its classes are published (jni::BasicException; qore#7985)
     InitTail,
+    //! a thread woken from its wait for another thread's creation of a class fails with the class map lock released
+    //! (jni::BasicException; qore#8135)
+    ClassWake,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

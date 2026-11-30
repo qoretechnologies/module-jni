@@ -1952,11 +1952,13 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                     QoreJniClassMap::class_create_cond.wait(QoreJniClassMap::m);
 #ifdef DEBUG
                     // a test gate: the woken thread is held with m released, as if it had not run yet, while the
-                    // other threads run (qore#8135)
-                    if (dbg_jni_class_build_gate_set.load(std::memory_order_acquire)) {
-                        QoreJniClassMap::m.unlock();
+                    // other threads run (qore#8135); m is reacquired before the hook's scope ends, also when the hook
+                    // throws (a test fail point), so that the wait record and the finalizers of the thread's own
+                    // creations are removed with m held, and the caller's lock releases it once
+                    if (dbg_jni_class_build_gate_set.load(std::memory_order_acquire)
+                            || dbg_jni_fail_point_set.load(std::memory_order_acquire)) {
+                        AutoUnlocker unlock_map(QoreJniClassMap::m);
                         dbg_jni_run_class_wake_gate(jpath);
-                        QoreJniClassMap::m.lock();
                     }
 #endif
                 }

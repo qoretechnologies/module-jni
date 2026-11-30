@@ -10,6 +10,9 @@
 # - "cross": CrossZ has a method returning CrossA, which extends CrossC, which extends CrossZ; thread 1 creates
 #   CrossZ and is held, thread 2 creates CrossC and waits for its superclass CrossZ, then thread 1 is released and
 #   needs CrossC (the superclass of CrossA)
+# - "wake-throw": thread 2 creates C and waits for its superclass B, which thread 1 creates; thread 3 waits for C;
+#   thread 2 fails once it is woken, while the class map lock is released (the "class-wake" fail point): the lock is
+#   held again before its wait and its creation of C are removed, and thread 3 then creates C
 # Each thread prints its result ("ok" or the exception) as a "result: " line; a thread that has no result within the
 # timeout is blocked, and the child then exits with status 1.  Prints "end" at its end.
 
@@ -100,6 +103,41 @@ switch (ARGV[0]) {
         Jni::org::qore::jni::dbg_jni_release_class_build_gate(Pkg + "CrossA");
         result("thread 1", q1);
         result("thread 2", q2);
+        break;
+    }
+    case "wake-throw": {
+        # thread 2 is woken from its wait for B and fails with the class map lock released (a failed superclass is not
+        # relaxed, unlike a member type); its wait and its creation of C are removed with the lock held again, which
+        # wakes thread 3, and the lock is released once
+        code import_fail = sub (Program p, string cls, Queue q) {
+            try {
+                Jni::org::qore::jni::dbg_jni_fail_point("class-wake");
+                p.issueModuleCmd("jni", "import org.qore.jni.test." + cls);
+                q.push("ok");
+            } catch (hash<ExceptionInfo> ex) {
+                q.push(ex.err + ": " + ex.desc);
+            }
+        };
+        Queue q3();
+        Jni::org::qore::jni::dbg_jni_arm_class_build_gate(Pkg + "B");
+        background import(p1, "B", q1);
+        # thread 1 has installed the marker of B
+        Jni::org::qore::jni::dbg_jni_wait_class_build_gate(Pkg + "B");
+        background import_fail(p2, "C", q2);
+        # thread 2 creates C and waits for its superclass B
+        Jni::org::qore::jni::dbg_jni_wait_class_create_waiter(Pkg + "B");
+        background import(p1, "C", q3);
+        # thread 3 waits for C, which thread 2 creates
+        Jni::org::qore::jni::dbg_jni_wait_class_create_waiter(Pkg + "C");
+        Jni::org::qore::jni::dbg_jni_release_class_build_gate(Pkg + "B");
+        result("thread 1", q1);
+        result("thread 2", q2);
+        result("thread 3", q3);
+        # the failed thread can import the class, and another thread can create a class with the lock
+        background import(p2, "C", q2);
+        result("thread 2 again", q2);
+        background import(p1, "MutualA", q1);
+        result("thread 4", q1);
         break;
     }
     case "handoff": {

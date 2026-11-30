@@ -48,6 +48,8 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         addTestCase("regression: a wait for a creation that has ended is not a cycle (qore#8135)", \handoffTest());
         addTestCase("regression: a refused creation that had given its partial class to another class (qore#8135, "
             "qore#7985)", \handedTest());
+        addTestCase("regression: a debug wake hook that throws reacquires the class map lock first (qore#8135)",
+            \wakeThrowTest());
         set_return_value(main());
     }
 
@@ -106,6 +108,20 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
             "'org/qore/jni/test/HandedA': it is being created by another thread", getResult(res, "thread 2"));
         assertEq("METHOD-DOES-NOT-EXIST", getResult(res, "handed getA"));
+        checkUsable(res);
+    }
+
+    wakeThrowTest() {
+        # thread 2, which creates C, fails once it is woken from its wait for its superclass B, with the class map lock
+        # released: the lock is held again before its wait record and its creation of C are removed, which wakes
+        # thread 3, waiting for C, and the caller's lock releases it once; thread 3 creates C, and the threads then
+        # import classes normally
+        hash<auto> res = runChild("wake-throw");
+        assertEq("ok", getResult(res, "thread 1"));
+        assertRegex("^JNI-ERROR: DBG-JNI-FAIL-POINT: class-wake", getResult(res, "thread 2"));
+        assertEq("ok", getResult(res, "thread 3"));
+        assertEq("ok", getResult(res, "thread 2 again"));
+        assertEq("ok", getResult(res, "thread 4"));
         checkUsable(res);
     }
 

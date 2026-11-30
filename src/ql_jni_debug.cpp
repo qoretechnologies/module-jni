@@ -423,6 +423,7 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"class-constructors", DbgJniFailPoint::ClassConstructors},
     {"inherited-methods", DbgJniFailPoint::InheritedMethods},
     {"init-tail", DbgJniFailPoint::InitTail},
+    {"class-wake", DbgJniFailPoint::ClassWake},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip) {
@@ -477,9 +478,11 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     that a test can make a build fail after its partial class was used by another class: qore#7985, see
     test/jni-failed-parent-dependents.qtest), \c "class-constructors" (listing the constructors of a class before it
     is built fails with a Java exception), \c "inherited-methods" (listing the inherited methods of a class with
-    varargs methods fails with a Java exception) and \c "init-tail" (the module's initialization fails once its
-    classes are published; all qore#7985).  The point is passed \a skip times on the thread and
-    fails when it is reached the next time, so that a test can make a later check of a call fail.  The point fails
+    varargs methods fails with a Java exception), \c "init-tail" (the module's initialization fails once its
+    classes are published; all qore#7985) and \c "class-wake" (a thread woken from its wait for another thread's
+    creation of a class fails with the class map lock released: qore#8135, see
+    test/jni-class-creation-cycle.qtest).  The point is passed \a skip times on the thread and fails when it is
+    reached the next time, so that a test can make a later check of a call fail.  The point fails
     only on the thread that set it (the module is torn down on the thread that ends the process), so that a test can
     prove that the C++ exception thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
     test/jni-cpp-exception-escape.qtest.  DEBUG builds only.
@@ -499,7 +502,7 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
     if (dbg_jni_set_fail_point(point->c_str(), skip)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
             "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
-            "\"class-populate\", \"class-constructors\", \"inherited-methods\" or \"init-tail\"",
+            "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\" or \"class-wake\"",
             point->c_str());
     }
     return QoreValue();
@@ -973,7 +976,12 @@ static std::string dbg_jni_wake_gate_key(const char* jpath) {
 }
 
 void dbg_jni_run_class_wake_gate(const char* jpath) {
-    dbg_jni_run_class_gate(dbg_jni_wake_gate_key(jpath));
+    if (dbg_jni_class_build_gate_set.load(std::memory_order_acquire)) {
+        dbg_jni_run_class_gate(dbg_jni_wake_gate_key(jpath));
+    }
+    if (dbg_jni_fail_at(DbgJniFailPoint::ClassWake)) {
+        throw jni::BasicException("DBG-JNI-FAIL-POINT: class-wake");
+    }
 }
 
 static void dbg_jni_run_class_gate(const std::string& key) {
@@ -1040,6 +1048,12 @@ std::map<std::string, int64> class_create_waits;
 
 void dbg_jni_class_create_waiting(const char* jpath) {
     std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    // the caller saw a gate armed without the lock: the gates may have been cleared since, and an event recorded now
+    // would be seen by the test that arms the next gates.  A clear followed by new gates in that window is not
+    // detected: tests clear the gates only at their end, and each case runs in its own process
+    if (class_build_gates.empty()) {
+        return;
+    }
     ++class_create_waits[jpath];
     class_build_gate_cond.notify_all();
 }
