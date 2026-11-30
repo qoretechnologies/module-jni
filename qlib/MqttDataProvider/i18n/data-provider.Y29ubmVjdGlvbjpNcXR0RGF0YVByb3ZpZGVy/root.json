@@ -159,6 +159,18 @@
           "source": "Sets the \"keep alive\" interval. This value, measured in seconds, defines the maximum interval between messages sent or received. It enables the client to detect if the server is no longer available, without having to wait for the TCP/IP timeout. The client will ensure that at least one message travels across the network within each keep alive period. In the absence of a data-related message during the time period, the client sends a very small \"ping\" message, which the server will acknowledge. A value of `0` disables keepalive processing in the client",
           "message": "Sets the \"keep alive\" interval. This value, measured in seconds, defines the maximum interval between messages sent or received. It enables the client to detect if the server is no longer available, without having to wait for the TCP/IP timeout. The client will ensure that at least one message travels across the network within each keep alive period. In the absence of a data-related message during the time period, the client sends a very small \"ping\" message, which the server will acknowledge. A value of `0` disables keepalive processing in the client"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "Manual acknowledgments"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge messages after their handlers succeed",
+          "message": "Acknowledge messages after their handlers succeed"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
+          "message": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment."
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4X3JlY29ubmVjdF9kZWxheQ.display_name": {
           "source": "Max reconnect delay",
           "message": "Max reconnect delay"

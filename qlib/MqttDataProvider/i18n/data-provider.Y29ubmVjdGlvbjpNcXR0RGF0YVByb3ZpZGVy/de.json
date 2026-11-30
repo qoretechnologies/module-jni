@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "Maximale MQTT-Paketgröße in Bytes"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
+          "message": "Bei QoS 1 und 2 wird eine Nachricht erst bestätigt, wenn alle zuständigen aktiven Handler erfolgreich zurückgekehrt sind. Ein Handler lehnt die Zustellung durch eine Ausnahme ab. Um unbestätigte Nachrichten nach dem Wiederverbinden erneut zu empfangen, verwenden Sie eine feste Client-ID, deaktivieren Sie den sauberen Start und wählen Sie eine Sitzungsablaufzeit, die länger als die Verbindungsunterbrechung ist. Bei QoS 0 gibt es keine Bestätigung."
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "Manuelle Bestätigungen"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge messages after their handlers succeed",
+          "message": "Nachrichten nach erfolgreicher Verarbeitung bestätigen"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "Keine Dekodierung; Nachrichteninhalte als Binärdaten zurückgeben"
