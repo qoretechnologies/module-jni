@@ -1455,10 +1455,19 @@ namespace {
 //! Publishes the partial class of a build that failed after it was given to a class built in the meantime (qore#7985)
 /** Called while the exception of the build propagates; a pending Java exception is kept.  If the class cannot be
     published, it is dropped as before.
+
+    @param bootstrap_unpublished when the class is built by QoreJniClassMap::initIntern() (qore#7702), the classes
+    that it publishes at its end, once all of them have their members: the class is added to them instead of being
+    published here, and its abstract methods are resolved then; otherwise nullptr
+    @param bootstrap_save when the class is built by QoreJniClassMap::initIntern(), the classes that are saved in the
+    compilation cache once they are published, as the key of the cache is the signature hash of the class, which is
+    set then (qore#8111); otherwise nullptr
 */
 void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* jc, QoreClassHolder& qc_holder,
         ClassCreateMarkerFinalizer& fin, QoreJniClassMapBase& map, JniExternalProgramData* jpc,
-        bool initialized) noexcept {
+        bool initialized, std::vector<std::pair<QoreNamespace*, JniQoreClass*>>* bootstrap_unpublished,
+        std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>>* bootstrap_save) noexcept {
+    assert(!bootstrap_unpublished == !bootstrap_save);
     JniQoreClass* qc = static_cast<JniQoreClass*>(static_cast<QoreClass*>(qc_holder));
     printd(LogLevel, "jni_publish_incomplete_class() '%s' qc: %p: the build failed after the partial class "
         "was given to another class; publishing it as it is\n", jpath, qc);
@@ -1475,7 +1484,14 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
         if (!initialized) {
             qc->initializeBuiltin();
         }
-        qc->runtimeResolveAbstractMethods();
+        if (!bootstrap_unpublished) {
+            qc->runtimeResolveAbstractMethods();
+        } else {
+            // the entries are allocated before the class is taken from its holder, as in createClassInNamespace();
+            // an exception here drops the class as before
+            bootstrap_unpublished->reserve(bootstrap_unpublished->size() + 1);
+            bootstrap_save->reserve(bootstrap_save->size() + 1);
+        }
 
         // published as in createClassInNamespace(), with the same locks
         JniQoreClass* committed;
@@ -1492,12 +1508,23 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
                 committed = existing;
             } else {
                 map.add(jpath, static_cast<JniQoreClass*>(qc_holder.release()));
-                ns->addSystemClass(qc);
+                if (!bootstrap_unpublished) {
+                    ns->addSystemClass(qc);
+                } else {
+                    // published with the other classes built by initIntern(), at its end (qore#7702); the entry was
+                    // allocated above: no exception
+                    bootstrap_unpublished->emplace_back(ns, qc);
+                }
                 committed = qc;
             }
             fin.commit();
         }
-        jpc->saveClass(*committed, jc->getJavaObjectRef());
+        if (!bootstrap_save) {
+            jpc->saveClass(*committed, jc->getJavaObjectRef());
+        } else {
+            // saved once published (qore#8111); the entry was allocated above: no exception
+            bootstrap_save->emplace_back(jpc, committed);
+        }
     } catch (jni::Exception& e) {
         // the class is dropped as before
         e.ignore();
@@ -1639,6 +1666,12 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
 
     assert(qc->getManagedUserData());
 
+    // a class created by initIntern() is published at its end, once all the classes that it created have their
+    // members, and is saved in the compilation cache then (qore#7702, qore#8111); only this thread changes
+    // bootstrap_tid while it builds the class
+    int btid = bootstrap_tid.load(std::memory_order_relaxed);
+    bool bootstrap = btid && btid == q_gettid();
+
     // a Java name with a NUL character (qore#6738), and an error listing the members of the class, are raised before
     // the class is built, so before a class built in the meantime can keep its partial class (qore#7985)
     jni_check_java_names(jc);
@@ -1683,7 +1716,8 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             handed_out = marker->handed_out;
         }
         if (handed_out) {
-            jni_publish_incomplete_class(ns, jpath, jc, qc_holder, fin, map, jpc, initialized);
+            jni_publish_incomplete_class(ns, jpath, jc, qc_holder, fin, map, jpc, initialized,
+                bootstrap ? &bootstrap_unpublished : nullptr, bootstrap ? &bootstrap_save : nullptr);
         }
         throw;
     }
@@ -1693,8 +1727,6 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     // that normally happens at parse time doesn't get called; a class created by initIntern() is published at its
     // end, once all the classes that it created have their members: its abstract methods are resolved then
     // (qore#7702)
-    int btid = bootstrap_tid.load(std::memory_order_relaxed);
-    bool bootstrap = btid && btid == q_gettid();
     if (!bootstrap) {
         qc->runtimeResolveAbstractMethods();
     } else {
