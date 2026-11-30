@@ -1546,7 +1546,8 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
             qc->initializeBuiltin();
         }
         if (!bootstrap_unpublished) {
-            qc->runtimeResolveAbstractMethods();
+            // serialized with the resolutions of other threads (qore#7993)
+            jni_resolve_abstract_methods(*qc, jpath, false);
         } else {
             // the entries are allocated before the class is taken from its holder, as in createClassInNamespace();
             // an exception here drops the class as before
