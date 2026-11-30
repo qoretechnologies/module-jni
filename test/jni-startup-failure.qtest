@@ -53,6 +53,8 @@ public class JniStartupFailureTest inherits QUnit::Test {
             \otherThreadTest());
         addTestCase("regression: no class is created once the initialization has failed (qore#7985)",
             \failedOtherThreadTest());
+        addTestCase("regression: another thread cannot use the classes between their publication and the end of the "
+            "initialization (qore#7985)", \publishedWindowTest());
         addTestCase("negative: an invalid skip count in QORE_JNI_DBG_FAIL_POINT", \badSkipCountTest());
         set_return_value(main());
     }
@@ -130,6 +132,24 @@ public class JniStartupFailureTest inherits QUnit::Test {
             checkRefused(res.out, ": the initialization of the jni module failed", point);
             assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: " + point, res.out, point);
         }
+    }
+
+    publishedWindowTest() {
+        checkDebug();
+        # the classes are published before the initialization ends, which can still fail and destroy them: another
+        # thread that looks up classes in between is refused, when the initialization then succeeds (the module is
+        # then usable) and when it fails afterwards (init-tail; the lookups after the failure are refused too: see
+        # failedOtherThreadTest())
+        hash<auto> res = runChild("", "QORE_JNI_DBG_STARTUP_OTHER_THREAD=published");
+        checkChildEnded(res, "published");
+        checkRefused(res.out, " while the jni module is initialized by another thread", "published");
+        assertRegex("result: loaded: 1\n", res.out, "published: the module is loaded and usable");
+
+        res = runChild("init-tail", "QORE_JNI_DBG_STARTUP_OTHER_THREAD=published");
+        checkChildEnded(res, "published, init-tail");
+        checkRefused(res.out, " while the jni module is initialized by another thread", "published, init-tail");
+        assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: init-tail", res.out,
+            "published, init-tail: the initialization fails");
     }
 
     #! checks that the three lookups of the other thread were refused with the given reason

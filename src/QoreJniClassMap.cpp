@@ -443,7 +443,11 @@ void QoreJniClassMap::init(QoreProgram* pgm, bool already_initialized) {
 //! Records a failure of initIntern(), at any point, so that no class is created or used then (qore#7985)
 class QoreJniClassMap::InitFailureGuard {
 public:
+    //! another thread cannot use the class map from now on until the initialization succeeds
     DLLLOCAL InitFailureGuard(QoreJniClassMap& map) : map(map) {
+        JniClassMapLocker al;
+        assert(!map.init_tid.load(std::memory_order_relaxed));
+        map.init_tid.store(q_gettid(), std::memory_order_relaxed);
     }
 
     DLLLOCAL ~InitFailureGuard() {
@@ -451,12 +455,15 @@ public:
             JniClassMapLocker al;
             map.bootstrap_failed = true;
             map.bootstrap_tid.store(0, std::memory_order_relaxed);
+            map.init_tid.store(0, std::memory_order_relaxed);
         }
     }
 
-    //! the initialization succeeded
+    //! the initialization succeeded: other threads can use the class map
     DLLLOCAL void commit() {
+        JniClassMapLocker al;
         ok = true;
+        map.init_tid.store(0, std::memory_order_relaxed);
     }
 
 private:
@@ -568,6 +575,12 @@ void jni_resolve_abstract_methods(JniQoreClass& qc, const char* jpath, bool copy
 }
 
 void QoreJniClassMap::initIntern(QoreProgram* pgm) {
+    // from the start of the initialization until it succeeds, another thread cannot use the class map, and any
+    // failure, also after the classes are published, is recorded, so that no class is created or used then
+    // (qore#7985); declared first, so that it records a failure after the publisher has published the classes for
+    // their namespaces
+    InitFailureGuard init_guard(*this);
+
     // create java.lang namespace with automatic class loader handler
     QoreNamespace* javans = new QoreNamespace("Jni::java");
     QoreNamespace* langns = new QoreNamespace("Jni::java::lang");
@@ -589,10 +602,6 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     // (qore#7702); if the initialization fails, they are published as they are, so that their namespaces own them
     assert(!bootstrap_tid.load(std::memory_order_relaxed));
     bootstrap_tid.store(q_gettid(), std::memory_order_relaxed);
-    // any failure of the initialization, also after its classes are published, is recorded, so that no class is
-    // created or used then (qore#7985); declared before the publisher, so that it records a failure after the
-    // publisher has published the classes for their namespaces
-    InitFailureGuard init_guard(*this);
     BootstrapPublisher publisher(*this);
 
     // add "Object" class
@@ -628,7 +637,7 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     // "failed", it tries once the initialization has failed instead (see init())
     {
         const char* hook = getenv("QORE_JNI_DBG_STARTUP_OTHER_THREAD");
-        if (hook && strcmp(hook, "failed")) {
+        if (hook && strcmp(hook, "failed") && strcmp(hook, "published")) {
             dbgStartupOtherThread(pgm);
         }
     }
@@ -668,6 +677,14 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     publisher.publish();
 
 #ifdef DEBUG
+    // a test hook: another thread tries to use the classes once they are published, before the initialization ends
+    // (qore#7985)
+    {
+        const char* hook = getenv("QORE_JNI_DBG_STARTUP_OTHER_THREAD");
+        if (hook && !strcmp(hook, "published")) {
+            dbgStartupOtherThread(pgm);
+        }
+    }
     // a test fail point: the initialization fails once its classes are published (qore#7985)
     if (dbg_jni_fail_at(DbgJniFailPoint::InitTail)) {
         throw BasicException("DBG-JNI-FAIL-POINT: init-tail");
@@ -1739,11 +1756,12 @@ void QoreJniClassMap::checkUsable(const char* jpath) const {
         throw BasicException(QoreStringMaker("cannot use Java class '%s': the initialization of the jni module "
             "failed", jni_utf8_to_default(jpath).c_str()).c_str());
     }
-    // the classes of the initialization are not published while it runs: another thread is refused instead of
+    // while the module is initialized, from the start of initIntern() until it succeeds, its classes are not
+    // published, or can still be destroyed by the rollback of a failure: another thread is refused instead of
     // waiting, which it would otherwise do with the locks it holds (ex: the parse lock of a Program) and for an
     // initialization that can fail (qore#7985)
-    int btid = bootstrap_tid.load(std::memory_order_relaxed);
-    if (btid && btid != q_gettid()) {
+    int itid = init_tid.load(std::memory_order_relaxed);
+    if (itid && itid != q_gettid()) {
         throw BasicException(QoreStringMaker("cannot use Java class '%s' while the jni module is initialized by "
             "another thread", jni_utf8_to_default(jpath).c_str()).c_str());
     }

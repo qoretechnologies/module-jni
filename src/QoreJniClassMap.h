@@ -542,6 +542,11 @@ private:
     //! initialization destroys the class map; guarded by m (qore#7985)
     bool bootstrap_failed = false;
 
+    //! the thread that runs initIntern(), from its start until it succeeds; another thread cannot use the class map
+    //! meanwhile (see checkUsable()), also once the classes are published, as the initialization can still fail and
+    //! its rollback destroy them; set and cleared under m (qore#7985)
+    std::atomic<int> init_tid{0};
+
     //! Throws an exception if the calling thread cannot use the class map: while another thread initializes the
     //! module, as the classes of the initialization are not published yet, or once the initialization has failed, as
     //! its rollback destroys the class map (qore#7985); called with m held before the map or a namespace is searched
