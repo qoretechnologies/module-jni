@@ -43,6 +43,13 @@ public class TikaExtractionDataType inherits HashDataType {
                     "`application/xml`, `text/plain`)",
                 "example_value": "text/html",
             },
+            "extraction_status": {
+                "display_name": "Extraction Status",
+                "type": StringType,
+                "desc": "One of `extracted` (text found), `no_text` (parsed without readable text), "
+                    "`unsupported_parser` (no parser for the detected format), or `metadata_only` "
+                    "(detection requested). A textless PDF may need OCR or review.",
+            },
             "metadata": {
                 "display_name": "Document Metadata",
                 "type": AutoHashType,
@@ -56,7 +63,7 @@ public class TikaExtractionDataType inherits HashDataType {
             "content_length": {
                 "display_name": "Content Length",
                 "type": IntType,
-                "desc": "The size of the original input data in bytes",
+                "desc": "The size of the original input data in bytes for extraction, or zero for metadata-only detection",
             },
         };
     }

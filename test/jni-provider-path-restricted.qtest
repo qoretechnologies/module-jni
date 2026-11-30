@@ -113,6 +113,19 @@ class JniProviderPathRestrictedTest inherits QUnit::Test {
         const RequestLocationModules = ("OdsDataProvider", "ExcelDataProvider", "WordDataProvider",
             "OpcUaDataProvider", "KafkaDataProvider");
 
+        #! True if Qore refuses sandboxed code the non-public methods of the objects that its sandbox did not create
+        /** At tenant isolation, the default, Qore refuses the code of a class that sandboxed code declares the
+            non-public methods of an object that its sandbox did not create (\c SANDBOX-OBJECT-ACCESS-ERROR), before
+            the module checks the token (qore#7102).  These owner rules came with the same Qore change (AOT3) as the
+            parse define \c QORE_HAVE_SANDBOX_OBJECT_OWNER_CHECK, which Qore has no narrower feature flag for; code
+            restricted by parse options is not governed by them
+        */
+%ifdef QORE_HAVE_SANDBOX_OBJECT_OWNER_CHECK
+        const OwnerRules = True;
+%else
+        const OwnerRules = False;
+%endif
+
         #! the parse options of the restricted Programs
         const Restrictions = (
             {"label": "PO_NO_FILESYSTEM", "opts": PO_NO_FILESYSTEM},
@@ -248,6 +261,25 @@ string sub access_read_path(string path) {
 string sub access_data(binary data) {
     return res(sub () { AccessReadDataProvider dp({\"data\": data});
         return (map $1.name, dp.getChildProviderEx(\"Users\").searchRecords()); });
+}
+
+string sub access_table_data(binary data, string table) {
+    return res(sub () { AccessTableReadDataProvider dp({\"data\": data, \"table_name\": table});
+        return (map $1.name, dp.searchRecords()); });
+}
+
+string sub access_tables(binary data) {
+    return res(sub () { AccessReadDataProvider dp({\"data\": data}); return dp.getChildProviderNames(); });
+}
+
+string sub tables_of(object o) {
+    return res(sub () { return o.getChildProviderNames(); });
+}
+
+AccessReadDataProvider sub access_keep(binary data) {
+    AccessReadDataProvider dp({\"data\": data});
+    dp.getChildProviderNames();
+    return dp;
 }
 
 string sub ods_list(string path) {
@@ -444,6 +476,8 @@ string sub kafka_own_client_config(object conn) {
             \forgedModuleTokenTest());
         addTestCase("deserialized Access data providers take no path of restricted code", \deserializationTest());
         addTestCase("restricted callers keep what does not name a path", \restrictedAllowedTest());
+        addTestCase("the temporary file of an Access database given as data by restricted code",
+            \restrictedAccessTempFileTest());
         addTestCase("sandbox policy refuses the classpath and request files", \sandboxTest());
         addTestCase("unrestricted callers use every path option and request location", \unrestrictedTest());
         addTestCase("lent providers and connections keep the host's paths", \lentHostPathTest());
@@ -1184,7 +1218,8 @@ string sub probe(object c) {
         AbstractMqttDataProvider::getMqttClientIntern()/getMqttOptionsIntern(),
         AbstractOpcUaDataProvider::getOpcUaOptionsIntern()), or to the constructor of
         AccessDataProvider::AccessTableReadDataProvider that takes a path without the file-system check; now each is
-        refused with \c PERMISSION-DENIED
+        refused with \c PERMISSION-DENIED; with Qore's owner rules (see OwnerRules), sandboxed code is refused the
+        non-public accessors by Qore before, with \c SANDBOX-OBJECT-ACCESS-ERROR
     */
     forgedModuleTokenTest() {
         # host providers that hold a fake secret; none connects when constructed
@@ -1194,10 +1229,12 @@ string sub probe(object c) {
         OpcUaDataProvider opcua_dp({"url": "opc.tcp://127.0.0.1:1"});
         KafkaConnection kafka_conn("k", "k", "kafka://127.0.0.1:1", {}, {"ssl.keystore.password": HostSecret});
 
-        # [the label, the host provider to attack, the subclass source with a forged token and an attack() function]
+        # [the label, the host provider to attack, the subclass source with a forged token and an attack() function,
+        # and the non-public method of the provider that the subclass calls, if any]
         list<hash<auto>> cases = (
             {
                 "label": "Kafka getConnectionIntern()",
+                "method": "getConnectionIntern",
                 "provider": kafka_dp,
                 "code": "class XKafka inherits KafkaDataProvider {
     static auto f(KafkaDataProvider o) { return o.getConnectionIntern(new Priv::CreatorOptions()).opts; }
@@ -1207,6 +1244,7 @@ auto sub attack(object o) { return XKafka::f(o); }
             },
             {
                 "label": "MQTT getMqttClientIntern()",
+                "method": "getMqttClientIntern",
                 "provider": mqtt_dp,
                 "code": "class XMqtt inherits MqttDataProvider {
     static auto f(MqttDataProvider o) { return o.getMqttClientIntern(new Priv::CreatorOptions()); }
@@ -1216,6 +1254,7 @@ auto sub attack(object o) { return XMqtt::f(o); }
             },
             {
                 "label": "MQTT getMqttOptionsIntern()",
+                "method": "getMqttOptionsIntern",
                 "provider": mqtt_dp,
                 "code": "class XMqtt inherits MqttDataProvider {
     static auto f(MqttDataProvider o) { return o.getMqttOptionsIntern(new Priv::CreatorOptions()); }
@@ -1225,6 +1264,7 @@ auto sub attack(object o) { return XMqtt::f(o); }
             },
             {
                 "label": "OPC UA getOpcUaOptionsIntern()",
+                "method": "getOpcUaOptionsIntern",
                 "provider": opcua_dp,
                 "code": "class XOpcUa inherits OpcUaDataProvider {
     static auto f(OpcUaDataProvider o) { return o.getOpcUaOptionsIntern(new Priv::ModuleToken()); }
@@ -1234,6 +1274,7 @@ auto sub attack(object o) { return XOpcUa::f(o); }
             },
             {
                 "label": "OPC UA getOpcUaClientIntern()",
+                "method": "getOpcUaClientIntern",
                 "provider": opcua_dp,
                 "code": "class XOpcUa inherits OpcUaDataProvider {
     static auto f(OpcUaDataProvider o) { return o.getOpcUaClientIntern(new Priv::ModuleToken()); }
@@ -1263,6 +1304,7 @@ auto sub attack(object o) { return XOpcUa::f(o); }
             },
             {
                 "label": "Kafka configureAsyncApiOptionsIntern()",
+                "method": "configureAsyncApiOptionsIntern",
                 "provider": kafka_dp,
                 "code": "class XKafka inherits KafkaDataProvider {
     static auto f(KafkaDataProvider o) {
@@ -1315,8 +1357,17 @@ auto sub attack(object o) { return XKafka::f(o); }
                 } catch (hash<ExceptionInfo> ex) {
                     rv = ex.err + ": " + ex.desc;
                 }
-                assertRegex("^PERMISSION-DENIED: the calling code may not use the token-gated code of the",
-                    rv, sprintf("%s: %s: %s", r.label, c.label, rv));
+                # with the owner rules, Qore refuses the sandboxed code's subclass the non-public method of the
+                # host's provider before the module checks the token
+                if (OwnerRules && r.sandbox && c.method) {
+                    assertRegex(sprintf("^SANDBOX-OBJECT-ACCESS-ERROR: the code of class 'X[A-Za-z]+', which sandboxed "
+                        "code declared, cannot call non-public method '%s\\(\\)' of an object of class '%s' that "
+                        "its sandbox did not create$", c.method, c.provider.className()), rv,
+                        sprintf("%s: %s: %s", r.label, c.label, rv));
+                } else {
+                    assertRegex("^PERMISSION-DENIED: the calling code may not use the token-gated code of the",
+                        rv, sprintf("%s: %s: %s", r.label, c.label, rv));
+                }
                 assertEq(-1, rv.find(HostSecret), sprintf("%s: %s: the secret is not received", r.label, c.label));
             }
         }
@@ -1381,6 +1432,87 @@ auto sub attack(object o) { return XKafka::f(o); }
         }
     }
 
+    #! The module writes an Access database given as data by restricted code to a temporary file of its own (qore#6954)
+    /** The file is created through the module's capability, in the temporary directory that the host set for the
+        restricted Program if it set one (observed here with a %Qore library that has Program::setTempDir()), else in
+        the temporary location of the module; its path is not given to the restricted code, and it is removed with the
+        data provider or when the data provider cannot be created
+    */
+    restrictedAccessTempFileTest() {
+        binary db = ReadOnlyFile::readBinaryFile(accdb);
+        code files = list<string> sub (string dir) { Dir d(); d.chdir(dir); return sort(d.listFiles() ?? ()); };
+        foreach hash<auto> r in (Restrictions) {
+            string l = r.label + ": ";
+            # the module's temporary location
+            {
+                Program p = restricted{r.label};
+                assertEq(sprintf("ok: %y", AccessNames), p.callFunction("access_table_data", db, "Users"),
+                    l + "table provider with data");
+                assertEq(sprintf("ok: %y", MultiTables),
+                    p.callFunction("access_tables", ReadOnlyFile::readBinaryFile(multi_accdb)), l + "tables of data");
+                AccessReadDataProvider dp = p.callFunction("access_keep", db);
+                assertEq("access-data", dp.getName(), l + "the provider kept by restricted code");
+                delete dp;
+                # negative: the errors name no temporary file of the module
+                string rv = p.callFunction("access_table_data", <00>, "Users");
+                assertRegex("^JNI-ERROR: ", rv, l + "table provider with invalid data");
+                assertFalse(rv =~ /qore-access-/, l + "the table provider's error names no temporary file: " + rv);
+                rv = p.callFunction("access_tables", <00>);
+                assertRegex("^JNI-ERROR: ", rv, l + "provider with invalid data");
+                assertFalse(rv =~ /qore-access-/, l + "the provider's error names no temporary file: " + rv);
+                rv = p.callFunction("access_table_data", db, "NoSuchTable");
+                assertRegex("^JNI-ERROR: ", rv, l + "table provider with an unknown table");
+                assertFalse(rv =~ /qore-access-/, l + "the unknown table's error names no temporary file: " + rv);
+            }
+
+            # the temporary directory that the host set for the restricted Program
+            TmpDir pgm_dir("jni-provider-path-pgm-tmp-");
+            Program q = getProgram(r.opts);
+            try {
+                call_object_method(q, "setTempDir", pgm_dir.path);
+            } catch (hash<ExceptionInfo> ex) {
+                if (ex.err != "METHOD-DOES-NOT-EXIST") {
+                    rethrow;
+                }
+                # this Qore library cannot set the temporary directory of a Program
+                continue;
+            }
+            assertEq(sprintf("ok: %y", AccessNames), q.callFunction("access_table_data", db, "Users"),
+                l + "table provider with data and the Program's directory");
+            assertEq((), files(pgm_dir.path), l + "the table provider's file is removed with it");
+            {
+                AccessReadDataProvider dp = q.callFunction("access_keep", db);
+                list<string> created = files(pgm_dir.path);
+                assertEq(1, created.size(), l + "one file in the Program's temporary directory");
+                assertRegex("^qore-access-.*\\.accdb$", created[0] ?? "", l + "the name of the file");
+                delete dp;
+            }
+            assertEq((), files(pgm_dir.path), l + "the file is removed with the data provider");
+            assertEq(sprintf("ok: %y", AccessNames), q.callFunction("access_data", db),
+                l + "access data with the Program's directory");
+            assertEq((), files(pgm_dir.path), l + "the files of a provider and its child are removed");
+            # negative: invalid data and an unknown table leave no file
+            assertRegex("^JNI-ERROR: ", q.callFunction("access_table_data", <00>, "Users"),
+                l + "table provider with invalid data and the Program's directory");
+            assertRegex("^JNI-ERROR: ", q.callFunction("access_tables", <00>),
+                l + "provider with invalid data and the Program's directory");
+            assertRegex("^JNI-ERROR: ", q.callFunction("access_table_data", db, "NoSuchTable"),
+                l + "table provider with an unknown table and the Program's directory");
+            assertEq((), files(pgm_dir.path), l + "invalid data and an unknown table leave no file");
+            # negative: the Program's directory is not writable; the error names neither it nor a file (root can
+            # write to it)
+            if (getuid()) {
+                chmod(pgm_dir.path, 0500);
+                on_exit {
+                    chmod(pgm_dir.path, 0700);
+                }
+                string rv = q.callFunction("access_table_data", db, "Users");
+                assertRegex("^ACCESS-TEMP-FILE-ERROR: ", rv, l + "unwritable Program directory");
+                assertFalse(rv.find(pgm_dir.path) >= 0, l + "the error names no directory: " + rv);
+            }
+        }
+    }
+
     sandboxTest() {
         # a sandbox that trusts the code with uncontrolled APIs and denies the file system by default
         SandboxManager sm();
@@ -1405,6 +1537,23 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertRegex("^FILESYSTEM-ACCESS-DENIED: .*not permitted by security policy", rv,
             "trusting sandbox: ods list-worksheets path");
         assertEq(refused, markerCount("Refused"), "the jar's class did not run under the sandbox");
+
+        # the temporary file of an Access database given as data is created by sandboxed code under the policy of its
+        # sandbox, which denies the temporary location here (qore#6954)
+        # (the provider's table names: a record iterator that sandboxed code gets from a lent provider calls into the
+        # host's Program, which the jni module refuses to code that a sandbox governs)
+        AccessReadDataProvider access({"data": ReadOnlyFile::readBinaryFile(accdb)});
+        assertRegex("^FILESYSTEM-ACCESS-DENIED: ", p.callFunction("tables_of", access),
+            "trusting sandbox: lent access data, temporary location denied");
+        # a sandbox that allows the temporary location
+        sm.addFilesystemAllowedPath(tmp_location(), QSEC_READ | QSEC_WRITE | QSEC_CREATE | QSEC_DELETE);
+        p = getProgram(0, sm);
+        rv = p.callFunction("tables_of", access);
+        assertRegex("^ok: ", rv, "trusting sandbox: lent access data, temporary location allowed");
+        assertTrue(rv =~ /"Users"/, "trusting sandbox: lent access data: the tables: " + rv);
+        rv = p.callFunction("access_tables", ReadOnlyFile::readBinaryFile(accdb));
+        assertRegex("^ok: ", rv, "trusting sandbox: own access data, temporary location allowed");
+        assertTrue(rv =~ /"Users"/, "trusting sandbox: own access data: the tables: " + rv);
     }
 
     unrestrictedTest() {

@@ -1178,6 +1178,102 @@
         "app.RXhjZWw.short_desc": {
           "source": "Read and write Excel spreadsheets",
           "message": "Leer y escribir hojas de cálculo de Excel"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.desc": {
+          "source": "Fill named cells and table rows in an existing XLSX workbook.",
+          "message": "Rellena celdas con nombre y filas de tablas en un libro XLSX existente."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.display_name": {
+          "source": "Fill Excel Template",
+          "message": "Rellenar plantilla de Excel"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.desc": {
+          "source": "Map each named cell to a scalar and each table to records keyed by column name.",
+          "message": "Asigne un valor escalar a cada celda con nombre y una lista de registros con los nombres de las columnas como claves a cada tabla."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.display_name": {
+          "source": "Field Mappings",
+          "message": "Asignaciones de campos"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.short_desc": {
+          "source": "Values keyed by target name",
+          "message": "Valores por nombre de destino"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.desc": {
+          "source": "Write the completed XLSX to this FileLocationHandler location.",
+          "message": "Escribe el XLSX completado en esta ubicación mediante FileLocationHandler."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.display_name": {
+          "source": "Output Location",
+          "message": "Ubicación de salida"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.short_desc": {
+          "source": "Optional destination for the rendered XLSX",
+          "message": "Destino opcional del XLSX generado"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.desc": {
+          "source": "An XLSX template supplied as bytes. Provide exactly one of template_data and template_path.",
+          "message": "Plantilla de Excel en formato .xlsx como bytes. Proporcione exactamente uno de los parámetros template_data y template_path."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.display_name": {
+          "source": "Template Data",
+          "message": "Datos de la plantilla"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.short_desc": {
+          "source": "Original XLSX bytes",
+          "message": "Bytes del XLSX original"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.desc": {
+          "source": "A location readable through FileLocationHandler, as an alternative to template_data.",
+          "message": "Ubicación que FileLocationHandler puede leer como alternativa a template_data."
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.display_name": {
+          "source": "Template Location",
+          "message": "Ubicación de la plantilla"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.short_desc": {
+          "source": "Location of the original XLSX",
+          "message": "Ubicación del XLSX original"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.short_desc": {
+          "source": "Fill Excel Template",
+          "message": "Rellenar plantilla de Excel"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.desc": {
+          "source": "List writable named cells and table columns in an XLSX template.",
+          "message": "Enumera las celdas con nombre editables y las columnas de las tablas de una plantilla XLSX."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.display_name": {
+          "source": "Inspect Excel Template",
+          "message": "Inspeccionar plantilla de Excel"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.desc": {
+          "source": "An XLSX template supplied as bytes. Provide exactly one of template_data and template_path.",
+          "message": "Plantilla de Excel en formato .xlsx como bytes. Proporcione exactamente uno de los parámetros template_data y template_path."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.display_name": {
+          "source": "Template Data",
+          "message": "Datos de la plantilla"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.short_desc": {
+          "source": "Original XLSX bytes",
+          "message": "Bytes del XLSX original"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.desc": {
+          "source": "A location readable through FileLocationHandler, as an alternative to template_data.",
+          "message": "Ubicación que FileLocationHandler puede leer como alternativa a template_data."
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.display_name": {
+          "source": "Template Location",
+          "message": "Ubicación de la plantilla"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.short_desc": {
+          "source": "Location of the original XLSX",
+          "message": "Ubicación del XLSX original"
+        },
+        "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
+          "source": "Inspect Excel Template",
+          "message": "Inspeccionar plantilla de Excel"
         }
       }
     }

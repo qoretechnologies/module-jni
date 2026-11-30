@@ -1,0 +1,144 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# Program::importClass() of the Qore class of a Java class copies the class with JniQoreClass::copyImport(), which set
+# the flags of the class on the copy before it had its private data: the import crashed the process (qore#7984).  The
+# copy takes the flags of the class from its private data, which libqore copies: the Java language, public member
+# declarations, member gate access and the relaxed matching of abstract variants.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import java.util.HashMap
+%module-cmd(jni) import java.awt.Point
+
+%exec-class JniImportClassTest
+
+class JniImportClassTest inherits QUnit::Test {
+    public {
+        #! the code run in this Program and in the Program that the classes are imported into, with the class names
+        const Code = "
+int sub size() {
+    Jni::java::util::%s l();
+    l.add(\"a\");
+    l.add(\"b\");
+    return l.size();
+}
+string sub missing_method() {
+    Jni::java::util::%s l();
+    try {
+        call_object_method(l, \"noSuchMethod\");
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+    return \"no exception\";
+}
+string sub missing_member() {
+    object o = new Jni::java::util::%s();
+    try {
+        auto v = o.noSuchMember;
+        return sprintf(\"no exception: %%y\", v);
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+auto sub get(string key) {
+    Jni::java::util::%s m();
+    m.put(key, 1);
+    return m.get(key);
+}
+list<int> sub point() {
+    Jni::java::awt::%s pt(3, 4);
+    pt.x = 5;
+    return (pt.x, pt.y, pt.getX().toInt());
+}
+";
+    }
+
+    constructor() : Test("jni import class test", "1.0", \ARGV) {
+        addTestCase("a Java class is imported into another Program", \importTest());
+        addTestCase("the imported class has the flags of the Java class", \flagsTest());
+        addTestCase("a Java class is imported into several Programs", \multipleTest());
+        addTestCase("a Java class is not imported with the name of an existing class", \existingNameTest());
+        set_return_value(main());
+    }
+
+    importTest() {
+        Program p = getProgram();
+        assertEq(2, p.callFunction("size"));
+        assertEq(1, p.callFunction("get", "key"));
+    }
+
+    flagsTest() {
+        Program p = getProgram();
+        Program local = getLocalProgram();
+        # the copy is a Java class: the error names its language
+        string err = p.callFunction("missing_method");
+        assertRegex("METHOD-DOES-NOT-EXIST.*noSuchMethod.*class lang: Java", err);
+        assertEq(replace(local.callFunction("missing_method"), "ArrayList", "MyList"), err);
+        # members are accessed through the member gate of the class, as in the Program the class is imported from
+        string local_err = local.callFunction("missing_member");
+        assertRegex("^JNI-ERROR: .*NoSuchFieldException.*noSuchMember", local_err);
+        assertEq(replace(local_err, "ArrayList", "MyList"), p.callFunction("missing_member"));
+        # the public fields of the Java class are members of the copy
+        assertEq((5, 4, 5), p.callFunction("point"));
+        assertEq((5, 4, 5), local.callFunction("point"));
+
+        # the flags of the copy are those of the class
+        hash<auto> flags;
+        try {
+            flags = call_function("Jni::org::qore::jni::dbg_jni_get_class_flags", p, "Jni::java::util::MyList");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+            testSkip("the jni module's debug functions require a debug build");
+        }
+        hash<auto> expected = {
+            "lang": "Java",
+            "relaxed_abstract_match": True,
+            "member_gate": True,
+            "public_members": True,
+        };
+        assertEq(expected, flags);
+        assertEq(expected, call_function("Jni::org::qore::jni::dbg_jni_get_class_flags", local,
+            "Jni::java::util::ArrayList"));
+    }
+
+    multipleTest() {
+        for (int i = 0; i < 3; ++i) {
+            Program p = getProgram();
+            assertEq(2, p.callFunction("size"), "Program " + i);
+        }
+    }
+
+    existingNameTest() {
+        Program p(PO_NEW_STYLE);
+        # the Program has the Jni namespace of this Program, with its classes
+        assertThrows("CLASS-IMPORT-ERROR", "ArrayList.*already exists", \p.importClass(),
+            "Jni::java::util::ArrayList");
+    }
+
+    #! returns a Program with the classes imported from this Program with new names
+    private Program getProgram() {
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.importClass("Jni::java::util::ArrayList", "MyList");
+        p.importClass("Jni::java::util::HashMap", "MyMap");
+        p.importClass("Jni::java::awt::Point", "MyPoint");
+        p.parse(sprintf(Code, "MyList", "MyList", "MyList", "MyMap", "MyPoint"), "imported");
+        return p;
+    }
+
+    #! returns a Program with the code using the classes of this Program
+    private Program getLocalProgram() {
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.parse(sprintf(Code, "ArrayList", "ArrayList", "ArrayList", "HashMap", "Point"), "local");
+        return p;
+    }
+}

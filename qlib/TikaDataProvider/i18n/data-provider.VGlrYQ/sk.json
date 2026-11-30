@@ -40,8 +40,8 @@
           "message": "Detegovať typ MIME súboru bez úplnej extrakcie obsahu"
         },
         "app.VGlrYQ.action.ZXh0cmFjdA.desc": {
-          "source": "Extracts text content, metadata, and MIME type from a file at a specific file location using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the length of the extracted text content\n\nTika automatically detects the file format and applies the appropriate parser.",
-          "message": "Extrahuje textový obsah, metadáta a typ MIME zo súboru v konkrétnom umiestnení súboru pomocou Apache Tika.\n\nVráti jeden záznam obsahujúci:\n- `content` — extrahovaný textový obsah\n- `content_type` — detegovaný typ MIME\n- `metadata` — haš extrahovaných metadát (autor, názov, dátumy atď.)\n- `content_length` — dĺžku extrahovaného textového obsahu\n\nTika automaticky deteguje formát súboru a použije príslušný parser."
+          "source": "Extracts text content, metadata, and MIME type from a file at a specific file location using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the original input size in bytes\n- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\nTika automatically detects the file format and applies the appropriate parser.",
+          "message": "Extrahuje textový obsah, metadáta a typ MIME zo súboru v konkrétnom umiestnení súboru pomocou Apache Tika.\n\nVráti jeden záznam obsahujúci:\n- `content` — extrahovaný textový obsah\n- `content_type` — detegovaný typ MIME\n- `metadata` — haš extrahovaných metadát (autor, názov, dátumy atď.)\n- `content_length` — veľkosť vstupných údajov v bajtoch\n- `extraction_status` — `extracted`, `no_text` alebo `unsupported_parser`\n\nTika automaticky deteguje formát súboru a použije príslušný parser."
         },
         "app.VGlrYQ.action.ZXh0cmFjdA.display_name": {
           "source": "Extract Content from File",
@@ -64,8 +64,8 @@
           "message": "Extrahovať textový obsah a metadáta zo súboru"
         },
         "app.VGlrYQ.action.ZXh0cmFjdC1kYXRh.desc": {
-          "source": "Extracts text content, metadata, and MIME type from inline binary data using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the length of the extracted text content\n\nUse this action when the file content is already available in memory as binary data.",
-          "message": "Extrahuje textový obsah, metadáta a typ MIME z priamych binárnych dát pomocou Apache Tika.\n\nVráti jeden záznam obsahujúci:\n- `content` — extrahovaný textový obsah\n- `content_type` — detegovaný typ MIME\n- `metadata` — haš extrahovaných metadát (autor, názov, dátumy atď.)\n- `content_length` — dĺžku extrahovaného textového obsahu\n\nTúto akciu použite, keď je obsah súboru už k dispozícii v pamäti ako binárne dáta."
+          "source": "Extracts text content, metadata, and MIME type from inline binary data using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the original input size in bytes\n- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\nUse this action when the file content is already available in memory as binary data.",
+          "message": "Extrahuje textový obsah, metadáta a typ MIME z priamych binárnych dát pomocou Apache Tika.\n\nVráti jeden záznam obsahujúci:\n- `content` — extrahovaný textový obsah\n- `content_type` — detegovaný typ MIME\n- `metadata` — haš extrahovaných metadát (autor, názov, dátumy atď.)\n- `content_length` — veľkosť vstupných údajov v bajtoch\n- `extraction_status` — `extracted`, `no_text` alebo `unsupported_parser`\n\nTúto akciu použite, keď je obsah súboru už k dispozícii v pamäti ako binárne dáta."
         },
         "app.VGlrYQ.action.ZXh0cmFjdC1kYXRh.display_name": {
           "source": "Extract Content from Inline Data",
@@ -88,8 +88,8 @@
           "message": "Extrahovať textový obsah a metadáta z priamych binárnych dát"
         },
         "app.VGlrYQ.desc": {
-          "source": "Detect content types and extract text from documents using [Apache Tika](https://tika.apache.org/).\n\n**Capabilities**:\n- Extract text content from HTML, XML, plain text, and other formats\n- Detect MIME content types automatically\n- Extract document metadata (author, title, creation date, etc.)\n\nAdditional format support (PDF, Office, images) can be enabled by adding Tika parser module JARs to the Java classpath.",
-          "message": "Detegovať typy obsahu a extrahovať text z dokumentov pomocou [Apache Tika](https://tika.apache.org/).\n\n**Schopnosti**:\n- Extrahovať textový obsah z HTML, XML, čistého textu a ďalších formátov\n- Automaticky detegovať typy obsahu MIME\n- Extrahovať metadáta dokumentu (autor, názov, dátum vytvorenia atď.)\n\nPodporu ďalších formátov (PDF, Office, obrázky) je možné povoliť pridaním modulov parserov Tika (JAR) do Java classpath."
+          "source": "Detect content types and extract text from documents using [Apache Tika](https://tika.apache.org/).\n\n**Capabilities**:\n- Extract text content from digital PDF, HTML, XML, and plain text\n- Detect MIME content types automatically\n- Extract document metadata (author, title, creation date, etc.)\n\nAdditional format support (Office, images) can be enabled by adding Tika parser module JARs to the Java classpath.",
+          "message": "Detegovať typy obsahu a extrahovať text z dokumentov pomocou [Apache Tika](https://tika.apache.org/).\n\n**Schopnosti**:\n- Extrahovať textový obsah z digitálnych PDF, HTML, XML, čistého textu a ďalších formátov\n- Automaticky detegovať typy obsahu MIME\n- Extrahovať metadáta dokumentu (autor, názov, dátum vytvorenia atď.)\n\nPodporu ďalších formátov (Office, obrázky) je možné povoliť pridaním modulov parserov Tika (JAR) do Java classpath."
         },
         "app.VGlrYQ.display_name": {
           "source": "Apache Tika",
