@@ -460,10 +460,10 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     that a test can make a build fail after its partial class was used by another class: qore#7985, see
     test/jni-failed-parent-dependents.qtest), \c "class-constructors" (listing the constructors of a class before it
     is built fails with a Java exception) and \c "inherited-methods" (listing the inherited methods of a class with
-    varargs methods fails with a Java exception; both qore#7985).  The point is passed \a skip times on the thread and fails when it is reached the
-    next time, so that a test can make a later check of a call fail.  The point fails only on the thread that set it
-    (the module is torn down on the thread that ends the process), so that a test can prove that the C++ exception
-    thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
+    varargs methods fails with a Java exception; both qore#7985).  The point is passed \a skip times on the thread and
+    fails when it is reached the next time, so that a test can make a later check of a call fail.  The point fails
+    only on the thread that set it (the module is torn down on the thread that ends the process), so that a test can
+    prove that the C++ exception thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
     test/jni-cpp-exception-escape.qtest.  DEBUG builds only.
 */
 static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
