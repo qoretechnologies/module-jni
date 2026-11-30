@@ -6,6 +6,30 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - The %Qore classes created when the module is initialized (\c java.lang.Object, \c java.lang.Class,
+      \c java.time.ZonedDateTime and the other classes the module uses itself, with their parent classes and the
+      classes of their members) are published in their namespaces once all of them have their members, as all other
+      classes are, and their abstract methods are resolved with their members, as for the classes imported later
+      (qore#7702)
+    - Fixed: a Java class that inherits an abstract method through one parent and a default method implementing it
+      through an interface (ex: <tt>class B extends S implements J</tt>, where the abstract class \c S implements
+      \c A, which declares \c m(), and \c J extends \c A with a default \c m()) has the variants of the default
+      methods that it inherits and that implement an abstract declaration, so that a call of the method is not
+      resolved to the abstract declaration, which a lookup in the parent classes in declaration order finds first (a
+      call of \c m() through \c A, also on an object of a %Qore subclass of \c B, failed with
+      \c RUNTIME-OVERLOAD-ERROR); such a class lists these methods with get_method_list(), and each Java subclass has
+      its own copies of the variants of the default methods that it inherits (qore#7702)
+    - get_method_list() reflects the changes above for some JDK classes; the methods are called as before: it no
+      longer lists \c equals() and \c hashCode() for \c java.util.TreeMap, \c ArrayDeque, \c TreeSet,
+      \c LinkedHashMap and \c LinkedHashSet, and lists \c reversed() for \c java.util.ArrayList, \c Vector,
+      \c TreeMap, \c ArrayDeque and \c TreeSet (with JDK 21 or later) (qore#7702)
+    - Fixed: a class loader access check that a Java thread made while the process ended (ex: closing a
+      \c QoreURLClassLoader or clearing its compilation cache) could still use Qore APIs while qore_cleanup() tore
+      the library down, as the module stopped such checks only when it was deleted, late in the teardown; with a
+      %Qore library that has process-end callbacks (\c QORE_HAS_PROCESS_END_CALLBACKS, qore#7191), the module now
+      stops them when qore_cleanup() starts, before anything is torn down: the checks that run end first, and a later
+      one uses no Qore API; when the process ends with \c exit() instead, later checks are stopped without waiting for
+      the ones that run (qore#7173)
     - Fixed: AccessDataProvider could not read a database given as \c data for code restricted from the
       \c FILESYSTEM functional domain with a %Qore library whose Util refuses \c tmp_location() to such code
       (qore#6954): the module writes the data to a temporary file of its own with FsUtil::TmpFile, through a

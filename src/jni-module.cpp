@@ -494,6 +494,78 @@ static void jni_thread_cleanup(void*) {
     jni::Jvm::threadCleanup();
 }
 
+#ifdef QORE_HAS_PROCESS_END_CALLBACKS
+//! The ID of the module's process-end callback (jni_process_end()), or 0 if it is not registered
+static int64_t jni_process_end_id = 0;
+
+//! The module's process-end callback (qore#7173): closes the shutdown gate before the library is torn down
+/** For \c QPE_CLEANUP, qore_cleanup() calls it after the exit hooks and the wait for the %Qore threads, before it sets
+    libqore's shutdown flag and tears anything down, while every module is loaded; the module's own shutdown
+    (Globals::clearGlobalContext()) runs only later, when the module is deleted, and a class loader access check that
+    a Java thread made in that window used Qore APIs while the library was being torn down.  The gate is now closed
+    here: the checks that run end first, and a later one uses no Qore API (Globals::closeShutdownGateAtCleanup()).
+
+    The callback runs no %Qore code, starts no thread and waits only for the checks that run, which hold no lock that
+    the calling thread holds; for \c QPE_EXIT it only announces the closing, as the process then ends with C exit(),
+    and for \c QPE_QUICK_EXIT it does not block, as any thread can still hold the gate then.
+*/
+static void jni_process_end(qore_process_end_e reason, void* arg) noexcept {
+    switch (reason) {
+        case QPE_CLEANUP:
+            Globals::closeShutdownGateAtCleanup();
+            break;
+        case QPE_EXIT:
+            Globals::announceShutdownGateClosing();
+#ifdef DEBUG
+            Globals::dbgContextMarker("jni-dbg: process end: exit: announced the closing of the shutdown gate\n");
+#endif
+            break;
+        case QPE_QUICK_EXIT: {
+            bool free = Globals::tryCloseShutdownGate();
+#ifdef DEBUG
+            Globals::dbgContextMarker(free
+                ? "jni-dbg: process end: quick exit: the shutdown gate was free\n"
+                : "jni-dbg: process end: quick exit: a check held the shutdown gate\n");
+#else
+            (void)free;
+#endif
+            break;
+        }
+        default:
+            // a reason added to a later library: announcing the closing never blocks
+            Globals::announceShutdownGateClosing();
+            break;
+    }
+}
+
+//! Registers the module's process-end callback (qore#7173)
+static void jni_register_process_end() {
+    assert(!jni_process_end_id);
+    int64_t id = qore_register_process_end_callback(jni_process_end, nullptr);
+    if (id > 0) {
+        jni_process_end_id = id;
+    } else {
+        // the process has started to end; the gate is closed when the module is deleted, as with a library that has
+        // no process-end callbacks
+        printd(5, "jni_register_process_end(): the process has started to end; the callback is not registered\n");
+    }
+}
+
+//! Deregisters the module's process-end callback, if it is registered; never waits (qore#7173)
+static void jni_deregister_process_end() noexcept {
+    if (!jni_process_end_id) {
+        return;
+    }
+    int64_t id = jni_process_end_id;
+    jni_process_end_id = 0;
+    // a child process created with fork() runs none of the parent's callbacks, which libqore forgets there
+    if (jni::Jvm::isForkedChild()) {
+        return;
+    }
+    qore_deregister_process_end_callback(id);
+}
+#endif
+
 static bool bootstrap = false;
 static bool already_initialized = false;
 static bool deferred_ns_init = false;
@@ -679,6 +751,10 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
     // those namespaces die with the Program and its address is then reused, so the entries must
     // go before the namespaces do or a later Program inherits pointers to freed memory
     qore_register_program_cleanup_callback(jni_program_cleanup);
+#ifdef QORE_HAS_PROCESS_END_CALLBACKS
+    // the shutdown gate is closed when qore_cleanup() starts, before libqore is torn down (qore#7173)
+    jni_register_process_end();
+#endif
 
     // everything set up below is undone if the initialization fails, also when an exception propagates, as the
     // module is then unloaded without its del function being called (see jni_module_init_rollback())
@@ -691,6 +767,10 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
             return;
         }
         jni_init_failed = true;
+#ifdef QORE_HAS_PROCESS_END_CALLBACKS
+        // first, so that the callback does not run while the rollback destroys what it uses
+        jni_deregister_process_end();
+#endif
         jni_module_init_rollback(vm_created);
         if (fork_handler_registered) {
             jni::Jvm::unregisterForkHandler();
@@ -928,6 +1008,10 @@ static void jni_module_ns_init(QoreNamespace* rns, QoreNamespace* qns, Exception
 // a step that fails is reported (there is no exception sink) and the teardown continues with the next step
 static void jni_module_delete() noexcept {
     // stop libqore calling into this module's code once it is unloaded
+#ifdef QORE_HAS_PROCESS_END_CALLBACKS
+    // the callback has run already if qore_cleanup() deletes the module; it is deregistered without waiting
+    jni_deregister_process_end();
+#endif
     qore_deregister_program_cleanup_callback(jni_program_cleanup);
     jni::jni_teardown_step("clearing the generated bindings", [] () { clear_generated_bindings(); });
 
