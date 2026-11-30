@@ -369,13 +369,14 @@ set(QORE_AOT_QMOD_DIR ${CMAKE_BINARY_DIR}/qlib-qmod)
 
 # ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/qore-dataprovider-excel.jar
 set(EXCEL_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-excel.jar)
-set(EXCEL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar)
+set(EXCEL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar)
 set(EXCEL_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(EXCEL_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/)
 set(EXCEL_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelIterator.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelGridReader.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelWriter.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelTemplate.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelTestHelper.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/SheetSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/MergedCellSheetSource.java
@@ -862,7 +863,9 @@ install(FILES ${FLYWAY_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/FlywayDataProvi
 
 # Apache Tika data provider jar
 set(TIKA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-tika.jar)
-set(TIKA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-codec-1.17.1.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-csv-1.12.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-io-2.17.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/jsoup-1.18.1.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/juniversalchardet-2.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/slf4j-api-2.0.16.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-core-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-html-module-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-text-module-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-xml-module-3.0.0.jar)
+file(GLOB TIKA_DEPENDENCIES "${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/*.jar")
+list(REMOVE_ITEM TIKA_DEPENDENCIES "${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/qore-dataprovider-tika.jar")
+list(JOIN TIKA_DEPENDENCIES ":" TIKA_CLASSPATH)
 set(TIKA_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(TIKA_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/tika/)
 set(TIKA_SOURCES
@@ -878,7 +881,7 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar/
-    DEPENDS ${module_name} ${TIKA_SOURCES} ${QORE_STREAM_SOURCES}
+    DEPENDS ${module_name} ${TIKA_SOURCES} ${QORE_STREAM_SOURCES} ${TIKA_DEPENDENCIES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -1342,6 +1345,25 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/ClosureTest2.java
     test/java/src/org/qore/jni/test/ClosureTest3.java
     test/java/src/org/qore/jni/test/StaticFields.java
+    test/java/src/org/qore/jni/test/DefaultMethodBase.java
+    test/java/src/org/qore/jni/test/DefaultMethodDefault.java
+    test/java/src/org/qore/jni/test/DefaultMethodAbstract.java
+    test/java/src/org/qore/jni/test/DefaultMethodConcrete.java
+    test/java/src/org/qore/jni/test/DefaultMethodOverride.java
+    test/java/src/org/qore/jni/test/DefaultMethodDirect.java
+    test/java/src/org/qore/jni/test/GenericDefaultBase.java
+    test/java/src/org/qore/jni/test/GenericDefaultImpl.java
+    test/java/src/org/qore/jni/test/GenericDefaultAbstract.java
+    test/java/src/org/qore/jni/test/GenericDefaultConcrete.java
+    test/java/src/org/qore/jni/test/DiamondA.java
+    test/java/src/org/qore/jni/test/DiamondJ1.java
+    test/java/src/org/qore/jni/test/DiamondJ2.java
+    test/java/src/org/qore/jni/test/DiamondK.java
+    test/java/src/org/qore/jni/test/DiamondS.java
+    test/java/src/org/qore/jni/test/Diamond.java
+    test/java/src/org/qore/jni/test/DiamondMulti.java
+    test/java/src/org/qore/jni/test/DiamondSub.java
+    test/java/src/org/qore/jni/test/DiamondOver.java
     test/java/src/org/qore/jni/test/StaticMethods.java
     test/java/src/org/qore/jni/test/ValueTypeMapping.java
     test/java/src/org/qore/jni/test/StringFactory.java
@@ -1359,6 +1381,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/GlobalContextTeardownFixture.java
     test/java/src/org/qore/jni/test/JvmSignals.java
     test/java/src/org/qore/jni/test/NativeExceptionProbe.java
+    test/java/src/org/qore/jni/test/ProcessEndGateProbe.java
     test/java/src/org/qore/jni/test/ReleasedHandleCalls.java
     test/java/src/org/qore/jni/test/ShutdownWindowProbe.java
     test/java/src/org/qore/jni/test/Utf8Boundary.java

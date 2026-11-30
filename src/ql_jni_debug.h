@@ -146,6 +146,15 @@ DLLLOCAL void dbg_jni_run_java_program_ptr_hook() noexcept;
 */
 DLLLOCAL void dbg_jni_run_context_program_wait_hook() noexcept;
 
+//! Runs the java.lang.Runnable set with Jni::dbg_jni_set_shutdown_gate_closing_hook(), if any, once
+/** Called by the code that closes the shutdown gate (Globals::closeShutdownGateAtCleanup() at the start of
+    qore_cleanup(), or Globals::clearGlobalContext() if that has not run), once it has announced the closing and
+    before it waits for the access checks that hold the gate, so that a test can release a check that holds it there,
+    which then ends while the closing waits for it (qore#7173); an error running it is reported on \c stderr, as no
+    exception can be raised there
+*/
+DLLLOCAL void dbg_jni_run_shutdown_gate_closing_hook() noexcept;
+
 //! The points at which Jni::dbg_jni_fail_point() can make the module fail with a C++ exception
 enum class DbgJniFailPoint {
     //! jni::Env's constructor fails to attach the thread to the JVM (jni::UnableToAttachException)

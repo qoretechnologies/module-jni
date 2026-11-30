@@ -1,0 +1,148 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# The jni module closes its shutdown gate when qore_cleanup() starts, before libqore sets its shutdown flag and tears
+# anything down (qoretechnologies/qore#7173).  A class loader access check holds the gate while it uses Qore APIs; the
+# gate was closed only when the module was deleted, late in qore_cleanup(), so a check that a Java thread made before
+# could still run while the library was being torn down.  The module now registers a process-end callback
+# (qore_register_process_end_callback(), qore#7191) that, for QPE_CLEANUP, announces the closing and takes the gate
+# exclusively, which waits for the checks that run; for QPE_EXIT it only announces the closing, and for QPE_QUICK_EXIT
+# it tries to take the gate without blocking.
+#
+# Each case runs test/jni-process-end-gate-child.q in a new process, as the callback runs when the process ends.  A
+# debug build of the module writes markers on stderr (QORE_JNI_DBG_FORK_MARKERS), and org.qore.jni.test.ProcessEndGateProbe
+# holds an access check in flight with the debug hooks and reports each step; the order of the lines is
+# deterministic, as each one is written before the step that the next one waits for.  The test is skipped with a
+# release build, or with a Qore library that has no process-end callbacks.
+
+%modern
+%requires QUnit
+%requires Util
+%exec-class JniProcessEndGateTest
+
+class JniProcessEndGateTest inherits QUnit::Test {
+    public {
+        const Closing = "jni-dbg: process end: closing the shutdown gate; libqore shut down: no";
+        const Closed = "jni-dbg: process end: closed the shutdown gate; libqore shut down: no";
+        const ModuleClosing = "jni-dbg: clearGlobalContext: closing the shutdown gate; libqore shut down: yes";
+        const Exit = "jni-dbg: process end: exit: announced the closing of the shutdown gate";
+        const QuickExitFree = "jni-dbg: process end: quick exit: the shutdown gate was free";
+        const QuickExitHeld = "jni-dbg: process end: quick exit: a check held the shutdown gate";
+        const Held = "probe: check holds the shutdown gate";
+        const Late = "probe: late check reached the Program: false";
+        const Resumed = "probe: check resumed";
+        const Returned = "probe: check returned: ok";
+    }
+
+    constructor() : QUnit::Test("JNI module shutdown gate at process end", "1.0") {
+        addTestCase("regression: qore_cleanup() waits for a check in flight (qore#7173)", \checkCase());
+        addTestCase("qore_cleanup() with no check", \noneCase());
+        addTestCase("exit() with no other thread only announces the closing", \exitCase());
+        addTestCase("exit() while another thread runs, with no check", \quickExitCase());
+        addTestCase("negative: exit() while another thread runs does not wait for a check", \quickExitCheckCase());
+        set_return_value(main());
+    }
+
+    checkCase() {
+        list<string> lines = runCase("check");
+        # the check holds the gate before the script ends; qore_cleanup() announces the closing while libqore is not
+        # shut down, a check that starts then does not get past the gate, the check in flight is released, and the
+        # callback takes the gate only once the check has ended, still before libqore's shutdown flag is set
+        int held = index(lines, Held);
+        int closing = index(lines, Closing);
+        int late = index(lines, Late);
+        int resumed = index(lines, Resumed);
+        int closed = index(lines, Closed);
+        int module_closing = index(lines, ModuleClosing);
+        string out = lines.join("\n");
+        assertGt(-1, held, out);
+        assertGt(held, closing, out);
+        assertGt(closing, late, out);
+        assertGt(late, resumed, out);
+        assertGt(resumed, closed, out);
+        # the module's delete function closes the gate again later, with no check left to wait for
+        assertGt(closed, module_closing, out);
+        # the check completed: it cleared the compilation cache of the module's Program, which still exists
+        assertGt(-1, index(lines, Returned), out);
+        assertEq(-1, index(lines, Exit), out);
+    }
+
+    noneCase() {
+        list<string> lines = runCase("none");
+        string out = lines.join("\n");
+        int closing = index(lines, Closing);
+        int closed = index(lines, Closed);
+        assertGt(-1, closing, out);
+        assertGt(closing, closed, out);
+        assertGt(closed, index(lines, ModuleClosing), out);
+        assertFalse(out =~ /^probe: /m, out);
+    }
+
+    exitCase() {
+        list<string> lines = runCase("exit");
+        string out = lines.join("\n");
+        assertGt(-1, index(lines, Exit), out);
+        # qore_cleanup() does not run
+        assertEq(-1, index(lines, Closing), out);
+        assertEq(-1, index(lines, ModuleClosing), out);
+    }
+
+    quickExitCase() {
+        list<string> lines = runCase("quick-exit");
+        string out = lines.join("\n");
+        assertGt(-1, index(lines, QuickExitFree), out);
+        assertEq(-1, index(lines, Closing), out);
+    }
+
+    quickExitCheckCase() {
+        list<string> lines = runCase("quick-exit-check");
+        string out = lines.join("\n");
+        int held = index(lines, Held);
+        assertGt(-1, held, out);
+        # the callback does not wait for the check, which is never released, and the process ends at once
+        assertGt(held, index(lines, QuickExitHeld), out);
+        assertEq(-1, index(lines, Resumed), out);
+        assertEq(-1, index(lines, Closing), out);
+    }
+
+    #! runs the child with the case and returns the lines of its output (stdout and stderr), checking that it exited
+    #! with status 0; skips the test if the module has no process-end callback
+    private list<string> runCase(string case_name) {
+        string child = normalize_dir(get_script_dir() + "/jni-process-end-gate-child.q");
+        # the variables that make the JVM print a notice on startup are removed, as the output of the child is checked
+        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_DBG_FORK_MARKERS=1 %s -b --enable-debug %s %s 2>&1", shellQuote(QORE_ARGV[0]),
+            shellQuote(child), case_name);
+        int rc;
+        string out = backquote(cmd, \rc);
+        list<string> lines = out.split("\n");
+        if (index(lines, "debug: True") == -1) {
+            assertGt(-1, index(lines, "debug: False"), out);
+            testSkip("the jni module's debug hooks require a debug build");
+        }
+        if (index(lines, "feature: True") == -1) {
+            assertGt(-1, index(lines, "feature: False"), out);
+            testSkip("the Qore library has no process-end callbacks");
+        }
+        assertEq(0, rc, "exit code: " + out);
+        assertGt(-1, index(lines, "armed: " + case_name), out);
+        assertFalse(out =~ /unhandled QORE|jni-dbg: the .* hook/, out);
+        return lines;
+    }
+
+    #! returns the index of the line, or -1
+    private static int index(list<string> lines, string line) {
+        foreach string l in (lines) {
+            if (l == line) {
+                return $#;
+            }
+        }
+        return -1;
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}

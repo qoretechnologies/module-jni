@@ -67,6 +67,15 @@ static QoreValue f_dbg_jni_module_root_ns_cache_size(const QoreListNode* args, R
     return (int64)jni::get_module_root_ns_cache_program_count();
 }
 
+//! Returns the number of classes whose members were added after they were published in a namespace (qore#7702)
+/** The members of a class are added before it is published, also for the classes created when the module is
+    initialized.  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_populated_after_publish(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::QoreJniClassMap::dbg_populated_after_publish.load();
+}
+
 //! Returns how many Programs have had module root namespace cache entries purged
 static QoreValue f_dbg_jni_module_root_ns_cache_purge_count(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
@@ -220,6 +229,39 @@ static QoreValue f_dbg_jni_get_class_ptr(const QoreListNode* args, RuntimeConfig
         return QoreValue();
     }
     return static_cast<int64>(reinterpret_cast<intptr_t>(cls));
+}
+
+//! Returns the flags of a class of the given Program (qore#7984)
+/** A hash with the keys \c lang (the language of the class), \c relaxed_abstract_match (if the abstract variants
+    are matched with relaxed rules), \c member_gate (if the class has a \c memberGate() method; the flag for member
+    gate access has no getter) and \c public_members (if the class or a parent class declares public members).
+    DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_get_class_flags(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    const QoreObject* obj = get_param_value(args, 0).get<const QoreObject>();
+    ReferenceHolder<QoreProgram> pgm(static_cast<QoreProgram*>(obj->getReferencedPrivateData(CID_PROGRAM,
+        xsink)), xsink);
+    if (!pgm) {
+        return QoreValue();
+    }
+    const QoreStringNode* path = get_param_value(args, 1).get<const QoreStringNode>();
+    TempEncodingHelper str(path, QCS_UTF8, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    const QoreClass* cls = pgm->findClass(str->c_str(), xsink);
+    if (!cls) {
+        if (!*xsink) {
+            xsink->raiseException("DBG-JNI-ERROR", "class '%s' not found", str->c_str());
+        }
+        return QoreValue();
+    }
+    ReferenceHolder<QoreHashNode> h(new QoreHashNode(autoTypeInfo), xsink);
+    h->setKeyValue("lang", new QoreStringNode(cls->getLanguage()), xsink);
+    h->setKeyValue("relaxed_abstract_match", cls->getRelaxedAbstractMatch(), xsink);
+    h->setKeyValue("member_gate", cls->hasMemberGate(), xsink);
+    h->setKeyValue("public_members", cls->hasPublicMembersInHierarchy(), xsink);
+    return h.release();
 }
 
 //! Clears the compilation cache of the given Program as a Java compiler does when it ends (qore#6855)
@@ -586,6 +628,34 @@ static QoreValue f_dbg_jni_set_context_program_wait_hook(const QoreListNode* arg
 
 void dbg_jni_run_context_program_wait_hook() noexcept {
     run_runnable_hook(context_program_wait_hook_lock, context_program_wait_hook, "context Program wait");
+}
+
+// the java.lang.Runnable run once by the code that closes the shutdown gate before it waits for the checks that hold
+// it, as a global reference; see dbg_jni_run_shutdown_gate_closing_hook()
+static std::mutex shutdown_gate_closing_hook_lock;
+static jobject shutdown_gate_closing_hook = nullptr;
+
+//! Sets or clears the java.lang.Runnable run once by the code that closes the shutdown gate, before it waits for the
+//! access checks that hold it (see dbg_jni_run_shutdown_gate_closing_hook())
+static QoreValue f_dbg_jni_set_shutdown_gate_closing_hook(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    set_runnable_hook(args, shutdown_gate_closing_hook_lock, shutdown_gate_closing_hook, xsink);
+    return QoreValue();
+}
+
+void dbg_jni_run_shutdown_gate_closing_hook() noexcept {
+    run_runnable_hook(shutdown_gate_closing_hook_lock, shutdown_gate_closing_hook, "shutdown gate closing");
+}
+
+//! Returns true if the module was built with the process-end callback that closes the shutdown gate when
+//! qore_cleanup() starts (QORE_HAS_PROCESS_END_CALLBACKS; qore#7173)
+static QoreValue f_dbg_jni_has_process_end_callback(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+#ifdef QORE_HAS_PROCESS_END_CALLBACKS
+    return true;
+#else
+    return false;
+#endif
 }
 
 //! Runs the callback with the locks of the shared class records and of the handle registry held
@@ -1206,6 +1276,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         nothingTypeInfo, 2, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm", stringTypeInfo, QoreValue(), "import");
     ns.addBuiltinVariant("dbg_jni_get_class_ptr", f_dbg_jni_get_class_ptr, QCF_NO_FLAGS, QDOM_DEFAULT,
         bigIntTypeInfo, 2, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm", stringTypeInfo, QoreValue(), "path");
+    ns.addBuiltinVariant("dbg_jni_get_class_flags", f_dbg_jni_get_class_flags, QCF_NO_FLAGS, QDOM_DEFAULT,
+        hashTypeInfo, 2, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm", stringTypeInfo, QoreValue(), "path");
     ns.addBuiltinVariant("dbg_jni_clear_compilation_cache", f_dbg_jni_clear_compilation_cache, QCF_NO_FLAGS,
         QDOM_DEFAULT, boolTypeInfo, 1, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm");
     ns.addBuiltinVariant("dbg_jni_compilation_cache_size", f_dbg_jni_compilation_cache_size, QCF_NO_FLAGS,
@@ -1219,6 +1291,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         f_dbg_jni_module_root_ns_locked_search_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_module_root_ns_cache_size", f_dbg_jni_module_root_ns_cache_size,
         QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_populated_after_publish", f_dbg_jni_populated_after_publish, QCF_NO_FLAGS,
+        QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_module_root_ns_cache_purge_count",
         f_dbg_jni_module_root_ns_cache_purge_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_fail_find_class", f_dbg_jni_fail_find_class, QCF_NO_FLAGS, QDOM_DEFAULT,
@@ -1237,6 +1311,10 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_context_program_wait_hook", f_dbg_jni_set_context_program_wait_hook,
         QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
+    ns.addBuiltinVariant("dbg_jni_set_shutdown_gate_closing_hook", f_dbg_jni_set_shutdown_gate_closing_hook,
+        QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
+    ns.addBuiltinVariant("dbg_jni_has_process_end_callback", f_dbg_jni_has_process_end_callback, QCF_NO_FLAGS,
+        QDOM_DEFAULT, boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_hold_fork_locks", f_dbg_jni_hold_fork_locks, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo, 1, codeTypeInfo, QoreValue(), "callback");
 }

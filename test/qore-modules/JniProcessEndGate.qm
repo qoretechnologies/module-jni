@@ -1,0 +1,22 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# JniProcessEndGate.qm - test module whose Program outlives the start of qore_cleanup() (test/jni-process-end-gate.qtest)
+
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%requires jni
+
+module JniProcessEndGate {
+    version = "1.0";
+    desc = "test module for the closing of the jni module's shutdown gate at the start of qore_cleanup() (qore#7173)";
+    author = "Qore Technologies, s.r.o.";
+    license = "MIT";
+}
+
+public namespace JniProcessEndGate {
+    #! returns the Java class loader of this module's Program, which qore_cleanup() deletes only after its process-end
+    #! callbacks have run
+    public object sub getLoader() {
+        return get_class_loader();
+    }
+}

@@ -40,8 +40,8 @@
           "message": "檢測檔案的 MIME 類型而不進行完整內容擷取"
         },
         "app.VGlrYQ.action.ZXh0cmFjdA.desc": {
-          "source": "Extracts text content, metadata, and MIME type from a file at a specific file location using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the length of the extracted text content\n\nTika automatically detects the file format and applies the appropriate parser.",
-          "message": "使用 Apache Tika 從特定檔案位置的檔案擷取文字內容、中態資料與 MIME 類型。\n\n傳回包含以下內容的單一記錄：\n- `content` — 擷取的文字內容\n- `content_type` — 檢測到的 MIME 類型\n- `metadata` — 擷取的中態資料雜湊值（作者、標題、日期等）\n- `content_length` — 擷取的文字內容長度\n\nTika 會自動檢測檔案格式並套用適當的解析器。"
+          "source": "Extracts text content, metadata, and MIME type from a file at a specific file location using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the original input size in bytes\n- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\nTika automatically detects the file format and applies the appropriate parser.",
+          "message": "使用 Apache Tika 從特定檔案位置的檔案擷取文字內容、中態資料與 MIME 類型。\n\n傳回包含以下內容的單一記錄：\n- `content` — 擷取的文字內容\n- `content_type` — 檢測到的 MIME 類型\n- `metadata` — 擷取的中態資料雜湊值（作者、標題、日期等）\n- `content_length` — 原始輸入資料的位元組數\n- `extraction_status` — `extracted`, `no_text` 或 `unsupported_parser`\n\nTika 會自動檢測檔案格式並套用適當的解析器。"
         },
         "app.VGlrYQ.action.ZXh0cmFjdA.display_name": {
           "source": "Extract Content from File",
@@ -64,8 +64,8 @@
           "message": "從檔案擷取文字內容與中態資料"
         },
         "app.VGlrYQ.action.ZXh0cmFjdC1kYXRh.desc": {
-          "source": "Extracts text content, metadata, and MIME type from inline binary data using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the length of the extracted text content\n\nUse this action when the file content is already available in memory as binary data.",
-          "message": "使用 Apache Tika 從內聯二進位資料擷取文字內容、中態資料與 MIME 類型。\n\n傳回包含以下內容的單一記錄：\n- `content` — 擷取的文字內容\n- `content_type` — 檢測到的 MIME 類型\n- `metadata` — 擷取的中態資料雜湊值（作者、標題、日期等）\n- `content_length` — 擷取的文字內容長度\n\n當檔案內容已在記憶體中作為二進位資料提供時，請使用此動作。"
+          "source": "Extracts text content, metadata, and MIME type from inline binary data using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the original input size in bytes\n- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\nUse this action when the file content is already available in memory as binary data.",
+          "message": "使用 Apache Tika 從內聯二進位資料擷取文字內容、中態資料與 MIME 類型。\n\n傳回包含以下內容的單一記錄：\n- `content` — 擷取的文字內容\n- `content_type` — 檢測到的 MIME 類型\n- `metadata` — 擷取的中態資料雜湊值（作者、標題、日期等）\n- `content_length` — 原始輸入資料的位元組數\n- `extraction_status` — `extracted`, `no_text` 或 `unsupported_parser`\n\n當檔案內容已在記憶體中作為二進位資料提供時，請使用此動作。"
         },
         "app.VGlrYQ.action.ZXh0cmFjdC1kYXRh.display_name": {
           "source": "Extract Content from Inline Data",
@@ -88,8 +88,8 @@
           "message": "從內聯二進位資料擷取文字內容與中態資料"
         },
         "app.VGlrYQ.desc": {
-          "source": "Detect content types and extract text from documents using [Apache Tika](https://tika.apache.org/).\n\n**Capabilities**:\n- Extract text content from HTML, XML, plain text, and other formats\n- Detect MIME content types automatically\n- Extract document metadata (author, title, creation date, etc.)\n\nAdditional format support (PDF, Office, images) can be enabled by adding Tika parser module JARs to the Java classpath.",
-          "message": "使用 [Apache Tika](https://tika.apache.org/) 檢測內容類型並從文件擷取文字。\n\n**功能**：\n- 從 HTML、XML、純文字和其他格式擷取文字內容\n- 自動檢測 MIME 內容類型\n- 擷取文件中態資料（作者、標題、建立日期等）\n\n可以透過將 Tika 解析器模組 JAR 新增至 Java 類別路徑，來啟用額外格式支援（PDF、Office、圖片）。"
+          "source": "Detect content types and extract text from documents using [Apache Tika](https://tika.apache.org/).\n\n**Capabilities**:\n- Extract text content from digital PDF, HTML, XML, and plain text\n- Detect MIME content types automatically\n- Extract document metadata (author, title, creation date, etc.)\n\nAdditional format support (Office, images) can be enabled by adding Tika parser module JARs to the Java classpath.",
+          "message": "使用 [Apache Tika](https://tika.apache.org/) 檢測內容類型並從文件擷取文字。\n\n**功能**：\n- 從 數位 PDF、HTML、XML、純文字和其他格式擷取文字內容\n- 自動檢測 MIME 內容類型\n- 擷取文件中態資料（作者、標題、建立日期等）\n\n可以透過將 Tika 解析器模組 JAR 新增至 Java 類別路徑，來啟用額外格式支援（Office、圖片）。"
         },
         "app.VGlrYQ.display_name": {
           "source": "Apache Tika",
