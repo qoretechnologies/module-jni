@@ -1,0 +1,49 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# A thread that needs a class built while another thread builds the class that it uses does not wait for that build
+# (qore#7985): the threads are made to overlap in test/jni-class-build-concurrent-child.q, in a child process with the
+# test jar on the JVM's classpath, where both complete.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%exec-class JniClassBuildConcurrentTest
+
+class JniClassBuildConcurrentTest inherits QUnit::Test {
+    constructor() : Test("jni class build concurrent test", "1.0", \ARGV) {
+        addTestCase("a class used by a build in progress on another thread", \concurrentTest());
+        set_return_value(main());
+    }
+
+    concurrentTest() {
+        # the test jar is on the JVM's classpath: its classes are loaded by the JVM's class loader
+        string jar = get_script_dir() + "qore-jni-test.jar";
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s %s -b --enable-debug %s 2>&1", shellQuote("-Djava.class.path=" + jar),
+            shellQuote(QORE_ARGV[0]), shellQuote(get_script_dir() + "jni-class-build-concurrent-child.q"));
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("rc %d\n%s\n", rc, out);
+        }
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
+        assertFalse(out =~ /Assertion/, "no assertion failed: " + out);
+        assertEq((
+            "result: thread 2 (thread 1 held): ok",
+            "result: thread 1: ok",
+            "result: p1: True 3",
+            "result: p2: True 3",
+        ), (select out.split("\n"), $1 =~ /^result: /));
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}

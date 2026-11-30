@@ -110,6 +110,8 @@ public:
     struct ClassCreateInProgress {
         int tid;                            //!< the thread building the class
         JniQoreClass* partial;              //!< the not-yet-populated class (same-thread self-reference)
+        //! if \a partial was given to a class built in the meantime, which can keep it (qore#7985)
+        bool handed_out = false;
     };
     // markers keyed by java path (ex 'java/lang/Object'); guarded by QoreJniClassMap::m
     typedef std::map<std::string, ClassCreateInProgress*> in_progress_class_map_t;
@@ -536,6 +538,20 @@ private:
     //! the thread that runs initIntern(), while it runs; the classes that it creates meanwhile are published at its end
     std::atomic<int> bootstrap_tid{0};
 
+    //! if initIntern() failed, at any point: no class can be created or used then, as the rollback of the
+    //! initialization destroys the class map; guarded by m (qore#7985)
+    bool bootstrap_failed = false;
+
+    //! the thread that runs initIntern(), from its start until it succeeds; another thread cannot use the class map
+    //! meanwhile (see checkUsable()), also once the classes are published, as the initialization can still fail and
+    //! its rollback destroy them; set and cleared under m (qore#7985)
+    std::atomic<int> init_tid{0};
+
+    //! Throws an exception if the calling thread cannot use the class map: while another thread initializes the
+    //! module, as the classes of the initialization are not published yet, or once the initialization has failed, as
+    //! its rollback destroys the class map (qore#7985); called with m held before the map or a namespace is searched
+    DLLLOCAL void checkUsable(const char* jpath) const;
+
     //! the classes created by initIntern(), in the order they were built, with their namespaces
     /** They are published in their namespaces at the end of initIntern(), once the members of all of them have been
         added: the members of a class are added before it is published (qore#7702)
@@ -554,8 +570,16 @@ private:
 
     class BootstrapPublisher;
     friend class BootstrapPublisher;
+    class InitFailureGuard;
+    friend class InitFailureGuard;
 
     DLLLOCAL void initIntern(QoreProgram* pgm);
+
+#ifdef DEBUG
+    //! test hook: another thread tries to create a class while the module is initialized, and the result is printed
+    //! to stderr (qore#7985, see test/jni-startup-failure.qtest)
+    DLLLOCAL void dbgStartupOtherThread(QoreProgram* pgm);
+#endif
 
     DLLLOCAL jarray getJavaArrayIntern(Env& env, const QoreListNode* l, jclass cls, JniExternalProgramData* jpc);
 

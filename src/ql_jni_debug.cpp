@@ -45,6 +45,7 @@
 #include <condition_variable>
 #include <map>
 #include <set>
+#include <string>
 #include <vector>
 #include <mutex>
 #include <new>
@@ -418,6 +419,10 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"native-cleanup-stop", DbgJniFailPoint::NativeCleanupStop},
     {"classpath", DbgJniFailPoint::Classpath},
     {"governed-stack", DbgJniFailPoint::GovernedStack},
+    {"class-populate", DbgJniFailPoint::ClassPopulate},
+    {"class-constructors", DbgJniFailPoint::ClassConstructors},
+    {"inherited-methods", DbgJniFailPoint::InheritedMethods},
+    {"init-tail", DbgJniFailPoint::InitTail},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip) {
@@ -435,12 +440,25 @@ int dbg_jni_set_fail_point(const char* name, int64 skip) {
 }
 
 QoreStringNode* dbg_jni_set_env_fail_point() {
-    TempString name(SystemEnvironment::get("QORE_JNI_DBG_FAIL_POINT"));
-    if (!name || name->empty()) {
+    TempString value(SystemEnvironment::get("QORE_JNI_DBG_FAIL_POINT"));
+    if (!value || value->empty()) {
         return nullptr;
     }
-    if (dbg_jni_set_fail_point(name->c_str())) {
-        return new QoreStringNodeMaker("QORE_JNI_DBG_FAIL_POINT: unknown fail point '%s'", name->c_str());
+    // "<point>" or "<point>:<skip>" (qore#7985)
+    std::string name(value->c_str());
+    int64 skip = 0;
+    std::string::size_type colon = name.find(':');
+    if (colon != std::string::npos) {
+        std::string count = name.substr(colon + 1);
+        name.erase(colon);
+        if (count.empty() || count.size() > 9 || count.find_first_not_of("0123456789") != std::string::npos) {
+            return new QoreStringNodeMaker("QORE_JNI_DBG_FAIL_POINT: invalid skip count '%s' in '%s'; expecting a "
+                "non-negative integer", count.c_str(), value->c_str());
+        }
+        skip = std::stoll(count);
+    }
+    if (dbg_jni_set_fail_point(name.c_str(), skip)) {
+        return new QoreStringNodeMaker("QORE_JNI_DBG_FAIL_POINT: unknown fail point '%s'", name.c_str());
     }
     return nullptr;
 }
@@ -455,10 +473,15 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     added on the calling thread, as for an entry that cannot be added: qore#6779, see test/jni-classpath-error.qtest),
     \c "governed-stack" (the Java call of the check that the Java code on the thread's stack reaches a Program fails,
     and leaves its Java exception pending, so that a test can make a call fail while it has entered a Program - see
-    test/jni-native-handles.qtest).  The point is passed \a skip times on the thread and fails when it is reached the
-    next time, so that a test can make a later check of a call fail.  The point fails only on the thread that set it
-    (the module is torn down on the thread that ends the process), so that a test can prove that the C++ exception
-    thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
+    test/jni-native-handles.qtest), \c "class-populate" (the build of a class fails once its members are added, so
+    that a test can make a build fail after its partial class was used by another class: qore#7985, see
+    test/jni-failed-parent-dependents.qtest), \c "class-constructors" (listing the constructors of a class before it
+    is built fails with a Java exception), \c "inherited-methods" (listing the inherited methods of a class with
+    varargs methods fails with a Java exception) and \c "init-tail" (the module's initialization fails once its
+    classes are published; all qore#7985).  The point is passed \a skip times on the thread and
+    fails when it is reached the next time, so that a test can make a later check of a call fail.  The point fails
+    only on the thread that set it (the module is torn down on the thread that ends the process), so that a test can
+    prove that the C++ exception thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
     test/jni-cpp-exception-escape.qtest.  DEBUG builds only.
 */
 static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
@@ -475,7 +498,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
     }
     if (dbg_jni_set_fail_point(point->c_str(), skip)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
-            "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\" or \"governed-stack\"",
+            "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
+            "\"class-populate\", \"class-constructors\", \"inherited-methods\" or \"init-tail\"",
             point->c_str());
     }
     return QoreValue();

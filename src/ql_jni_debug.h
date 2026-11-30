@@ -171,6 +171,17 @@ enum class DbgJniFailPoint {
     //! jni_check_governed_caller_reaches()): its Java call fails, and leaves its Java exception pending
     //! (jni::JavaException)
     GovernedStack,
+    //! QoreJniClassMap::populateQoreClass() fails once the members of the class are added (jni::BasicException;
+    //! qore#7985)
+    ClassPopulate,
+    //! listing the constructors of a class before it is built fails with a Java exception (jni::JavaException;
+    //! qore#7985)
+    ClassConstructors,
+    //! listing the inherited methods of a class with varargs methods fails with a Java exception
+    //! (jni::JavaException; qore#7985)
+    InheritedMethods,
+    //! the initialization of the module fails once its classes are published (jni::BasicException; qore#7985)
+    InitTail,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -192,9 +203,12 @@ DLLLOCAL int dbg_jni_set_fail_point(const char* name, int64 skip = 0);
 //! Sets the fail point named in the \c QORE_JNI_DBG_FAIL_POINT environment variable, if any, for the calling thread
 /** Called at the start of the module's initialization, so that a test can make the initialization fail at a point
     that is reached before Jni::dbg_jni_fail_point() can be called (ex: \c "classpath" for the classpath of the
-    \c QORE_JNI_CLASSPATH environment variable, qore#6778)
+    \c QORE_JNI_CLASSPATH environment variable, qore#6778); the variable is \c "<point>" or \c "<point>:<skip>",
+    where \a skip is the number of times the point is passed before it fails, so that a test can make a later step of
+    the initialization fail (ex: \c "class-populate:3" for the fourth class whose members are added, qore#7985)
 
-    @return nullptr, or the error if the variable does not name a fail point, which the caller owns
+    @return nullptr, or the error if the variable does not name a fail point or gives an invalid skip count, which the
+    caller owns
 */
 DLLLOCAL QoreStringNode* dbg_jni_set_env_fail_point();
 
