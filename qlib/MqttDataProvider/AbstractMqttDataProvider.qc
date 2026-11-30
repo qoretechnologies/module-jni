@@ -316,21 +316,14 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
         Priv::MqttHandlerRegistration reg(topic, handler);
-        Priv::MqttSharedClient c;
-        *Priv::MqttHandlerRegistration old;
         # concurrent starts of the provider leave one registration
-        {
-            cb_lck.lock();
-            on_exit cb_lck.unlock();
-            c = getSharedClient();
-            old = remove mqtt_callback;
-            c.registerHandler(reg);
-            mqtt_callback = reg;
-        }
-        # the provider's earlier handler is not left on the client
-        if (old) {
-            c.unregisterHandler(old);
-        }
+        cb_lck.lock();
+        on_exit cb_lck.unlock();
+        Priv::MqttSharedClient c = getSharedClient();
+        # the provider's earlier handler is replaced in one step of the dispatcher, so that an event is given to one
+        # of them, never both; no network call is made
+        c.registerHandler(reg, remove mqtt_callback);
+        mqtt_callback = reg;
     }
 
     #! Sets the subscription of the provider's events from its checked options, for the classes of this module

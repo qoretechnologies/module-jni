@@ -135,15 +135,36 @@ class MqttCallbackDispatcher {
         #! The number of subscribe claims, which identifies the claim of a pending subscribe
         int claims = 0;
 
+        #! A test hook, called with no lock held when a handler registration is done
+        /** Not an API: only trusted code can set it, with the reflection module (test/MqttDataProvider.qtest uses it
+            to send an event while a handler is replaced)
+        */
+        *code registration_hook;
+
         #! Serializes the changes of the handlers and the subscriptions; held for no call out of this object
         Mutex lck();
     }
 
     #! Registers a handler
-    register(MqttHandlerRegistration reg) {
-        lck.lock();
-        on_exit lck.unlock();
-        handlers{reg.uniqueHash()} = reg;
+    #! Registers a handler, and removes the provider's earlier handler in the same step
+    /** @param reg the handler
+        @param old the provider's earlier handler, if any: it is removed under the same lock, so that a dispatch
+        calls one of them, never both (qore#7967)
+    */
+    register(MqttHandlerRegistration reg, *MqttHandlerRegistration old) {
+        {
+            lck.lock();
+            on_exit lck.unlock();
+            if (old) {
+                old.deactivate();
+                remove handlers{old.uniqueHash()};
+                old.setSubscribed(False);
+            }
+            handlers{reg.uniqueHash()} = reg;
+        }
+        if (registration_hook) {
+            registration_hook();
+        }
     }
 
     #! Records that a provider connects the client: the connection changes
@@ -476,7 +497,10 @@ class MqttSharedClient {
     }
 
     #! Registers the callback handler of a provider
-    registerHandler(MqttHandlerRegistration reg) {
+    /** @param reg the handler
+        @param old the provider's earlier handler, which is replaced atomically
+    */
+    registerHandler(MqttHandlerRegistration reg, *MqttHandlerRegistration old) {
         {
             lck.lock();
             on_exit lck.unlock();
@@ -487,7 +511,7 @@ class MqttSharedClient {
                 client.setCallback(callback);
             }
         }
-        dispatcher.register(reg);
+        dispatcher.register(reg, old);
     }
 
     #! Subscribes the connection to a provider's topic filter, unless it is subscribed already

@@ -16,6 +16,7 @@
 %requires MqttDataProvider
 %requires AsyncApi
 %requires Logger
+%requires reflection
 
 %exec-class MqttDataProviderTest
 
@@ -84,6 +85,7 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("fake broker: events stopped during a pending subscribe", \fakeBrokerStopDuringSubscribeTest());
         addTestCase("fake broker: a publish after the release raises an error", \fakeBrokerPublishAfterReleaseTest());
         addTestCase("fake broker: events stopped on the connected event", \fakeBrokerStopOnConnectedTest());
+        addTestCase("a provider's handler is replaced atomically", \handlerReplacementTest());
 
         try {
             setupConnection();
@@ -1674,6 +1676,52 @@ public class MqttDataProviderTest inherits QUnit::Test {
             assertEq(0, stopped.waitForZero(30s), "the observer stops the events on the connected event of the send");
         }
         assertEq(0, broker.waitDone(), "the connections are done");
+    }
+
+    #! A provider whose events are started again replaces its callback handler atomically: an event that arrives
+    #! while the handler is replaced is delivered once (qore#7967)
+    /** The new handler was registered before the earlier one was removed, so that an event in between was given to
+        both, and the provider's observers received it twice.  The dispatcher's test hook, which trusted code sets
+        with the reflection module, sends a message when the registration is done, and waits until the provider's
+        observer received it; the message that follows it on the connection is the next one that the observer
+        receives
+    */
+    handlerReplacementTest() {
+        checkBroker();
+        string topic = "qore/test/7967/replace/" + get_random_string(8);
+        MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": "unused",
+            "client_id": "QoreTest7967RpPub-" + get_random_string(4)});
+        MqttDataProvider dp({"url": mqtt_url, "subscription_topic": topic,
+            "client_id": "QoreTest7967Rp-" + get_random_string(4)});
+        Queue q();
+        dp.registerObserver(new MqttTestObserver(q));
+        dp.observersReady();
+        on_exit dp.stopEvents();
+
+        # the dispatcher of the provider's shared client, read with reflection
+        object shared = Reflection::Class::forName("MqttDataProvider::AbstractMqttDataProvider")
+            .getNormalMember("client").getValue(dp);
+        object dispatcher = Reflection::Class::getClass(shared).getNormalMember("dispatcher").getValue(shared);
+        Reflection::NormalMember hook = Reflection::Class::getClass(dispatcher).getNormalMember("registration_hook");
+        bool armed = True;
+        hook.setValue(dispatcher, sub () {
+            if (!armed) {
+                return;
+            }
+            armed = False;
+            # an event while the handler is replaced
+            publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 1},
+                "qos": 1});
+            q.get(10s);
+        });
+        on_exit hook.setValue(dispatcher, NOTHING);
+
+        # the events are started again: the provider's handler is replaced
+        dp.observersReady();
+        assertFalse(armed, "the hook ran when the handler was registered");
+        publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic, "payload": {"n": 2},
+            "qos": 1});
+        assertEq(2, q.get(10s).payload.n, "the event in the replacement is delivered once");
     }
 
     #! Fails the test if a configured broker could not be set up, or skips it if none is configured
