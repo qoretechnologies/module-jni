@@ -16,7 +16,7 @@
           "message": "URL o percorso del file dello schema AsyncAPI usato dai provider figlio produttore e consumatore per convalidare i valori dei messaggi Kafka. Questa opzione è in conflitto con `validator`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGk.display_name": {
-          "source": "AsyncAPI Schema",
+          "source": "AsyncAPI schema",
           "message": "Schema AsyncAPI"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGk.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Nome del canale AsyncAPI da utilizzare quando è configurato `asyncapi` o `validator`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGlfY2hhbm5lbA.display_name": {
-          "source": "AsyncAPI Channel",
+          "source": "AsyncAPI channel",
           "message": "Canale AsyncAPI"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGlfY2hhbm5lbA.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Una lista di coppie di stringhe `host:port` aggiuntive da usare per stabilire la connessione iniziale al cluster Kafka, oltre al server principale specificato nell'URL di connessione. Il client utilizzerà tutti i server, indipendentemente da quali siano specificati qui per il bootstrapping; questa lista influisce solo sugli host iniziali usati per scoprire l'intero insieme di server.\n\nQuesta lista deve essere nel formato `host1:port1,host2:port2,...`\n\nPoiché questi server vengono usati solo per la connessione iniziale per scoprire la composizione completa del cluster (che può cambiare dinamicamente), non è necessario che contenga l'intero insieme di server (puoi volerne più di uno, tuttavia, nel caso in cui un server sia fuori servizio)."
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.Ym9vdHN0cmFwLnNlcnZlcnM.display_name": {
-          "source": "Additional Servers",
+          "source": "Additional servers",
           "message": "Server aggiuntivi"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.Ym9vdHN0cmFwLnNlcnZlcnM.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Il produttore cercherà di raggruppare i record in meno richieste quando più record vengono inviati alla stessa partizione. Ciò migliora le prestazioni sia sul client che sul server. Questa configurazione controlla la dimensione predefinita del batch in byte.\n\nNon verrà tentato alcun raggruppamento per record più grandi di questa dimensione.\n\nLe richieste inviate ai broker conterranno più batch, uno per ogni partizione con dati disponibili per l'invio.\n\nUna dimensione di batch piccola renderà il raggruppamento meno comune e potrebbe ridurre la produttività (una dimensione di batch pari a zero disabilita completamente il raggruppamento). Una dimensione di batch molto grande potrebbe utilizzare leggermente più memoria in modo inefficiente, poiché allocheremo sempre un buffer della dimensione specificata in attesa di ulteriori record"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YmF0Y2guc2l6ZQ.display_name": {
-          "source": "Batch Size",
+          "source": "Batch size",
           "message": "Dimensione batch"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YmF0Y2guc2l6ZQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Il nome completo di una classe di gestore di callback SASL client che implementa l'interfaccia `AuthenticateCallbackHandler`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5jbGllbnQuY2FsbGJhY2suaGFuZGxlci5jbGFzcw.display_name": {
-          "source": "SASL Client Callback Handler Class",
+          "source": "SASL client callback handler class",
           "message": "Classe di gestore di callback SASL client"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5jbGllbnQuY2FsbGJhY2suaGFuZGxlci5jbGFzcw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Parametri del contesto di accesso JAAS per le connessioni SASL nel formato utilizzato dai file di configurazione JAAS.\n\nIl formato del file di configurazione JAAS è descritto qui. Il formato del valore è: `loginModuleClass controlFlag (optionName=optionValue)*;`.\n\nPer i broker, la configurazione deve essere prefissata con il prefisso del listener e il nome del meccanismo SASL in minuscolo.\n\n`listener.name.sasl_ssl.scram-sha-256.sasl.jaas.config=com.example.ScramLoginModule required;`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5qYWFzLmNvbmZpZw.display_name": {
-          "source": "SASL JAAS Config",
+          "source": "SASL JAAS config",
           "message": "Configurazione JAAS SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5qYWFzLmNvbmZpZw.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Percentuale di jitter casuale aggiunta al tempo di rinnovo"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy50aWNrZXQucmVuZXcuaml0dGVy.display_name": {
-          "source": "SASL Kerberos Ticket Renew Jitter",
+          "source": "SASL Kerberos ticket renew jitter",
           "message": "Jitter per il rinnovo del ticket Kerberos SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy50aWNrZXQucmVuZXcuaml0dGVy.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Il thread di accesso attende fino a quando non è trascorso il fattore di finestra specificato di tempo tra l'ultimo aggiornamento e la scadenza del ticket, dopodiché tenta di rinnovarlo"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy50aWNrZXQucmVuZXcud2luZG93LmZhY3Rvcg.display_name": {
-          "source": "SASL Kerberos Ticket Renew Window Factor",
+          "source": "SASL Kerberos ticket renew window factor",
           "message": "Fattore finestra rinnovo ticket Kerberos SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy50aWNrZXQucmVuZXcud2luZG93LmZhY3Rvcg.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Percorso del comando kinit Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5raW5pdC5jbWQ.display_name": {
-          "source": "SASL Kerberos Kinit Command Path",
+          "source": "SASL Kerberos kinit command path",
           "message": "Percorso del comando kinit SASL Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5raW5pdC5jbWQ.short_desc": {
@@ -124,7 +124,7 @@
           "message": "Tempo di sospensione tra tentativi di aggiornamento (ms)"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5taW4udGltZS5iZWZvcmUucmVsb2dpbg.display_name": {
-          "source": "SASL Kerberos Minimum Relogin Time",
+          "source": "SASL Kerberos minimum relogin time",
           "message": "Tempo minimo di riconnessione SASL Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5taW4udGltZS5iZWZvcmUucmVsb2dpbg.short_desc": {
@@ -136,7 +136,7 @@
           "message": "Il nome principale Kerberos con cui Kafka viene eseguito. Può essere definito sia nella configurazione JAAS di Kafka che nella configurazione di Kafka"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5zZXJ2aWNlLm5hbWU.display_name": {
-          "source": "SASL Kerberos Service Name",
+          "source": "SASL Kerberos service name",
           "message": "Nome del servizio SASL Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5zZXJ2aWNlLm5hbWU.short_desc": {
@@ -148,7 +148,7 @@
           "message": "Il nome completo di una classe di gestore di callback di accesso SASL che implementa l'interfaccia `AuthenticateCallbackHandler`.\n\nPer i broker, la configurazione del gestore di callback di accesso deve essere prefissata con il prefisso dell'ascoltatore e il nome del meccanismo SASL in minuscolo.\n\nAd esempio, `listener.name.sasl_ssl.scram-sha-256.sasl.login.callback.handler.class=com.example.CustomScramLoginCallbackHandler`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5jYWxsYmFjay5oYW5kbGVyLmNsYXNz.display_name": {
-          "source": "SASL Login Callback Handler Class",
+          "source": "SASL login callback handler class",
           "message": "Classe del gestore di callback di accesso SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5jYWxsYmFjay5oYW5kbGVyLmNsYXNz.short_desc": {
@@ -160,7 +160,7 @@
           "message": "Il nome completo della classe che implementa l'interfaccia Login. Per i broker, la configurazione di accesso deve essere prefissata con il prefisso dell'ascoltatore e il nome del meccanismo SASL in minuscolo.\n\nAd esempio, `listener.name.sasl_ssl.scram-sha-256.sasl.login.class=com.example.CustomScramLogin`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5jbGFzcw.display_name": {
-          "source": "SASL Login Class",
+          "source": "SASL login class",
           "message": "Classe di accesso SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5jbGFzcw.short_desc": {
@@ -172,7 +172,7 @@
           "message": "Il tempo minimo desiderato per cui il thread di aggiornamento dell'accesso deve attendere prima di aggiornare le credenziali, in secondi.\n\nI valori validi sono compresi tra `0` e `900` (15 minuti); se non specificato alcun valore, viene utilizzato un valore predefinito di `60` (1 minuto).\n\nQuesto valore e `sasl.login.refresh.buffer.seconds` vengono entrambi ignorati se la loro somma supera il tempo residuo di validità di una credenziale.\n\nAttualmente applicabile solo a `OAUTHBEARER`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLm1pbi5wZXJpb2Quc2Vjb25kcw.display_name": {
-          "source": "SASL Login Refresh Minimum Period Seconds",
+          "source": "SASL login refresh minimum period seconds",
           "message": "Intervallo minimo di aggiornamento accesso SASL in secondi"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLm1pbi5wZXJpb2Quc2Vjb25kcw.short_desc": {
@@ -184,7 +184,7 @@
           "message": "Il tempo di buffer prima della scadenza delle credenziali da mantenere durante il rinnovo, in secondi.\n\nSe un rinnovo avvenisse più vicino alla scadenza rispetto al numero di secondi di buffer, il rinnovo verrà anticipato per mantenere il massimo tempo di buffer possibile.\n\nI valori validi sono compresi tra `0` e `3600` (1 ora); se non specificato, viene utilizzato un valore predefinito di `300` (5 minuti).\n\nQuesto valore e `sasl.login.refresh.min.period.seconds` vengono entrambi ignorati se la loro somma supera la durata residua di una credenziale.\n\nAttualmente si applica solo a `OAUTHBEARER`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLmJ1ZmZlci5zZWNvbmRz.display_name": {
-          "source": "SASL Login Refresh Buffer Seconds",
+          "source": "SASL login refresh buffer seconds",
           "message": "Secondi di buffer per il rinnovo dell'accesso SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLmJ1ZmZlci5zZWNvbmRz.short_desc": {
@@ -196,7 +196,7 @@
           "message": "Il thread di rinnovo dell'accesso attende fino a quando il fattore di finestra specificato rispetto alla durata della credenziale non è raggiunto, momento in cui tenta di rinnovare la credenziale.\n\nI valori validi sono compresi tra `0.5` (50%) e `1.0` (100%) inclusi; se non specificato, viene utilizzato un valore predefinito di `0.8` (80%).\n\nAttualmente si applica solo a `OAUTHBEARER`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLndpbmRvdy5mYWN0b3I.display_name": {
-          "source": "SASL Login Refresh Window Factor",
+          "source": "SASL login refresh window factor",
           "message": "Fattore di finestra per il rinnovo dell'accesso SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLndpbmRvdy5mYWN0b3I.short_desc": {
@@ -208,7 +208,7 @@
           "message": "L'importo massimo di jitter casuale rispetto alla durata della credenziale aggiunto al tempo di attesa del thread di rinnovo dell'accesso.\n\nI valori validi sono compresi tra `0` e `0.25` (25%) inclusi; se non specificato, viene utilizzato un valore predefinito di `0.05` (5%).\n\nAttualmente si applica solo a `OAUTHBEARER`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLndpbmRvdy5qaXR0ZXI.display_name": {
-          "source": "SASL Login Refresh Window Jitter",
+          "source": "SASL login refresh window jitter",
           "message": "Jitter della finestra per il rinnovo dell'accesso SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLndpbmRvdy5qaXR0ZXI.short_desc": {
@@ -220,7 +220,7 @@
           "message": "Meccanismo SASL utilizzato per le connessioni client. Può essere qualsiasi meccanismo per il quale è disponibile un provider di sicurezza. GSSAPI è il meccanismo predefinito"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5tZWNoYW5pc20.display_name": {
-          "source": "SASL Mechanism",
+          "source": "SASL mechanism",
           "message": "Meccanismo SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5tZWNoYW5pc20.short_desc": {
@@ -232,7 +232,7 @@
           "message": "Elenco separato da virgole di suite di cifratura. Si tratta di una combinazione denominata di algoritmi di autenticazione, crittografia, MAC e scambio di chiavi utilizzata per negoziare le impostazioni di sicurezza per una connessione di rete tramite il protocollo TLS o SSL.\n\nPer impostazione predefinita sono supportate tutte le suite di cifratura disponibili"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmNpcGhlci5zdWl0ZXM.display_name": {
-          "source": "SSL Cipher Suites",
+          "source": "SSL cipher suites",
           "message": "Suite di cifratura SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmNpcGhlci5zdWl0ZXM.short_desc": {
@@ -244,7 +244,7 @@
           "message": "Elenco separato da virgole di protocolli abilitati per le connessioni SSL.\n\nIl valore predefinito è `TLSv1.2,TLSv1.3`.\n\nCon il valore predefinito, client e server preferiranno `TLSv1.3` se entrambi lo supportano e si riserveranno a `TLSv1.2` altrimenti (supponendo che entrambi supportino almeno `TLSv1.2`). Questo valore predefinito è adatto per la maggior parte dei casi. Vedere anche la documentazione della configurazione per `ssl.protocol`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuYWJsZWQucHJvdG9jb2xz.display_name": {
-          "source": "SSL Protocols",
+          "source": "SSL protocols",
           "message": "Protocol SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuYWJsZWQucHJvdG9jb2xz.short_desc": {
@@ -256,7 +256,7 @@
           "message": "La classe di tipo `org.apache.kafka.common.security.auth.SslEngineFactory` per fornire oggetti `SSLEngine`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuZ2luZS5mYWN0b3J5LmNsYXNz.display_name": {
-          "source": "SSL Engine Factory Class",
+          "source": "SSL engine factory class",
           "message": "Classe Factory per il Motore SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuZ2luZS5mYWN0b3J5LmNsYXNz.short_desc": {
@@ -268,7 +268,7 @@
           "message": "L'algoritmo di identificazione del punto finale per verificare il nome host del server usando il certificato"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuZHBvaW50LmlkZW50aWZpY2F0aW9uLmFsZ29yaXRobQ.display_name": {
-          "source": "SSL Endpoint Identification Algorithm",
+          "source": "SSL endpoint identification algorithm",
           "message": "Algoritmo di Identificazione Endpoint SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuZHBvaW50LmlkZW50aWZpY2F0aW9uLmFsZ29yaXRobQ.short_desc": {
@@ -280,7 +280,7 @@
           "message": "La password della chiave privata nel file del keystore"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleS5wYXNzd29yZA.display_name": {
-          "source": "SSL Key Password",
+          "source": "SSL key password",
           "message": "Password per la chiave SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleS5wYXNzd29yZA.short_desc": {
@@ -292,7 +292,7 @@
           "message": "L'algoritmo utilizzato dalla factory del gestore delle chiavi per le connessioni SSL. Il valore predefinito è l'algoritmo della factory del gestore delle chiavi configurato per la macchina virtuale Java"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleW1hbmFnZXIuYWxnb3JpdGht.display_name": {
-          "source": "SSL Keymanager Algorithm",
+          "source": "SSL keymanager algorithm",
           "message": "Algoritmo del gestore delle chiavi SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleW1hbmFnZXIuYWxnb3JpdGht.short_desc": {
@@ -304,7 +304,7 @@
           "message": "Percorso del file del keystore. Opzionale per i client e utilizzabile per l'autenticazione bidirezionale"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
-          "source": "SSL Keystore Location",
+          "source": "SSL keystore location",
           "message": "Percorso del keystore SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.short_desc": {
@@ -316,7 +316,7 @@
           "message": "La password del keystore. Opzionale per il client e necessaria solo se è configurato `ssl.keystore.location`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.display_name": {
-          "source": "SSL Keystore Password",
+          "source": "SSL keystore password",
           "message": "Password del keystore SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.short_desc": {
@@ -328,7 +328,7 @@
           "message": "Il formato del file del keystore"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.display_name": {
-          "source": "SSL Keystore Type",
+          "source": "SSL keystore type",
           "message": "Tipo di keystore SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.short_desc": {
@@ -340,7 +340,7 @@
           "message": "Il protocollo SSL utilizzato per generare il `SSLContext`.\n\nIl valore predefinito è `TLSv1.3`. Questo valore è adatto per la maggior parte dei casi d'uso.\n\nCon il valore predefinito per questa configurazione e `ssl.enabled.protocols`, i client si abbasseranno a `TLSv1.2` se il server non supporta `TLSv1.3`.\n\nSe questa configurazione è impostata su `TLSv1.2`, i client non utilizzeranno `TLSv1.3` anche se è uno dei valori in `ssl.enabled.protocols` e il server supporta solo `TLSv1.3`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnByb3RvY29s.display_name": {
-          "source": "SSL Protocol",
+          "source": "SSL protocol",
           "message": "Protocollo SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnByb3RvY29s.short_desc": {
@@ -352,7 +352,7 @@
           "message": "Il nome del provider di sicurezza utilizzato per le connessioni SSL. Il valore predefinito è il provider di sicurezza predefinito della JVM"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnByb3ZpZGVy.display_name": {
-          "source": "SSL Provider",
+          "source": "SSL provider",
           "message": "Provider SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnByb3ZpZGVy.short_desc": {
@@ -364,7 +364,7 @@
           "message": "Implementazione del generatore di numeri casuali SSL per la crittografia"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnNlY3VyZS5yYW5kb20uaW1wbGVtZW50YXRpb24.display_name": {
-          "source": "SSL SecureRandom Implementation",
+          "source": "SSL SecureRandom implementation",
           "message": "Implementazione SecureRandom SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnNlY3VyZS5yYW5kb20uaW1wbGVtZW50YXRpb24.short_desc": {
@@ -376,7 +376,7 @@
           "message": "L'algoritmo utilizzato dalla factory del trust manager per le connessioni SSL. Il valore predefinito è l'algoritmo della factory del trust manager configurato per la macchina virtuale Java"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0bWFuYWdlci5hbGdvcml0aG0.display_name": {
-          "source": "SSL Trustmanager Algorithm",
+          "source": "SSL trustmanager algorithm",
           "message": "Algoritmo Trustmanager SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0bWFuYWdlci5hbGdvcml0aG0.short_desc": {
@@ -388,7 +388,7 @@
           "message": "Posizione del file del trust store"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
-          "source": "SSL Truststore Location",
+          "source": "SSL truststore location",
           "message": "Posizione del truststore SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.short_desc": {
@@ -400,7 +400,7 @@
           "message": "La password per il file del truststore. Se non viene impostata una password, l'accesso al truststore è comunque disponibile, ma il controllo dell'integrità è disabilitato"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.display_name": {
-          "source": "SSL Truststore Password",
+          "source": "SSL truststore password",
           "message": "Password del truststore SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.short_desc": {
@@ -412,7 +412,7 @@
           "message": "Il formato del file del truststore"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.display_name": {
-          "source": "SSL Truststore Type",
+          "source": "SSL truststore type",
           "message": "Tipo di truststore SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
@@ -424,7 +424,7 @@
           "message": "Un percorso di schema AsyncAPI o dati di un file schema utilizzati dai provider figlio produttore e consumatore per convalidare i valori dei messaggi Kafka. Questa opzione è in conflitto con `asyncapi` e richiede `asyncapi_channel`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.dmFsaWRhdG9y.display_name": {
-          "source": "AsyncAPI Validator",
+          "source": "AsyncAPI validator",
           "message": "Validatore AsyncAPI"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.dmFsaWRhdG9y.short_desc": {
