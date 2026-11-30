@@ -24,10 +24,12 @@ package org.qore.jni;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -66,6 +68,95 @@ final class JavaCollectionTypes {
         int rv = 0;
         for (Class<?> cls : executable.getParameterTypes()) {
             rv += getClassDepth(cls);
+        }
+        return rv;
+    }
+
+    /**
+     * Returns the default methods that a class inherits from its interfaces and that implement a method that one of
+     * its supertypes declares as abstract, or null if there are none (qore#7702)
+     *
+     * The %Qore class of a Java class finds a method in its parent classes in the order they are declared, depth
+     * first, so the abstract declaration can be found before the default method; the %Qore class of the class gets
+     * the variants of these methods.  A default method that the class or a superclass overrides is not returned by
+     * Class.getMethods(), and a default method that implements no abstract declaration is found as it is.
+     *
+     * A class whose inherited methods mention a class that cannot be loaded has none, as before: its own methods are
+     * still added.
+     *
+     * @param cls the class
+     */
+    static Method[] getAbstractImplementingDefaults(Class<?> cls) {
+        try {
+            ArrayList<Method> defaults = null;
+            for (Method m : cls.getMethods()) {
+                if (m.isDefault() && m.getDeclaringClass() != cls) {
+                    if (defaults == null) {
+                        defaults = new ArrayList<Method>();
+                    }
+                    defaults.add(m);
+                }
+            }
+            if (defaults == null) {
+                return null;
+            }
+            HashSet<List<Object>> abstracts = getAbstractDeclarations(cls);
+            ArrayList<Method> rv = null;
+            for (Method m : defaults) {
+                if (!abstracts.contains(getSignatureKey(m))) {
+                    continue;
+                }
+                if (rv == null) {
+                    rv = new ArrayList<Method>();
+                }
+                rv.add(m);
+            }
+            return rv == null ? null : rv.toArray(new Method[0]);
+        } catch (LinkageError e) {
+            // ex: NoClassDefFoundError for a class mentioned by an inherited method
+            return null;
+        }
+    }
+
+    /**
+     * Returns the name and parameter types of the abstract methods that the supertypes of the class declare
+     */
+    private static HashSet<List<Object>> getAbstractDeclarations(Class<?> cls) {
+        HashSet<List<Object>> rv = new HashSet<List<Object>>();
+        ArrayDeque<Class<?>> todo = new ArrayDeque<Class<?>>();
+        HashSet<Class<?>> seen = new HashSet<Class<?>>();
+        todo.add(cls);
+        while (!todo.isEmpty()) {
+            Class<?> c = todo.poll();
+            if (!seen.add(c)) {
+                continue;
+            }
+            if (c != cls) {
+                for (Method d : c.getDeclaredMethods()) {
+                    if (Modifier.isAbstract(d.getModifiers())) {
+                        rv.add(getSignatureKey(d));
+                    }
+                }
+            }
+            Class<?> sup = c.getSuperclass();
+            if (sup != null) {
+                todo.add(sup);
+            }
+            for (Class<?> iface : c.getInterfaces()) {
+                todo.add(iface);
+            }
+        }
+        return rv;
+    }
+
+    /**
+     * Returns the name and the parameter types of a method
+     */
+    private static List<Object> getSignatureKey(Method m) {
+        ArrayList<Object> rv = new ArrayList<Object>();
+        rv.add(m.getName());
+        for (Class<?> c : m.getParameterTypes()) {
+            rv.add(c);
         }
         return rv;
     }

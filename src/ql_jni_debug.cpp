@@ -65,6 +65,15 @@ static QoreValue f_dbg_jni_module_root_ns_cache_size(const QoreListNode* args, R
     return (int64)jni::get_module_root_ns_cache_program_count();
 }
 
+//! Returns the number of classes whose members were added after they were published in a namespace (qore#7702)
+/** The members of a class are added before it is published, also for the classes created when the module is
+    initialized.  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_populated_after_publish(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::QoreJniClassMap::dbg_populated_after_publish.load();
+}
+
 //! Returns how many Programs have had module root namespace cache entries purged
 static QoreValue f_dbg_jni_module_root_ns_cache_purge_count(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
@@ -1094,6 +1103,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         f_dbg_jni_module_root_ns_locked_search_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_module_root_ns_cache_size", f_dbg_jni_module_root_ns_cache_size,
         QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_populated_after_publish", f_dbg_jni_populated_after_publish, QCF_NO_FLAGS,
+        QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_module_root_ns_cache_purge_count",
         f_dbg_jni_module_root_ns_cache_purge_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_fail_find_class", f_dbg_jni_fail_find_class, QCF_NO_FLAGS, QDOM_DEFAULT,
