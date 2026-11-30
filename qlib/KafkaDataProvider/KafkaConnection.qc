@@ -44,7 +44,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             "cls": Class::forName("KafkaConnection"),
             "options": {
                 "bootstrap.servers": <ConnectionOptionInfo>{
-                    "display_name": "Additional Servers",
+                    "display_name": "Additional servers",
                     "short_desc": "One or more additional servers to use to connect to the Kafka cluster",
                     "desc": "A list of additional `host:port` pair strings to use for establishing the initial "
                         "connection to the Kafka cluster to be used in addition to the main server provided in the "
@@ -59,20 +59,20 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "type": "list",
                 },
                 "asyncapi": <ConnectionOptionInfo>{
-                    "display_name": "AsyncAPI Schema",
+                    "display_name": "AsyncAPI schema",
                     "short_desc": "AsyncAPI schema URL or file path",
                     "type": "string",
                     "desc": "AsyncAPI schema URL or file path used by child producer and consumer providers to "
                         "validate Kafka message values. This option conflicts with `validator`",
                 },
                 "asyncapi_channel": <ConnectionOptionInfo>{
-                    "display_name": "AsyncAPI Channel",
+                    "display_name": "AsyncAPI channel",
                     "short_desc": "AsyncAPI channel for validation",
                     "type": "string",
                     "desc": "AsyncAPI channel name to use when `asyncapi` or `validator` is configured",
                 },
                 "validator": <ConnectionOptionInfo>{
-                    "display_name": "AsyncAPI Validator",
+                    "display_name": "AsyncAPI validator",
                     "short_desc": "AsyncAPI schema location or file data",
                     "type": "file-as-string",
                     "freeform": True,
@@ -81,28 +81,28 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "and requires `asyncapi_channel`",
                 },
                 "ssl.key.password": <ConnectionOptionInfo>{
-                    "display_name": "SSL Key Password",
+                    "display_name": "SSL key password",
                     "short_desc": "The password of the private key in the key store file",
                     "type": "string",
                     "desc": "The password of the private key in the key store file",
                     "sensitive": True,
                 },
                 "ssl.keystore.location": <ConnectionOptionInfo>{
-                    "display_name": "SSL Keystore Location",
+                    "display_name": "SSL keystore location",
                     "short_desc": "The location of the key store file",
                     "type": "string",
                     "desc": "The location of the key store file. This is optional for clients and can be used "
                         "for two-way authentication for clients",
                 },
                 "ssl.keystore.password": <ConnectionOptionInfo>{
-                    "display_name": "SSL Keystore Password",
+                    "display_name": "SSL keystore password",
                     "short_desc": "The store password for the key store file",
                     "type": "string",
                     "desc": "The store password for the key store file. This is optional for client and only needed "
                         "if `ssl.keystore.location` is configured.",
                 },
                 "ssl.keystore.type": <ConnectionOptionInfo>{
-                    "display_name": "SSL Keystore Type",
+                    "display_name": "SSL keystore type",
                     "short_desc": "The file format of the key store file",
                     "type": "string",
                     "desc": "The file format of the key store file",
@@ -120,13 +120,13 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": "PEM",
                 },
                 "ssl.truststore.location": <ConnectionOptionInfo>{
-                    "display_name": "SSL Truststore Location",
+                    "display_name": "SSL truststore location",
                     "short_desc": "The location of the trust store file",
                     "type": "string",
                     "desc": "The location of the trust store file",
                 },
                 "ssl.truststore.password": <ConnectionOptionInfo>{
-                    "display_name": "SSL Truststore Password",
+                    "display_name": "SSL truststore password",
                     "short_desc": "The password for the trust store file",
                     "type": "string",
                     "desc": "The password for the trust store file. If a password is not set, access to the "
@@ -134,7 +134,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "sensitive": True,
                 },
                 "ssl.protocol": <ConnectionOptionInfo>{
-                    "display_name": "SSL Protocol",
+                    "display_name": "SSL protocol",
                     "short_desc": "The SSL protocol to use",
                     "type": "string",
                     "desc": "The SSL protocol used to generate the `SSLContext`.\n\nThe default is `TLSv1.3`. This "
@@ -154,14 +154,14 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": "TLSv1.3",
                 },
                 "ssl.provider": <ConnectionOptionInfo>{
-                    "display_name": "SSL Provider",
+                    "display_name": "SSL provider",
                     "short_desc": "The name of the security provider used for SSL connections",
                     "type": "string",
                     "desc": "The name of the security provider used for SSL connections. Default value is the "
                         "default security provider of the JVM",
                 },
                 "ssl.truststore.type": <ConnectionOptionInfo>{
-                    "display_name": "SSL Truststore Type",
+                    "display_name": "SSL truststore type",
                     "short_desc": "The file format of the trust store file",
                     "type": "string",
                     "desc": "The file format of the trust store file",
@@ -179,7 +179,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": "PEM",
                 },
                 "ssl.enabled.protocols": <ConnectionOptionInfo>{
-                    "display_name": "SSL Protocols",
+                    "display_name": "SSL protocols",
                     "short_desc": "A comma-separated list of protocols enabled for SSL connections",
                     "type": "string",
                     "desc": "A comma-separated list of protocols enabled for SSL connections.\n\nThe default is "
@@ -190,7 +190,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": "TLSv1.2,TLSv1.3",
                 },
                 "ssl.cipher.suites": <ConnectionOptionInfo>{
-                    "display_name": "SSL Cipher Suites",
+                    "display_name": "SSL cipher suites",
                     "short_desc": "A comma-separated list of cipher suites",
                     "type": "string",
                     "desc": "A comma-separated list of cipher suites. This is a named combination of authentication, "
@@ -199,14 +199,14 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "cipher suites are supported",
                 },
                 "ssl.endpoint.identification.algorithm": <ConnectionOptionInfo>{
-                    "display_name": "SSL Endpoint Identification Algorithm",
+                    "display_name": "SSL endpoint identification algorithm",
                     "short_desc": "Algorithm for verifying the server hostname in its certificate",
                     "type": "string",
                     "desc": "The endpoint identification algorithm to validate server hostname using server "
                         "certificate",
                 },
                 "ssl.engine.factory.class": <ConnectionOptionInfo>{
-                    "display_name": "SSL Engine Factory Class",
+                    "display_name": "SSL engine factory class",
                     "short_desc": "The class to provide SSLEngine objects",
                     "type": "string",
                     "desc": "The class of type `org.apache.kafka.common.security.auth.SslEngineFactory` to provide "
@@ -214,34 +214,34 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": "org.apache.kafka.common.security.ssl.DefaultSslEngineFactory",
                 },
                 "ssl.keymanager.algorithm": <ConnectionOptionInfo>{
-                    "display_name": "SSL Keymanager Algorithm",
+                    "display_name": "SSL keymanager algorithm",
                     "short_desc": "The algorithm used by key manager factory for SSL connections",
                     "type": "string",
                     "desc": "The algorithm used by key manager factory for SSL connections. The default value is the "
                         "key manager factory algorithm configured for the Java Virtual Machine",
                 },
                 "ssl.secure.random.implementation": <ConnectionOptionInfo>{
-                    "display_name": "SSL SecureRandom Implementation",
+                    "display_name": "SSL SecureRandom implementation",
                     "short_desc": "The SecureRandom PRNG implementation to use for SSL cryptography operations",
                     "type": "string",
                     "desc": "The SecureRandom PRNG implementation to use for SSL cryptography operations",
                 },
                 "ssl.trustmanager.algorithm": <ConnectionOptionInfo>{
-                    "display_name": "SSL Trustmanager Algorithm",
+                    "display_name": "SSL trustmanager algorithm",
                     "short_desc": "The algorithm used by trust manager factory for SSL connections",
                     "type": "string",
                     "desc": "The algorithm used by trust manager factory for SSL connections. The default value is "
                         "the trust manager factory algorithm configured for the Java Virtual Machine",
                 },
                 "sasl.client.callback.handler.class": <ConnectionOptionInfo>{
-                    "display_name": "SASL Client Callback Handler Class",
+                    "display_name": "SASL client callback handler class",
                     "short_desc": "The fully qualified name of a SASL client callback handler class",
                     "type": "string",
                     "desc": "The fully qualified name of a SASL client callback handler class that implements the "
                         "`AuthenticateCallbackHandler` interface",
                 },
                 "sasl.jaas.config": <ConnectionOptionInfo>{
-                    "display_name": "SASL JAAS Config",
+                    "display_name": "SASL JAAS config",
                     "short_desc": "JAAS login context parameters for SASL connections",
                     "type": "string",
                     "desc": "JAAS login context parameters for SASL connections in the format used by JAAS "
@@ -252,14 +252,14 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "required;`",
                 },
                 "sasl.kerberos.service.name": <ConnectionOptionInfo>{
-                    "display_name": "SASL Kerberos Service Name",
+                    "display_name": "SASL Kerberos service name",
                     "short_desc": "The Kerberos principal name that Kafka runs as",
                     "type": "string",
                     "desc": "The Kerberos principal name that Kafka runs as. This can be defined either in Kafka's "
                         "JAAS config or in Kafka's config",
                 },
                 "sasl.login.callback.handler.class": <ConnectionOptionInfo>{
-                    "display_name": "SASL Login Callback Handler Class",
+                    "display_name": "SASL login callback handler class",
                     "short_desc": "The fully qualified name of a SASL login callback handler class",
                     "type": "string",
                     "desc": "The fully qualified name of a SASL login callback handler class that implements the "
@@ -269,7 +269,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "com.example.CustomScramLoginCallbackHandler`",
                 },
                 "sasl.login.class": <ConnectionOptionInfo>{
-                    "display_name": "SASL Login Class",
+                    "display_name": "SASL login class",
                     "short_desc": "The fully qualified name of a class that implements the Login interface",
                     "type": "string",
                     "desc": "The fully qualified name of a class that implements the Login interface. For brokers, "
@@ -278,7 +278,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "`listener.name.sasl_ssl.scram-sha-256.sasl.login.class=com.example.CustomScramLogin`",
                 },
                 "sasl.mechanism": <ConnectionOptionInfo>{
-                    "display_name": "SASL Mechanism",
+                    "display_name": "SASL mechanism",
                     "short_desc": "SASL mechanism used for client connections",
                     "type": "string",
                     "desc": "SASL mechanism used for client connections. This may be any mechanism for which a "
@@ -286,28 +286,28 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": "GSSAPI",
                 },
                 "sasl.kerberos.kinit.cmd": <ConnectionOptionInfo>{
-                    "display_name": "SASL Kerberos Kinit Command Path",
+                    "display_name": "SASL Kerberos kinit command path",
                     "short_desc": "Kerberos kinit command path",
                     "type": "string",
                     "desc": "Kerberos kinit command path",
                     "default_value": "/usr/bin/kinit",
                 },
                 "sasl.kerberos.min.time.before.relogin": <ConnectionOptionInfo>{
-                    "display_name": "SASL Kerberos Minimum Relogin Time",
+                    "display_name": "SASL Kerberos minimum relogin time",
                     "short_desc": "Login thread sleep time between refresh attempts in milliseconds",
                     "type": "int",
                     "desc": "Login thread sleep time between refresh attempts in milliseconds",
                     "default_value": 60000,
                 },
                 "sasl.kerberos.ticket.renew.jitter": <ConnectionOptionInfo>{
-                    "display_name": "SASL Kerberos Ticket Renew Jitter",
+                    "display_name": "SASL Kerberos ticket renew jitter",
                     "short_desc": "Percentage of random jitter added to the renewal time",
                     "type": "float",
                     "desc": "Percentage of random jitter added to the renewal time",
                     "default_value": 0.05,
                 },
                 "sasl.kerberos.ticket.renew.window.factor": <ConnectionOptionInfo>{
-                    "display_name": "SASL Kerberos Ticket Renew Window Factor",
+                    "display_name": "SASL Kerberos ticket renew window factor",
                     "short_desc": "Login thread sleep window factor time from the last ticket expiry",
                     "type": "float",
                     "desc": "Login thread will sleep until the specified window factor of time from last refresh to "
@@ -315,7 +315,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": 0.8,
                 },
                 "sasl.login.refresh.buffer.seconds": <ConnectionOptionInfo>{
-                    "display_name": "SASL Login Refresh Buffer Seconds",
+                    "display_name": "SASL login refresh buffer seconds",
                     "short_desc": "Refresh buffer before credentials expire, in seconds",
                     "type": "int",
                     "desc": "The amount of buffer time before credential expiration to maintain when refreshing a "
@@ -328,7 +328,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": 300,
                 },
                 "sasl.login.refresh.min.period.seconds": <ConnectionOptionInfo>{
-                    "display_name": "SASL Login Refresh Minimum Period Seconds",
+                    "display_name": "SASL login refresh minimum period seconds",
                     "short_desc": "Minimum interval between credential refreshes, in seconds",
                     "type": "int",
                     "desc": "The desired minimum time for the login refresh thread to wait before refreshing a "
@@ -339,7 +339,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": 60,
                 },
                 "sasl.login.refresh.window.factor": <ConnectionOptionInfo>{
-                    "display_name": "SASL Login Refresh Window Factor",
+                    "display_name": "SASL login refresh window factor",
                     "short_desc": "Credential lifetime fraction before the next login refresh",
                     "type": "float",
                     "desc": "Login refresh thread will sleep until the specified window factor relative to the "
@@ -350,7 +350,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": 0.8,
                 },
                 "sasl.login.refresh.window.jitter": <ConnectionOptionInfo>{
-                    "display_name": "SASL Login Refresh Window Jitter",
+                    "display_name": "SASL login refresh window jitter",
                     "short_desc": "Maximum random refresh delay as a credential lifetime fraction",
                     "type": "float",
                     "desc": "The maximum amount of random jitter relative to the credential's lifetime added to the "
@@ -360,7 +360,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "default_value": 0.05,
                 },
                 "batch.size": <ConnectionOptionInfo>{
-                    "display_name": "Batch Size",
+                    "display_name": "Batch size",
                     "short_desc": "The default batch size in bytes",
                     "type": "int",
                     "desc": "The producer will attempt to batch records together into fewer requests whenever "

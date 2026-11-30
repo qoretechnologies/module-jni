@@ -47,7 +47,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         #! Constructor options
         const ConstructorOptions = {
             "auth_data": <DataProviderOptionInfo>{
-                "display_name": "Auth Data",
+                "display_name": "Auth data",
                 "short_desc": "Enhanced authentication data",
                 "type": AbstractDataProviderTypeMap."binary",
                 "desc": "Authentication data for MQTT 5 enhanced authentication. Used in conjunction with "
@@ -55,27 +55,27 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 "sensitive": True,
             },
             "auth_method": <DataProviderOptionInfo>{
-                "display_name": "Auth Method",
+                "display_name": "Auth method",
                 "short_desc": "Enhanced authentication method name",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The name of the MQTT 5 enhanced authentication method (e.g., `SCRAM-SHA-256`). "
                     "When set, the broker and client will perform an extended authentication exchange",
             },
             "asyncapi": <DataProviderOptionInfo>{
-                "display_name": "AsyncAPI Schema",
+                "display_name": "AsyncAPI schema",
                 "short_desc": "AsyncAPI schema URL or file path",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "AsyncAPI schema URL or file path used to validate outgoing and incoming MQTT payloads. "
                     "This option conflicts with `validator`",
             },
             "asyncapi_channel": <DataProviderOptionInfo>{
-                "display_name": "AsyncAPI Channel",
+                "display_name": "AsyncAPI channel",
                 "short_desc": "AsyncAPI channel for validation",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "AsyncAPI channel name to use when `asyncapi` or `validator` is configured",
             },
             "auto_reconnect": <DataProviderOptionInfo>{
-                "display_name": "Auto Reconnect",
+                "display_name": "Auto reconnect",
                 "short_desc": "Sets whether the client will automatically attempt to reconnect",
                 "type": AbstractDataProviderTypeMap."bool",
                 "desc": "Sets whether the client will automatically attempt to reconnect to the server if the "
@@ -88,7 +88,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                         "which point the delay will stay at 2 minutes",
             },
             "clean_start": <DataProviderOptionInfo>{
-                "display_name": "Clean Start",
+                "display_name": "Clean start",
                 "short_desc": "Controls whether the server should use an existing session",
                 "type": AbstractDataProviderTypeMap."bool",
                 "desc": "Controls whether the server should discard any existing session and start a new one.\n"
@@ -108,28 +108,28 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 "default_value": "QoreMqttClient",
             },
             "connect_timeout": <DataProviderOptionInfo>{
-                "display_name": "Connect Timeout",
+                "display_name": "Connect timeout",
                 "short_desc": "The connect timeout to the MQTT server in seconds",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The connect timeout to the MQTT server in seconds",
                 "default_value": 30,
             },
             "connect_user_properties": <DataProviderOptionInfo>{
-                "display_name": "Connect User Properties",
+                "display_name": "Connect user properties",
                 "short_desc": "User properties on the CONNECT packet",
                 "type": AbstractDataProviderTypeMap."hash",
                 "desc": "Application-level key-value string metadata to include in the MQTT 5 CONNECT "
                     "packet. These properties are sent to the broker during connection establishment",
             },
             "encoding": <DataProviderOptionInfo>{
-                "display_name": "String Character Encoding",
+                "display_name": "String character encoding",
                 "short_desc": "The character encoding for the string messages",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Character encoding for string messages; only applicable if the `message_format` is `string`",
                 "default_value": "UTF-8",
             },
             "keep_alive_interval": <DataProviderOptionInfo>{
-                "display_name": "Keep-Alive Interval",
+                "display_name": "Keep-alive interval",
                 "short_desc": "Sets the keep-alive interval in seconds",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "Sets the \"keep alive\" interval. This value, measured in seconds, defines the maximum "
@@ -142,7 +142,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 "default_value": 60,
             },
             "max_reconnect_delay": <DataProviderOptionInfo>{
-                "display_name": "Max Reconnect Delay",
+                "display_name": "Max reconnect delay",
                 "short_desc": "Maximum delay in milliseconds for auto-reconnect backoff",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "Maximum delay in milliseconds between automatic reconnection attempts. The client uses "
@@ -150,14 +150,14 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 "default_value": 128000,
             },
             "maximum_packet_size": <DataProviderOptionInfo>{
-                "display_name": "Maximum Packet Size",
+                "display_name": "Maximum packet size",
                 "short_desc": "Maximum MQTT packet size in bytes",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The maximum MQTT packet size in bytes that the client is willing to accept. "
                     "The server will not send packets larger than this value",
             },
             "message_format": <DataProviderOptionInfo>{
-                "display_name": "Message Format",
+                "display_name": "Message format",
                 "short_desc": "The data format for messages",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The data format for messages",
@@ -213,7 +213,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 "sensitive": True,
             },
             "receive_maximum": <DataProviderOptionInfo>{
-                "display_name": "Receive Maximum",
+                "display_name": "Receive maximum",
                 "short_desc": "Maximum concurrent unacknowledged QoS 1/2 messages",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "Maximum number of concurrent QoS 1 and QoS 2 messages that the client is willing to "
@@ -222,14 +222,14 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 "default_value": 65535,
             },
             "request_problem_info": <DataProviderOptionInfo>{
-                "display_name": "Request Problem Info",
+                "display_name": "Request problem info",
                 "short_desc": "Request problem information from the server",
                 "type": AbstractDataProviderTypeMap."bool",
                 "desc": "If set to `True`, the server may send a reason string and user properties in case of "
                     "failures. If `False`, the server will not send this information",
             },
             "request_response_info": <DataProviderOptionInfo>{
-                "display_name": "Request Response Info",
+                "display_name": "Request response info",
                 "short_desc": "Request response information from the server",
                 "type": AbstractDataProviderTypeMap."bool",
                 "desc": "If set to `True`, the server may return response information in the CONNACK packet. "
@@ -282,7 +282,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                     "`ssl://host:port`",
             },
             "session_expiry_interval": <DataProviderOptionInfo>{
-                "display_name": "Session Expiry Interval",
+                "display_name": "Session expiry interval",
                 "short_desc": "How long the broker retains session state after disconnect",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "How long (in seconds) the broker retains session state after the client disconnects.\n"
@@ -291,55 +291,55 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                     "Use with `clean_start` set to `False` to resume sessions across reconnections",
             },
             "ssl.cipher.suites": <DataProviderOptionInfo>{
-                "display_name": "SSL Cipher Suites",
+                "display_name": "SSL cipher suites",
                 "short_desc": "Comma-separated list of enabled cipher suites",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Comma-separated list of enabled SSL/TLS cipher suites for the connection",
             },
             "ssl.keystore.location": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Location",
+                "display_name": "SSL keystore location",
                 "short_desc": "Path to the client keystore file",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Path to the client keystore file containing the client certificate and private key "
                     "for mutual TLS authentication",
             },
             "ssl.keystore.password": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Password",
+                "display_name": "SSL keystore password",
                 "short_desc": "Password for the client keystore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Password for the client keystore file",
                 "sensitive": True,
             },
             "ssl.keystore.type": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Type",
+                "display_name": "SSL keystore type",
                 "short_desc": "Type of the client keystore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Type of the client keystore (e.g., `PKCS12`, `JKS`)",
                 "default_value": "PKCS12",
             },
             "ssl.protocol": <DataProviderOptionInfo>{
-                "display_name": "SSL Protocol",
+                "display_name": "SSL protocol",
                 "short_desc": "SSL/TLS protocol version to use",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "SSL/TLS protocol version to use for the connection (e.g., `TLSv1.3`, `TLSv1.2`)",
                 "default_value": "TLSv1.3",
             },
             "ssl.truststore.location": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Location",
+                "display_name": "SSL truststore location",
                 "short_desc": "Path to the truststore file",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Path to the truststore file containing trusted CA certificates for verifying the "
                     "server's certificate",
             },
             "ssl.truststore.password": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Password",
+                "display_name": "SSL truststore password",
                 "short_desc": "Password for the truststore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Password for the truststore file",
                 "sensitive": True,
             },
             "ssl.truststore.type": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Type",
+                "display_name": "SSL truststore type",
                 "short_desc": "Type of the truststore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Type of the truststore (e.g., `PKCS12`, `JKS`)",
@@ -364,7 +364,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 "default_value": "#",
             },
             "topic_alias_maximum": <DataProviderOptionInfo>{
-                "display_name": "Topic Alias Maximum",
+                "display_name": "Topic alias maximum",
                 "short_desc": "Maximum number of topic aliases the client accepts",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The maximum number of topic aliases that the client is willing to accept from the "
@@ -386,7 +386,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 "desc": "The username to use for the connection; if any",
             },
             "validator": <DataProviderOptionInfo>{
-                "display_name": "AsyncAPI Validator",
+                "display_name": "AsyncAPI validator",
                 "short_desc": "AsyncAPI schema location or file data",
                 "type": AbstractDataProviderType::get(StringType, NOTHING, {
                     DTT_FromFile: True,

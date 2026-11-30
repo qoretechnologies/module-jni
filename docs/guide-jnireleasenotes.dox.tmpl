@@ -6,6 +6,8 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - MQTT and Kafka connection option labels now use sentence case (qore#8120).
+
     - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
       each other in their method signatures, imported by two threads at the same time) could wait for each other
       forever; a thread whose wait for the creation of a class by another thread would close such a cycle of waits now

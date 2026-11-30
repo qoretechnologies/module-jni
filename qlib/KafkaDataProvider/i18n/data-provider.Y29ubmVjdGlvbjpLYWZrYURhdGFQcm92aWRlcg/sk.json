@@ -16,7 +16,7 @@
           "message": "Adresa URL alebo cestu k súboru schémy AsyncAPI, ktorú používajú podriadené poskytovatele výrobcov a spotrebiteľov na overenie hodnôt správ Kafka. Táto voľba sa konfliktná s `validator`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGk.display_name": {
-          "source": "AsyncAPI Schema",
+          "source": "AsyncAPI schema",
           "message": "Schéma AsyncAPI"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGk.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Názov kanála AsyncAPI, ktorý sa použije, keď je nakonfigurovaný `asyncapi` alebo `validator`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGlfY2hhbm5lbA.display_name": {
-          "source": "AsyncAPI Channel",
+          "source": "AsyncAPI channel",
           "message": "Kanál AsyncAPI"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGlfY2hhbm5lbA.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Zoznam ďalších reťazcov dvojíc `host:port` na použitie pri zabezpečení pôvodného spojenia s klastrami Kafka navyše k hlavnému serveru uvedenému v adrese spojenia. Klient bude používať všetky servery, bez ohľadu na to, ktoré servery sú tu uvedené na zavedenie spojenia; tento zoznam ovplyvňuje iba pôvodné hostitele použité na zistenie plného počtu serverov.\n\nZoznam by mal byť vo forme `host1:port1,host2:port2,...`\n\nPretože tieto servery slúžia len na pôvodné spojenie na zistenie plnej sústavy serverov (ktorá sa môže dynamicky meniť), tento zoznam nemusí obsahovať všetky servery (mali by ste mať viac ako jeden, ak je možné, že jeden server je vypnutý)."
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.Ym9vdHN0cmFwLnNlcnZlcnM.display_name": {
-          "source": "Additional Servers",
+          "source": "Additional servers",
           "message": "Ďalšie servery"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.Ym9vdHN0cmFwLnNlcnZlcnM.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Výrobcovia sa pokúšajú zoskupovať správy do menších požiadaviek, keď sa posielajú viaceré správy do rovnakého oddielu. To zlepšuje výkon na klientovi aj na serveri. Táto konfigurácia riadi predvolenú veľkosť dávky v bajtoch.\n\nNebude sa pokúšať zoskupovať správy väčšie ako táto veľkosť.\n\nPožiadavky odoslané na brokery budú obsahovať viacero dávok, jednu pre každý oddiel s dostupnými údajmi na odoslanie.\n\nMalá veľkosť dávky urobí zoskupovanie menej častým a môže znížiť propustnosť (veľkosť dávky nula úplne vypne zoskupovanie). Veľmi veľká veľkosť dávky môže trochu neefektívnejšie využívať pamäť, pretože vždy alokujeme vyhradený buffer s uvedenou veľkosťou v očakávaní ďalších správ"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YmF0Y2guc2l6ZQ.display_name": {
-          "source": "Batch Size",
+          "source": "Batch size",
           "message": "Veľkosť dávky"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YmF0Y2guc2l6ZQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Úplný názov triedy obsluhy klienta SASL, ktorá implementuje rozhranie `AuthenticateCallbackHandler`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5jbGllbnQuY2FsbGJhY2suaGFuZGxlci5jbGFzcw.display_name": {
-          "source": "SASL Client Callback Handler Class",
+          "source": "SASL client callback handler class",
           "message": "Trieda správcu callbackov SASL klienta"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5jbGllbnQuY2FsbGJhY2suaGFuZGxlci5jbGFzcw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Parametre kontextu prihlasovania JAAS pre pripojenia SASL v formáte používanom v konfiguračných súboroch JAAS.\n\nPopis formátu konfiguračného súboru JAAS je tu. Formát hodnoty je: `loginModuleClass controlFlag (optionName=optionValue)*;`.\n\nPre brokerov musí byť konfigurácia predponovaná predponou listenera a názvom mechanizmu SASL v malých písmenách.\n\n`listener.name.sasl_ssl.scram-sha-256.sasl.jaas.config=com.example.ScramLoginModule required;`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5qYWFzLmNvbmZpZw.display_name": {
-          "source": "SASL JAAS Config",
+          "source": "SASL JAAS config",
           "message": "Nastavenie JAAS SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5qYWFzLmNvbmZpZw.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Percentuálna náhodná záreznosť pridaná k času obnovy"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy50aWNrZXQucmVuZXcuaml0dGVy.display_name": {
-          "source": "SASL Kerberos Ticket Renew Jitter",
+          "source": "SASL Kerberos ticket renew jitter",
           "message": "Náhodná záreznosť obnovy tiketu SASL Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy50aWNrZXQucmVuZXcuaml0dGVy.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Pracovný vlákno bude čakať, kým nebude dosiahnutý zadaný faktor okna času od posledného obnovenia po vypršanie platnosti tiketu, v tom okamihu sa pokúsi obnoviť tiket"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy50aWNrZXQucmVuZXcud2luZG93LmZhY3Rvcg.display_name": {
-          "source": "SASL Kerberos Ticket Renew Window Factor",
+          "source": "SASL Kerberos ticket renew window factor",
           "message": "Faktor obnovy lístka SASL Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy50aWNrZXQucmVuZXcud2luZG93LmZhY3Rvcg.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Cesta k príkazu kinit Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5raW5pdC5jbWQ.display_name": {
-          "source": "SASL Kerberos Kinit Command Path",
+          "source": "SASL Kerberos kinit command path",
           "message": "Cesta k príkazu kinit SASL Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5raW5pdC5jbWQ.short_desc": {
@@ -124,7 +124,7 @@
           "message": "Časový interval medzi pokusmi o obnovenie v milisekundách"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5taW4udGltZS5iZWZvcmUucmVsb2dpbg.display_name": {
-          "source": "SASL Kerberos Minimum Relogin Time",
+          "source": "SASL Kerberos minimum relogin time",
           "message": "Minimálny čas opätovného prihlásenia SASL Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5taW4udGltZS5iZWZvcmUucmVsb2dpbg.short_desc": {
@@ -136,7 +136,7 @@
           "message": "Meno hlavného používateľa Kerberos, pod ktorým beží Kafka. Môže byť definované buď v JAAS konfigurácii Kafka alebo v konfigurácii Kafka"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5zZXJ2aWNlLm5hbWU.display_name": {
-          "source": "SASL Kerberos Service Name",
+          "source": "SASL Kerberos service name",
           "message": "Názov služby SASL Kerberos"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5rZXJiZXJvcy5zZXJ2aWNlLm5hbWU.short_desc": {
@@ -148,7 +148,7 @@
           "message": "Úplný názov triedy obsluhy callbacku SASL prihlasovania, ktorá implementuje rozhranie `AuthenticateCallbackHandler`.\n\nPre brokerov musí byť konfigurácia obsluhy callbacku prihlasovania predponená predponou poľa a názvom mechanizmu SASL v malých písmenách.\n\nNapríklad, `listener.name.sasl_ssl.scram-sha-256.sasl.login.callback.handler.class=com.example.CustomScramLoginCallbackHandler`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5jYWxsYmFjay5oYW5kbGVyLmNsYXNz.display_name": {
-          "source": "SASL Login Callback Handler Class",
+          "source": "SASL login callback handler class",
           "message": "Trieda obsluhy callbacku prihlasovania SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5jYWxsYmFjay5oYW5kbGVyLmNsYXNz.short_desc": {
@@ -160,7 +160,7 @@
           "message": "Úplný názov triedy, ktorá implementuje rozhranie Login. Pre brokerov musí byť konfigurácia prihlasovania predponená predponou poľa a názvom mechanizmu SASL v malých písmenách.\n\nNapríklad, `listener.name.sasl_ssl.scram-sha-256.sasl.login.class=com.example.CustomScramLogin`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5jbGFzcw.display_name": {
-          "source": "SASL Login Class",
+          "source": "SASL login class",
           "message": "Trieda prihlasovania SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5jbGFzcw.short_desc": {
@@ -172,7 +172,7 @@
           "message": "Požadovaný minimálny čas, po ktorom má vlákno obnovy prihlasovania čakať pred obnovou povolenia, v sekundách.\n\nPlatné hodnoty sú medzi `0` a `900` (15 minút); ak nie je hodnota zadaná, použije sa predvolená hodnota `60` (1 minúta).\n\nTáto hodnota a `sasl.login.refresh.buffer.seconds` sú obe ignorované, ak ich súčet prekročí zostávajúci životný čas povolenia.\n\nV súčasnosti sa používa iba pre `OAUTHBEARER`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLm1pbi5wZXJpb2Quc2Vjb25kcw.display_name": {
-          "source": "SASL Login Refresh Minimum Period Seconds",
+          "source": "SASL login refresh minimum period seconds",
           "message": "Minimálny čas medzi obnovami prihlásenia SASL (sekundy)"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLm1pbi5wZXJpb2Quc2Vjb25kcw.short_desc": {
@@ -184,7 +184,7 @@
           "message": "Časový záložník pred vypršaním platnosti povolenia, ktorý sa udržuje pri obnove povolenia, v sekundách.\n\nAk by sa obnova mala uskutočniť bližšie k vypršaniu platnosti ako počet sekúnd záložníka, bude obnova posunutá dopredu, aby sa zachovalo čo najviac času záložníka.\n\nPovolené hodnoty sú medzi `0` a `3600` (1 hodina); ak nie je hodnota zadaná, použije sa predvolená hodnota `300` (5 minút).\n\nTáto hodnota a `sasl.login.refresh.min.period.seconds` sú obe ignorované, ak ich súčet prekročí zostávajúci životný cyklus povolenia.\n\nV súčasnosti sa aplikuje iba na `OAUTHBEARER`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLmJ1ZmZlci5zZWNvbmRz.display_name": {
-          "source": "SASL Login Refresh Buffer Seconds",
+          "source": "SASL login refresh buffer seconds",
           "message": "Časový záložník obnovy prihlásenia SASL (sekundy)"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLmJ1ZmZlci5zZWNvbmRz.short_desc": {
@@ -196,7 +196,7 @@
           "message": "Thread obnovy prihlásenia bude čakať, kým sa nedosiahne zadaný faktor okna vzhľadom na životný cyklus povolenia, a potom sa pokúsi obnoviť povolenie.\n\nPovolené hodnoty sú medzi `0.5` (50 %) a `1.0` (100 %) vrátane; ak nie je hodnota zadaná, použije sa predvolená hodnota `0.8` (80 %).\n\nV súčasnosti sa aplikuje iba na `OAUTHBEARER`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLndpbmRvdy5mYWN0b3I.display_name": {
-          "source": "SASL Login Refresh Window Factor",
+          "source": "SASL login refresh window factor",
           "message": "Faktor okna obnovy prihlásenia SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLndpbmRvdy5mYWN0b3I.short_desc": {
@@ -208,7 +208,7 @@
           "message": "Maximálna náhodná zádrž voči životnosti povolenia pridaná k časovej prodľžovej časovej zádrži pre aktualizáciu prihlásenia.\n\nPlatné hodnoty sú medzi `0` a `0.25` (25%) vrátane; ak nie je hodnota zadaná, použije sa predvolená hodnota `0.05` (5%)\n\nV súčasnosti sa aplikuje iba na `OAUTHBEARER`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLndpbmRvdy5qaXR0ZXI.display_name": {
-          "source": "SASL Login Refresh Window Jitter",
+          "source": "SASL login refresh window jitter",
           "message": "Náhodná zádrž obdobia aktualizácie prihlásenia SASL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5sb2dpbi5yZWZyZXNoLndpbmRvdy5qaXR0ZXI.short_desc": {
@@ -220,7 +220,7 @@
           "message": "SASL mechanizmus používaný pre pripojenia klienta. Toto môže byť akýkoľvek mechanizmus, pre ktorý je dostupný bezpečnostný poskytovateľ. Predvolený mechanizmus je GSSAPI"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5tZWNoYW5pc20.display_name": {
-          "source": "SASL Mechanism",
+          "source": "SASL mechanism",
           "message": "SASL Mechanizmus"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2FzbC5tZWNoYW5pc20.short_desc": {
@@ -232,7 +232,7 @@
           "message": "Zoznam šifrovacích súprav oddelený čiarkami. Ide o menovanú kombináciu algoritmov pre overenie, šifrovanie, MAC a výmenu kľúčov používanú na dohodnutie nastavení zabezpečenia pre sieťové pripojenie pomocou TLS alebo SSL sieťového protokolu.\n\nPredvolene sú podporované všetky dostupné šifrovacie súpravy"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmNpcGhlci5zdWl0ZXM.display_name": {
-          "source": "SSL Cipher Suites",
+          "source": "SSL cipher suites",
           "message": "Šifrovacie súpravy SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmNpcGhlci5zdWl0ZXM.short_desc": {
@@ -244,7 +244,7 @@
           "message": "Zoznam protokolov povolených pre SSL spojenia.\n\nPredvolená hodnota je `TLSv1.2,TLSv1.3`.\n\nPri predvolenej hodnote budú klienti a servery preferovať `TLSv1.3`, ak obidve podporujú, a následne sa vrátia k `TLSv1.2` (pokiaľ obidve podporujú aspoň `TLSv1.2`). Táto predvolená hodnota by mala byť vhodná pre väčšinu prípadov. Pozri tiež dokumentáciu konfigurácie pre `ssl.protocol`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuYWJsZWQucHJvdG9jb2xz.display_name": {
-          "source": "SSL Protocols",
+          "source": "SSL protocols",
           "message": "SSL protokoly"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuYWJsZWQucHJvdG9jb2xz.short_desc": {
@@ -256,7 +256,7 @@
           "message": "Trieda typu `org.apache.kafka.common.security.auth.SslEngineFactory` na poskytovanie objektov `SSLEngine`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuZ2luZS5mYWN0b3J5LmNsYXNz.display_name": {
-          "source": "SSL Engine Factory Class",
+          "source": "SSL engine factory class",
           "message": "Trieda dodávateľa SSL motora"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuZ2luZS5mYWN0b3J5LmNsYXNz.short_desc": {
@@ -268,7 +268,7 @@
           "message": "Algoritmus identifikácie koncového bodu na overenie názvu hostiteľa pomocou serverového certifikátu"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuZHBvaW50LmlkZW50aWZpY2F0aW9uLmFsZ29yaXRobQ.display_name": {
-          "source": "SSL Endpoint Identification Algorithm",
+          "source": "SSL endpoint identification algorithm",
           "message": "Algoritmus pre overovanie koncového bodu SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmVuZHBvaW50LmlkZW50aWZpY2F0aW9uLmFsZ29yaXRobQ.short_desc": {
@@ -280,7 +280,7 @@
           "message": "Heslo súkromného kľúča v súbore súkromného kľúča"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleS5wYXNzd29yZA.display_name": {
-          "source": "SSL Key Password",
+          "source": "SSL key password",
           "message": "Heslo súkromného kľúča SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleS5wYXNzd29yZA.short_desc": {
@@ -292,7 +292,7 @@
           "message": "Algoritmus používaný správcovým zariadením kľúčov pre SSL spojenia. Výchozí hodnota je algoritmus správcového zariadenia kľúčov nakonfigurovaný pre virtuálny stroj Java"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleW1hbmFnZXIuYWxnb3JpdGht.display_name": {
-          "source": "SSL Keymanager Algorithm",
+          "source": "SSL keymanager algorithm",
           "message": "Algoritmus správcového zariadenia kľúčov SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleW1hbmFnZXIuYWxnb3JpdGht.short_desc": {
@@ -304,7 +304,7 @@
           "message": "Umiestnenie súboru súkromného kľúča. Toto je voliteľné pre klientov a môže sa použiť pre dvojstranné overenie klienta"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
-          "source": "SSL Keystore Location",
+          "source": "SSL keystore location",
           "message": "Umiestnenie úložiska certifikátov SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.short_desc": {
@@ -316,7 +316,7 @@
           "message": "Heslo úložiska certifikátov. Toto je voliteľné pre klienta a potrebné len v prípade, ak je nakonfigurované `ssl.keystore.location`."
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.display_name": {
-          "source": "SSL Keystore Password",
+          "source": "SSL keystore password",
           "message": "Heslo úložiska certifikátov SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.short_desc": {
@@ -328,7 +328,7 @@
           "message": "Formát súboru úložiska certifikátov"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.display_name": {
-          "source": "SSL Keystore Type",
+          "source": "SSL keystore type",
           "message": "Typ úložiska certifikátov SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.short_desc": {
@@ -340,7 +340,7 @@
           "message": "SSL protokol použitý na generovanie `SSLContext`.\n\nPredvolená hodnota je `TLSv1.3`. Táto hodnota by mala byť vhodná pre väčšinu prípadov použitia.\n\nPri predvolenej hodnote tohto nastavenia a `ssl.enabled.protocols` sa klienti znížia na `TLSv1.2`, ak server nepodporuje `TLSv1.3`.\n\nAk je toto nastavenie nastavené na `TLSv1.2`, klienti nebudú používať `TLSv1.3`, aj keď je jednou z hodnôt v `ssl.enabled.protocols` a server podporuje len `TLSv1.3`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnByb3RvY29s.display_name": {
-          "source": "SSL Protocol",
+          "source": "SSL protocol",
           "message": "Protokol SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnByb3RvY29s.short_desc": {
@@ -352,7 +352,7 @@
           "message": "Názov bezpečnostného poskytovateľa používaného pre pripojenia SSL. Výchozí hodnota je výchozí bezpečnostný poskytovateľ JVM"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnByb3ZpZGVy.display_name": {
-          "source": "SSL Provider",
+          "source": "SSL provider",
           "message": "Poskytovateľ SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnByb3ZpZGVy.short_desc": {
@@ -364,7 +364,7 @@
           "message": "Implementácia SecureRandom pre kryptografické operácie SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnNlY3VyZS5yYW5kb20uaW1wbGVtZW50YXRpb24.display_name": {
-          "source": "SSL SecureRandom Implementation",
+          "source": "SSL SecureRandom implementation",
           "message": "Implementácia SecureRandom pre SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnNlY3VyZS5yYW5kb20uaW1wbGVtZW50YXRpb24.short_desc": {
@@ -376,7 +376,7 @@
           "message": "Algoritmus používaný správcovým zariadením dôvery pre pripojenia SSL. Výchozí hodnota je algoritmus správcového zariadenia dôvery konfigurovaný pre virtuálny stroj Java"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0bWFuYWdlci5hbGdvcml0aG0.display_name": {
-          "source": "SSL Trustmanager Algorithm",
+          "source": "SSL trustmanager algorithm",
           "message": "Algoritmus dôveryhodného manažéra SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0bWFuYWdlci5hbGdvcml0aG0.short_desc": {
@@ -388,7 +388,7 @@
           "message": "Umiestnenie súboru dôveryhodného úložiska"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
-          "source": "SSL Truststore Location",
+          "source": "SSL truststore location",
           "message": "Umiestnenie dôveryhodného úložiska SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.short_desc": {
@@ -400,7 +400,7 @@
           "message": "Heslo pre súbor dôveryhodného úložiska. Ak heslo nie je nastavené, prístup k úložisku je stále možný, ale overovanie integrity je zakázané"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.display_name": {
-          "source": "SSL Truststore Password",
+          "source": "SSL truststore password",
           "message": "Heslo dôveryhodného úložiska SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.short_desc": {
@@ -412,7 +412,7 @@
           "message": "Formát súboru dôveryhodného úložiska"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.display_name": {
-          "source": "SSL Truststore Type",
+          "source": "SSL truststore type",
           "message": "Typ certifikátu SSL"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
@@ -424,7 +424,7 @@
           "message": "Umiestnenie schémy AsyncAPI alebo dáta súboru schémy používané podriadenými poskytovateľmi výrobcov a spotrebiteľov na overenie hodnôt správ Kafka. Táto voľba sa konfliktná s `asyncapi` a vyžaduje `asyncapi_channel`"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.dmFsaWRhdG9y.display_name": {
-          "source": "AsyncAPI Validator",
+          "source": "AsyncAPI validator",
           "message": "Validátor AsyncAPI"
         },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.dmFsaWRhdG9y.short_desc": {

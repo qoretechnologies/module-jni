@@ -70,6 +70,8 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         checkAsyncApiProviderOptions(KafkaConsumerDataProvider::ConstructorOptions, "consumer");
 
         hash<auto> conn_opts = KafkaConnection::ConnectionScheme.options;
+        assertEq("AsyncAPI schema", conn_opts.asyncapi.display_name);
+        assertEq("SASL Kerberos service name", conn_opts."sasl.kerberos.service.name".display_name);
         assertTrue(conn_opts.hasKey("asyncapi"), "connection should have 'asyncapi' option");
         assertTrue(conn_opts.hasKey("asyncapi_channel"),
             "connection should have 'asyncapi_channel' option");

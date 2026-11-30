@@ -39,6 +39,7 @@ mkdir -p ${MODULE_SRC_DIR}/build
 cd ${MODULE_SRC_DIR}/build
 cmake .. -DCMAKE_BUILD_TYPE=debug -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX}
 make -j${MAKE_JOBS}
+python3 "$MODULE_SRC_DIR/test/test_connection_option_labels.py"
 ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$)'
 make install
 

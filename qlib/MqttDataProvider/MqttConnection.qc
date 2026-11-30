@@ -55,7 +55,7 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
                 && $1.key != "no_local" && $1.key != "retain_as_published" && $1.key != "retain_handling"
             ) + {
                 "disable_automatic_pings": <ConnectionOptionInfo>{
-                    "display_name": "Disable Automatic Pings?",
+                    "display_name": "Disable automatic pings?",
                     "short_desc": "Disables automatic pings",
                     "type": "bool",
                     "desc": "Disables automatic pings; useful for rate-limited or metered connections",

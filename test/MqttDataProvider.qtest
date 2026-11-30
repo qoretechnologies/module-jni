@@ -435,6 +435,9 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertDataProviderFileLocationOption(opts.validator, "validator");
 
         hash<auto> conn_opts = MqttConnection::ConnectionScheme.options;
+        assertEq("AsyncAPI schema", conn_opts.asyncapi.display_name);
+        assertEq("Clean start", conn_opts.clean_start.display_name);
+        assertEq("Disable automatic pings?", conn_opts.disable_automatic_pings.display_name);
         assertTrue(conn_opts.hasKey("asyncapi"), "ConnectionScheme should have 'asyncapi' option");
         assertTrue(conn_opts.hasKey("asyncapi_channel"),
             "ConnectionScheme should have 'asyncapi_channel' option");
