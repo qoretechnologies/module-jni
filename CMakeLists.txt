@@ -1365,6 +1365,11 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/CrossZ.java
     test/java/src/org/qore/jni/test/CrossC.java
     test/java/src/org/qore/jni/test/CrossA.java
+    test/java/src/org/qore/jni/test/HandoffX.java
+    test/java/src/org/qore/jni/test/HandoffY.java
+    test/java/src/org/qore/jni/test/HandedS.java
+    test/java/src/org/qore/jni/test/HandedB.java
+    test/java/src/org/qore/jni/test/HandedA.java
     test/java/src/org/qore/jni/test/DefaultMethodBase.java
     test/java/src/org/qore/jni/test/DefaultMethodDefault.java
     test/java/src/org/qore/jni/test/DefaultMethodAbstract.java

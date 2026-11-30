@@ -1623,6 +1623,89 @@ void jni_note_partial_use(QoreJniClassMapBase::ClassCreateInProgress& marker) {
     }
 }
 
+namespace {
+//! A wait of a thread for the creation of a class by another thread (qore#8135)
+struct JniClassCreateWait {
+    //! the thread that creates the class
+    int owner_tid;
+    //! the serial of the creation (see QoreJniClassMapBase::ClassCreateInProgress::serial)
+    uint64_t serial;
+};
+
+//! The threads that wait for the creation of a class by another thread, with the creation (qore#8135)
+/** A thread has at most one entry: it waits for one class at a time.  An entry is removed when the wait ends, and
+    when the creation that it waits for ends, before the waiting thread runs again, so that the graph never shows a wait
+    whose creation has ended.  Guarded by QoreJniClassMap::m.
+*/
+std::map<int, JniClassCreateWait> jni_class_create_waits_for;
+
+//! The serial of the last class creation; guarded by QoreJniClassMap::m (qore#8135)
+uint64_t jni_class_create_serial = 0;
+
+//! Removes the waits for the creation with the given serial, which has ended; called with QoreJniClassMap::m held
+void jni_class_create_ended(uint64_t serial) {
+    for (std::map<int, JniClassCreateWait>::iterator i = jni_class_create_waits_for.begin();
+            i != jni_class_create_waits_for.end();) {
+        if (i->second.serial == serial) {
+            i = jni_class_create_waits_for.erase(i);
+        } else {
+            ++i;
+        }
+    }
+}
+
+//! Records that the calling thread waits for the creation of a class by another thread, while it exists
+/** Created and destroyed with QoreJniClassMap::m held; it exists across the wait, which releases m while it waits, so
+    that the other threads see the wait.  It removes only its own entry: the entry can have been removed already, when
+    the creation ended (qore#8135)
+*/
+class JniClassCreateWaitEdge {
+public:
+    DLLLOCAL JniClassCreateWaitEdge(int tid, int owner_tid, uint64_t serial) : tid(tid), serial(serial) {
+        assert(jni_class_create_waits_for.find(tid) == jni_class_create_waits_for.end());
+        jni_class_create_waits_for[tid] = {owner_tid, serial};
+    }
+
+    DLLLOCAL ~JniClassCreateWaitEdge() {
+        std::map<int, JniClassCreateWait>::iterator i = jni_class_create_waits_for.find(tid);
+        if (i != jni_class_create_waits_for.end() && i->second.serial == serial) {
+            jni_class_create_waits_for.erase(i);
+        }
+    }
+
+private:
+    int tid;
+    uint64_t serial;
+};
+
+//! Throws JniClassCreationCycleException if the calling thread waiting for the class that \a owner_tid creates would
+//! close a cycle of waits; called with QoreJniClassMap::m held (qore#8135)
+/** The thread that would wait last in the cycle is refused: the other threads of the cycle wait for it, and it fails
+    instead, which removes the markers of the classes that it creates and wakes them
+*/
+void jni_check_class_creation_cycle(int tid, int owner_tid, const char* jpath) {
+    std::set<int> seen;
+    for (int t = owner_tid; ; ) {
+        if (t == tid) {
+            throw JniClassCreationCycleException(QoreStringMaker("cannot create the Qore class of Java class "
+                "'%s': it is being created by another thread that waits, directly or through other threads, for a "
+                "class that this thread is creating; the creation fails instead of waiting forever (it can succeed "
+                "once the other thread's class creation has ended)", jni_utf8_to_default(jpath).c_str()).c_str());
+        }
+        // the chain ends at a thread that does not wait; a cycle that does not include this thread cannot exist, as
+        // the thread that would close it is refused, but the walk ends in any case
+        if (!seen.insert(t).second) {
+            return;
+        }
+        std::map<int, JniClassCreateWait>::const_iterator i = jni_class_create_waits_for.find(t);
+        if (i == jni_class_create_waits_for.end()) {
+            return;
+        }
+        t = i->second.owner_tid;
+    }
+}
+}
+
 // RAII finalizer for a class-creation-in-progress marker installed by createClassInNamespace().
 // On success the owner calls commit() (under m, from the publish critical section); on any early
 // exit or exception the destructor removes the marker, wakes waiters (which then re-resolve the
@@ -1656,6 +1739,8 @@ private:
     // must be called with m held; erases + broadcasts + frees the marker exactly once
     DLLLOCAL void finish() {
         map.jcmap_inprogress.erase(jpath);
+        // the waits for the creation end with it, before the waiting threads run again (qore#8135)
+        jni_class_create_ended(marker->serial);
         QoreJniClassMap::class_create_cond.broadcast();
         delete marker;
         marker = nullptr;
@@ -1784,59 +1869,6 @@ JniQoreClass* QoreJniClassMap::findClassOrSelfPartial(QoreJniClassMapBase& map, 
     return nullptr;
 }
 
-namespace {
-//! The threads that wait for the creation of a class by another thread, with that thread (qore#8135)
-/** A thread has at most one entry: it waits for one class at a time.  Guarded by QoreJniClassMap::m.
-*/
-std::map<int, int> jni_class_create_waits_for;
-
-//! Records that the calling thread waits for the creation of a class by another thread, while it exists
-/** Created and destroyed with QoreJniClassMap::m held; it exists across the wait, which releases m while it waits, so
-    that the other threads see the wait (qore#8135)
-*/
-class JniClassCreateWaitEdge {
-public:
-    DLLLOCAL JniClassCreateWaitEdge(int tid, int owner_tid) : tid(tid) {
-        assert(jni_class_create_waits_for.find(tid) == jni_class_create_waits_for.end());
-        jni_class_create_waits_for[tid] = owner_tid;
-    }
-
-    DLLLOCAL ~JniClassCreateWaitEdge() {
-        jni_class_create_waits_for.erase(tid);
-    }
-
-private:
-    int tid;
-};
-
-//! Throws JniClassCreationCycleException if the calling thread waiting for the class that \a owner_tid creates would
-//! close a cycle of waits; called with QoreJniClassMap::m held (qore#8135)
-/** The thread that would wait last in the cycle is refused: the other threads of the cycle wait for it, and it fails
-    instead, which removes the markers of the classes that it creates and wakes them
-*/
-void jni_check_class_creation_cycle(int tid, int owner_tid, const char* jpath) {
-    std::set<int> seen;
-    for (int t = owner_tid; ; ) {
-        if (t == tid) {
-            throw JniClassCreationCycleException(QoreStringMaker("cannot create the Qore class of Java class "
-                "'%s': it is being created by another thread that waits, directly or through other threads, for a "
-                "class that this thread is creating; the creation fails instead of waiting forever (it can succeed "
-                "once the other thread's class creation has ended)", jni_utf8_to_default(jpath).c_str()).c_str());
-        }
-        // the chain ends at a thread that does not wait; a cycle that does not include this thread cannot exist, as
-        // the thread that would close it is refused, but the walk ends in any case
-        if (!seen.insert(t).second) {
-            return;
-        }
-        std::map<int, int>::const_iterator i = jni_class_create_waits_for.find(t);
-        if (i == jni_class_create_waits_for.end()) {
-            return;
-        }
-        t = i->second;
-    }
-}
-}
-
 JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNamespace& jns, const char* jpath,
         Class* jc, JniQoreClass* qc, QoreJniClassMapBase& map, QoreProgram* pgm) {
     QoreClassHolder qc_holder(qc);
@@ -1909,13 +1941,24 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                 jni_check_class_creation_cycle(mytid, ip->tid, jpath);
                 {
                     // the wait is recorded while it lasts, for the check of the other threads; the record is
-                    // removed with m held, when the wait ends
-                    JniClassCreateWaitEdge edge(mytid, ip->tid);
+                    // removed with m held, when the wait ends or when the creation ends
+                    JniClassCreateWaitEdge edge(mytid, ip->tid, ip->serial);
 #ifdef DEBUG
                     // a test event: the thread waits for the class (qore#7703)
-                    dbg_jni_class_create_waiting(jpath);
+                    if (dbg_jni_class_build_gate_set.load(std::memory_order_acquire)) {
+                        dbg_jni_class_create_waiting(jpath);
+                    }
 #endif
                     QoreJniClassMap::class_create_cond.wait(QoreJniClassMap::m);
+#ifdef DEBUG
+                    // a test gate: the woken thread is held with m released, as if it had not run yet, while the
+                    // other threads run (qore#8135)
+                    if (dbg_jni_class_build_gate_set.load(std::memory_order_acquire)) {
+                        QoreJniClassMap::m.unlock();
+                        dbg_jni_run_class_wake_gate(jpath);
+                        QoreJniClassMap::m.lock();
+                    }
+#endif
                 }
                 continue;
             }
@@ -1923,6 +1966,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             marker = new QoreJniClassMapBase::ClassCreateInProgress;
             marker->tid = mytid;
             marker->partial = qc;
+            marker->serial = ++jni_class_create_serial;
             map.jcmap_inprogress[jpath_key] = marker;
             break;
         }

@@ -102,6 +102,73 @@ switch (ARGV[0]) {
         result("thread 2", q2);
         break;
     }
+    case "handoff": {
+        # a creation that ends while a thread that waited for it has not run yet: thread 2 waits for HandoffX, which
+        # thread 1 creates, in the creation of HandoffY; once HandoffX is created, thread 2 is held before it runs again,
+        # and thread 1 then needs HandoffY, which thread 2 creates: it waits, as thread 2 no longer waits for it (a
+        # wait for an ended creation was a false cycle)
+        Queue go();
+        code t1 = sub () {
+            try {
+                p1.issueModuleCmd("jni", "import org.qore.jni.test.HandoffX");
+                q1.push("ok");
+            } catch (hash<ExceptionInfo> ex) {
+                q1.push(ex.err + ": " + ex.desc);
+            }
+            go.get();
+            try {
+                p1.issueModuleCmd("jni", "import org.qore.jni.test.HandoffY");
+                q1.push("ok");
+            } catch (hash<ExceptionInfo> ex) {
+                q1.push(ex.err + ": " + ex.desc);
+            }
+        };
+        Jni::org::qore::jni::dbg_jni_arm_class_build_gate(Pkg + "HandoffX");
+        Jni::org::qore::jni::dbg_jni_arm_class_wake_gate(Pkg + "HandoffX");
+        background t1();
+        # thread 1 has installed the marker of HandoffX
+        Jni::org::qore::jni::dbg_jni_wait_class_build_gate(Pkg + "HandoffX");
+        background import(p2, "HandoffY", q2);
+        # thread 2 waits for HandoffX
+        Jni::org::qore::jni::dbg_jni_wait_class_create_waiter(Pkg + "HandoffX");
+        Jni::org::qore::jni::dbg_jni_release_class_build_gate(Pkg + "HandoffX");
+        # thread 1 has created HandoffX; thread 2 is woken and held before it runs again
+        result("thread 1 (HandoffX)", q1);
+        Jni::org::qore::jni::dbg_jni_wait_class_wake_gate(Pkg + "HandoffX");
+        go.push(True);
+        # thread 1 waits for HandoffY, which thread 2 creates
+        Jni::org::qore::jni::dbg_jni_wait_class_create_waiter(Pkg + "HandoffY");
+        Jni::org::qore::jni::dbg_jni_release_class_wake_gate(Pkg + "HandoffX");
+        result("thread 1 (HandoffY)", q1);
+        result("thread 2", q2);
+        break;
+    }
+    case "handed": {
+        # the refused creation had given its partial class to another class: thread 2 creates HandedB, whose
+        # superclass HandedS has a method returning HandedB (the partial class of HandedB is given to HandedS); thread 1
+        # creates HandedA and waits for HandedB; thread 2 then needs HandedA and is refused: HandedB is published as it
+        # is, without its own members (qore#7985), and a later import gets that class
+        Jni::org::qore::jni::dbg_jni_arm_class_build_gate(Pkg + "HandedA");
+        Jni::org::qore::jni::dbg_jni_arm_class_build_gate(Pkg + "HandedB");
+        background import(p1, "HandedA", q1);
+        background import(p2, "HandedB", q2);
+        Jni::org::qore::jni::dbg_jni_wait_class_build_gate(Pkg + "HandedA");
+        Jni::org::qore::jni::dbg_jni_wait_class_build_gate(Pkg + "HandedB");
+        Jni::org::qore::jni::dbg_jni_release_class_build_gate(Pkg + "HandedA");
+        Jni::org::qore::jni::dbg_jni_wait_class_create_waiter(Pkg + "HandedB");
+        Jni::org::qore::jni::dbg_jni_release_class_build_gate(Pkg + "HandedB");
+        result("thread 1", q1);
+        result("thread 2", q2);
+        # the class of HandedB that a later import gets has no getA() method; checked in another Program, as p2 is
+        # parsed below
+        Program p3(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p3.issueModuleCmd("jni", "import org.qore.jni.test.HandedB");
+        p3.parse("string sub handed_get_a() { Jni::org::qore::jni::test::HandedB b(); try { "
+            "call_object_method(b, \"getA\"); return \"present\"; } catch (hash<ExceptionInfo> ex) { "
+            "return ex.err; } }", "handed");
+        printf("result: handed getA: %s\n", p3.callFunction("handed_get_a"));
+        break;
+    }
     case "cross": {
         Jni::org::qore::jni::dbg_jni_arm_class_build_gate(Pkg + "CrossZ");
         background import(p1, "CrossZ", q1);

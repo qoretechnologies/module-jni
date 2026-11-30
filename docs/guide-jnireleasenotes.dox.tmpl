@@ -10,7 +10,10 @@
       each other in their method signatures, imported by two threads at the same time) could wait for each other
       forever; a thread whose wait for the creation of a class by another thread would close such a cycle of waits now
       gets a \c JNI-CLASS-CREATION-CYCLE exception instead: its import fails, the other thread completes, and the
-      import can be made again once the other thread's class creation has ended.  When the class is looked up while
+      import can be made again once the other thread's class creation has ended; as for any class creation that fails,
+      a class whose partial class had already been given to another class (ex: to its superclass, through a method
+      returning it) is published as it is, without the members that it did not get, and keeps that state for the life
+      of the process, so that there is one %Qore class for the Java class (qore#7985).  When the class is looked up while
       code is parsed (through the class handler of the namespace of a wildcard import), the class is not found, the
       parse raises its error for the class name, and the reason is displayed (qore#8135)
     - Fixed: when building the %Qore class of a Java class failed, a class built in the meantime that used its

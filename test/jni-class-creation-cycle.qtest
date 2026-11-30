@@ -45,6 +45,9 @@ class JniClassCreationCycleTest inherits QUnit::Test {
             \handlerTest());
         addTestCase("negative: a thread that waits for a class created by another thread, with no cycle",
             \chainTest());
+        addTestCase("regression: a wait for a creation that has ended is not a cycle (qore#8135)", \handoffTest());
+        addTestCase("regression: a refused creation that had given its partial class to another class (qore#8135, "
+            "qore#7985)", \handedTest());
         set_return_value(main());
     }
 
@@ -81,6 +84,28 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         hash<auto> res = runChild("chain");
         assertEq("ok", getResult(res, "thread 1"));
         assertEq("ok", getResult(res, "thread 2"));
+        checkUsable(res);
+    }
+
+    handoffTest() {
+        # thread 2 was woken from its wait for HandoffX, which thread 1 created, and has not run yet: thread 1 then waits
+        # for HandoffY, which thread 2 creates, instead of being refused for a cycle
+        hash<auto> res = runChild("handoff");
+        assertEq("ok", getResult(res, "thread 1 (HandoffX)"));
+        assertEq("ok", getResult(res, "thread 1 (HandoffY)"));
+        assertEq("ok", getResult(res, "thread 2"));
+        checkUsable(res);
+    }
+
+    handedTest() {
+        # the refused creation of HandedB had given its partial class to its superclass HandedS: HandedB is published as
+        # it is, as for any creation that fails after that (qore#7985), and keeps one Qore class; a later import gets
+        # that class, which has no getA() method
+        hash<auto> res = runChild("handed");
+        assertEq("ok", getResult(res, "thread 1"));
+        assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
+            "'org/qore/jni/test/HandedA': it is being created by another thread", getResult(res, "thread 2"));
+        assertEq("METHOD-DOES-NOT-EXIST", getResult(res, "handed getA"));
         checkUsable(res);
     }
 

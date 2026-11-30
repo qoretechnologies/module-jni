@@ -60,8 +60,12 @@ DLLLOCAL extern std::atomic<bool> dbg_jni_class_build_gate_set;
 DLLLOCAL void dbg_jni_run_class_build_gate(const char* jpath);
 
 //! Records that the calling thread waits for the creation of the class with the internal name \a jpath by another
-//! thread (see Jni::dbg_jni_wait_class_create_waiter())
+//! thread (see Jni::dbg_jni_wait_class_create_waiter()); called only while a class build gate is armed
 DLLLOCAL void dbg_jni_class_create_waiting(const char* jpath);
+
+//! Holds the thread that was woken from its wait for the creation of the class with the internal name \a jpath, once,
+//! if a wake gate is armed for it (see Jni::dbg_jni_arm_class_wake_gate()); called with no lock held
+DLLLOCAL void dbg_jni_run_class_wake_gate(const char* jpath);
 
 //! The points of a call at which a gate set with Jni::dbg_jni_set_context_gate() can run
 enum class DbgJniGatePoint {
