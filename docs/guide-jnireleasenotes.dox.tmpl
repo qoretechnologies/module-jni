@@ -6,6 +6,13 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a class loader access check that a Java thread made while the process ended (ex: closing a
+      \c QoreURLClassLoader or clearing its compilation cache) could still use Qore APIs while qore_cleanup() tore
+      the library down, as the module stopped such checks only when it was deleted, late in the teardown; with a
+      %Qore library that has process-end callbacks (\c QORE_HAS_PROCESS_END_CALLBACKS, qore#7191), the module now
+      stops them when qore_cleanup() starts, before anything is torn down: the checks that run end first, and a later
+      one uses no Qore API; when the process ends with \c exit() instead, later checks are stopped without waiting for
+      the ones that run (qore#7173)
     - Fixed: AccessDataProvider could not read a database given as \c data for code restricted from the
       \c FILESYSTEM functional domain with a %Qore library whose Util refuses \c tmp_location() to such code
       (qore#6954): the module writes the data to a temporary file of its own with FsUtil::TmpFile, through a

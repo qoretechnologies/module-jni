@@ -6217,6 +6217,58 @@ bool Globals::enterShutdownGate(std::shared_lock<std::shared_mutex>& lock) {
     return !shutdown_gate_closing.load(std::memory_order_seq_cst) && !q_libqore_shutdown() && !isShuttingDown();
 }
 
+#ifdef DEBUG
+//! Writes the marker \a shut_down or \a not_shut_down for the state of libqore's shutdown flag (debug builds only)
+static void dbg_shutdown_gate_marker(const char* shut_down, const char* not_shut_down) {
+    dbg_context_marker(q_libqore_shutdown() ? shut_down : not_shut_down);
+}
+#endif
+
+void Globals::closeShutdownGateAtCleanup() noexcept {
+    // announced before the wait, so that new checks do not take the gate and only those running are waited for
+    shutdown_gate_closing.store(true, std::memory_order_seq_cst);
+    // a child process created with fork() runs no process-end callback, and the gate can be held there by a thread of
+    // the parent, which it does not have
+    if (jni::Jvm::isForkedChild()) {
+        return;
+    }
+#ifdef DEBUG
+    dbg_shutdown_gate_marker("jni-dbg: process end: closing the shutdown gate; libqore shut down: yes\n",
+        "jni-dbg: process end: closing the shutdown gate; libqore shut down: no\n");
+    // a test can release a check that holds the gate here, once the closing is announced and before the wait for it
+    dbg_jni_run_shutdown_gate_closing_hook();
+#endif
+    try {
+        // waits for the checks that run; released at once, as the announcement keeps every later check out
+        std::unique_lock<std::shared_mutex> gate(getShutdownGate());
+#ifdef DEBUG
+        dbg_shutdown_gate_marker("jni-dbg: process end: closed the shutdown gate; libqore shut down: yes\n",
+            "jni-dbg: process end: closed the shutdown gate; libqore shut down: no\n");
+#endif
+    } catch (...) {
+        // std::shared_mutex::lock() throws only for a system error (ex: EDEADLK, which this thread cannot raise, as
+        // it holds the gate in no mode here); the announcement stays, and clearGlobalContext() waits for the checks
+    }
+}
+
+void Globals::announceShutdownGateClosing() noexcept {
+    shutdown_gate_closing.store(true, std::memory_order_seq_cst);
+}
+
+bool Globals::tryCloseShutdownGate() noexcept {
+    shutdown_gate_closing.store(true, std::memory_order_seq_cst);
+    if (jni::Jvm::isForkedChild()) {
+        return false;
+    }
+    try {
+        std::unique_lock<std::shared_mutex> gate(getShutdownGate(), std::try_to_lock);
+        return gate.owns_lock();
+    } catch (...) {
+        // a system error; the check that holds the gate, if any, runs on
+        return false;
+    }
+}
+
 void Globals::clearGlobalContext() {
     // first, before the shutdown gate: a child takes neither the gate nor any lock here, and clears the Program
     if (jni::Jvm::isForkedChild()) {
@@ -6225,8 +6277,16 @@ void Globals::clearGlobalContext() {
     }
     std::unique_ptr<QoreProgramHelper> old;
     {
-        // announced before the wait, so that new checks do not take the gate and only those running are waited for
+        // announced before the wait, so that new checks do not take the gate and only those running are waited for;
+        // the process-end callback of qore_cleanup() has normally announced it and waited for the checks already
+        // (closeShutdownGateAtCleanup()), and the gate is then taken here with no check left to wait for
         shutdown_gate_closing.store(true, std::memory_order_seq_cst);
+#ifdef DEBUG
+        dbg_shutdown_gate_marker("jni-dbg: clearGlobalContext: closing the shutdown gate; libqore shut down: yes\n",
+            "jni-dbg: clearGlobalContext: closing the shutdown gate; libqore shut down: no\n");
+        // as in closeShutdownGateAtCleanup(), if the callback did not run it (a one-shot hook)
+        dbg_jni_run_shutdown_gate_closing_hook();
+#endif
         // taken first and released before the Program is deleted: an access check that runs ends before
         // jni_shutting_down is set, and takes neither of the other locks while this thread waits for it
         std::unique_lock<std::shared_mutex> gate(getShutdownGate());
