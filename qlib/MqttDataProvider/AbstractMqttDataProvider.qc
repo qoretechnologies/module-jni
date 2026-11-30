@@ -65,32 +65,33 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     }
 
     private:internal {
-        #! The MQTT client itself
-        /** It and the connection options hold the host's credentials and key store and trust store passwords, so
-            subclasses, which restricted code can declare, use them only through the token-gated methods of this
-            class (qore#7866)
+        #! The MQTT client and its connection options, which the provider shares with its children and copies
+        /** The client and the connection options hold the host's credentials and key store and trust store
+            passwords, so subclasses, which restricted code can declare, use them only through the token-gated
+            methods of this class (qore#7866); the client is disconnected when the last provider that shares it
+            releases it (qore#7967)
         */
-        transient MqttClient client;
+        transient *Priv::MqttSharedClient client;
 
-        #! Connection options
-        transient MqttConnectionOptions opts;
-    }
+        #! The registration of the provider's MQTT callback handler with the shared client, if its events are started
+        /** private:internal: a subclass, which restricted code can declare, cannot remove the handler of another
+            provider that shares the client, such as the host's (qore#7967)
+        */
+        transient *Priv::MqttHandlerRegistration mqtt_callback;
 
-    private {
+        #! Serializes the changes of the provider's client share and handler registration; taken before the locks of
+        #! the shared client
+        transient Mutex cb_lck();
+
+        # the subscription and the routing filter of the provider's events are private:internal: a subclass, which
+        # code that the provider was lent to can declare, cannot subscribe the host's connection to a topic filter of
+        # its choosing with the host's credentials, or change the subscription options (qore#7979)
+
         #! Subscription topic filter
         string topic;
 
         #! Subscription QoS
         int qos;
-
-        #! Message payload format
-        string message_format;
-
-        #! Encoding for message_format "string"
-        string encoding;
-
-        #! MQTT 5 callback reference (prevent GC)
-        transient auto mqtt_callback;
 
         #! No local subscription option (MQTT 5)
         bool no_local = False;
@@ -100,6 +101,14 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
 
         #! Retain handling subscription option (MQTT 5)
         int retain_handling = 0;
+    }
+
+    private {
+        #! Message payload format
+        string message_format;
+
+        #! Encoding for message_format "string"
+        string encoding;
     }
 
     #! Creates the object without any arguments for child classes
@@ -112,8 +121,9 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     private constructor(AbstractMqttDataProvider prev) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(MqttDataProvider::AppName);
-        client = remove prev.client;
-        opts = remove prev.opts;
+        # the child shares the parent's client, which stays the parent's as well: a child that took it left the
+        # parent without a client, so that it could not be used, and no further child could be created (qore#7967)
+        client = prev.client;
         topic = prev.topic;
         qos = prev.qos;
         message_format = prev.message_format;
@@ -121,17 +131,131 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         no_local = prev.no_local;
         retain_as_published = prev.retain_as_published;
         retain_handling = prev.retain_handling;
-        if (prev.logger) {
-            setLogger(prev.logger);
+        # the child inherits the parent's logger as it is: assigned directly, as setLogger() refuses code that acts for
+        # sandboxed code to change the logger of an object that its sandbox did not create, and a child that host code
+        # creates in a call that sandboxed code makes on a lent provider is the host's; the shared client already has
+        # the parent's logger for its release (qore#7967)
+        logger = prev.logger;
+    }
+
+    #! Releases the client; it is disconnected when the last provider that shares it releases it (qore#7967)
+    destructor() {
+        releaseClient();
+    }
+
+    #! A copy shares the client of the original, but not its callback handler, which delivers the original's events
+    /** Before, the copy's destructor disconnected and deleted the client that it shared with the original, so that
+        the original could not be used any more (qore#7967)
+    */
+    copy() {
+        remove mqtt_callback;
+        # the copy has a lock of its own
+        cb_lck = new Mutex();
+    }
+
+    #! Sets the logger; it also logs the disconnect of the shared client, if this provider releases it last
+    setLogger(*LoggerInterface logger) {
+        LoggerWrapper::setLogger(logger);
+        *Priv::MqttSharedClient c = client;
+        if (c) {
+            c.setReleaseLogger(logger);
         }
     }
 
-    destructor() {
-        if (client && client.isConnected()) {
-            client.disconnect();
-            debug("MQTT: Disconnected from %y", client.getServerURI());
+    #! Returns @ref True if the topic matches the MQTT subscription topic filter
+    /** The topic filter rules of MQTT 5 (4.7): \c + matches one level, also an empty one, \c # matches the remaining
+        levels and the parent level, and neither matches a topic that starts with \c $ at the first level; a malformed
+        filter matches no topic.  A shared subscription filter (<tt>$share/</tt><em>group</em><tt>/</tt><em>filter</em>,
+        and the <tt>$queue/</tt> and <tt>$exclusive/</tt> prefixes of some brokers) matches the topics of its
+        filter.  Paho's \c MqttTopicValidator.isMatched() does not match an empty level with \c +, so it is not used
+
+        @param filter the subscription topic filter
+        @param msg_topic the topic of a message
+
+        @return @ref True if the topic matches the filter
+
+        @since MqttDataProvider 3.0
+    */
+    static bool topicFilterMatches(string filter, string msg_topic) {
+        if (filter.equalPartial("$share/")) {
+            *string f = (filter =~ x/^\$share\/[^\/]+\/(.*)$/)[0];
+            if (!exists f) {
+                return False;
+            }
+            filter = f;
+        } else if (filter.equalPartial("$queue/")) {
+            filter = filter.substr(7);
+        } else if (filter.equalPartial("$exclusive/")) {
+            filter = filter.substr(11);
         }
-        delete client;
+        list<string> f = AbstractMqttDataProvider::getTopicLevels(filter);
+        # a malformed filter, which the broker refuses, matches no topic: "#" only as the last level, and a wildcard
+        # only as a whole level (4.7.1)
+        foreach string level in (f) {
+            if ((level == "#" && $# != (f.size() - 1))
+                    || (level != "#" && level != "+" && (level.find("#") >= 0 || level.find("+") >= 0))) {
+                return False;
+            }
+        }
+        if (!filter.val()) {
+            return False;
+        }
+        list<string> t = AbstractMqttDataProvider::getTopicLevels(msg_topic);
+        # wildcards at the first level do not match topics that start with $ (4.7.2)
+        if (msg_topic.equalPartial("$") && (f[0] == "+" || f[0] == "#")) {
+            return False;
+        }
+        for (int i = 0; i < f.size(); ++i) {
+            if (f[i] == "#") {
+                return True;
+            }
+            if (i >= t.size()) {
+                return False;
+            }
+            if (f[i] != "+" && f[i] != t[i]) {
+                return False;
+            }
+        }
+        return f.size() == t.size();
+    }
+
+    #! Returns the levels of a topic or topic filter, also the empty ones
+    private static list<string> getTopicLevels(string str) {
+        list<string> levels = ();
+        int start = 0;
+        while (True) {
+            int i = str.find("/", start);
+            if (i < 0) {
+                levels += str.substr(start) ?? "";
+                break;
+            }
+            levels += str.substr(start, i - start) ?? "";
+            start = i + 1;
+        }
+        return levels;
+    }
+
+    #! Releases this provider's share of the client, and removes the provider's callback handler from it (qore#7967)
+    private:internal releaseClient() {
+        # private:internal: a subclass, which restricted code can declare, cannot release the host's client
+        *Priv::MqttSharedClient c;
+        *Priv::MqttHandlerRegistration reg;
+        {
+            cb_lck.lock();
+            on_exit cb_lck.unlock();
+            # not delete, which would destroy the client for the other providers that share it
+            c = remove client;
+            reg = remove mqtt_callback;
+        }
+        if (!c) {
+            return;
+        }
+        # without the lock: the release of the last share disconnects the client, which waits for the broker, and a
+        # handler on the client's callback thread can stop the provider's events (qore#7967)
+        if (reg) {
+            c.unregisterHandler(reg);
+        }
+        c.setReleaseLogger(logger);
     }
 
     #! Returns how the payload of a received message is decoded
@@ -152,7 +276,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private *MqttClient getMqttClientIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return client;
+        return client ? client.getClient() : NOTHING;
     }
 
     #! Returns the connection options of the MQTT client for the classes of this module (qore#7866)
@@ -161,7 +285,122 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private *MqttConnectionOptions getMqttOptionsIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return opts;
+        return client ? client.getOptions() : NOTHING;
+    }
+
+    #! Connects the MQTT client unless it is connected, for the classes of this module (qore#7967)
+    /** The providers that share the client can connect it at the same time; it is connected once
+
+        @return @ref True if the client was connected by this call, @ref False if it was connected already
+
+        @throw MQTT-CLIENT-ERROR the provider has released its client
+
+        @see getMqttClientIntern()
+    */
+    final private bool connectMqttClientIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        return getSharedClient().connect();
+    }
+
+    #! Registers the provider's MQTT callback handler with the shared client, for the classes of this module
+    /** The handlers of all providers that share the client are called: with the messages that match the provider's
+        subscription topic filter, and with the other callbacks of the client (connected, disconnected) (qore#7967)
+
+        @param handler the handler, called with the Java method and its arguments
+        @param token a token of the module's code
+
+        @throw MQTT-CLIENT-ERROR the provider has released its client
+
+        @see getMqttClientIntern()
+    */
+    final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        Priv::MqttHandlerRegistration reg(topic, handler);
+        # concurrent starts of the provider leave one registration
+        cb_lck.lock();
+        on_exit cb_lck.unlock();
+        Priv::MqttSharedClient c = getSharedClient();
+        # the provider's earlier handler is replaced in one step of the dispatcher, so that an event is given to one
+        # of them, never both; no network call is made
+        # the provider holds the new registration before it is registered, so that an exception after the
+        # dispatcher registered it does not leave a registration that the provider cannot remove
+        *Priv::MqttHandlerRegistration old = remove mqtt_callback;
+        mqtt_callback = reg;
+        c.registerHandler(reg, old);
+    }
+
+    #! Sets the subscription of the provider's events from its checked options, for the classes of this module
+    /** @param copts the checked constructor options: \c subscription_topic, \c subscription_qos, \c no_local,
+        \c retain_as_published and \c retain_handling
+        @param token a token of the module's code
+
+        The subscription is \c private:internal: a subclass, which code that the provider was lent to can declare,
+        cannot change it (qore#7979)
+    */
+    final private setMqttSubscriptionIntern(hash<auto> copts, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        topic = copts.subscription_topic;
+        qos = copts.subscription_qos;
+        no_local = copts.no_local ?? False;
+        retain_as_published = copts.retain_as_published ?? False;
+        retain_handling = copts.retain_handling ?? 0;
+    }
+
+    #! Subscribes the shared client to the provider's topic filter, for the classes of this module (qore#7979)
+    /** The connection is subscribed to a topic filter once for the providers that share it, so that the broker sends
+        the filter's retained messages once: a provider that starts its events when another one that shares the
+        connection has subscribed the filter already receives the messages that arrive from then on (qore#7967)
+
+        @throw MQTT-CLIENT-ERROR the provider has released its client, or its callback handler is not registered
+    */
+    final private subscribeMqttIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        Priv::MqttSharedClient c;
+        Priv::MqttHandlerRegistration reg;
+        {
+            cb_lck.lock();
+            on_exit cb_lck.unlock();
+            # the provider's events were stopped while they were started (ex: an observer on the client's callback
+            # thread stopped them when it received a message of the connection's subscription): nothing to subscribe
+            if (!client || !mqtt_callback) {
+                debug("MQTT: the events were stopped before the subscription to topic %y", topic);
+                return;
+            }
+            c = client;
+            reg = mqtt_callback;
+        }
+        MqttSubscription mqtt_sub(topic, qos);
+        mqtt_sub.setNoLocal(no_local);
+        mqtt_sub.setRetainAsPublished(retain_as_published);
+        mqtt_sub.setRetainHandling(retain_handling);
+        # without the lock: the subscribe waits for the broker, whose acknowledgement the client's receiver thread
+        # reads only while the callback thread takes the messages, and a handler there can stop the provider's events
+        switch (c.subscribe(reg, mqtt_sub)) {
+            case "subscribe":
+                debug("MQTT: Listening on topic: %y (no_local: %y, retain_as_published: %y, retain_handling: %d)",
+                    topic, no_local, retain_as_published, retain_handling);
+                break;
+            case "subscribed":
+                debug("MQTT: Listening on topic: %y, which the shared connection has subscribed already", topic);
+                break;
+            case "pending":
+                debug("MQTT: Listening on topic: %y, which another provider that shares the connection is "
+                    "subscribing", topic);
+                break;
+        }
+    }
+
+    #! Returns the shared client, or throws an exception if the provider has released it
+    private:internal Priv::MqttSharedClient getSharedClient() {
+        if (!client) {
+            throw "MQTT-CLIENT-ERROR", sprintf("the %y data provider has no MQTT client: it was released when the "
+                "provider stopped its events", getName());
+        }
+        return client;
     }
 
     #! Sets the MQTT client and its connection options for the classes of this module (qore#7866)
@@ -173,17 +412,21 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        client = cinfo.client;
-        opts = cinfo.opts;
+        # an earlier client of the provider is released, not deleted, as other providers can share it (qore#7967)
+        releaseClient();
+        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts);
     }
 
-    #! Releases the MQTT client for the classes of this module (qore#7866)
-    /** @see getMqttClientIntern()
+    #! Releases the provider's share of the MQTT client for the classes of this module (qore#7866)
+    /** The provider's callback is removed from the client, and the client is disconnected if no other provider
+        shares it (qore#7967)
+
+        @see getMqttClientIntern()
     */
     final private clearMqttClientIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        delete client;
+        releaseClient();
     }
 
     #! The options that name local files that the client reads
