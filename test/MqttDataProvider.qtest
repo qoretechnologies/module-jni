@@ -78,6 +78,12 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("an observer stops events while another provider is registered and messages flow",
             \callbackStopWithRegisteredSharerTest());
         addTestCase("an observer releases the last provider of a connection", \callbackReleasesLastShareTest());
+        addTestCase("fake broker: a refused subscription raises an error and is made again",
+            \fakeBrokerSubackRefusedTest());
+        addTestCase("fake broker: a joined pending subscribe fails", \fakeBrokerPendingJoinFailsTest());
+        addTestCase("fake broker: events stopped during a pending subscribe", \fakeBrokerStopDuringSubscribeTest());
+        addTestCase("fake broker: a publish after the release raises an error", \fakeBrokerPublishAfterReleaseTest());
+        addTestCase("fake broker: events stopped on the connected event", \fakeBrokerStopOnConnectedTest());
 
         try {
             setupConnection();
@@ -1498,6 +1504,178 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq(1, log.count("MQTT: Disconnected from"), "the client is disconnected once");
     }
 
+    #! A subscription that the broker refuses in its SUBACK raises MQTT-SUBSCRIBE-ERROR, and is made again by the
+    #! next provider that starts its events (qore#7967)
+    /** Paho does not raise an error for a refused subscription; it was recorded as made for the connection
+    */
+    fakeBrokerSubackRefusedTest() {
+        MqttFakeBroker broker(1, {"1": 0x87});
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": "QoreTest7967Refuse",
+                "subscription_topic": "qore/test/7967/refused", "subscription_qos": 1});
+            assertThrows("MQTT-SUBSCRIBE-ERROR", "refused the subscription of \"qore/test/7967/refused\" with "
+                "reason code 0x87", \dp.observersReady());
+            MqttDataProvider copy = dp.copy();
+            copy.observersReady();
+            assertEq(2, broker.getSubscribes(), "a copy that starts its events subscribes again");
+            copy.stopEvents();
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connection is done");
+    }
+
+    #! A provider joins the pending subscribe of another provider that shares the connection, which the broker
+    #! refuses: the joiner's start returns, the other provider's error says that one other provider has no
+    #! subscription, and the next provider that starts its events subscribes again (qore#7967)
+    fakeBrokerPendingJoinFailsTest() {
+        MqttFakeBroker broker(1, {"1": 0x87});
+        Counter gate = broker.gateSubscribe(1);
+        MqttDataProvider a({"url": broker.url, "client_id": "QoreTest7967Join",
+            "subscription_topic": "qore/test/7967/join", "subscription_qos": 1});
+        MqttDataProvider b = a.copy();
+        Queue a_result();
+        background sub () {
+            try {
+                a.observersReady();
+                a_result.push("ok");
+            } catch (hash<ExceptionInfo> ex) {
+                a_result.push(ex.err + ": " + ex.desc);
+            }
+        }();
+        on_exit {
+            if (gate.getCount()) {
+                gate.dec();
+            }
+        }
+        # a's subscribe is pending: the broker holds its SUBACK
+        assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+        # b joins it and returns at once, without a subscribe of its own
+        b.observersReady();
+        gate.dec();
+        string a_err = a_result.get(30s);
+        assertRegex("^MQTT-SUBSCRIBE-ERROR: the broker refused the subscription of \"qore/test/7967/join\" with "
+            "reason code 0x87 \\(1 other provider\\(s\\) that share the connection have no subscription", a_err,
+            "the other provider's error says that the joiner has no subscription");
+        assertEq(1, broker.getSubscribes(), "the joiner made no subscribe of its own");
+        # the next provider that starts its events subscribes again, for the joiner as well
+        MqttDataProvider c = a.copy();
+        c.observersReady();
+        assertEq(2, broker.getSubscribes(), "the next start subscribes again");
+        c.stopEvents();
+        b.stopEvents();
+        a.stopEvents();
+        delete a;
+        delete b;
+        delete c;
+        assertEq(0, broker.waitDone(), "the connection is done");
+    }
+
+    #! A provider stops its events while its subscribe is pending: its start returns, and the client is disconnected
+    #! by the start's thread when the subscribe is done (qore#7967)
+    fakeBrokerStopDuringSubscribeTest() {
+        MqttFakeBroker broker(1);
+        Counter gate = broker.gateSubscribe(1);
+        MqttTestLogAppender log();
+        Logger logger("mqtt-7967-stop-pending", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+        MqttDataProvider dp({"url": broker.url, "client_id": "QoreTest7967StopPending",
+            "subscription_topic": "qore/test/7967/stop", "subscription_qos": 1});
+        dp.setLogger(logger);
+        Queue start_result();
+        background sub () {
+            try {
+                dp.observersReady();
+                start_result.push("ok");
+            } catch (hash<ExceptionInfo> ex) {
+                start_result.push(ex.err + ": " + ex.desc);
+            }
+        }();
+        on_exit {
+            if (gate.getCount()) {
+                gate.dec();
+            }
+        }
+        assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+        # the stop releases the provider's share; the start's thread still holds the shared client
+        dp.stopEvents();
+        assertEq(0, log.count("MQTT: Disconnected from"), "the client is not disconnected while it is subscribing");
+        gate.dec();
+        assertEq("ok", start_result.get(30s), "the start returns without an error");
+        assertEq("DISCONNECT", broker.waitFor("DISCONNECT"), "the client is disconnected after the subscribe");
+        assertEq(1, log.count("MQTT: Disconnected from"));
+        assertThrows("SEND-MESSAGE-ERROR", "MQTT-CLIENT-ERROR", sub () {
+            dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967/stop", "payload": "x",
+                "qos": 0});
+        });
+        assertEq(0, broker.waitDone(), "the connection is done");
+    }
+
+    #! A subclass that publishes with publishIntern() after the provider released its client gets
+    #! MQTT-CLIENT-ERROR (qore#7967)
+    fakeBrokerPublishAfterReleaseTest() {
+        MqttFakeBroker broker(1);
+        MqttPublishingProvider dp({"url": broker.url, "client_id": "QoreTest7967PubRelease",
+            "subscription_topic": "qore/test/7967/pub"});
+        # connects the client
+        dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967/pub", "payload": "x",
+            "qos": 0});
+        assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+        dp.publish("qore/test/7967/pub");
+        assertEq("PUBLISH", broker.waitFor("PUBLISH"), "a subclass publishes with the provider's client");
+        dp.stopEvents();
+        assertEq("DISCONNECT", broker.waitFor("DISCONNECT"));
+        assertThrows("MQTT-CLIENT-ERROR", "has no MQTT client", \dp.publish(), "qore/test/7967/pub");
+        assertEq(0, broker.waitDone(), "the connection is done");
+    }
+
+    #! An observer of the connected event stops the provider's events during its start or a send: the start
+    #! returns, and the send either succeeds or raises MQTT-CLIENT-ERROR (qore#7967)
+    /** The stop runs on the client's callback thread, so it can come before or after the start or the send takes
+        the client after the connect; both orders are correct, and neither raises another error (before the fix, a
+        stop in that window raised PSEUDO-METHOD-DOES-NOT-EXIST, in some of the runs)
+    */
+    fakeBrokerStopOnConnectedTest() {
+        MqttFakeBroker broker(3);
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": "QoreTest7967StopConn1",
+                "subscription_topic": "qore/test/7967/conn"});
+            Counter stopped(1);
+            dp.registerObserver(new MqttStopOnConnectedObserver(dp, stopped));
+            dp.observersReady();
+            assertEq(0, stopped.waitForZero(30s), "the observer stops the events on the connected event");
+            assertThrows("SEND-MESSAGE-ERROR", "MQTT-CLIENT-ERROR", sub () {
+                dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967/conn",
+                    "payload": "x", "qos": 0});
+            }, NOTHING, "the provider released its client");
+        }
+        # the first connection is done (its events and the subscribe, if the stop came after it, are read)
+        broker.waitFor("DISCONNECT");
+        {
+            # a started provider loses its connection; its next send connects the client again, and the observer
+            # stops its events on the connected event of that connect
+            MqttDataProvider dp({"url": broker.url, "client_id": "QoreTest7967StopConn2",
+                "subscription_topic": "qore/test/7967/conn", "auto_reconnect": False});
+            Counter stopped(1);
+            MqttStopOnConnectedObserver obs(dp, stopped);
+            obs.armed = False;
+            dp.registerObserver(obs);
+            dp.observersReady();
+            assertRegex("^SUBSCRIBE", broker.waitFor("SUBSCRIBE"));
+            broker.drop();
+            obs.waitDisconnected();
+            obs.armed = True;
+            try {
+                dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967/conn",
+                    "payload": "x", "qos": 0});
+            } catch (hash<ExceptionInfo> ex) {
+                assertRegex("^SEND-MESSAGE-ERROR: MQTT-CLIENT-ERROR", ex.err + ": " + ex.desc,
+                    "a send whose connect the stop overtook raises MQTT-CLIENT-ERROR");
+            }
+            assertEq(0, stopped.waitForZero(30s), "the observer stops the events on the connected event of the send");
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+    }
+
     #! Fails the test if a configured broker could not be set up, or skips it if none is configured
     private checkBroker() {
         if (setup_error) {
@@ -1808,6 +1986,212 @@ components:
             sprintf("%s option should allow file data", name));
         assertTrue(opt.type[0].getTag(DTT_FromLocation) ?? False,
             sprintf("%s option should allow locations", name));
+    }
+}
+
+#! A minimal MQTT 5 server for the tests of the shared client's subscribe handling (qore#7967)
+/** It accepts a given number of connections on a port that the OS assigns, grants each connect, and answers each
+    SUBSCRIBE with a SUBACK that has the reason code configured for it (granted QoS 1 by default), optionally only
+    after a gate for it is opened; the packets that it receives are pushed to \c events ("CONNECT", "SUBSCRIBE <n>",
+    "PUBLISH", "DISCONNECT"), so that a test waits for them with bounded waits instead of sleeping
+*/
+class MqttFakeBroker {
+    public {
+        #! the packets received, in order
+        Queue events();
+
+        #! the URL of the server
+        string url;
+    }
+
+    private {
+        Socket ls();
+        #! the connections that are being served
+        Counter serving();
+        #! the number of SUBSCRIBE packets received
+        int subs = 0;
+        #! the SUBACK reason code of a SUBSCRIBE by its number, from 1
+        hash<string, int> sub_rc;
+        #! the gate of the SUBACK of a SUBSCRIBE by its number, from 1
+        hash<string, Counter> sub_gate;
+        #! the accepted connections
+        list<Socket> sockets = ();
+        Mutex m();
+    }
+
+    constructor(int connections, *hash<string, int> sub_rc) {
+        self.sub_rc = sub_rc ?? {};
+        ls.bind("127.0.0.1:0", True);
+        url = sprintf("tcp://127.0.0.1:%d", ls.getSocketInfo().port);
+        ls.listen();
+        serving.inc();
+        background acceptConnections(connections);
+    }
+
+    #! Closes the gate of the SUBACK of the given SUBSCRIBE; returns the gate, which the test opens with dec()
+    Counter gateSubscribe(int n) {
+        m.lock();
+        on_exit m.unlock();
+        return sub_gate{n} = new Counter(1);
+    }
+
+    #! Returns the number of SUBSCRIBE packets received
+    int getSubscribes() {
+        m.lock();
+        on_exit m.unlock();
+        return subs;
+    }
+
+    #! Waits for the next event that starts with the given text, at most 30 seconds for each event
+    string waitFor(string prefix) {
+        while (True) {
+            string e = events.get(30s);
+            if (e.equalPartial(prefix)) {
+                return e;
+            }
+        }
+    }
+
+    #! Waits until the connections that the server accepts are done, at most 30 seconds
+    int waitDone() {
+        foreach Counter g in (sub_gate.iterator()) {
+            if (g.getCount()) {
+                g.dec();
+            }
+        }
+        return serving.waitForZero(30s);
+    }
+
+    #! Disconnects the connections that are being served: a server DISCONNECT (0x8b: server shutting down)
+    drop() {
+        m.lock();
+        on_exit m.unlock();
+        foreach Socket s in (sockets) {
+            try {
+                s.send(<e0018b>);
+            } catch (hash<ExceptionInfo> ex) {
+                # the connection is closed already
+            }
+        }
+    }
+
+    private acceptConnections(int connections) {
+        on_exit serving.dec();
+        for (int i = 0; i < connections; ++i) {
+            Socket s = ls.accept(30s);
+            {
+                m.lock();
+                on_exit m.unlock();
+                sockets += s;
+            }
+            serving.inc();
+            background serve(s);
+        }
+    }
+
+    private int readLength(Socket s) {
+        int mult = 1;
+        int v = 0;
+        while (True) {
+            int b = s.recvu1(30s);
+            v += (b & 0x7f) * mult;
+            if (!(b & 0x80)) {
+                break;
+            }
+            mult *= 128;
+        }
+        return v;
+    }
+
+    private serve(Socket s) {
+        on_exit serving.dec();
+        try {
+            while (True) {
+                int h = s.recvu1(30s);
+                int len = readLength(s);
+                binary body = len ? s.recvBinary(len, 30s) : binary();
+                switch (h & 0xf0) {
+                    case 0x10:
+                        s.send(<2003000000>);
+                        events.push("CONNECT");
+                        break;
+                    case 0x80: {
+                        int n;
+                        *Counter gate;
+                        int rc;
+                        {
+                            m.lock();
+                            on_exit m.unlock();
+                            n = ++subs;
+                            gate = sub_gate{n};
+                            rc = sub_rc{n} ?? 0x01;
+                        }
+                        events.push("SUBSCRIBE " + n);
+                        if (gate) {
+                            gate.waitForZero(30s);
+                        }
+                        s.send(<9004> + body.substr(0, 2) + <00> + parse_hex_string(sprintf("%02x", rc)));
+                        break;
+                    }
+                    case 0x30:
+                        events.push("PUBLISH");
+                        break;
+                    case 0xc0:
+                        s.send(<d000>);
+                        break;
+                    case 0xe0:
+                        events.push("DISCONNECT");
+                        return;
+                }
+            }
+        } catch (hash<ExceptionInfo> ex) {
+            # the client closed the connection
+            events.push("CLOSED");
+        }
+    }
+}
+
+#! A provider that publishes with the provider's client for subclasses
+class MqttPublishingProvider inherits MqttDataProvider {
+    constructor(hash<auto> opts) : MqttDataProvider(opts) {
+    }
+
+    publish(string topic) {
+        publishIntern(topic, binary("x"), 0, False);
+    }
+}
+
+#! Stops the events of a provider on its connected event, on the client's callback thread, once it is armed
+class MqttStopOnConnectedObserver inherits Observer {
+    public {
+        #! if the next connected event stops the provider's events
+        bool armed = True;
+    }
+
+    private {
+        AbstractFunctionalMqttDataProvider dp;
+        Counter stopped;
+        #! receives the disconnected events
+        Queue disconnected();
+    }
+
+    constructor(AbstractFunctionalMqttDataProvider dp, Counter stopped) {
+        self.dp = dp;
+        self.stopped = stopped;
+    }
+
+    #! Waits for a disconnected event, at most 30 seconds
+    waitDisconnected() {
+        disconnected.get(30s);
+    }
+
+    update(string event_id, hash<auto> data) {
+        if (event_id == MqttDataProvider::EVENT_MQTT_DISCONNECTED) {
+            disconnected.push(True);
+        } else if (event_id == MqttDataProvider::EVENT_MQTT_CONNECTED && armed && stopped.getCount()) {
+            dp.stopEvents();
+            stopped.dec();
+        }
     }
 }
 

@@ -299,7 +299,8 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       providers and the copies of a provider now share its client, which is disconnected once, when the last of them
       is released; each of them that started its events receives the connection's messages that match the topic
       filter with observers of its own, the connection is subscribed to the filter once, so a retained message is
-      delivered once, and one that is released does not take the events of the others with it (see
+      delivered normally once (see the exceptions in the module docs: after an automatic reconnect or a late
+      disconnected event), and one that is released does not take the events of the others with it (see
       @ref mqttdataproviderintro); before, the destructor of a
       copy disconnected and deleted the client of the original, the destructor of a child provider disconnected the
       client that it took from its parent, and a copy that started its events took the original's callback and
