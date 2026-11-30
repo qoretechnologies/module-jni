@@ -538,6 +538,10 @@ private:
     //! the thread that runs initIntern(), while it runs; the classes that it creates meanwhile are published at its end
     std::atomic<int> bootstrap_tid{0};
 
+    //! if initIntern() failed: no class can be created then, as the rollback of the initialization destroys the class
+    //! map; guarded by m (qore#7985)
+    bool bootstrap_failed = false;
+
     //! the classes created by initIntern(), in the order they were built, with their namespaces
     /** They are published in their namespaces at the end of initIntern(), once the members of all of them have been
         added: the members of a class are added before it is published (qore#7702)
@@ -558,6 +562,12 @@ private:
     friend class BootstrapPublisher;
 
     DLLLOCAL void initIntern(QoreProgram* pgm);
+
+#ifdef DEBUG
+    //! test hook: another thread tries to create a class while the module is initialized, and the result is printed
+    //! to stderr (qore#7985, see test/jni-startup-failure.qtest)
+    DLLLOCAL void dbgStartupOtherThread(QoreProgram* pgm);
+#endif
 
     DLLLOCAL jarray getJavaArrayIntern(Env& env, const QoreListNode* l, jclass cls, JniExternalProgramData* jpc);
 
