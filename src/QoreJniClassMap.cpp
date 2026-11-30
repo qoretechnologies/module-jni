@@ -462,6 +462,11 @@ private:
     }
 };
 
+namespace {
+// defined with its lock below (qore#7993)
+void jni_resolve_abstract_methods(JniQoreClass& qc, const char* jpath, bool copy);
+}
+
 void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     // create java.lang namespace with automatic class loader handler
     QoreNamespace* javans = new QoreNamespace("Jni::java");
@@ -539,7 +544,11 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     // populated, as for the classes created after the initialization; a class is published in its namespace with its
     // members (qore#7702)
     for (auto& i : bootstrap_unpublished) {
-        i.second->runtimeResolveAbstractMethods();
+        // the internal name of the class, as the other resolutions are given (qore#7993)
+        std::string jpath = i.second->getJavaBinaryName();
+        assert(!jpath.empty());
+        std::replace(jpath.begin(), jpath.end(), '.', '/');
+        jni_resolve_abstract_methods(*i.second, jpath.c_str(), false);
     }
     publisher.publish();
 
@@ -1231,6 +1240,57 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInBase(Env& env, QoreString& n
     return qc;
 }
 
+namespace {
+//! Serializes the abstract-method resolution of all Java classes in the process (qore#7993)
+/** QoreClass::runtimeResolveAbstractMethods() rewrites the class's private data with no lock in libqore: its method
+    map (a method created for a resolved abstract variant), the inheritance lists of its methods (cleared and built
+    again in qore_class_private::runtimeUpdateAbstractAncestors()) and its abstract method map; building the lists
+    also reads the method maps and lists of the class's ancestors.  A Program's copy of a class shares the private
+    data of the class (QoreClass(const QoreClass&)), and addClassToProgram() resolves each copy, so threads that add
+    the same class to their own Programs at the same time wrote the same data at once, and crashed.
+
+    The lock is global rather than one for each class, as a resolution reads the data of the ancestors of the class,
+    which the resolution of one of them in another thread writes.
+
+    Lock order: it is a leaf, after the Program parse lock and codeGenLock (parse lock -> codeGenLock ->
+    abstract_resolve_lock), and never taken with QoreJniClassMap::m held.  No lock of the module, no Program lock and
+    no JVM lock is acquired while it is held: the resolution only changes the data of the class in libqore; it does
+    not call Java, load a module, run Qore code or call back into the module.  So it cannot be part of a cycle with
+    the Program parse locks, codeGenLock, m or the JVM's class initialization locks.
+
+    It does not protect the threads that only read the data, such as code that uses or is parsed against the class
+    in another Program while a copy is resolved; that needs libqore's resolution of a copy to leave the shared data
+    unchanged.
+*/
+std::mutex abstract_resolve_lock;
+
+//! Resolves the abstract methods of a class, with the abstract_resolve_lock held (qore#7993)
+/** @param qc the class, or a Program's copy of it
+    @param jpath the internal Java name of the class
+    @param copy true for a Program's copy of a class, false for a class that is created
+*/
+void jni_resolve_abstract_methods(JniQoreClass& qc, const char* jpath, bool copy) {
+    std::unique_lock<std::mutex> lock(abstract_resolve_lock, std::try_to_lock);
+#ifdef DEBUG
+    bool contended = false;
+#endif
+    if (!lock.owns_lock()) {
+#ifdef DEBUG
+        contended = true;
+        dbg_jni_abstract_resolve_contended();
+#endif
+        lock.lock();
+    }
+#ifdef DEBUG
+    DbgJniAbstractResolveScope dbg_scope(qc, jpath, copy, contended);
+#else
+    (void)jpath;
+    (void)copy;
+#endif
+    qc.runtimeResolveAbstractMethods();
+}
+}
+
 void QoreJniClassMap::addClassToProgram(JniQoreClass* qc, const char* jpath, QoreProgram* pgm) {
     // Lock order: Program parse lock -> m.  This method does not call into Java or load a module, so
     // it may hold the parse lock (per-Program) across its work; the jpc class-map accesses take the
@@ -1345,16 +1405,17 @@ void QoreJniClassMap::addClassToProgram(JniQoreClass* qc, const char* jpath, Qor
 
     assert(new_qc->getManagedUserData());
 
+    // issue #5056: resolve abstract methods for copied class; this is done while the copy is still owned here and
+    // before it is entered in the map, so that an exception leaves neither a leaked copy nor a map entry for it
+    jni_resolve_abstract_methods(*new_qc, jpath, true);
+
     // create entry for class in map
     {
         JniClassMapLocker al;
         jpc->add(jpath, new_qc.get());
     }
 
-    JniQoreClass* saved_qc = new_qc.release();
-    // issue #5056: resolve abstract methods for copied class
-    saved_qc->runtimeResolveAbstractMethods();
-    ns->addSystemClass(saved_qc);
+    ns->addSystemClass(new_qc.release());
 }
 
 // ACC opcodes
@@ -1726,9 +1787,9 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     // this is needed for JNI classes imported through Python where abstract method resolution
     // that normally happens at parse time doesn't get called; a class created by initIntern() is published at its
     // end, once all the classes that it created have their members: its abstract methods are resolved then
-    // (qore#7702)
+    // (qore#7702); the resolution is serialized with those of other threads (qore#7993)
     if (!bootstrap) {
-        qc->runtimeResolveAbstractMethods();
+        jni_resolve_abstract_methods(*qc, jpath, false);
     } else {
         if (bootstrap_unpublished.size() == bootstrap_unpublished.capacity()) {
             // the entry is allocated before the class is taken from its holder

@@ -23,6 +23,14 @@
         the partial class as the %Qore class of the Java class, with the parent classes and members it has: it stays
         incomplete for the life of the process, so that there is only one %Qore class for the Java class; the import
         that failed still gets the original error, and later imports get the incomplete class
+    - Fixed a crash (\c SIGSEGV in \c qore_class_private::runtimeUpdateAbstractAncestors()) when several threads
+      imported the same Java classes into their own Programs at the same time: the abstract methods of a Program's
+      copy of a class were resolved by the threads at once, and the copies share the data of the class; the
+      resolution of the abstract methods of the Java classes is now serialized.  As the resolution of a copy still
+      rebuilds the shared data of the class, a thread that uses or parses code against the class (calls its methods,
+      looks up their variants while parsing, or parses a %Qore subclass of it) while another thread imports the
+      class into a Program can still race with it, until %Qore's resolution of a copy leaves the shared data
+      unchanged (qore#7993)
     - The %Qore classes created when the module is initialized (\c java.lang.Object, \c java.lang.Class,
       \c java.time.ZonedDateTime and the other classes the module uses itself, with their parent classes and the
       classes of their members) are published in their namespaces once all of them have their members, as all other

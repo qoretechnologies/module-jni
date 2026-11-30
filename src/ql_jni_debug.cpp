@@ -44,6 +44,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <map>
+#include <set>
+#include <vector>
 #include <mutex>
 #include <new>
 #include <stdexcept>
@@ -1052,7 +1054,193 @@ static QoreValue f_dbg_jni_jdbc_deleted_wait(const QoreListNode* args, RuntimeCo
     return rv.release();
 }
 
+namespace {
+//! the state of the instrumentation of the abstract-method resolution of the classes (qore#7993)
+struct AbstractResolveEntry {
+    //! the ID of the class resolved, shared by its copies
+    qore_classid_t id;
+    //! true for a Program's copy, false for a class that is created
+    bool copy;
+};
+std::mutex ar_lock;
+std::condition_variable ar_cond;
+//! the resolutions in progress
+std::vector<AbstractResolveEntry> ar_inside;
+//! the number of threads waiting for the lock of the resolution
+int64 ar_waiting = 0;
+//! the most resolutions in progress at once since the gate was last armed
+int64 ar_max_inside = 0;
+//! the resolutions of a created class: the first of the class, and again
+int64 ar_create_first = 0;
+int64 ar_create_again = 0;
+//! the resolutions of a Program's copy: the first of the class, and again
+int64 ar_copy_first = 0;
+int64 ar_copy_again = 0;
+//! the resolutions started while another one of the same class was in progress
+int64 ar_overlap_same_class = 0;
+//! the resolutions started while another one of a different class was in progress
+int64 ar_overlap_other_class = 0;
+//! the resolutions started while another one was in progress, where either one is that of a created class
+int64 ar_overlap_with_create = 0;
+//! the resolutions started while another one of the same class was in progress, where either one is that of a
+//! created class
+int64 ar_overlap_same_class_with_create = 0;
+//! the classes resolved at least once
+std::set<qore_classid_t> ar_resolved;
+//! the gate
+std::string ar_gate_jpath;
+bool ar_gate_armed = false;
+bool ar_gate_entered = false;
+bool ar_gate_released = false;
+}
+
+void dbg_jni_abstract_resolve_contended() {
+    std::lock_guard<std::mutex> lock(ar_lock);
+    ++ar_waiting;
+    ar_cond.notify_all();
+}
+
+void dbg_jni_abstract_resolve_enter(const QoreClass& qc, const char* jpath, bool copy, bool contended) {
+    std::unique_lock<std::mutex> lock(ar_lock);
+    if (contended) {
+        assert(ar_waiting > 0);
+        --ar_waiting;
+    }
+    qore_classid_t id = qc.getID();
+    for (const AbstractResolveEntry& e : ar_inside) {
+        if (e.id == id) {
+            ++ar_overlap_same_class;
+            if (!e.copy || !copy) {
+                ++ar_overlap_same_class_with_create;
+            }
+        } else {
+            ++ar_overlap_other_class;
+        }
+        if (!e.copy || !copy) {
+            ++ar_overlap_with_create;
+        }
+    }
+    // the operations that can throw come first, and the entry is added last: if the constructor of the scope throws,
+    // no entry is left for its destructor, which then does not run, to remove
+    bool first = ar_resolved.insert(id).second;
+    ar_inside.push_back({id, copy});
+    if (static_cast<int64>(ar_inside.size()) > ar_max_inside) {
+        ar_max_inside = ar_inside.size();
+    }
+    if (copy) {
+        ++(first ? ar_copy_first : ar_copy_again);
+    } else {
+        ++(first ? ar_create_first : ar_create_again);
+    }
+    ar_cond.notify_all();
+    if (ar_gate_armed && jpath && ar_gate_jpath == jpath) {
+        ar_gate_armed = false;
+        ar_gate_entered = true;
+        ar_cond.notify_all();
+        ar_cond.wait(lock, [] () { return ar_gate_released; });
+    }
+}
+
+void dbg_jni_abstract_resolve_leave(const QoreClass& qc, bool copy) noexcept {
+    std::lock_guard<std::mutex> lock(ar_lock);
+    qore_classid_t id = qc.getID();
+    for (std::vector<AbstractResolveEntry>::iterator i = ar_inside.begin(), e = ar_inside.end(); i != e; ++i) {
+        if (i->id == id && i->copy == copy) {
+            ar_inside.erase(i);
+            break;
+        }
+    }
+    ar_cond.notify_all();
+}
+
+//! Arms the gate of the abstract-method resolution for the next resolution of the class \a jpath, and resets the
+//! most resolutions in progress at once (qore#7993)
+static QoreValue f_dbg_jni_arm_abstract_resolve_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    std::lock_guard<std::mutex> lock(ar_lock);
+    if (ar_gate_entered && !ar_gate_released) {
+        return xsink->raiseException("DBG-JNI-HOOK-ERROR", "the gate holds a thread");
+    }
+    ar_gate_jpath = jpath->c_str();
+    ar_gate_armed = true;
+    ar_gate_entered = false;
+    ar_gate_released = false;
+    ar_max_inside = ar_inside.size();
+    return QoreValue();
+}
+
+//! Waits until a thread is held by the gate, or for \a timeout_ms milliseconds; returns true if a thread is held
+static QoreValue f_dbg_jni_wait_abstract_resolve_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    int64 timeout_ms = get_param_value(args, 0).getAsBigInt();
+    std::unique_lock<std::mutex> lock(ar_lock);
+    // the bound is a guard against a test that would never end, not a synchronization
+    return ar_cond.wait_for(lock, std::chrono::milliseconds(timeout_ms), [] () { return ar_gate_entered; });
+}
+
+//! Waits while a thread is held by the gate until another thread is in an abstract-method resolution too or waits
+//! for its lock, or for \a timeout_ms milliseconds; returns {"inside": <resolutions in progress>, "waiting": <threads
+//! waiting for the lock>, "timeout": <true if neither happened>}
+static QoreValue f_dbg_jni_wait_abstract_resolve_contender(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    int64 timeout_ms = get_param_value(args, 0).getAsBigInt();
+    int64 inside;
+    int64 waiting;
+    bool reached;
+    {
+        std::unique_lock<std::mutex> lock(ar_lock);
+        // the bound is a guard against a test that would never end, not a synchronization
+        reached = ar_cond.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+            [] () { return ar_inside.size() > 1 || ar_waiting > 0; });
+        inside = ar_inside.size();
+        waiting = ar_waiting;
+    }
+    ReferenceHolder<QoreHashNode> rv(new QoreHashNode(autoTypeInfo), xsink);
+    rv->setKeyValue("inside", inside, xsink);
+    rv->setKeyValue("waiting", waiting, xsink);
+    rv->setKeyValue("timeout", !reached, xsink);
+    return rv.release();
+}
+
+//! Releases the thread held by the gate
+static QoreValue f_dbg_jni_release_abstract_resolve_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    std::lock_guard<std::mutex> lock(ar_lock);
+    ar_gate_armed = false;
+    ar_gate_released = true;
+    ar_cond.notify_all();
+    return QoreValue();
+}
+
+//! Returns the counts of the abstract-method resolutions of the classes in the process (qore#7993)
+static QoreValue f_dbg_jni_abstract_resolve_stats(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    ReferenceHolder<QoreHashNode> rv(new QoreHashNode(bigIntTypeInfo), xsink);
+    std::lock_guard<std::mutex> lock(ar_lock);
+    rv->setKeyValue("max_inside", ar_max_inside, xsink);
+    rv->setKeyValue("create_first", ar_create_first, xsink);
+    rv->setKeyValue("create_again", ar_create_again, xsink);
+    rv->setKeyValue("copy_first", ar_copy_first, xsink);
+    rv->setKeyValue("copy_again", ar_copy_again, xsink);
+    rv->setKeyValue("overlap_same_class", ar_overlap_same_class, xsink);
+    rv->setKeyValue("overlap_other_class", ar_overlap_other_class, xsink);
+    rv->setKeyValue("overlap_with_create", ar_overlap_with_create, xsink);
+    rv->setKeyValue("overlap_same_class_with_create", ar_overlap_same_class_with_create, xsink);
+    return rv.release();
+}
+
 void init_jni_debug_functions(QoreNamespace& ns) {
+    ns.addBuiltinVariant("dbg_jni_arm_abstract_resolve_gate", f_dbg_jni_arm_abstract_resolve_gate, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+    ns.addBuiltinVariant("dbg_jni_wait_abstract_resolve_gate", f_dbg_jni_wait_abstract_resolve_gate, QCF_NO_FLAGS,
+        QDOM_DEFAULT, boolTypeInfo, 1, softBigIntTypeInfo, QoreValue((int64)60000), "timeout_ms");
+    ns.addBuiltinVariant("dbg_jni_wait_abstract_resolve_contender", f_dbg_jni_wait_abstract_resolve_contender,
+        QCF_NO_FLAGS, QDOM_DEFAULT, hashTypeInfo, 1, softBigIntTypeInfo, QoreValue((int64)60000), "timeout_ms");
+    ns.addBuiltinVariant("dbg_jni_release_abstract_resolve_gate", f_dbg_jni_release_abstract_resolve_gate,
+        QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_abstract_resolve_stats", f_dbg_jni_abstract_resolve_stats, QCF_NO_FLAGS,
+        QDOM_DEFAULT, hashTypeInfo);
     ns.addBuiltinVariant("dbg_jni_jdbc_deleted_wait", f_dbg_jni_jdbc_deleted_wait, QCF_NO_FLAGS, QDOM_DEFAULT,
         hashTypeInfo, 2, bigIntTypeInfo, QoreValue(), "count", softBigIntTypeInfo, QoreValue((int64)60000),
         "timeout_ms");
