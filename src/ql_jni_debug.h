@@ -42,6 +42,32 @@
 */
 DLLLOCAL void init_jni_debug_functions(QoreNamespace& ns);
 
+//! True while the gate of Jni::dbg_jni_arm_save_object_gate() is armed; checked inline before it is run
+DLLLOCAL extern std::atomic<bool> dbg_jni_save_object_gate_set;
+
+//! Holds the thread that changes a save object callback, once, between its read of the old callback and the change
+DLLLOCAL void dbg_jni_run_save_object_gate();
+
+//! True while a class build gate is armed (see Jni::dbg_jni_arm_class_build_gate()); checked inline before
+//! dbg_jni_run_class_build_gate()
+DLLLOCAL extern std::atomic<bool> dbg_jni_class_build_gate_set;
+
+//! Holds the thread that builds the class with the internal name \a jpath, once, if a gate is armed for it
+/** Called by QoreJniClassMap::createClassInNamespace() once the class's marker is installed and its parent classes
+    are added, before its members are added, with no class-map lock held, so that a test can make two threads build
+    classes at the same time in a given order
+*/
+DLLLOCAL void dbg_jni_run_class_build_gate(const char* jpath);
+
+//! Records that the calling thread waits for the creation of the class with the internal name \a jpath by another
+//! thread (see Jni::dbg_jni_wait_class_create_waiter()); called only while a class build gate is armed
+DLLLOCAL void dbg_jni_class_create_waiting(const char* jpath);
+
+//! Holds the thread that was woken from its wait for the creation of the class with the internal name \a jpath, once,
+//! if a wake gate is armed for it (see Jni::dbg_jni_arm_class_wake_gate()), then fails if the \c "class-wake" fail
+//! point is set for the thread; called with no lock held
+DLLLOCAL void dbg_jni_run_class_wake_gate(const char* jpath);
+
 //! The points of a call at which a gate set with Jni::dbg_jni_set_context_gate() can run
 enum class DbgJniGatePoint {
     //! between the lookup of a Program's jni context and its use
@@ -69,6 +95,12 @@ DLLLOCAL void dbg_jni_run_context_gate(DbgJniGatePoint point);
 //! True while a gate is set; checked inline before dbg_jni_run_context_gate(), so that a lookup made with no gate
 //! set costs only this load
 DLLLOCAL extern std::atomic<bool> dbg_jni_context_gate_set;
+
+//! Records that the teardown of a Program marked the state of its jdbc connections deleted (qore#7665)
+/** Called by jni::QoreJdbcProgramState::markDeleted() before it waits; \a waits is true if it waits for the jdbc
+    operations of other threads; see Jni::dbg_jni_jdbc_deleted_wait()
+*/
+DLLLOCAL void dbg_jni_jdbc_deleted_wait_entered(bool waits);
 
 //! True while a class name is set with Jni::dbg_jni_fail_find_class(); checked inline in jni::Env::findClass()
 DLLLOCAL extern std::atomic<bool> dbg_jni_find_class_fail_set;
@@ -134,6 +166,15 @@ DLLLOCAL void dbg_jni_run_java_program_ptr_hook() noexcept;
 */
 DLLLOCAL void dbg_jni_run_context_program_wait_hook() noexcept;
 
+//! Runs the java.lang.Runnable set with Jni::dbg_jni_set_shutdown_gate_closing_hook(), if any, once
+/** Called by the code that closes the shutdown gate (Globals::closeShutdownGateAtCleanup() at the start of
+    qore_cleanup(), or Globals::clearGlobalContext() if that has not run), once it has announced the closing and
+    before it waits for the access checks that hold the gate, so that a test can release a check that holds it there,
+    which then ends while the closing waits for it (qore#7173); an error running it is reported on \c stderr, as no
+    exception can be raised there
+*/
+DLLLOCAL void dbg_jni_run_shutdown_gate_closing_hook() noexcept;
+
 //! The points at which Jni::dbg_jni_fail_point() can make the module fail with a C++ exception
 enum class DbgJniFailPoint {
     //! jni::Env's constructor fails to attach the thread to the JVM (jni::UnableToAttachException)
@@ -152,6 +193,24 @@ enum class DbgJniFailPoint {
     //! the destructor of JniExternalProgramData raises an error (jni::BasicException) once it has cleared the class
     //! loader's pointer to the Program (qore#6917)
     ProgramRelease,
+    //! the check that the Java code on the thread's stack reaches a Program (see
+    //! jni_check_governed_caller_reaches()): its Java call fails, and leaves its Java exception pending
+    //! (jni::JavaException)
+    GovernedStack,
+    //! QoreJniClassMap::populateQoreClass() fails once the members of the class are added (jni::BasicException;
+    //! qore#7985)
+    ClassPopulate,
+    //! listing the constructors of a class before it is built fails with a Java exception (jni::JavaException;
+    //! qore#7985)
+    ClassConstructors,
+    //! listing the inherited methods of a class with varargs methods fails with a Java exception
+    //! (jni::JavaException; qore#7985)
+    InheritedMethods,
+    //! the initialization of the module fails once its classes are published (jni::BasicException; qore#7985)
+    InitTail,
+    //! a thread woken from its wait for another thread's creation of a class fails with the class map lock released
+    //! (jni::BasicException; qore#8135)
+    ClassWake,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -163,16 +222,22 @@ enum class DbgJniFailPoint {
 DLLLOCAL extern std::atomic<int> dbg_jni_classpath_jdk_feature;
 
 //! Sets the fail point named \a name for the calling thread, as Jni::dbg_jni_fail_point() does
-/** @return 0 if set, -1 if \a name is not the name of a fail point
+/** @param name the name of the fail point
+    @param skip the number of times that the point is reached on the calling thread before it fails
+
+    @return 0 if set, -1 if \a name is not the name of a fail point
 */
-DLLLOCAL int dbg_jni_set_fail_point(const char* name);
+DLLLOCAL int dbg_jni_set_fail_point(const char* name, int64 skip = 0);
 
 //! Sets the fail point named in the \c QORE_JNI_DBG_FAIL_POINT environment variable, if any, for the calling thread
 /** Called at the start of the module's initialization, so that a test can make the initialization fail at a point
     that is reached before Jni::dbg_jni_fail_point() can be called (ex: \c "classpath" for the classpath of the
-    \c QORE_JNI_CLASSPATH environment variable, qore#6778)
+    \c QORE_JNI_CLASSPATH environment variable, qore#6778); the variable is \c "<point>" or \c "<point>:<skip>",
+    where \a skip is the number of times the point is passed before it fails, so that a test can make a later step of
+    the initialization fail (ex: \c "class-populate:3" for the fourth class whose members are added, qore#7985)
 
-    @return nullptr, or the error if the variable does not name a fail point, which the caller owns
+    @return nullptr, or the error if the variable does not name a fail point or gives an invalid skip count, which the
+    caller owns
 */
 DLLLOCAL QoreStringNode* dbg_jni_set_env_fail_point();
 
@@ -180,7 +245,7 @@ DLLLOCAL QoreStringNode* dbg_jni_set_env_fail_point();
 DLLLOCAL extern std::atomic<bool> dbg_jni_fail_point_set;
 
 //! Returns true once, and clears the fail point, if the fail point set with Jni::dbg_jni_fail_point() is \a point
-//! and was set by the calling thread
+//! and was set by the calling thread, once the point has been reached on the thread as many times as it was set to skip
 DLLLOCAL bool dbg_jni_fail_point_hit(DbgJniFailPoint point);
 
 //! Returns true if the code at \a point must fail with a C++ exception, as set with Jni::dbg_jni_fail_point()
@@ -190,6 +255,42 @@ DLLLOCAL bool dbg_jni_fail_point_hit(DbgJniFailPoint point);
 DLLLOCAL inline bool dbg_jni_fail_at(DbgJniFailPoint point) {
     return dbg_jni_fail_point_set.load(std::memory_order_acquire) && dbg_jni_fail_point_hit(point);
 }
+
+//! Records that a thread found the lock of the abstract-method resolution of the classes held, and waits for it
+//! (qore#7993); see Jni::dbg_jni_wait_abstract_resolve_contender()
+DLLLOCAL void dbg_jni_abstract_resolve_contended();
+
+//! Records a thread in the abstract-method resolution of a class, and holds it there if the gate of
+//! Jni::dbg_jni_arm_abstract_resolve_gate() is armed for \a jpath (qore#7993)
+/** @param qc the class resolved: its copies share its ID, as they share its private data
+    @param jpath the internal Java name of the class, or nullptr (the gate then does not hold the thread)
+    @param copy true for the resolution of a Program's copy of a class, false for that of a class that is created
+    @param contended true if dbg_jni_abstract_resolve_contended() was called for this resolution
+*/
+DLLLOCAL void dbg_jni_abstract_resolve_enter(const QoreClass& qc, const char* jpath, bool copy, bool contended);
+
+//! Records that a thread left the abstract-method resolution of a class entered with dbg_jni_abstract_resolve_enter()
+DLLLOCAL void dbg_jni_abstract_resolve_leave(const QoreClass& qc, bool copy) noexcept;
+
+//! Records a thread in the abstract-method resolution of a class for its scope (qore#7993)
+class DbgJniAbstractResolveScope {
+public:
+    DLLLOCAL DbgJniAbstractResolveScope(const QoreClass& qc, const char* jpath, bool copy, bool contended)
+            : qc(qc), copy(copy) {
+        dbg_jni_abstract_resolve_enter(qc, jpath, copy, contended);
+    }
+
+    DLLLOCAL ~DbgJniAbstractResolveScope() {
+        dbg_jni_abstract_resolve_leave(qc, copy);
+    }
+
+    DbgJniAbstractResolveScope(const DbgJniAbstractResolveScope&) = delete;
+    DbgJniAbstractResolveScope& operator=(const DbgJniAbstractResolveScope&) = delete;
+
+private:
+    const QoreClass& qc;
+    bool copy;
+};
 #endif
 
 #endif // QORE_JNI_QL_JNI_DEBUG_H

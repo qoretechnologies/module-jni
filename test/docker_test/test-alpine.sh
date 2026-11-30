@@ -39,7 +39,8 @@ mkdir -p ${MODULE_SRC_DIR}/build
 cd ${MODULE_SRC_DIR}/build
 cmake .. -DCMAKE_BUILD_TYPE=debug -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX}
 make -j${MAKE_JOBS}
-ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|make_inc_reproducibility$)'
+python3 "$MODULE_SRC_DIR/test/test_connection_option_labels.py"
+ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$)'
 make install
 
 # Verify that source-owned provider presentation catalogs match this checkout.
@@ -131,7 +132,7 @@ if [[ "${QORE_DB_CONNSTR}" == pgsql:* ]]; then
         print(sprintf("jdbc:%s/%s@ignored{url=postgresql://%s:%d/%s,classpath=%s}", h.user, h.pass ?? "",
             h.host ?? "localhost", h.port ?? 5432, h.db, ENV.PGJDBC_JAR));')
     # the Flyway tests need the driver on Flyway's global classpath: the test adds JDBC_DB_CLASSPATH to it when
-    # the FLYWAY_TEST_DRIVER_CLASSPATH parse define is set (no other test uses the define)
+    # the FLYWAY_TEST_DRIVER_CLASSPATH parse define is set (only tests that create Flyway data providers use the define)
     export JDBC_DB_CLASSPATH=${PGJDBC_JAR}
     FLYWAY_TEST_ARGS=-DFLYWAY_TEST_DRIVER_CLASSPATH
 fi
@@ -148,8 +149,12 @@ for test in test/*.qtest; do
         continue
     fi
     date
-    gosu qore:qore qore --enable-debug ${FLYWAY_TEST_ARGS} $test -vv
-    RESULTS="$RESULTS $?"
+    rc=0
+    gosu qore:qore qore --enable-debug ${FLYWAY_TEST_ARGS} $test -vv || rc=$?
+    RESULTS="$RESULTS $rc"
+    if [ "$rc" != "0" ]; then
+        FAILED_TESTS="$FAILED_TESTS $test"
+    fi
     date
 done
 
@@ -160,8 +165,12 @@ ${MODULE_SRC_DIR}/test/docker_test/check-loaded-modules.sh ${MODULE_SRC_DIR}/bui
 echo && echo "-- running Jakarta JMS unit tests --"
 for test in test/JakartaJms/unit/*.qtest; do
     date
-    gosu qore:qore qore --enable-debug $test -vv
-    RESULTS="$RESULTS $?"
+    rc=0
+    gosu qore:qore qore --enable-debug $test -vv || rc=$?
+    RESULTS="$RESULTS $rc"
+    if [ "$rc" != "0" ]; then
+        FAILED_TESTS="$FAILED_TESTS $test"
+    fi
     date
 done
 
@@ -171,13 +180,20 @@ if [ -n "${JMS_CONNECTION}" ] && [ -f "${ARTEMIS_JAR_DIR}/artemis-jakarta-client
     export ARTEMIS_CLASSPATH=${ARTEMIS_JAR_DIR}/artemis-jakarta-client-all.jar
     for test in test/JakartaJms/integration/*.qtest; do
         date
-        gosu qore:qore qore --enable-debug $test -vv
-        RESULTS="$RESULTS $?"
+        rc=0
+        gosu qore:qore qore --enable-debug $test -vv || rc=$?
+        RESULTS="$RESULTS $rc"
+        if [ "$rc" != "0" ]; then
+            FAILED_TESTS="$FAILED_TESTS $test"
+        fi
         date
     done
 fi
 
-# check the results
+# check the results; a failed test does not stop the others (this script runs with "set -e")
+if [ -n "$FAILED_TESTS" ]; then
+    echo "-- failed tests:$FAILED_TESTS"
+fi
 for R in $RESULTS; do
     if [ "$R" != "0" ]; then
         exit 1 # fail

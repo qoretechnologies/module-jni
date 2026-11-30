@@ -27,7 +27,13 @@
 #! contains all public definitions in the BusyLightDataProvider module
 public namespace BusyLightDataProvider {
 #! Event- and message-based data provider for BusyLight client-side events
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the MQTT client and the connection
+    options of MqttDataProvider::AbstractMqttDataProvider; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class BusyLightDataProvider inherits MqttDataProvider::AbstractFunctionalMqttDataProvider {
     public {
@@ -45,6 +51,12 @@ public class BusyLightDataProvider inherits MqttDataProvider::AbstractFunctional
 
     #! Creates the object from another object of the same class
     constructor(AbstractMqttDataProvider prev) : AbstractFunctionalMqttDataProvider(prev) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
+        DataProviderActionCatalog::checkSandboxAccess(BusyLightDataProvider::AppName);
+    }
+
+    #! Creates the object from a connection with the options of its creator (qore#7811)
+    constructor(MqttConnection conn, *hash<auto> options) : AbstractFunctionalMqttDataProvider(conn, options) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(BusyLightDataProvider::AppName);
     }
@@ -101,7 +113,7 @@ public class BusyLightDataProvider inherits MqttDataProvider::AbstractFunctional
                     string json = make_json({"downlinks": (downlink,)});
                     softbinary payload = json;
                     connect();
-                    client.publish(msg.topic, payload, 2, False);
+                    publishIntern(msg.topic, payload, 2, False);
                     info("Busylight: published topic: %y R: 0x%x G: 0x%x B: 0x%x ON: 0x%x OFF: 0x%x payload: %y",
                         msg.topic, msg.red, msg.green, msg.blue, msg.on, msg.off, json);
                     return;
@@ -112,7 +124,7 @@ public class BusyLightDataProvider inherits MqttDataProvider::AbstractFunctional
                 LoggerWrapper::error("Busylight: Error sending MQTT message: %s", ex.arg.toString());
                 rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
             }
-            LoggerWrapper::error("Busylight: Error sending MQTT message: %s", ex.err, ex.desc);
+            LoggerWrapper::error("Busylight: Error sending MQTT message: %s: %s", ex.err, ex.desc);
             rethrow;
         }
     }

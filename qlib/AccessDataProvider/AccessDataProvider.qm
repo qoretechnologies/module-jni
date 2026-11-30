@@ -29,6 +29,7 @@
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
 %requires FileLocationHandler
+%requires FsUtil
 %requires Util
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-access.jar
@@ -141,6 +142,22 @@ module AccessDataProvider {
     The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.
     Data provider consumers reject sandboxed callers with <tt>APP-SANDBOX-ACCESS-DENIED</tt>.
 
+    The \c path option names a local file that Java opens for reading and writing, so it is refused to calling
+    code that is restricted from the \c FILESYSTEM functional domain, also to the code that a lent object was lent
+    to (\c PERMISSION-DENIED); see @ref Qore::SandboxManager::isLentToRestricted()
+    "SandboxManager::isLentToRestricted()".  A provider that host code created with a path, and lent to such code,
+    keeps reading its own database, also through its child data providers and library code.
+    With the \c jni module loaded, a restriction of the \c FILESYSTEM domain by parse options is only a boundary
+    together with \c PO_NO_UNCONTROLLED_APIS: code that may use uncontrolled APIs can import Java classes such as
+    those of \c java.io and \c java.nio itself.
+
+    @par Serialization
+    An AccessReadDataProvider is serialized with its database data or path; its iterator is \c transient, and a
+    deserialized AccessReadDataProvider opens its own; a database path of the serialized data is refused to code
+    restricted from the \c FILESYSTEM functional domain.  An AccessTableReadDataProvider cannot be serialized
+    (\c SERIALIZATION-ERROR), as it could not be restored without its open database; it is got from its
+    AccessReadDataProvider again instead (qore#7944).
+
     @section AccessDataProvider_reading Reading Access Databases
 
     @subsection AccessDataProvider_reading_basic Basic Reading
@@ -198,6 +215,29 @@ module AccessDataProvider {
 
     @section AccessDataProvider_v1_0 AccessDataProvider Module Version 1.0
     - initial release
+    - a database given as \c data is written to a temporary file of the module with FsUtil::TmpFile, also for code
+      restricted from the \c FILESYSTEM functional domain, through a capability that the module creates at its
+      initialization (Qore::SandboxManager::createSystemPolicyCall()), as Util::tmp_location() is refused to such code;
+      the file's path is never given to the calling code, an AccessReadDataProvider writes it once (it wrote another
+      file on each use and removed only the last), and it is removed when the data provider is destroyed or cannot be
+      created (<a href="https://github.com/qoretechnologies/qore/issues/6954">issue 6954</a>)
+    - the live database iterators of the data providers are \c transient, so an AccessReadDataProvider is also
+      serialized after it was used (its serialization failed on the iterator then), and a deserialized one makes its
+      own iterator; an AccessTableReadDataProvider refuses to be serialized (\c SERIALIZATION-ERROR), as it could not
+      be restored without its open database (its serialization always failed on the iterator before); it is got
+      from its AccessReadDataProvider again instead
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Security</b>: the token that AccessReadDataProvider passes to the constructor of AccessTableReadDataProvider
+      that takes a path without the file-system check is now the module's own token object, checked by identity:
+      code outside the module could declare a class with the name and signature of the token's class, and a subclass
+      that restricted code declares could pass such a token to that constructor to open an arbitrary path
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - the \c path option is refused to calling code that is restricted from the \c FILESYSTEM functional domain,
+      also to the code that a lent object was lent to; the members and methods that hold and give the path are
+      private:internal, so that a subclass cannot change them
+    - a deserialized data provider takes no temporary file and no iterator from the serialized data, and a database
+      path of the serialized data is refused to such code
+      (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
 */
 
 #! contains all public definitions in the AccessDataProvider module
@@ -209,4 +249,143 @@ public const AppName = "Access";
 namespace Priv {
 #! Access logo
 const AccessLogo = File::readTextFile(get_script_dir() + "/access-logo.svg");
+
+#! A token of the module's own code: a data provider created with one takes its path from its creator (qore#7811)
+/** Only the module's code can create an object of this class, as its namespace is not exported, so a variant that
+    takes one cannot be called by other code: such a variant is called by the module's code with the path that the
+    creator of a parent data provider gave it, which is not checked again for the calling code
+*/
+class CreatorOptions {
+}
+
+#! The token of the module's own code: the only token that the module's token-gated code accepts (qore#7944)
+/** Code outside the module can declare a class with the same name and signature in a namespace of its own, which the
+    type check of a parameter accepts as CreatorOptions, so the token-gated code of the module checks the object that
+    it is given with check_token(): this object is never given to code outside the module
+*/
+const Token = new CreatorOptions();
+
+#! Refuses a token other than the module's own (qore#7944)
+/** @param token the token given to token-gated code
+
+    @throw PERMISSION-DENIED the token is not the module's own token
+*/
+sub check_token(CreatorOptions token) {
+    if (token !== Token) {
+        throw "PERMISSION-DENIED", "the calling code may not use the token-gated code of the access module, as the "
+            "token given is not the module's own";
+    }
+}
+
+#! Refuses a database path to calling code that is restricted from the file system (qore#7811)
+/** Java opens the file, and the module's code runs with its own %Program's options, so the restrictions of the
+    calling code are checked here before the path is used, also those of the code that a lent object was lent to, as
+    a lent object's method can give it the path of that code
+    (@ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()").  The child data
+    providers of a data provider take its creator's path without the check.
+
+    @throw PERMISSION-DENIED the calling code is restricted from the \c FILESYSTEM functional domain
+*/
+sub check_path_option() {
+    if (SandboxManager::isLentToRestricted(DOM_FILESYSTEM)) {
+        throw "PERMISSION-DENIED", "the calling code may not use the access option \"path\", which names a local "
+            "file, as it is restricted from the FILESYSTEM functional domain";
+    }
+}
+
+#! The temporary database files of the module: a database given as data is written to one, as Jackcess opens a file
+/** The file is the module's own: its path is never given to the calling code, and it is removed when the
+    @ref FsUtil::TmpFile "TmpFile" object that holds it is destroyed (qore#6954)
+*/
+class TempDatabase {
+    private:internal {
+        #! The capability that creates a temporary database file for code restricted from the file system
+        /** A database given as data is not a path of the caller, so a caller restricted from the file system gets one,
+            while @ref FsUtil::TmpFile "TmpFile" and @ref Util::tmp_location() "tmp_location()" are refused to such a
+            caller (qore#6954).  The capability is created in the trusted initialization of the module with
+            @ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()" and only
+            writes the given data to a new file with a fixed prefix and suffix in the temporary location; without it
+            (the module was loaded first by code that may not create it), the data is refused to such a caller (fails
+            closed)
+        */
+        static *code make_call = TempDatabase::initMakeCall();
+
+        #! The prefix of the name of a temporary database file
+        const Prefix = "qore-access-";
+
+        #! The suffix of the name of a temporary database file
+        const Suffix = ".accdb";
+    }
+
+    #! Writes a database given as data to a new temporary file of the module
+    /** A caller restricted from the file system that no sandbox governs gets the file through @ref make_call; any
+        other caller creates it itself, so that the file-system policy of a sandbox that governs it applies
+
+        @param data the database
+
+        @return the temporary file, which is removed when the object is destroyed; the file is closed
+
+        @throw INVALID-FUNCTION-ACCESS the calling code is restricted from the file system, and the module has no
+        capability to create the file for it
+        @throw ACCESS-TEMP-FILE-ERROR the file cannot be created or written for a caller restricted from the file
+        system; the error names no path, as the temporary location is not the caller's
+    */
+    static FsUtil::TmpFile make(binary data) {
+        *code cap = make_call;
+        if (cap && SandboxManager::isCallerRestricted(DOM_FILESYSTEM) && !SandboxManager::isSandboxed()) {
+            try {
+                return cap(data);
+            } catch (hash<ExceptionInfo> ex) {
+                # the errors of FsUtil and Util name the temporary file or directory
+                throw "ACCESS-TEMP-FILE-ERROR", sprintf("the temporary file of the database given as data could not "
+                    "be created (%s)", ex.err);
+            }
+        }
+        return TempDatabase::makeIntern(data);
+    }
+
+    #! Removes a temporary database file that make() created
+    /** The file is removed without an error if it is already gone, as the module removed it with no error before
+        (qore#6954)
+
+        @param file the file to remove; set to @ref nothing
+    */
+    static release(reference<*FsUtil::TmpFile> file) {
+        # the reference is cleared by assignment: "remove" through a reference to an object member crashes the AST
+        # interpreter of some Qore versions
+        *FsUtil::TmpFile tmp = file;
+        file = NOTHING;
+        if (!tmp) {
+            return;
+        }
+        try {
+            delete tmp;
+        } catch (hash<ExceptionInfo> ex) {
+            # the file was removed by other means; the object is gone
+        }
+    }
+
+    #! Creates the capability of make_call, in the trusted initialization of the module (qore#6954)
+    /** The method is called by name, so that the module can be loaded by any %Program
+
+        @return the capability, or @ref nothing if it cannot be created
+    */
+    private:internal static *code initMakeCall() {
+        try {
+            return call_static_method("SandboxManager", "createSystemPolicyCall", \TempDatabase::makeIntern());
+        } catch (hash<ExceptionInfo> ex) {
+            # no capability: a database given as data is refused to a caller restricted from the file system
+        }
+    }
+
+    #! The operation of make_call: writes the data to a new file in the temporary location
+    /** If the data cannot be written, the file is removed when the object goes out of scope
+    */
+    private:internal static FsUtil::TmpFile makeIntern(binary data) {
+        FsUtil::TmpFile tmp(Prefix, Suffix);
+        tmp.file.write(data);
+        tmp.file.close();
+        return tmp;
+    }
+}
 }

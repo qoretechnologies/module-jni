@@ -25,9 +25,32 @@
 #! Contains all public definitions in the KafkaDataProvider module
 public namespace KafkaDataProvider {
 #! Event- and message-based data provider for Kafka client-side events
-/**
+/** The Kafka connection, with the credentials and key store settings of the provider's creator, is a
+    \c private:internal member; code that needs it uses KafkaDataProvider::getClientConfig(), which refuses it to
+    restricted code.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the connection with the
+    credentials of their creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class KafkaDataProviderBase inherits AbstractDataProvider {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "kafka", self.className());
+    }
+
     public {
         #! The client options that name a class for the Kafka client to instantiate, with Kafka's own classes, which
         #! every caller may use (the connection sets them as defaults); see checkClassOptions()
@@ -78,9 +101,13 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "(?:\\s+[A-Za-z_][A-Za-z0-9_.]*\\s*=\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s;\"=]+))*\\s*;\\s*$";
     }
 
-    private {
-        KafkaConnection conn;
+    private:internal {
+        #! The connection: it can hold the host's credentials and key store and trust store settings, so subclasses,
+        #! which code restricted from them can declare, read it only with getConnectionIntern() (qore#7866)
+        transient KafkaConnection conn;
+    }
 
+    private {
         #! Optional AsyncAPI validator
         *AsyncApi::AsyncApi3Schema asyncapi_validator;
 
@@ -93,6 +120,16 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         self.conn = conn;
+    }
+
+    #! Returns the connection for the classes of this module
+    /** The token is a class of the module that code outside it cannot name or create, so only the module's own
+        classes can read the connection; a subclass that other code declares cannot (qore#7866)
+    */
+    final private KafkaConnection getConnectionIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        return conn;
     }
 
     #! Sets an AsyncAPI validator for Kafka value validation
@@ -133,6 +170,33 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             a \c validator location fails
     */
     configureAsyncApiOptions(hash<auto> opts) {
+        # the locations of a caller that the provider may have been lent to (qore#7811)
+        KafkaDataProviderBase::checkAsyncApiLocations(opts);
+        KafkaDataProviderBase::configureAsyncApiOptionsIntern(opts, Priv::Token);
+    }
+
+    #! Refuses AsyncAPI locations of the file system to code restricted from it that the provider was lent to
+    /** @param opts options that may contain \c validator and \c asyncapi
+
+        @throw PERMISSION-DENIED see check_request_location() (qore#7811)
+    */
+    private static checkAsyncApiLocations(*hash<auto> opts) {
+        if (exists opts.validator && opts.validator.typeCode() == NT_STRING
+            && !KafkaDataProviderBase::isAsyncApiSchemaData(opts.validator)) {
+            Priv::check_request_location("kafka", "validator", opts.validator);
+        }
+        if (exists opts.asyncapi && opts.asyncapi.typeCode() == NT_STRING) {
+            Priv::check_request_location("kafka", "asyncapi", opts.asyncapi);
+        }
+    }
+
+    #! Configures AsyncAPI validation from the options that the provider was created with, or that were checked
+    /** The token of the module's code: a subclass, which code restricted from the file system can declare, cannot
+        call it, and it is final and called qualified, so that no override receives the token (qore#7811)
+    */
+    final private configureAsyncApiOptionsIntern(hash<auto> opts, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         *AsyncApi::AsyncApi3Schema new_validator = asyncapi_validator;
         *string new_channel = asyncapi_channel;
         *string asyncapi_url;

@@ -26,6 +26,13 @@
 public namespace CamelDataProvider {
 #! Class for Apache Camel connections
 public class CamelConnection inherits ConnectionProvider::AbstractConnectionWithInfo {
+    #! Returns the functional domains of the connection's clients (qoretechnologies/qore#7096)
+    /** The client is a Camel context, which routes to any endpoint: network, file system and database ones
+    */
+    private final int getConnectionDomainsImpl() {
+        return DOM_NETWORK | DOM_FILESYSTEM | DOM_DATABASE;
+    }
+
     public {
         #! Connection entry info
         const ConnectionScheme = ConnectionProvider::connection_scheme_presentation("CamelDataProvider",
@@ -99,7 +106,11 @@ public class CamelConnection inherits ConnectionProvider::AbstractConnectionWith
         @return a data provider object for this connection, if supported
     */
     AbstractDataProvider getDataProvider(*hash<auto> constructor_options) {
-        return new CamelDataProvider(self, constructor_options);
+        # the data provider is created from the members that the connection's creator set and only with options that
+        # cannot change its target, for code that the host lent the connection to and that is restricted from a
+        # domain of its clients (ConnectionProvider's getLentDataProviderSource(); qore#7811)
+        return new CamelDataProvider(cast<CamelConnection>(getLentDataProviderSource(constructor_options)),
+            constructor_options);
     }
 
     #! Returns the ConnectionSchemeInfo hash for this object

@@ -13,14 +13,18 @@
 # two operations release the object while a call uses it, and print "live: <result>" (mode "live"):
 # - "release-in-use": the object is released while a call of its method on another thread is in progress
 #   (ReleasedHandleCalls.releaseWhileInUse())
+# - "release-throwing-hook": the same, with a release wait hook that throws
+# - "release-forced-hook": the same, with the hook stored directly in NativeCleanup's private field
+# - "hook-enabled": prints whether the module runs the release wait hook (a debug build only)
 # - "release-self": the object's method releases the object, on the thread of the call that uses it
 #   (ReleasedHandleCalls.callReleaseSelf())
 # - "convert-released": Java returns a QoreObject whose handle it has released, which Qore converts
 # - "generated-released": a method of a generated class is called through its generated method before and after the
 #   object is released (ReleasedHandleCalls.generatedReleased())
 # - "shutdown-in-use": a Java thread's call of a closure of a user module (JniReleasedHandlesBlock) is in progress,
-#   blocked until the process ends, when the jni module is shut down; the process must exit, and a JVM shutdown hook
-#   prints "shutdown: <state>", the state of the closure's handle after the module's shutdown has claimed it
+#   blocked until the process ends; the Qore library does not wait for it and ends the process without running any exit
+#   handler (qore#7340), so the process must exit and the JVM shutdown hook that the module registers, which would
+#   print "shutdown: <state>", the state of the closure's handle, does not run
 # - "exit-unmatched": the end of a use of the object's handle that was never begun, before and after the object is
 #   released (ReleasedHandleCalls.exitUnmatched())
 # the operation "policy" keeps a QoreSandbox.Policy captured for the script and calls isSandboxed()
@@ -83,6 +87,12 @@ switch (op) {
 
 if (op == "release-in-use") {
     printf("live: %s\n", ReleasedHandleCalls::releaseWhileInUse());
+} else if (op == "release-throwing-hook") {
+    printf("live: %s\n", ReleasedHandleCalls::releaseWhileInUse(True));
+} else if (op == "release-forced-hook") {
+    printf("live: %s\n", ReleasedHandleCalls::releaseWhileInUse(False, True));
+} else if (op == "hook-enabled") {
+    printf("live: %y\n", ReleasedHandleCalls::releaseWaitHookEnabled());
 } else if (op == "release-self") {
     printf("live: %s\n", ReleasedHandleCalls::callReleaseSelf());
 } else if (op == "convert-released") {

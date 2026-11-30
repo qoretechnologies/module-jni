@@ -35,6 +35,7 @@
 %module-cmd(jni) import org.eclipse.paho.mqttv5.client.IMqttToken
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import java.util.Properties
+%module-cmd(jni) import java.lang.Runnable
 
 %try-module json >= 1.5
 %define NoJson
@@ -47,7 +48,13 @@
 #! contains all public definitions in the MqttDataProvider module
 public namespace MqttDataProvider {
 #! Event- and message-based data provider for MQTT client-side events
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the MQTT client and the connection
+    options of AbstractMqttDataProvider; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class MqttDataProvider inherits AbstractFunctionalMqttDataProvider {
     public {
@@ -66,6 +73,12 @@ public class MqttDataProvider inherits AbstractFunctionalMqttDataProvider {
 
     #! Creates the object from constructor options
     constructor(*hash<auto> options) : AbstractFunctionalMqttDataProvider(options) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
+        DataProviderActionCatalog::checkSandboxAccess(MqttDataProvider::AppName);
+    }
+
+    #! Creates the object from a connection with the options of its creator (qore#7811)
+    constructor(MqttConnection conn, *hash<auto> options) : AbstractFunctionalMqttDataProvider(conn, options) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(MqttDataProvider::AppName);
     }

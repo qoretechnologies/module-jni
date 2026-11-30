@@ -16,8 +16,8 @@
           "message": "A connection to an MQTT server"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGk.display_name": {
-          "source": "AsyncAPI Schema",
-          "message": "AsyncAPI Schema"
+          "source": "AsyncAPI schema",
+          "message": "AsyncAPI schema"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGk.short_desc": {
           "source": "AsyncAPI schema URL or file path",
@@ -28,8 +28,8 @@
           "message": "AsyncAPI schema URL or file path used to validate outgoing and incoming MQTT payloads. This option conflicts with `validator`"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGlfY2hhbm5lbA.display_name": {
-          "source": "AsyncAPI Channel",
-          "message": "AsyncAPI Channel"
+          "source": "AsyncAPI channel",
+          "message": "AsyncAPI channel"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGlfY2hhbm5lbA.short_desc": {
           "source": "AsyncAPI channel for validation",
@@ -40,8 +40,8 @@
           "message": "AsyncAPI channel name to use when `asyncapi` or `validator` is configured"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9kYXRh.display_name": {
-          "source": "Auth Data",
-          "message": "Auth Data"
+          "source": "Auth data",
+          "message": "Auth data"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9kYXRh.short_desc": {
           "source": "Enhanced authentication data",
@@ -52,8 +52,8 @@
           "message": "Authentication data for MQTT 5 enhanced authentication. Used in conjunction with `auth_method` for challenge-response authentication flows"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9tZXRob2Q.display_name": {
-          "source": "Auth Method",
-          "message": "Auth Method"
+          "source": "Auth method",
+          "message": "Auth method"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9tZXRob2Q.short_desc": {
           "source": "Enhanced authentication method name",
@@ -64,8 +64,8 @@
           "message": "The name of the MQTT 5 enhanced authentication method (e.g., `SCRAM-SHA-256`). When set, the broker and client will perform an extended authentication exchange"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0b19yZWNvbm5lY3Q.display_name": {
-          "source": "Auto Reconnect",
-          "message": "Auto Reconnect"
+          "source": "Auto reconnect",
+          "message": "Auto reconnect"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0b19yZWNvbm5lY3Q.short_desc": {
           "source": "Sets whether the client will automatically attempt to reconnect",
@@ -76,8 +76,8 @@
           "message": "Sets whether the client will automatically attempt to reconnect to the server if the connection is lost\n- If set to `False`, the client will not attempt to automatically reconnect to the server in the event that the connection is lost\n- If set to `True`, in the event that the connection is lost, the client will attempt to reconnect to the server. It will initially wait 1 second before it attempts to reconnect, for every failed reconnect attempt, the delay will double until it is at 2 minutes at which point the delay will stay at 2 minutes"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y2xlYW5fc3RhcnQ.display_name": {
-          "source": "Clean Start",
-          "message": "Clean Start"
+          "source": "Clean start",
+          "message": "Clean start"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y2xlYW5fc3RhcnQ.short_desc": {
           "source": "Controls whether the server should use an existing session",
@@ -100,8 +100,8 @@
           "message": "The MQTT client ID"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF90aW1lb3V0.display_name": {
-          "source": "Connect Timeout",
-          "message": "Connect Timeout"
+          "source": "Connect timeout",
+          "message": "Connect timeout"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF90aW1lb3V0.short_desc": {
           "source": "The connect timeout to the MQTT server in seconds",
@@ -112,8 +112,8 @@
           "message": "The connect timeout to the MQTT server in seconds"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF91c2VyX3Byb3BlcnRpZXM.display_name": {
-          "source": "Connect User Properties",
-          "message": "Connect User Properties"
+          "source": "Connect user properties",
+          "message": "Connect user properties"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF91c2VyX3Byb3BlcnRpZXM.short_desc": {
           "source": "User properties on the CONNECT packet",
@@ -124,8 +124,8 @@
           "message": "Application-level key-value string metadata to include in the MQTT 5 CONNECT packet. These properties are sent to the broker during connection establishment"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZGlzYWJsZV9hdXRvbWF0aWNfcGluZ3M.display_name": {
-          "source": "Disable Automatic Pings?",
-          "message": "Disable Automatic Pings?"
+          "source": "Disable automatic pings?",
+          "message": "Disable automatic pings?"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZGlzYWJsZV9hdXRvbWF0aWNfcGluZ3M.short_desc": {
           "source": "Disables automatic pings",
@@ -136,8 +136,8 @@
           "message": "Disables automatic pings; useful for rate-limited or metered connections"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZW5jb2Rpbmc.display_name": {
-          "source": "String Character Encoding",
-          "message": "String Character Encoding"
+          "source": "String character encoding",
+          "message": "String character encoding"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZW5jb2Rpbmc.short_desc": {
           "source": "The character encoding for the string messages",
@@ -148,8 +148,8 @@
           "message": "Character encoding for string messages; only applicable if the `message_format` is `string`"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.a2VlcF9hbGl2ZV9pbnRlcnZhbA.display_name": {
-          "source": "Keep-Alive Interval",
-          "message": "Keep-Alive Interval"
+          "source": "Keep-alive interval",
+          "message": "Keep-alive interval"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.a2VlcF9hbGl2ZV9pbnRlcnZhbA.short_desc": {
           "source": "Sets the keep-alive interval in seconds",
@@ -160,8 +160,8 @@
           "message": "Sets the \"keep alive\" interval. This value, measured in seconds, defines the maximum interval between messages sent or received. It enables the client to detect if the server is no longer available, without having to wait for the TCP/IP timeout. The client will ensure that at least one message travels across the network within each keep alive period. In the absence of a data-related message during the time period, the client sends a very small \"ping\" message, which the server will acknowledge. A value of `0` disables keepalive processing in the client"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4X3JlY29ubmVjdF9kZWxheQ.display_name": {
-          "source": "Max Reconnect Delay",
-          "message": "Max Reconnect Delay"
+          "source": "Max reconnect delay",
+          "message": "Max reconnect delay"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4X3JlY29ubmVjdF9kZWxheQ.short_desc": {
           "source": "Maximum delay in milliseconds for auto-reconnect backoff",
@@ -172,8 +172,8 @@
           "message": "Maximum delay in milliseconds between automatic reconnection attempts. The client uses exponential backoff starting from 1 second up to this maximum value"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4aW11bV9wYWNrZXRfc2l6ZQ.display_name": {
-          "source": "Maximum Packet Size",
-          "message": "Maximum Packet Size"
+          "source": "Maximum packet size",
+          "message": "Maximum packet size"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4aW11bV9wYWNrZXRfc2l6ZQ.short_desc": {
           "source": "Maximum MQTT packet size in bytes",
@@ -184,8 +184,8 @@
           "message": "The maximum MQTT packet size in bytes that the client is willing to accept. The server will not send packets larger than this value"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.display_name": {
-          "source": "Message Format",
-          "message": "Message Format"
+          "source": "Message format",
+          "message": "Message format"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.short_desc": {
           "source": "The data format for messages",
@@ -256,8 +256,8 @@
           "message": "The password to use for the connection; if any"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVjZWl2ZV9tYXhpbXVt.display_name": {
-          "source": "Receive Maximum",
-          "message": "Receive Maximum"
+          "source": "Receive maximum",
+          "message": "Receive maximum"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVjZWl2ZV9tYXhpbXVt.short_desc": {
           "source": "Maximum concurrent unacknowledged QoS 1/2 messages",
@@ -268,8 +268,8 @@
           "message": "Maximum number of concurrent QoS 1 and QoS 2 messages that the client is willing to process simultaneously. The server will not send more than this number of unacknowledged messages to the client"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9wcm9ibGVtX2luZm8.display_name": {
-          "source": "Request Problem Info",
-          "message": "Request Problem Info"
+          "source": "Request problem info",
+          "message": "Request problem info"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9wcm9ibGVtX2luZm8.short_desc": {
           "source": "Request problem information from the server",
@@ -280,8 +280,8 @@
           "message": "If set to `True`, the server may send a reason string and user properties in case of failures. If `False`, the server will not send this information"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9yZXNwb25zZV9pbmZv.display_name": {
-          "source": "Request Response Info",
-          "message": "Request Response Info"
+          "source": "Request response info",
+          "message": "Request response info"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9yZXNwb25zZV9pbmZv.short_desc": {
           "source": "Request response information from the server",
@@ -304,8 +304,8 @@
           "message": "A list of failover server URIs. If the primary URL connection fails, the client will try each URI in this list in order. Each URI should use the format `tcp://host:port` or `ssl://host:port`"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c2Vzc2lvbl9leHBpcnlfaW50ZXJ2YWw.display_name": {
-          "source": "Session Expiry Interval",
-          "message": "Session Expiry Interval"
+          "source": "Session expiry interval",
+          "message": "Session expiry interval"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c2Vzc2lvbl9leHBpcnlfaW50ZXJ2YWw.short_desc": {
           "source": "How long the broker retains session state after disconnect",
@@ -316,8 +316,8 @@
           "message": "How long (in seconds) the broker retains session state after the client disconnects.\n- `0`: Session ends immediately on disconnect\n- Omitted/`NOTHING`: Server default applies\n\nUse with `clean_start` set to `False` to resume sessions across reconnections"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmNpcGhlci5zdWl0ZXM.display_name": {
-          "source": "SSL Cipher Suites",
-          "message": "SSL Cipher Suites"
+          "source": "SSL cipher suites",
+          "message": "SSL cipher suites"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmNpcGhlci5zdWl0ZXM.short_desc": {
           "source": "Comma-separated list of enabled cipher suites",
@@ -328,8 +328,8 @@
           "message": "Comma-separated list of enabled SSL/TLS cipher suites for the connection"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
-          "source": "SSL Keystore Location",
-          "message": "SSL Keystore Location"
+          "source": "SSL keystore location",
+          "message": "SSL keystore location"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.short_desc": {
           "source": "Path to the client keystore file",
@@ -340,8 +340,8 @@
           "message": "Path to the client keystore file containing the client certificate and private key for mutual TLS authentication"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.display_name": {
-          "source": "SSL Keystore Password",
-          "message": "SSL Keystore Password"
+          "source": "SSL keystore password",
+          "message": "SSL keystore password"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.short_desc": {
           "source": "Password for the client keystore",
@@ -352,8 +352,8 @@
           "message": "Password for the client keystore file"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnR5cGU.display_name": {
-          "source": "SSL Keystore Type",
-          "message": "SSL Keystore Type"
+          "source": "SSL keystore type",
+          "message": "SSL keystore type"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnR5cGU.short_desc": {
           "source": "Type of the client keystore",
@@ -364,8 +364,8 @@
           "message": "Type of the client keystore (e.g., `PKCS12`, `JKS`)"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnByb3RvY29s.display_name": {
-          "source": "SSL Protocol",
-          "message": "SSL Protocol"
+          "source": "SSL protocol",
+          "message": "SSL protocol"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnByb3RvY29s.short_desc": {
           "source": "SSL/TLS protocol version to use",
@@ -376,8 +376,8 @@
           "message": "SSL/TLS protocol version to use for the connection (e.g., `TLSv1.3`, `TLSv1.2`)"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
-          "source": "SSL Truststore Location",
-          "message": "SSL Truststore Location"
+          "source": "SSL truststore location",
+          "message": "SSL truststore location"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.short_desc": {
           "source": "Path to the truststore file",
@@ -388,8 +388,8 @@
           "message": "Path to the truststore file containing trusted CA certificates for verifying the server's certificate"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.display_name": {
-          "source": "SSL Truststore Password",
-          "message": "SSL Truststore Password"
+          "source": "SSL truststore password",
+          "message": "SSL truststore password"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.short_desc": {
           "source": "Password for the truststore",
@@ -400,8 +400,8 @@
           "message": "Password for the truststore file"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUudHlwZQ.display_name": {
-          "source": "SSL Truststore Type",
-          "message": "SSL Truststore Type"
+          "source": "SSL truststore type",
+          "message": "SSL truststore type"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
           "source": "Type of the truststore",
@@ -412,8 +412,8 @@
           "message": "Type of the truststore (e.g., `PKCS12`, `JKS`)"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dG9waWNfYWxpYXNfbWF4aW11bQ.display_name": {
-          "source": "Topic Alias Maximum",
-          "message": "Topic Alias Maximum"
+          "source": "Topic alias maximum",
+          "message": "Topic alias maximum"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dG9waWNfYWxpYXNfbWF4aW11bQ.short_desc": {
           "source": "Maximum number of topic aliases the client accepts",
@@ -436,8 +436,8 @@
           "message": "The username to use for the connection; if any"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dmFsaWRhdG9y.display_name": {
-          "source": "AsyncAPI Validator",
-          "message": "AsyncAPI Validator"
+          "source": "AsyncAPI validator",
+          "message": "AsyncAPI validator"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dmFsaWRhdG9y.short_desc": {
           "source": "AsyncAPI schema location or file data",

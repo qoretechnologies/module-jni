@@ -41,8 +41,14 @@
 #include "JavaSandbox.h"
 #include "ql_jni_debug.h"
 
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <future>
+#include <set>
 #include <thread>
 #include <unordered_map>
+#include <unistd.h>
 
 #include <qore/ModuleManager.h>
 
@@ -70,6 +76,7 @@ ExceptionSink& Globals::getGlobalXsink() {
 bool Globals::already_initialized = false;
 std::atomic<bool> Globals::jni_shutting_down{false};
 std::atomic<QoreProgram*> Globals::context_pgm{nullptr};
+std::atomic<bool> Globals::shutdown_gate_closing{false};
 std::atomic<int> Globals::context_holders{0};
 // the number of JniContextProgramHolder objects that hold the global context Program in this thread
 static thread_local int context_holders_in_thread = 0;
@@ -177,10 +184,14 @@ GlobalReference<jclass> Globals::classQoreSandbox;
 jmethodID Globals::methodQoreSandboxResolveClasspath;
 jmethodID Globals::methodQoreSandboxExpandClasspath;
 jmethodID Globals::methodQoreJavaApiGetStackTrace;
+jmethodID Globals::methodQoreJavaApiGetStackProgramPtrs;
+jmethodID Globals::methodQoreJavaApiSetOrigin;
+jmethodID Globals::methodQoreJavaApiGetOrigin;
 GlobalReference<jclass> Globals::classJavaCollectionTypes;
 jmethodID Globals::methodJavaCollectionTypesIsStringKeyMap;
 jmethodID Globals::methodJavaCollectionTypesMayBeListOrMap;
 jmethodID Globals::methodJavaCollectionTypesGetDepth;
+jmethodID Globals::methodJavaCollectionTypesGetAbstractImplementingDefaults;
 
 GlobalReference<jclass> Globals::classQoreExceptionWrapper;
 jmethodID Globals::ctorQoreExceptionWrapper;
@@ -230,7 +241,9 @@ jmethodID Globals::methodResolvedClasspathSize;
 jmethodID Globals::methodResolvedClasspathEncodedPath;
 jmethodID Globals::methodResolvedClasspathIsWildcardMatch;
 jmethodID Globals::methodResolvedClasspathManifestReferrer;
+jmethodID Globals::methodResolvedClasspathGivenEntry;
 jmethodID Globals::methodResolvedClasspathRefusal;
+jmethodID Globals::methodResolvedClasspathBindPolicy;
 jmethodID Globals::methodQoreURLClassLoaderAddParentPath;
 jmethodID Globals::methodQoreURLClassLoaderLoadClass;
 jmethodID Globals::methodQoreURLClassLoaderLoadClassWithPtr;
@@ -766,6 +779,9 @@ void jni_native_exception(JNIEnv* jenv) noexcept {
     } catch (AbstractException& e) {
         // a jni::Exception other than jni::JavaException, or another Qore exception (ex: QoreStandardException)
         jni_native_raise_qore_exception(jenv, e);
+    } catch (const JniInvalidHandle& e) {
+        // a value from Java that is not a live handle
+        jni_throw_runtime_exception(jenv, e.what());
     } catch (const std::bad_alloc& e) {
         jni_throw_out_of_memory(jenv, e.what());
     } catch (const std::exception& e) {
@@ -775,12 +791,57 @@ void jni_native_exception(JNIEnv* jenv) noexcept {
     }
 }
 
+void jni_release_native_state(void (*release)(void*), void* state) noexcept {
+    JNIEnv* env = nullptr;
+    // Java cannot be used in a child process created with fork()
+    JavaVM* vm = Jvm::isForkedChild() ? nullptr : Jvm::getVm();
+    if (vm && vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_8) != JNI_OK) {
+        env = nullptr;
+    }
+    // Qore code that the release runs can call Java, which requires that no exception is pending
+    jthrowable pending = env ? env->ExceptionOccurred() : nullptr;
+    if (pending) {
+        env->ExceptionClear();
+    }
+    try {
+        // raises an exception if the thread cannot be attached: the release needs a Qore thread state
+        QoreThreadAttachHelper attach_helper;
+        attach_helper.attach();
+        JniJavaCallerScope caller_clear(JniJavaCallerScope::Clear);
+        release(state);
+    } catch (...) {
+        // the state of a release that failed is left to the exit of the process
+    }
+    if (pending) {
+        if (!env->ExceptionCheck()) {
+            env->Throw(pending);
+        }
+        env->DeleteLocalRef(pending);
+    }
+}
+
 static void JNICALL invocation_handler_finalize(JNIEnv* jenv, jclass, jlong ptr) try {
-    std::unique_ptr<Dispatcher> dispatcher(reinterpret_cast<Dispatcher*>(ptr));
+    std::shared_ptr<Dispatcher> dispatcher = jni_handle_consume<Dispatcher>(ptr);
+    if (!dispatcher) {
+        throw JniInvalidHandle();
+    }
+    // the thread is attached before the exception sink is created, so that an error of the release is handled while
+    // the thread has a Qore thread state
+    QoreThreadAttachHelper attach_helper;
+    try {
+        attach_helper.attach();
+    } catch (Exception& e) {
+        jni_throw_runtime_exception(jenv, "Unable to attach thread to Qore");
+        return;
+    }
     ExceptionSink xsink;
     try {
-        dispatcher->destroy(xsink);
-        dispatcher.reset();
+        // a call in progress holds the dispatcher, and the last reference destroys it: its errors are reported here
+        // if that is this one
+        {
+            DispatcherReleaseScope release_scope(dispatcher.get(), xsink);
+            dispatcher.reset();
+        }
         if (xsink) {
             Env env(jenv);
             QoreToJava::wrapException(env, xsink);
@@ -803,7 +864,12 @@ static void JNICALL invocation_handler_finalize(JNIEnv* jenv, jclass, jlong ptr)
 static jobject JNICALL invocation_handler_invoke(JNIEnv* jenv, jobject, jlong ptr, jobject proxy, jobject method,
         jobjectArray args) try {
     Env env(jenv);
-    Dispatcher* dispatcher = reinterpret_cast<Dispatcher*>(ptr);
+    std::shared_ptr<Dispatcher> dispatcher = jni_handle_get<Dispatcher>(ptr);
+    // InvocationHandler.invoke() is public
+    if (!method) {
+        jni_throw_runtime_exception(jenv, "the method of a Qore invocation handler call is null");
+        return nullptr;
+    }
     return dispatcher->dispatch(env, proxy, method, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
@@ -994,7 +1060,7 @@ static jobject java_api_call_function_internal(JNIEnv* jenv, jobject obj, jlong 
     JniExternalProgramData* jpc = jni_get_context_unconditional(pgm, ctx_holder);
 
     ExceptionSink xsink;
-    QoreExternalProgramContextHelper pch(&xsink, pgm);
+    JniProgramEntryHelper pch(&xsink, pgm);
     if (xsink) {
         QoreToJava::wrapException(env, xsink);
         return nullptr;
@@ -1013,6 +1079,10 @@ static jobject java_api_call_function_internal(JNIEnv* jenv, jobject obj, jlong 
     }
     //printd(LogLevel, "java_api_call_function() '%s()' args: %p %d\n", fname.c_str(), *qore_args, len);
 
+    // the Program of the fallback below, decided before the caller of the call into Java is cleared for the Qore code
+    // that runs: for code that a sandbox governs, only the Program of the calling code (qore#7023)
+    QoreProgram* fallback_pgm = jni_java_api_fallback_program(pgm);
+
     QoreJniStackLocationHelper slh;
 
     ValueHolder rv(pgm->callFunction(fname.c_str(), *qore_args, &xsink), &xsink);
@@ -1023,8 +1093,8 @@ static jobject java_api_call_function_internal(JNIEnv* jenv, jobject obj, jlong 
     // workflow's program (the caller) has them.  Stays anchored to the loader's pgm in
     // the common case (kotlin.qtest etc).
     if (xsink) {
-        QoreProgram* call_pgm = qore_get_call_program_context();
-        if (call_pgm && call_pgm != pgm) {
+        QoreProgram* call_pgm = fallback_pgm;
+        if (call_pgm) {
             ExceptionSink fallback_xsink;
             ValueHolder fallback_rv(call_pgm->callFunction(fname.c_str(), *qore_args, &fallback_xsink),
                 &fallback_xsink);
@@ -1096,10 +1166,14 @@ static jobject java_api_call_static_method_internal(JNIEnv* jenv, jobject obj, j
     JniContextProgramHolder ctx_holder;
     JniExternalProgramData* jpc = jni_get_context_unconditional(pgm, ctx_holder);
 
+    // the Program of the class lookup fallback below, decided before the caller of the call into Java is cleared for
+    // the Qore code that runs: for code that a sandbox governs, only the Program of the calling code (qore#7023)
+    QoreProgram* fallback_pgm = jni_java_api_fallback_program(pgm);
+
     QoreJniStackLocationHelper slh;
 
     ExceptionSink xsink;
-    QoreExternalProgramContextHelper epch(&xsink, pgm);
+    JniProgramEntryHelper epch(&xsink, pgm);
     if (xsink) {
         QoreToJava::wrapException(env, xsink);
         return nullptr;
@@ -1114,7 +1188,10 @@ static jobject java_api_call_static_method_internal(JNIEnv* jenv, jobject obj, j
     }
 
     if (!m) {
-        assert(method_name);
+        if (!method_name) {
+            jni_throw_runtime_exception(*env, "the name of the Qore static method to call is null");
+            return nullptr;
+        }
         Env::GetStringUtfChars mname(env);
         if (jni_get_java_name(env, mname, method_name, "method name", "method names")) {
             return nullptr;
@@ -1138,8 +1215,8 @@ static jobject java_api_call_static_method_internal(JNIEnv* jenv, jobject obj, j
                 // program (the caller).  We only do this on miss so the lookup remains
                 // anchored to the loader's pgm in the common case (e.g. kotlin.qtest's
                 // KotlinQoreApiTest tests, where the loader's pgm IS the right one).
-                QoreProgram* call_pgm = qore_get_call_program_context();
-                if (call_pgm && call_pgm != pgm) {
+                QoreProgram* call_pgm = fallback_pgm;
+                if (call_pgm) {
                     cls = call_pgm->findClass(cname.c_str(), &xsink);
                     if (cls) {
                         // re-anchor pgm + jpc so subsequent calls (method dispatch, arg
@@ -1216,8 +1293,14 @@ static jobject JNICALL java_api_new_object_save(JNIEnv* jenv, jobject obj, jlong
     // left last
     ExceptionSink java_pgm_xsink;
     std::optional<JniJavaProgramRef> java_pgm;
-    QoreProgram* pgm = qore_get_call_program_context();
+    // for library code that a sandbox governs, the Program of the code that it serves, never the library's shared
+    // Program (qore#7394)
+    QoreProgram* call_pgm = qore_get_call_program_context();
+    QoreProgram* pgm = jni_calling_code_program_for_state(call_pgm);
     if (pgm) {
+        // for code that a sandbox governs, the object is created only in the Program of the calling code: a call of a
+        // Java method of an object of another Program has the object's Program as its Program context (qore#7023)
+        jni_check_governed_caller_reaches(pgm);
         printd(5, "java_api_new_object_save() using call context for new object: %p (ptr: %p)\n", pgm, (void*)ptr);
     } else {
         java_pgm.emplace(env, java_pgm_xsink, ptr);
@@ -1233,10 +1316,16 @@ static jobject JNICALL java_api_new_object_save(JNIEnv* jenv, jobject obj, jlong
     printd(5, "java_api_new_object_save() pgm: %p\n", pgm);
 
     ExceptionSink xsink;
-    QoreExternalProgramContextHelper pch(&xsink, pgm);
+    JniProgramEntryHelper pch(&xsink, pgm);
     if (xsink) {
         QoreToJava::wrapException(env, xsink);
         return nullptr;
+    }
+    // the Program of the code that library code serves is also the Program context of the creation, so that Java's
+    // calls into Qore that it makes (ex: for the Java class of the object) are judged with that Program (qore#7394)
+    std::optional<QoreExternalProgramCallContextHelper> call_ctx;
+    if (call_pgm && pgm != call_pgm) {
+        call_ctx.emplace(pgm);
     }
 
     QoreJniStackLocationHelper slh;
@@ -1302,6 +1391,8 @@ static jboolean JNICALL java_api_register_java_thread(JNIEnv* jenv, jobject obj)
     jboolean rv;
     if (rc == QFT_OK) {
         printd(5, "java_api_register_java_thread(): thread attached to Qore\n");
+        // a thread that Java started (qore#7023)
+        jni_java_thread_attached(true);
         rv = true;
     } else {
         printd(5, "java_api_register_java_thread(): thread not attached to Qore (rc: %d)\n", rc);
@@ -1311,7 +1402,9 @@ static jboolean JNICALL java_api_register_java_thread(JNIEnv* jenv, jobject obj)
 } JNI_NATIVE_CATCH(jenv, JNI_FALSE)
 
 static void JNICALL java_api_deregister_java_thread(JNIEnv* jenv, jobject obj) try {
-    q_deregister_foreign_thread();
+    if (!q_deregister_foreign_thread()) {
+        jni_java_thread_attached(false);
+    }
 } JNI_NATIVE_CATCH(jenv)
 
 namespace {
@@ -1324,9 +1417,14 @@ struct JdbcConnectionWaiter {
 };
 }
 
+template <>
+struct JniHandleTraits<JdbcConnectionWaiter> {
+    static constexpr JniHandleKind kind = JniHandleKind::ConnectionWaiter;
+};
+
 static jlong JNICALL java_api_new_connection_waiter(JNIEnv* jenv, jclass) try {
     try {
-        return reinterpret_cast<jlong>(new JdbcConnectionWaiter);
+        return jni_handle_add(std::make_shared<JdbcConnectionWaiter>());
     } catch (const std::bad_alloc&) {
         jni_throw_out_of_memory(jenv, "cannot allocate JDBC connection waiter");
         return 0;
@@ -1334,14 +1432,14 @@ static jlong JNICALL java_api_new_connection_waiter(JNIEnv* jenv, jclass) try {
 } JNI_NATIVE_CATCH(jenv, 0)
 
 static void JNICALL java_api_complete_connection_waiter(JNIEnv* jenv, jclass, jlong ptr) try {
-    auto* waiter = reinterpret_cast<JdbcConnectionWaiter*>(ptr);
+    std::shared_ptr<JdbcConnectionWaiter> waiter = jni_handle_get<JdbcConnectionWaiter>(ptr);
     AutoLocker lock(waiter->lock);
     waiter->complete = true;
     waiter->condition.signal();
 } JNI_NATIVE_CATCH(jenv)
 
 static void JNICALL java_api_await_connection_waiter(JNIEnv* jenv, jclass, jlong ptr) try {
-    auto* waiter = reinterpret_cast<JdbcConnectionWaiter*>(ptr);
+    std::shared_ptr<JdbcConnectionWaiter> waiter = jni_handle_get<JdbcConnectionWaiter>(ptr);
     // QoreJavaApi.openJdbcConnection() is public, and can be called on a Java thread that Java started, which is not
     // attached to Qore: the cancellable wait registers the thread's wait under its Qore thread ID, which is 0 on such
     // a thread, and a cancellation raises a Qore exception, so the thread is attached first; the exception sink is
@@ -1379,17 +1477,20 @@ static void JNICALL java_api_await_connection_waiter(JNIEnv* jenv, jclass, jlong
 } JNI_NATIVE_CATCH(jenv)
 
 static void JNICALL java_api_delete_connection_waiter(JNIEnv* jenv, jclass, jlong ptr) try {
-    delete reinterpret_cast<JdbcConnectionWaiter*>(ptr);
+    if (!jni_handle_consume<JdbcConnectionWaiter>(ptr)) {
+        throw JniInvalidHandle();
+    }
 } JNI_NATIVE_CATCH(jenv)
 
 static jstring JNICALL qore_exception_wrapper_get_message(JNIEnv* jenv, jclass, jlong ptr) try {
-    ExceptionSink* xsink = reinterpret_cast<ExceptionSink*>(ptr);
-    if (!xsink) {
+    if (!ptr) {
         // the exception has been released; QoreExceptionWrapper.getMessage() does not call the method then, and
         // returns this message itself (QoreExceptionWrapper.RELEASED_MESSAGE, which this text must match)
         return jenv->NewStringUTF("Qore exception (the message is unavailable: the exception has been taken by Qore, "
             "or released by the shutdown of the jni module)");
     }
+    std::shared_ptr<JniExceptionHandle> handle = jni_handle_get<JniExceptionHandle>(ptr);
+    ExceptionSink* xsink = &handle->sink;
 
     // Java can get the message on any thread, also one that Java started, which is not attached to Qore: the thread
     // is attached for the conversion of the code and the description, as a description that cannot be converted to
@@ -1406,6 +1507,13 @@ static jstring JNICALL qore_exception_wrapper_get_message(JNIEnv* jenv, jclass, 
 
     // no C++ exception may leave a JNI native method
     try {
+        // the exception cannot be taken while it is read
+        std::lock_guard<std::mutex> guard(handle->lock);
+        if (!*xsink) {
+            // taken after the handle was looked up
+            return jenv->NewStringUTF("Qore exception (the message is unavailable: the exception has been taken by "
+                "Qore, or released by the shutdown of the jni module)");
+        }
         // the message in UTF-8: the code and the description can be in any encoding, and have NUL characters
         QoreString err_str(QCS_UTF8);
         jni_append_utf8(err_str, xsink->getExceptionErr());
@@ -1438,14 +1546,16 @@ static jstring JNICALL qore_exception_wrapper_get_message(JNIEnv* jenv, jclass, 
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jstring JNICALL qore_object_class_name(JNIEnv* jenv, jclass, jlong ptr) try {
-    QoreObject* obj = JniObjectHandle::fromJava(ptr)->getObject();
+    std::shared_ptr<JniObjectHandle> handle = jni_handle_get<JniObjectHandle>(ptr);
+    QoreObject* obj = handle->getObject();
 
     Env env(jenv);
     return env.newString(obj->getClassName()).release();
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jboolean JNICALL qore_object_instance_of(JNIEnv* jenv, jclass, jlong ptr, jstring cname) try {
-    QoreObject* obj = JniObjectHandle::fromJava(ptr)->getObject();
+    std::shared_ptr<JniObjectHandle> handle = jni_handle_get<JniObjectHandle>(ptr);
+    QoreObject* obj = handle->getObject();
 
     Env env(jenv);
     // a Java thread that Java started is not attached to Qore, and has no Qore thread state: it is attached before
@@ -1504,10 +1614,17 @@ static jboolean JNICALL qore_object_instance_of(JNIEnv* jenv, jclass, jlong ptr,
     return obj->validInstanceOf(*cls);
 } JNI_NATIVE_CATCH(jenv, JNI_FALSE)
 
-static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgram* pgm, jlong obj_ptr, jboolean save,
+static bool jni_method_takes_extra_args(const QoreClass& cls, const char* name);
+
+// exactly one of \a object_handle and \a closure_handle is set; the caller holds it for the call
+static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgram* pgm,
+        const JniObjectHandle* object_handle, const JniClosureHandle* closure_handle, jboolean save,
         jstring mname, jobjectArray args, const QoreMethod* m = nullptr,
-        const QoreExternalMethodVariant* v = nullptr, bool flatten = false) {
-    assert(obj_ptr);
+        const QoreExternalMethodVariant* v = nullptr, bool flatten = false, bool call_bound_name = false,
+        const JniSharedClassMatch* shared_match = nullptr) {
+    assert(!object_handle != !closure_handle);
+    assert(!call_bound_name || (m && !v));
+    assert(!shared_match || (object_handle && call_bound_name));
     // must ensure that the thread is attached before executing Qore code, and before the Program context of the
     // thread is looked up: with no Program, or a Program with no jni data, the lookup uses the Qore thread state of
     // the thread, which a Java thread that Java started does not have until it is attached (qore#6828)
@@ -1529,18 +1646,37 @@ static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgr
     // a method or closure runs under the sandbox of the code that handed the object or the closure to Java,
     // whatever thread Java calls it on
     std::optional<QoreSandboxCaptureHelper> sch;
-    if (mname || m) {
-        sch.emplace(JniObjectHandle::fromJava(obj_ptr)->getSandbox());
+    if (object_handle) {
+        sch.emplace(object_handle->getSandbox());
     } else {
-        sch.emplace(reinterpret_cast<const JniClosureHandle*>(obj_ptr)->getSandbox());
+        sch.emplace(closure_handle->getSandbox());
     }
 
     ExceptionSink xsink;
     try {
         // set program context before converting arguments
-        QoreExternalProgramContextHelper pch(&xsink, pgm);
+        std::optional<JniProgramEntryHelper> pch;
+        pch.emplace(&xsink, pgm);
         if (xsink) {
             throw XsinkException(xsink);
+        }
+        // the class of a registered shared class is compared within this entry of the receiver's Program, which keeps
+        // its namespace, before any of the call's code: a call that is refused here has run the Program's entry and exit
+        // handlers once, as any call into the Program does, and nothing else of it.  The entry is left before the
+        // refusal is raised in Java, so that the exit handler runs with no Java exception pending; the refusal is the
+        // error of the call, and an error of the exit handler is dropped
+        if (shared_match && !jni_shared_class_matches(*object_handle->getObject()->getClass(), pgm, *shared_match)) {
+            pch.reset();
+            xsink.clear();
+            jni_throw_runtime_exception(*env, "Invalid object in generated Qore method call: the object is not an "
+                "instance of the class of the method");
+            return nullptr;
+        }
+        // the Java varargs array of a variadic method bound to another class than the object's is passed as separate
+        // arguments only if the object's own method of the name takes them (see java_class_builder_do_normal_call());
+        // decided here, within the entry of the object's Program, which keeps its classes' data
+        if (call_bound_name && flatten) {
+            flatten = jni_method_takes_extra_args(*object_handle->getObject()->getClass(), m->getName());
         }
 
 #ifdef DEBUG
@@ -1553,15 +1689,15 @@ static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgr
 
         if (len) {
             Array::getArgList(qore_args, env, args, pgm,
-                (v && v->getCodeFlags() & QCF_USES_EXTRA_ARGS) ? true : false);
+                (flatten || (v && (v->getCodeFlags() & QCF_USES_EXTRA_ARGS))) ? true : false);
         }
 
         QoreObject* obj;
 
         ValueHolder val(&xsink);
-        if (mname || m) {
-            // this is a method call and "obj_ptr" is a JniObjectHandle
-            obj = JniObjectHandle::fromJava(obj_ptr)->getObject();
+        if (object_handle) {
+            // this is a method call
+            obj = object_handle->getObject();
             if (!m) {
                 Env::GetStringUtfChars method_name(env, mname);
                 // a method name is a NUL-terminated string, so a name with a NUL character is refused (qore#6738)
@@ -1572,24 +1708,17 @@ static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgr
             } else {
                 printd(5, "qore_object_closure_call_internal() %s::%s() (v: %p id: %d) %d arg(s) obj: %p\n",
                     m->getClassName(), m->getName(), v, m->getClass()->getID(), (int)len, obj);
-                val = obj->evalMethodVariant(*m, v, *qore_args, &xsink);
-
-                // check for errors from objects with injected classes; make sure the error was raised due to
-                // injection issues
-                if (xsink && obj->isValid()
-                    && !obj->validInstanceOfStrict(*m->getClass())
-                    && xsink.getExceptionErr().getType() == NT_STRING) {
-                    QoreStringValueHelper err(xsink.getExceptionErr());
-                    if (!strcmp(err->c_str(), "OBJECT-ALREADY-DELETED")) {
-                        xsink.clear();
-                        val = obj->evalMethod(m->getName(), *qore_args, &xsink);
-                    }
+                if (call_bound_name) {
+                    // the object's class stands in for the method's class: its own method of the bound name is called
+                    val = obj->evalMethod(m->getName(), *qore_args, &xsink);
+                } else {
+                    val = obj->evalMethodVariant(*m, v, *qore_args, &xsink);
                 }
             }
         } else {
             obj = nullptr;
-            // otherwise must be a closure / call reference; "obj_ptr" is a JniClosureHandle
-            const ResolvedCallReferenceNode* call = reinterpret_cast<const JniClosureHandle*>(obj_ptr)->getCall();
+            // otherwise must be a closure / call reference
+            const ResolvedCallReferenceNode* call = closure_handle->getCall();
             val = call->execValue(*qore_args, &xsink);
         }
 
@@ -1624,8 +1753,8 @@ static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgr
 // calls a method of a Qore object or a closure in the Program of the pointer that Java passed
 // (QoreObject.callMethod0(), QoreClosure.call0() and their variants, which pass QoreURLClassLoader.getProgramPtr()),
 // which is validated and held, as it can have been deleted (see JniJavaProgramRef)
-static jobject qore_object_closure_call_java_ptr(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr, jboolean save,
-        jstring mname, jobjectArray args) {
+static jobject qore_object_closure_call_java_ptr(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr, bool is_method,
+        jboolean save, jstring mname, jobjectArray args) {
     Env env(jenv);
     // the thread is attached before the Program is entered
     QoreThreadAttachHelper attach_helper;
@@ -1635,29 +1764,57 @@ static jobject qore_object_closure_call_java_ptr(JNIEnv* jenv, jclass jcls, jlon
         jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
         return nullptr;
     }
+    // the handle is validated and held for the call, whichever kind the native method takes
+    std::shared_ptr<JniObjectHandle> object_handle;
+    std::shared_ptr<JniClosureHandle> closure_handle;
+    if (is_method) {
+        object_handle = jni_handle_get<JniObjectHandle>(obj_ptr);
+        if (!mname) {
+            jni_throw_runtime_exception(*env, "the name of the Qore method to call is null");
+            return nullptr;
+        }
+    } else {
+        closure_handle = jni_handle_get<JniClosureHandle>(obj_ptr);
+    }
     ExceptionSink java_pgm_xsink;
-    JniJavaProgramRef java_pgm(env, java_pgm_xsink, ptr);
-    return qore_object_closure_call_internal(jenv, jcls, java_pgm.get(), obj_ptr, save, mname, args);
+    // the method of an existing object, or the closure, is a callback, which runs in its own Program: a Program that
+    // Java names and that the calling code cannot reach is not used (qore#7023)
+    JniJavaProgramRef java_pgm(env, java_pgm_xsink, ptr, true);
+    QoreProgram* pgm = java_pgm.get();
+    // a refused Program is not used: the call is made in the context of the callback's own Program, which is entered
+    // first (see jni_enter_call_program()), so that its jni data cannot be destroyed during the call; a Program with no
+    // jni data, or one that has been deleted, leaves the context of the calling code
+    ExceptionSink entry_xsink;
+    std::optional<JniProgramEntryHelper> epch;
+    if (!pgm && ptr) {
+        pgm = object_handle ? object_handle->getObject()->getProgram() : closure_handle->getCall()->getProgram();
+        if (pgm && pgm != ::getProgram() && jni_enter_call_program(epch, pgm, &entry_xsink)) {
+            QoreToJava::wrapException(env, entry_xsink);
+            return nullptr;
+        }
+    }
+    return qore_object_closure_call_internal(jenv, jcls, pgm, object_handle.get(), closure_handle.get(), save, mname,
+        args);
 }
 
 static jobject JNICALL qore_object_call_method(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr,
         jstring mname, jobjectArray args) try {
-    return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, false, mname, args);
+    return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, true, false, mname, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL qore_object_call_method_save(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr,
         jstring mname, jobjectArray args) try {
-    return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, true, mname, args);
+    return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, true, true, mname, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL qore_closure_call(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr,
         jobjectArray args) try {
-    return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, false, nullptr, args);
+    return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, false, false, nullptr, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL qore_closure_call_save(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr,
         jobjectArray args) try {
-    return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, true, nullptr, args);
+    return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, false, true, nullptr, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL qore_object_get_member_value(JNIEnv* jenv, jobject jobj, jlong obj_ptr,
@@ -1674,7 +1831,7 @@ static jobject JNICALL qore_object_get_member_value(JNIEnv* jenv, jobject jobj, 
 
     QoreJniStackLocationHelper slh;
 
-    const JniObjectHandle* handle = JniObjectHandle::fromJava(obj_ptr);
+    std::shared_ptr<JniObjectHandle> handle = jni_handle_get<JniObjectHandle>(obj_ptr);
     QoreObject* obj = handle->getObject();
     // the member is read (a memberGate() method can run) under the sandbox of the code that handed the object to Java
     QoreSandboxCaptureHelper sch(handle->getSandbox());
@@ -1684,7 +1841,7 @@ static jobject JNICALL qore_object_get_member_value(JNIEnv* jenv, jobject jobj, 
     ExceptionSink xsink;
     ValueHolder rv(&xsink);
     {
-        QoreExternalProgramContextHelper epch(&xsink, pgm);
+        JniProgramEntryHelper epch(&xsink, pgm);
         if (xsink) {
             QoreToJava::wrapException(env, xsink);
             return nullptr;
@@ -1810,6 +1967,83 @@ static JniExternalProgramData* generated_program_context(QoreProgram* pgm, jlong
     return jpc;
 }
 
+//! Calls the function with each class that the class was injected in place of, following the chain of injections
+/** A class appears at most once, so that a chain that returns to a class it has visited ends
+*/
+static void jni_for_injected_as(const QoreClass& cls, std::set<qore_classid_t>& visited,
+        const std::function<void(const QoreClass&)>& f) {
+    for (const QoreClass* i = cls.getInjectedAsClass(); i && visited.insert(i->getID()).second;
+            i = i->getInjectedAsClass()) {
+        f(*i);
+    }
+}
+
+//! Returns true if a class injection relates the receiver's class to the class of a method
+/** Only a declared injection counts (Program::importClass() with injection, which needs \c PO_ALLOW_INJECTION): either
+    the receiver's class, or a parent of it, was injected in place of the method's class or of a class that has the
+    method's class in its hierarchy, or the method's class was injected in place of a class of the receiver.  A class
+    that merely has the same name and signature does not.  The hierarchy is walked with libqore's flat view of it, as
+    its depth and shape are not bounded.
+*/
+static bool jni_is_injected_receiver(const QoreClass& receiver, const QoreClass& method_class) {
+    const qore_classid_t method_id = method_class.getID();
+    bool found = false;
+    std::set<qore_classid_t> visited;
+    jni_for_injected_as(method_class, visited, [&] (const QoreClass& target) {
+        if (!found && receiver.getClass(target.getID())) {
+            found = true;
+        }
+    });
+    if (found) {
+        return true;
+    }
+    // the classes that the receiver's class, or a parent of it, stands in for: the method's class, or a class that
+    // inherits it
+    visited.clear();
+    auto check = [&] (const QoreClass& target) {
+        if (!found && (target.getID() == method_id || target.getClass(method_id))) {
+            found = true;
+        }
+    };
+    jni_for_injected_as(receiver, visited, check);
+    QoreClassHierarchyIterator ci(receiver);
+    while (!found && ci.next()) {
+        jni_for_injected_as(ci.get(), visited, check);
+    }
+    return found;
+}
+
+//! Returns true if the class has a variant that takes variable arguments of a method of the given name
+static bool jni_local_method_takes_extra_args(const QoreClass& cls, const char* name) {
+    for (const QoreMethod* method : {cls.findLocalMethod(name), cls.findLocalStaticMethod(name)}) {
+        if (!method) {
+            continue;
+        }
+        QoreExternalFunctionIterator i(*method->getFunction());
+        while (i.next()) {
+            if (i.getVariant()->getCodeFlags() & QCF_USES_EXTRA_ARGS) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+//! Returns true if the class or a parent of it has a variant that takes variable arguments of a normal or static method
+//! of the given name, which a call of the method by name can select
+static bool jni_method_takes_extra_args(const QoreClass& cls, const char* name) {
+    if (jni_local_method_takes_extra_args(cls, name)) {
+        return true;
+    }
+    QoreClassHierarchyIterator ci(cls);
+    while (ci.next()) {
+        if (jni_local_method_takes_extra_args(ci.get(), name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static jobject JNICALL java_class_builder_do_normal_call(JNIEnv* jenv, jclass jcls, jstring mname, jlong qobj,
         jlong method_handle, jlong reserved, jobjectArray args) try {
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
@@ -1817,23 +2051,69 @@ static jobject JNICALL java_class_builder_do_normal_call(JNIEnv* jenv, jclass jc
         if (!qobj || reserved) {
             throw std::runtime_error("Invalid object or variant in generated Qore method call");
         }
-        QoreObject* obj = JniObjectHandle::fromJava(qobj)->getObject();
+        std::shared_ptr<JniObjectHandle> handle = jni_handle_get<JniObjectHandle>(qobj);
+        QoreObject* obj = handle->getObject();
+        // the method is only called on an object of its class, also if the object has been deleted, which raises its
+        // own error in the call
+        const QoreMethod* method = binding->method;
+        const QoreExternalMethodVariant* variant = static_cast<const QoreExternalMethodVariant*>(binding->variant);
+        bool call_bound_name = false;
+        bool flatten = false;
+        // by class ID: libqore's instance checks also accept a class of the same name and signature in another
+        // namespace or Program; copies of a class imported into another Program have the same ID
+        // a registered shared class: the registrations are checked here, outside any entry of the object's Program, so
+        // that a call on the object of a Program that did not register runs no code of that Program; the class itself
+        // is compared within the call's entry of the receiver's Program (see qore_object_closure_call_internal())
+        std::optional<JniSharedClassMatch> shared_match;
+        if (!obj->getClass()->getClass(method->getClass()->getID())) {
+            if (!jni_is_injected_receiver(*obj->getClass(), *method->getClass())) {
+                JniSharedClassMatch match;
+                if (!jni_shared_class_registered(env, obj->getProgram(), *method->getClass(), binding->pgm, match)) {
+                    throw std::runtime_error("Invalid object in generated Qore method call: the object is not an "
+                        "instance of the class of the method");
+                }
+                shared_match.emplace(std::move(match));
+            }
+            // a class injected for the method's class, or the same registered shared class of another Program: the
+            // object's own method of the bound name is called, never the body of the method of the other class, and
+            // never a name that the caller gives; the Java varargs array of the bound variant is passed as separate
+            // arguments if the object's own method takes them, and otherwise as the list that it declares, which is
+            // decided within the call's entry of the receiver's Program
+            flatten = variant && (variant->getCodeFlags() & QCF_USES_EXTRA_ARGS);
+            call_bound_name = true;
+            variant = nullptr;
+        }
         QoreProgram* pgm = obj->getProgram();
         if (!pgm) {
             // Builtin objects (for example reflection::Type) need not have an
             // object Program. Their registered binding supplies a live context.
             pgm = binding->pgm;
         }
-        return qore_object_closure_call_internal(jenv, jcls, pgm, qobj, true, mname, args,
-            binding->method, static_cast<const QoreExternalMethodVariant*>(binding->variant));
+        return qore_object_closure_call_internal(jenv, jcls, pgm, handle.get(), nullptr, true, mname, args,
+            method, variant, flatten, call_bound_name, shared_match ? &*shared_match : nullptr);
     });
+} JNI_NATIVE_CATCH(jenv, nullptr)
+
+// the call of a generated method with the wrapper: its handle is held for the call
+static jobject JNICALL java_class_builder_do_normal_call_held(JNIEnv* jenv, jclass jcls, jstring mname, jobject self,
+        jlong method_handle, jlong reserved, jobjectArray args) try {
+    Env env(jenv);
+    if (!self) {
+        jni_throw_runtime_exception(jenv, "the Qore object of a generated method call is null");
+        return nullptr;
+    }
+    // raises an IllegalStateException if the handle has been released
+    jlong handle = env.callLongMethod(self, Globals::methodQoreObjectBaseEnterHandle, nullptr);
+    JniHandleUseHelper use(env, self, Globals::methodQoreObjectBaseExitHandle);
+    return java_class_builder_do_normal_call(jenv, jcls, mname, handle, method_handle, reserved, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL java_class_builder_do_static_call(JNIEnv* jenv, jclass jcls, jstring mname, jlong class_handle,
         jlong program_id, jlong method_handle, jlong reserved, jobjectArray args) try {
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
-        GeneratedBindingContext binding(method_handle, GeneratedBindingKind::StaticMethod, &xsink);
-        GeneratedBindingContext cls(class_handle, GeneratedBindingKind::Class, &xsink);
+        // a static method is called in the Program of the class (qore#7023)
+        GeneratedBindingContext binding(method_handle, GeneratedBindingKind::StaticMethod, &xsink, jni_check_governed_caller_reaches);
+        GeneratedBindingContext cls(class_handle, GeneratedBindingKind::Class, &xsink, jni_check_governed_caller_reaches);
         generated_program_context(binding->pgm, program_id);
         if (reserved || cls->cls != binding->cls) {
             throw std::runtime_error("Invalid class or variant in generated Qore static method call");
@@ -1847,7 +2127,8 @@ static jobject JNICALL java_class_builder_do_static_call(JNIEnv* jenv, jclass jc
 static jobject JNICALL java_class_builder_do_function_call(JNIEnv* jenv, jclass jcls, jlong program_id,
         jlong function_handle, jlong reserved, jobjectArray args) try {
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
-        GeneratedBindingContext binding(function_handle, GeneratedBindingKind::Function, &xsink);
+        // a function is called in the Program of the function (qore#7023)
+        GeneratedBindingContext binding(function_handle, GeneratedBindingKind::Function, &xsink, jni_check_governed_caller_reaches);
         QoreProgram* pgm = binding->pgm;
         JniExternalProgramData* jpc = generated_program_context(pgm, program_id);
         if (reserved) {
@@ -1873,7 +2154,11 @@ static jobject JNICALL java_class_builder_get_constant_value(JNIEnv* jenv, jclas
         jlong constant_handle) try {
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
         JniExternalProgramData* caller_context = jni_get_context();
-        GeneratedBindingContext binding(constant_handle, GeneratedBindingKind::Constant, &xsink);
+        // the value of a constant of the Program of the class or namespace (qore#7023); read by the static initializer
+        // of the generated class, which the JDK's code runs for the code that first uses the class: the rule of class
+        // loading (qore#7081)
+        GeneratedBindingContext binding(constant_handle, GeneratedBindingKind::Constant, &xsink,
+            jni_check_governed_caller_reaches_for_class_loading);
         JniExternalProgramData* jpc = generated_program_context(binding->pgm, program_id, caller_context);
         ValueHolder val(binding->constant->getReferencedValue(), &xsink);
         return QoreToJava::toAnyObject(env, *val, jpc);
@@ -1929,8 +2214,11 @@ int load_python_module(Env& env, QoreProgram* pgm) {
 
 static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, jobject class_loader, jlong ptr,
         jstring nspath, jstring jname, jstring module, jboolean python, jboolean kotlin, jlong class_ptr) try {
-    assert(ptr);
     Env env(jenv);
+    if (!ptr) {
+        jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
+        return nullptr;
+    }
     // a class pointer is accepted only if the module's own code gave it for the innermost call that runs on this
     // thread: Java code must never supply a native class pointer, which would be used as a class of any Program, or
     // freed memory (qore#6854); this only compares pointers, it dereferences none; the Program that it was given for
@@ -1978,7 +2266,7 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         // jni_enter_program_for_class_add().  xsink, declared above, outlives the entry, which uses it when it is left.
         // The Program pointer is the class loader's, which Java passed: the Program can have been deleted, and is
         // validated and held, and entered as above (see JniJavaProgramRef)
-        JniJavaProgramRef java_pgm(env, xsink, ptr, class_loader);
+        JniJavaProgramRef java_pgm(env, xsink, ptr, class_loader, JniOriginRule::ClassLoading);
         QoreProgram* pgm = java_pgm.get();
         // the class pointer was given for this Program: one given for another Program is refused (qore#6854)
         if (class_ptr && !JniIssuedClassHelper::isIssued(reinterpret_cast<const void*>(class_ptr), pgm)) {
@@ -2419,11 +2707,14 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
         return nullptr;
     }
 
-    assert(ptr);
+    if (!ptr) {
+        jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
+        return nullptr;
+    }
     // the Program pointer is the class loader's, which Java passed: the Program can have been deleted, and is
     // validated, held and entered (see JniJavaProgramRef); declared before the other entries, so that it is left last
     ExceptionSink java_pgm_xsink;
-    JniJavaProgramRef java_pgm(env, java_pgm_xsink, ptr, class_loader);
+    JniJavaProgramRef java_pgm(env, java_pgm_xsink, ptr, class_loader, JniOriginRule::ClassLoading);
     QoreProgram* pgm = java_pgm.get();
 
     JniExternalProgramData* jpc = static_cast<JniExternalProgramData*>(pgm->getExternalData("jni"));
@@ -2511,7 +2802,7 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
         // its code, so the Program is not entered when it is current already, as it can have code pending, which no
         // runtime entry is allowed into (qore#6785); see jni_enter_program_for_class_add().  xsink, declared above,
         // outlives the entry, which uses it when it is left
-        std::optional<QoreExternalProgramContextHelper> epch;
+        std::optional<JniProgramEntryHelper> epch;
         jni_enter_program_for_class_add(epch, pgm, xsink);
         // the parse lock is taken immediately after: when the Program is current and not entered, it is what keeps
         // the Program from being torn down while its namespaces are read
@@ -2735,6 +3026,52 @@ static bool qore_cleanup_needs_jvm_shutdown_hook() {
     return Globals::getAlreadyInitialized();
 }
 
+//! True once the class loader that the JVM creates at its start has initialized the module (qore#7131)
+static std::atomic<bool> bootstrap_finalized{false};
+
+//! Refuses a new class loader to code that cannot reach the global Java context Program, before the object exists
+/** The class loader that the JVM creates at its start runs before any Qore code; with no global context Program yet,
+    no code that a sandbox governs exists either.  After the module's shutdown no Qore API is used: the constructor
+    then gets no Program (qore#7131)
+*/
+static void JNICALL qore_url_classloader_check_new_loader(JNIEnv* jenv, jclass jcls, jboolean bootstrap) try {
+    if ((bootstrap && !bootstrap_finalized.load(std::memory_order_acquire)) || q_libqore_shutdown()
+        || Globals::isShuttingDown()) {
+        return;
+    }
+    const QoreProgram* pgm = Globals::peekContextProgram();
+    if (!pgm) {
+        return;
+    }
+    QoreThreadAttachHelper attach_helper;
+    attach_helper.attach();
+    jni_check_governed_caller_reaches(pgm);
+} JNI_NATIVE_CATCH(jenv)
+
+//! Checks that the calling code can reach the Program \a ptr, unless the module's shutdown has started
+/** Holds the shutdown gate while it uses Qore APIs, also to raise a refusal, so that the module's teardown does not
+    start under it (qore#7131)
+
+    @return JNI_TRUE if the code can reach the Program; JNI_FALSE, with no Qore API used, if the shutdown has started,
+    or with a pending Java exception if it is refused
+*/
+static jboolean JNICALL qore_url_classloader_check_unless_shut_down(JNIEnv* jenv, jclass jcls, jlong ptr) try {
+    std::shared_lock<std::shared_mutex> gate;
+    if (!Globals::enterShutdownGate(gate)) {
+        return JNI_FALSE;
+    }
+    try {
+        QoreThreadAttachHelper attach_helper;
+        attach_helper.attach();
+        // closing runs no Qore code: the JDK's code closes the class loaders that it is given (qore#7081)
+        jni_check_class_loader_reach(reinterpret_cast<const QoreProgram*>(ptr));
+    } catch (...) {
+        jni_native_exception(jenv);
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
+} JNI_NATIVE_CATCH(jenv, JNI_FALSE)
+
 static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jclass jcls, jobject new_syscl,
         jobject created, jboolean finalize_init) try {
     Env env(jenv);
@@ -2747,7 +3084,11 @@ static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jcla
     }
 
     printd(5, "qore_url_classloader_get_context_program() new_syscl: %p finalize_init: %d\n", new_syscl, finalize_init);
-    if (finalize_init) {
+    // the Java flag stays set for the life of a JVM that uses this class as its system class loader: only the first
+    // class loader, which the JVM creates at its start, is the system class loader and initializes the module; a later
+    // one is an ordinary class loader, which changes neither and is checked below (qore#7131)
+    const bool finalize = finalize_init && !bootstrap_finalized.exchange(true, std::memory_order_acq_rel);
+    if (finalize) {
         Globals::syscl = GlobalReference<jobject>::fromLocal(new_syscl);
         Globals::bootstrap = true;
         jni_module_init_finalize(true);
@@ -2756,7 +3097,13 @@ static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jcla
     // Globals::getContextProgram() reports whether it created the global context Program; that
     // is not what "created" means to the caller here - see below.
     bool ignored_created;
-    jlong rv = Globals::getContextProgram(finalize_init ? nullptr : new_syscl, ignored_created);
+    jlong rv = Globals::getContextProgram(finalize ? nullptr : new_syscl, ignored_created);
+    // a class loader for the global Java context Program is not created for code that cannot reach it (code that a
+    // sandbox governs, a thread that Java started once such code has called Java): its classes would be attributed
+    // to that trusted Program (qore#7023)
+    if (!finalize) {
+        jni_check_governed_caller_reaches(reinterpret_cast<const QoreProgram*>(rv));
+    }
 
     // "created" tells Java to register the shutdown hook that runs the Qore library teardown.
     // getContextProgram() only reports creation when it makes the global context Program itself,
@@ -2774,36 +3121,58 @@ static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jcla
     return rv;
 } JNI_NATIVE_CATCH(jenv, 0)
 
-static jobject JNICALL qore_url_classloader_clear_compilation_cache(JNIEnv* jenv, jobject class_loader, jlong ptr)
-        try {
-    Env env(jenv);
-    // the thread is attached before the Program is entered
-    QoreThreadAttachHelper attach_helper;
+//! Checks the access of the calling code to \a origin_ptr and clears the compilation cache of the Program \a ptr
+/** Both are made under the shutdown gate, as they use Qore APIs (qore#7131)
+
+    @return JNI_TRUE if the access was granted; JNI_FALSE if the module's shutdown has started (nothing is done), or
+    with a pending Java exception if it was refused
+*/
+static jboolean JNICALL qore_url_classloader_clear_compilation_cache(JNIEnv* jenv, jobject class_loader,
+        jlong origin_ptr, jlong ptr) try {
+    std::shared_lock<std::shared_mutex> gate;
+    if (!Globals::enterShutdownGate(gate)) {
+        return JNI_FALSE;
+    }
     try {
+        Env env(jenv);
+        // the thread is attached before the Program is entered
+        QoreThreadAttachHelper attach_helper;
         attach_helper.attach();
-    } catch (Exception& e) {
-        jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
-        return nullptr;
+        jni_check_governed_caller_reaches(reinterpret_cast<const QoreProgram*>(origin_ptr));
+        if (!ptr) {
+            return JNI_TRUE;
+        }
+        // the Program pointer is the class loader's, which Java passed: the Program can have been deleted, and is
+        // validated and held; it is not entered, as a Java compiler can run on another thread than the one parsing the
+        // Program, and its jni data is kept alive by the lock that its destructor takes (see JniJavaProgramRef).  A
+        // Program deleted meanwhile has no cache left to clear: as for a class loader whose pointer has been cleared,
+        // nothing is done, and no exception is raised, as the caller clears the cache in a finally block, where an
+        // exception would replace the result of the compilation
+        std::optional<JniJavaProgramRef> java_pgm;
+        try {
+            java_pgm.emplace(env, ptr, class_loader);
+        } catch (JavaProgramDeletedException& e) {
+            static_cast<Exception&>(e).ignore();
+            // the class loader now names another Program, which the access check was not made for; a refusal of the
+            // Program is not caught here, and stays a refusal
+            jlong current = env.callLongMethod(class_loader, Globals::methodQoreURLClassLoaderGetPtr, nullptr);
+            if (current && current != ptr) {
+                throw BasicException("the Qore Program of the Java class loader changed while its compilation cache "
+                    "was being cleared");
+            }
+            // the Program has been deleted
+            return JNI_TRUE;
+        }
+        if (java_pgm->get()) {
+            JniExternalProgramData::clearCompilationCache(java_pgm->get());
+        }
+        return JNI_TRUE;
+    } catch (...) {
+        // raised while the gate is held, as raising it uses Qore APIs
+        jni_native_exception(jenv);
+        return JNI_FALSE;
     }
-    // the Program pointer is the class loader's, which Java passed: the Program can have been deleted, and is
-    // validated and held; it is not entered, as a Java compiler can run on another thread than the one parsing the
-    // Program, and its jni data is kept alive by the lock that its destructor takes (see JniJavaProgramRef).  A
-    // Program deleted meanwhile has no cache left to clear: as for a class loader whose pointer has been cleared,
-    // nothing is done, and no exception is raised, as the caller clears the cache in a finally block, where an
-    // exception would replace the result of the compilation
-    std::optional<JniJavaProgramRef> java_pgm;
-    try {
-        java_pgm.emplace(env, ptr, class_loader);
-    } catch (BasicException& e) {
-        // the Program has been deleted
-        static_cast<Exception&>(e).ignore();
-        return nullptr;
-    }
-    if (java_pgm->get()) {
-        JniExternalProgramData::clearCompilationCache(java_pgm->get());
-    }
-    return nullptr;
-} JNI_NATIVE_CATCH(jenv, nullptr)
+} JNI_NATIVE_CATCH(jenv, JNI_FALSE)
 
 //! Runs the %Qore library cleanup sequence from a JVM shutdown hook
 /** Registered by QoreURLClassLoader.setContextProgram() on the loader that established the
@@ -2995,6 +3364,40 @@ static jobject JNICALL qore_url_classloader_get_canonical_loader(JNIEnv* jenv, j
     return loader;
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
+// tells a class loader whether the code that calls it can reach the Program \a ptr, the Program of the class loader
+// or of its parent: for code that a sandbox governs, only if that is the Program of the calling code (qore#6845).  A
+// class load that the calling code did not direct at that Program then makes no native call with its pointer, which
+// would be refused (qore#7015; see QoreURLClassLoader.parentProgramReachable() and kotlinProgramReachable()).  The
+// pointer is only compared, never used.
+static jboolean JNICALL qore_url_classloader_program_reachable(JNIEnv* jenv, jclass jcls, jlong ptr) try {
+    // the sandbox of the calling code is read from the thread's Qore data
+    QoreThreadAttachHelper attach_helper;
+    try {
+        attach_helper.attach();
+    } catch (Exception& e) {
+        // a thread that cannot be attached runs no Qore code: the class loader proceeds as before, and the native
+        // methods that it calls report the error
+        return JNI_TRUE;
+    }
+    // a lookup that only asks: the class generation or listing that follows is checked with its origin (qore#7081)
+    if (jni_class_loader_reachable(reinterpret_cast<const QoreProgram*>(ptr))) {
+        return JNI_TRUE;
+    }
+    printd(5, "qore_url_classloader_program_reachable() the Program %p cannot be reached by code that a sandbox "
+        "governs: a dynamic class is not looked up in it (qore#7015)\n", reinterpret_cast<const void*>(ptr));
+    return JNI_FALSE;
+} JNI_NATIVE_CATCH(jenv, JNI_FALSE)
+
+// refuses an operation on a class loader of the Program \a ptr (its classpath, its classes, its pointer) or the creation
+// of a class loader for it to code that cannot reach that Program (qore#7023; QoreURLClassLoader.checkAccess())
+static void JNICALL qore_url_classloader_check_program_access(JNIEnv* jenv, jclass jcls, jlong ptr) try {
+    // the calling code is read from the thread's Qore data; a thread that Java started is attached for the check, and
+    // its Qore caller is not known
+    QoreThreadAttachHelper attach_helper;
+    attach_helper.attach();
+    jni_check_governed_caller_reaches(reinterpret_cast<const QoreProgram*>(ptr));
+} JNI_NATIVE_CATCH(jenv)
+
 static jobject JNICALL qore_url_classloader_debug(JNIEnv* jenv, jclass jcls, jlong ptr) try {
     return nullptr;
 } JNI_NATIVE_CATCH(jenv, nullptr)
@@ -3011,11 +3414,20 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
             // raises an exception during the module's shutdown, when no global context Program exists
             jni_get_context_unconditional(pgm, ctx_holder);
         }
-        GeneratedBindingContext binding(class_handle, GeneratedBindingKind::Class, &xsink);
+        // an object of a class of another Program, or created in another Program, is not created for code that a
+        // sandbox governs (qore#7023)
+        jni_check_governed_caller_reaches(pgm);
+        GeneratedBindingContext binding(class_handle, GeneratedBindingKind::Class, &xsink, jni_check_governed_caller_reaches);
         if (reserved_method || reserved_variant) {
             throw std::runtime_error("Invalid context or constructor binding; regenerate the class");
         }
+        // the constructor's Qore code records its own Program when it calls Java (see QoreJniStackLocationHelper)
+        JniJavaCallerScope caller_clear(JniJavaCallerScope::Clear);
         const QoreClass* qc = binding->cls;
+        // the native method is reachable by reflection, with any value
+        if (!java_this) {
+            throw std::runtime_error("Invalid construction of a Qore object: the Java object is null");
+        }
         // see if "this" (in Java) is being instantiated for the Qore class directly or a child class; if it's a child
         // class, then create a new Qore class for the Java class
         LocalReference<jclass> jcls = env.callObjectMethod(java_this, Globals::methodObjectGetClass, nullptr).as<jclass>();
@@ -3024,6 +3436,22 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
         const QoreClass* jqc = java_class_binding ? (*java_class_binding)->cls : nullptr;
         if (!jqc) {
             jqc = qjcm.findCreateQoreClass(env, jcls, pgm);
+            // a Java subclass runs the constructor of its nearest generated superclass, and no other: the constructor
+            // of an ancestor would leave the private data of the classes between them missing or of another type.
+            // The superclass is the one recorded when the Qore class was made, which describes its hierarchy
+            qore_classid_t ctor_cid;
+            if (!jni_get_java_subclass_ctor_class(jqc->getID(), ctor_cid) || ctor_cid != qc->getID()) {
+                throw std::runtime_error("Invalid class binding in the construction of a Qore object: the Qore class "
+                    "of the constructor is not the nearest generated superclass of the Java class");
+            }
+        } else if (jqc->getID() != qc->getID()) {
+            // a class with its own class binding is a generated class, which constructs its own Qore class; the field
+            // that holds the binding can be declared by any Java class, so it does not prove the class's identity
+            throw std::runtime_error("Invalid class binding in the construction of a Qore object: the Java class is "
+                "bound to another Qore class");
+        } else {
+            // the same class: no Java subclass data is attached, whichever Program's copy of the class the field names
+            jqc = qc;
         }
 
         // ensure class can be instantiated
@@ -3033,7 +3461,7 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
         }
 
         // set program context before converting arguments
-        QoreExternalProgramContextHelper pch(&xsink, pgm);
+        JniProgramEntryHelper pch(&xsink, pgm);
         if (xsink) {
             throw XsinkException(xsink);
         }
@@ -3067,7 +3495,7 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
         // Publish a weak reference only after every fallible construction step.
         // QoreObjectBase leaves its cleanup pointer zero when create0 throws.  The handle captures the sandbox of
         // the code that runs the Java constructor, which governs the calls that Java makes on the object.
-        return reinterpret_cast<jlong>(new JniObjectHandle(qobj));
+        return jni_handle_add(jni_make_native_state(new JniObjectHandle(qobj)));
     });
 } JNI_NATIVE_CATCH(jenv, 0)
 
@@ -3084,12 +3512,16 @@ static void JNICALL qore_object_release(JNIEnv* jenv, jclass, jlong ptr) try {
         jni_throw_runtime_exception(jenv, "Unable to attach thread to Qore");
         return;
     }
-    // releases the weak reference
-    delete JniObjectHandle::fromJava(ptr);
+    // releasing the last reference can run the object's destructor, Qore code that records its own Program when it
+    // calls Java (qore#7023)
+    JniJavaCallerScope caller_clear(JniJavaCallerScope::Clear);
+    // releases the weak reference, once any call in progress has returned; only one release gets the handle
+    if (!jni_handle_consume<JniObjectHandle>(ptr)) {
+        throw JniInvalidHandle();
+    }
 } JNI_NATIVE_CATCH(jenv)
 
 static void JNICALL qore_object_destroy(JNIEnv* jenv, jclass, jlong ptr) try {
-    assert(ptr);
     // must ensure that the thread is attached before executing Qore code
     Env env(jenv);
     QoreThreadAttachHelper attach_helper;
@@ -3101,9 +3533,15 @@ static void JNICALL qore_object_destroy(JNIEnv* jenv, jclass, jlong ptr) try {
         return;
     }
 
+    // the destructor is Qore code that records its own Program when it calls Java (qore#7023)
+    JniJavaCallerScope caller_clear(JniJavaCallerScope::Clear);
+    // only one release gets the handle
+    std::shared_ptr<JniObjectHandle> handle = jni_handle_consume<JniObjectHandle>(ptr);
+    if (!handle) {
+        throw JniInvalidHandle();
+    }
     ExceptionSink xsink;
     try {
-        std::unique_ptr<JniObjectHandle> handle(JniObjectHandle::fromJava(ptr));
         {
             // the destructor runs under the sandbox of the code that handed the object to Java
             QoreSandboxCaptureHelper sch(handle->getSandbox());
@@ -3163,6 +3601,12 @@ static GlobalReference<jclass> getPrimitiveClass(Env& env, const char* wrapperNa
 #include "JavaClassQoreJavaApi.inc"
 #include "JavaClassQoreSandbox.inc"
 #include "JavaClassQoreSandbox_Policy.inc"
+#include "JavaClassQoreSandbox_ClasspathPolicy.inc"
+#include "JavaClassQoreClasspathGuard.inc"
+#include "JavaClassQoreCompilerClasspath.inc"
+#include "JavaClassQoreCompilerClasspath_Budget.inc"
+#include "JavaClassQoreCompilerClasspath_Copy.inc"
+#include "JavaClassQoreCompilerClasspath_PrivateParent.inc"
 #include "JavaClassJavaCollectionTypes.inc"
 #include "JavaClassQoreRelativeTime.inc"
 #include "JavaClassJdbcColumnarBatch.inc"
@@ -3190,6 +3634,7 @@ static GlobalReference<jclass> getPrimitiveClass(Env& env, const char* wrapperNa
 #include "JavaClassJavaFileObjectImpl.inc"
 #include "JavaClassFileManagerImpl.inc"
 #include "JavaClassQoreJavaFileManager.inc"
+#include "JavaClassQoreCompilerPolicy.inc"
 
 #include "JavaJarByteBuddy.inc"
 
@@ -3248,6 +3693,18 @@ static ucmap_t ucmap = {
     {"org.qore.jni.QoreSandbox", {java_org_qore_jni_QoreSandbox_class_len, java_org_qore_jni_QoreSandbox_class}},
     {"org.qore.jni.QoreSandbox$Policy", {java_org_qore_jni_QoreSandbox_Policy_class_len,
         java_org_qore_jni_QoreSandbox_Policy_class}},
+    {"org.qore.jni.QoreSandbox$ClasspathPolicy", {java_org_qore_jni_QoreSandbox_ClasspathPolicy_class_len,
+        java_org_qore_jni_QoreSandbox_ClasspathPolicy_class}},
+    {"org.qore.jni.QoreClasspathGuard", {java_org_qore_jni_QoreClasspathGuard_class_len,
+        java_org_qore_jni_QoreClasspathGuard_class}},
+    {"org.qore.jni.QoreCompilerClasspath", {java_org_qore_jni_QoreCompilerClasspath_class_len,
+        java_org_qore_jni_QoreCompilerClasspath_class}},
+    {"org.qore.jni.QoreCompilerClasspath$Budget", {java_org_qore_jni_QoreCompilerClasspath_Budget_class_len,
+        java_org_qore_jni_QoreCompilerClasspath_Budget_class}},
+    {"org.qore.jni.QoreCompilerClasspath$Copy", {java_org_qore_jni_QoreCompilerClasspath_Copy_class_len,
+        java_org_qore_jni_QoreCompilerClasspath_Copy_class}},
+    {"org.qore.jni.QoreCompilerClasspath$PrivateParent", {java_org_qore_jni_QoreCompilerClasspath_PrivateParent_class_len,
+        java_org_qore_jni_QoreCompilerClasspath_PrivateParent_class}},
     {"org.qore.jni.QoreURLClassLoader", {java_org_qore_jni_QoreURLClassLoader_class_len, java_org_qore_jni_QoreURLClassLoader_class}},
     {"org.qore.jni.QoreURLClassLoader$1", {java_org_qore_jni_QoreURLClassLoader_1_class_len, java_org_qore_jni_QoreURLClassLoader_1_class}},
     {"org.qore.jni.QoreURLClassLoader$2", {java_org_qore_jni_QoreURLClassLoader_2_class_len, java_org_qore_jni_QoreURLClassLoader_2_class}},
@@ -3265,6 +3722,7 @@ static ucmap_t ucmap = {
     {"org.qore.jni.compiler.JavaFileObjectImpl", {java_org_qore_jni_JavaFileObjectImpl_class_len, java_org_qore_jni_JavaFileObjectImpl_class}},
     {"org.qore.jni.compiler.FileManagerImpl", {java_org_qore_jni_FileManagerImpl_class_len, java_org_qore_jni_FileManagerImpl_class}},
     {"org.qore.jni.compiler.QoreJavaFileManager", {java_org_qore_jni_QoreJavaFileManager_class_len, java_org_qore_jni_QoreJavaFileManager_class}},
+    {"org.qore.jni.compiler.QoreCompilerPolicy", {java_org_qore_jni_QoreCompilerPolicy_class_len, java_org_qore_jni_QoreCompilerPolicy_class}},
 };
 
 // returns byte[] of class data if found
@@ -3303,12 +3761,15 @@ static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNI
         return nullptr;
     }
 
-    assert(ptr);
+    if (!ptr) {
+        jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
+        return nullptr;
+    }
     // the Program pointer is the class loader's, which Java passed: the Program can have been deleted, and is
     // validated, which also checks that it has jni data; the Program is not entered, as the classes listed are the
     // module's own, and a Java compiler can list them on its own threads while the Program is parsed (see
     // JniJavaProgramRef)
-    JniJavaProgramRef java_pgm(env, ptr, class_loader);
+    JniJavaProgramRef java_pgm(env, ptr, class_loader, JniOriginRule::ClassLoading);
 
     try {
         Env::GetStringUtfChars pname(env, pkg);
@@ -3350,6 +3811,23 @@ static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNI
 
     return nullptr;
 } JNI_NATIVE_CATCH(jenv, nullptr)
+
+// the test hook of a release that waits for a use of a handle exists only in a debug build
+static jboolean JNICALL native_cleanup_release_wait_hook_enabled(JNIEnv* jenv, jclass) try {
+#ifdef DEBUG
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+} JNI_NATIVE_CATCH(jenv, JNI_FALSE)
+
+static JNINativeMethod nativeCleanupNativeMethods[1] = {
+    {
+        const_cast<char*>("releaseWaitHookEnabled0"),
+        const_cast<char*>("()Z"),
+        reinterpret_cast<void*>(native_cleanup_release_wait_hook_enabled)
+    },
+};
 
 static JNINativeMethod invocationHandlerNativeMethods[2] = {
     {
@@ -3527,7 +4005,7 @@ static JNINativeMethod qoreURLClassLoaderNativeMethods[] = {
     },
     {
         const_cast<char*>("clearCompilationCache0"),
-        const_cast<char*>("(J)V"),
+        const_cast<char*>("(JJ)Z"),
         reinterpret_cast<void*>(qore_url_classloader_clear_compilation_cache),
     },
     {
@@ -3544,6 +4022,26 @@ static JNINativeMethod qoreURLClassLoaderNativeMethods[] = {
         const_cast<char*>("debug0"),
         const_cast<char*>("(J)V"),
         reinterpret_cast<void*>(qore_url_classloader_debug),
+    },
+    {
+        const_cast<char*>("checkProgramAccess0"),
+        const_cast<char*>("(J)V"),
+        reinterpret_cast<void*>(qore_url_classloader_check_program_access),
+    },
+    {
+        const_cast<char*>("checkNewLoader0"),
+        const_cast<char*>("(Z)V"),
+        reinterpret_cast<void*>(qore_url_classloader_check_new_loader),
+    },
+    {
+        const_cast<char*>("checkAccessUnlessShutDown0"),
+        const_cast<char*>("(J)Z"),
+        reinterpret_cast<void*>(qore_url_classloader_check_unless_shut_down),
+    },
+    {
+        const_cast<char*>("programReachable0"),
+        const_cast<char*>("(J)Z"),
+        reinterpret_cast<void*>(qore_url_classloader_program_reachable),
     },
     {
         const_cast<char*>("getSyscl0"),
@@ -3567,6 +4065,11 @@ static JNINativeMethod javaClassBuilderNativeMethods[] = {
         const_cast<char*>("doStaticCall0"),
         const_cast<char*>("(Ljava/lang/String;JJJJ[Ljava/lang/Object;)Ljava/lang/Object;"),
         reinterpret_cast<void*>(java_class_builder_do_static_call),
+    },
+    {
+        const_cast<char*>("doNormalCallHeld0"),
+        const_cast<char*>("(Ljava/lang/String;Lorg/qore/jni/QoreObjectBase;JJ[Ljava/lang/Object;)Ljava/lang/Object;"),
+        reinterpret_cast<void*>(java_class_builder_do_normal_call_held),
     },
     {
         const_cast<char*>("doNormalCall0"),
@@ -4057,8 +4560,12 @@ void Globals::defineQoreURLClassLoader(Env& env) {
     // their constructors call NativeCleanup.register(); the inner Ref class also needs
     // to be available because we read its `ptr` and `kind` fields from the C++ cleanup
     // thread.  See native_cleanup_thread_main in Jvm.cpp.
-    findDefineClass(env, "org.qore.jni.NativeCleanup", nullptr,
-        java_org_qore_jni_NativeCleanup_class, java_org_qore_jni_NativeCleanup_class_len).makeGlobal();
+    {
+        LocalReference<jclass> native_cleanup = findDefineClass(env, "org.qore.jni.NativeCleanup", nullptr,
+            java_org_qore_jni_NativeCleanup_class, java_org_qore_jni_NativeCleanup_class_len);
+        env.registerNatives(native_cleanup, nativeCleanupNativeMethods,
+            sizeof(nativeCleanupNativeMethods) / sizeof(JNINativeMethod));
+    }
     findDefineClass(env, "org.qore.jni.NativeCleanup$Ref", nullptr,
         java_org_qore_jni_NativeCleanup_Ref_class, java_org_qore_jni_NativeCleanup_Ref_class_len).makeGlobal();
     findDefineClass(env, "org.qore.jni.ClassModInfo", nullptr,
@@ -4082,8 +4589,23 @@ void Globals::defineQoreURLClassLoader(Env& env) {
         "isWildcardMatch", "(I)Z");
     methodResolvedClasspathManifestReferrer = env.getMethod(classQoreURLClassLoaderResolvedClasspath,
         "manifestReferrer", "(I)Ljava/lang/String;");
+    methodResolvedClasspathGivenEntry = env.getMethod(classQoreURLClassLoaderResolvedClasspath,
+        "givenEntry", "(I)Ljava/lang/String;");
     methodResolvedClasspathRefusal = env.getMethod(classQoreURLClassLoaderResolvedClasspath, "refusal",
         "(I)Ljava/lang/String;");
+    methodResolvedClasspathBindPolicy = env.getMethod(classQoreURLClassLoaderResolvedClasspath, "bindPolicy",
+        "(J)V");
+
+    // the compiler classpath: every class loader has a reference to the budget of its Program's copies
+    findDefineClass(env, "org.qore.jni.QoreCompilerClasspath", nullptr, java_org_qore_jni_QoreCompilerClasspath_class,
+        java_org_qore_jni_QoreCompilerClasspath_class_len);
+    findDefineClass(env, "org.qore.jni.QoreCompilerClasspath$Budget", nullptr,
+        java_org_qore_jni_QoreCompilerClasspath_Budget_class, java_org_qore_jni_QoreCompilerClasspath_Budget_class_len);
+    findDefineClass(env, "org.qore.jni.QoreCompilerClasspath$Copy", nullptr,
+        java_org_qore_jni_QoreCompilerClasspath_Copy_class, java_org_qore_jni_QoreCompilerClasspath_Copy_class_len);
+    findDefineClass(env, "org.qore.jni.QoreCompilerClasspath$PrivateParent", nullptr,
+        java_org_qore_jni_QoreCompilerClasspath_PrivateParent_class,
+        java_org_qore_jni_QoreCompilerClasspath_PrivateParent_class_len);
 
     // create our class loader to load module classes
     classQoreURLClassLoader = findDefineClass(env, "org.qore.jni.QoreURLClassLoader", nullptr,
@@ -4093,10 +4615,10 @@ void Globals::defineQoreURLClassLoader(Env& env) {
         sizeof(qoreURLClassLoaderNativeMethods) / sizeof(JNINativeMethod));
 
     ctorQoreURLClassLoader = env.getMethod(classQoreURLClassLoader, "<init>", "(JLjava/lang/ClassLoader;)V");
-    methodQoreURLClassLoaderAddPath = env.getMethod(classQoreURLClassLoader, "addPath", "(Ljava/lang/String;)V");
+    methodQoreURLClassLoaderAddPath = env.getMethod(classQoreURLClassLoader, "addPathIntern", "(Ljava/lang/String;)V");
     methodQoreURLClassLoaderAddResolvedPath = env.getMethod(classQoreURLClassLoader, "addResolvedPath",
         "(Lorg/qore/jni/QoreURLClassLoader$ResolvedClasspath;)V");
-    methodQoreURLClassLoaderAddParentPath = env.getMethod(classQoreURLClassLoader, "addParentPath",
+    methodQoreURLClassLoaderAddParentPath = env.getMethod(classQoreURLClassLoader, "addParentPathIntern",
         "(Ljava/lang/String;)V");
     methodQoreURLClassLoaderLoadClass = env.getMethod(classQoreURLClassLoader, "loadClass",
         "(Ljava/lang/String;)Ljava/lang/Class;");
@@ -4106,24 +4628,24 @@ void Globals::defineQoreURLClassLoader(Env& env) {
         "(Ljava/lang/String;)Ljava/lang/Class;");
     methodQoreURLClassLoaderSetContext = env.getMethod(classQoreURLClassLoader, "setContext", "()V");
     methodQoreURLClassLoaderGetProgramPtr = env.getStaticMethod(classQoreURLClassLoader, "getProgramPtr", "()J");
-    methodQoreURLClassLoaderAddPendingClass = env.getMethod(classQoreURLClassLoader, "addPendingClass",
+    methodQoreURLClassLoaderAddPendingClass = env.getMethod(classQoreURLClassLoader, "addPendingClassIntern",
         "(Ljava/lang/String;[B)V");
-    methodQoreURLClassLoaderDefineResolveClass = env.getMethod(classQoreURLClassLoader, "defineResolveClass",
+    methodQoreURLClassLoaderDefineResolveClass = env.getMethod(classQoreURLClassLoader, "defineResolveClassIntern",
         "(Ljava/lang/String;[BII)Ljava/lang/Class;");
     methodQoreURLClassLoaderGetResolveClass = env.getMethod(classQoreURLClassLoader, "getResolveClass",
         "(Ljava/lang/String;)Ljava/lang/Class;");
-    methodQoreURLClassLoaderClearCache = env.getMethod(classQoreURLClassLoader, "clearCache", "()V");
-    methodQoreURLClassLoaderDefineClassUnconditional = env.getMethod(classQoreURLClassLoader, "defineClassUnconditional",
+    methodQoreURLClassLoaderClearCache = env.getMethod(classQoreURLClassLoader, "clearCacheIntern", "()V");
+    methodQoreURLClassLoaderDefineClassUnconditional = env.getMethod(classQoreURLClassLoader, "defineClassUnconditionalIntern",
         "(Ljava/lang/String;[B)Ljava/lang/Class;");
-    methodQoreURLClassLoaderGetPtr = env.getMethod(classQoreURLClassLoader, "getPtr", "()J");
+    methodQoreURLClassLoaderGetPtr = env.getMethod(classQoreURLClassLoader, "getPtrIntern", "()J");
     methodQoreURLClassLoaderGetCurrent = env.getStaticMethod(classQoreURLClassLoader, "getCurrent",
         "()Lorg/qore/jni/QoreURLClassLoader;");
     methodQoreURLClassLoaderCheckInProgress = env.getMethod(classQoreURLClassLoader, "checkInProgress",
         "(Ljava/lang/String;)Z");
-    methodQoreURLClassLoaderClearProgramPtr = env.getMethod(classQoreURLClassLoader, "clearProgramPtr", "()V");
+    methodQoreURLClassLoaderClearProgramPtr = env.getMethod(classQoreURLClassLoader, "clearProgramPtrIntern", "()V");
     methodQoreURLClassLoaderClearContext = env.getMethod(classQoreURLClassLoader, "clearContext", "()V");
     methodQoreURLClassLoaderRegisterSharedDynamicClass = env.getMethod(classQoreURLClassLoader,
-        "registerSharedDynamicClass", "(Ljava/lang/String;)V");
+        "registerSharedDynamicClassIntern", "(Ljava/lang/String;)V");
 
     //printd(5, "defineQoreURLClassLoader() done\n");
 }
@@ -4332,15 +4854,23 @@ bool Globals::init() {
         sizeof(qoreJavaApiNativeMethods) / sizeof(JNINativeMethod));
     methodQoreJavaApiGetStackTrace = env.getStaticMethod(classQoreJavaApi, "getStackTrace",
         "()[Ljava/lang/StackTraceElement;");
+    methodQoreJavaApiGetStackProgramPtrs = env.getStaticMethod(classQoreJavaApi, "getStackProgramPtrs", "()[J");
+    methodQoreJavaApiSetOrigin = env.getStaticMethod(classQoreJavaApi, "setOrigin", "(Ljava/lang/Object;J)V");
+    methodQoreJavaApiGetOrigin = env.getStaticMethod(classQoreJavaApi, "getOrigin", "(Ljava/lang/Object;)J");
 
     // the sandbox policy of Qore code for the I/O of Java code
     classQoreSandbox = findDefineClass(env, "org.qore.jni.QoreSandbox", nullptr, java_org_qore_jni_QoreSandbox_class,
         java_org_qore_jni_QoreSandbox_class_len).makeGlobal();
     findDefineClass(env, "org.qore.jni.QoreSandbox$Policy", nullptr, java_org_qore_jni_QoreSandbox_Policy_class,
         java_org_qore_jni_QoreSandbox_Policy_class_len);
+    // the policies bound to classpath entries, and the check of each lookup below them
+    findDefineClass(env, "org.qore.jni.QoreSandbox$ClasspathPolicy", nullptr,
+        java_org_qore_jni_QoreSandbox_ClasspathPolicy_class, java_org_qore_jni_QoreSandbox_ClasspathPolicy_class_len);
+    findDefineClass(env, "org.qore.jni.QoreClasspathGuard", nullptr, java_org_qore_jni_QoreClasspathGuard_class,
+        java_org_qore_jni_QoreClasspathGuard_class_len);
     jni_register_qore_sandbox_natives(env, classQoreSandbox);
     methodQoreSandboxResolveClasspath = env.getStaticMethod(classQoreSandbox, "resolveClasspath",
-        "(Ljava/lang/String;I)Lorg/qore/jni/QoreURLClassLoader$ResolvedClasspath;");
+        "(Ljava/lang/String;IZZ)Lorg/qore/jni/QoreURLClassLoader$ResolvedClasspath;");
     methodQoreSandboxExpandClasspath = env.getStaticMethod(classQoreSandbox, "expandClasspath",
         "(Lorg/qore/jni/QoreURLClassLoader$ResolvedClasspath;I)V");
 
@@ -4352,6 +4882,8 @@ bool Globals::init() {
         "(Ljava/lang/Class;)Z");
     methodJavaCollectionTypesGetDepth = env.getStaticMethod(classJavaCollectionTypes, "getDepth",
         "(Ljava/lang/reflect/Executable;)I");
+    methodJavaCollectionTypesGetAbstractImplementingDefaults = env.getStaticMethod(classJavaCollectionTypes,
+        "getAbstractImplementingDefaults", "(Ljava/lang/Class;)[Ljava/lang/reflect/Method;");
 
     classProxy = env.findClass("java/lang/reflect/Proxy").makeGlobal();
     methodProxyNewProxyInstance = env.getStaticMethod(classProxy, "newProxyInstance",
@@ -5064,29 +5596,32 @@ void native_cleanup_dispatch(jlong ptr, jint kind) {
     QoreForeignThreadHelper qfth;
     switch (kind) {
         case 0: {  // NativeCleanup.KIND_INVOCATION_HANDLER
-            delete reinterpret_cast<Dispatcher*>(ptr);
+            jni_handle_consume<Dispatcher>(ptr);
             break;
         }
         case 1: {  // NativeCleanup.KIND_CLOSURE
             // the closure is released under the sandbox of the code that handed it to Java; any exception is
             // unrecoverable at this point and is dropped
-            delete reinterpret_cast<JniClosureHandle*>(ptr);
+            jni_handle_consume<JniClosureHandle>(ptr);
             break;
         }
         case 2: {  // NativeCleanup.KIND_EXCEPTION_WRAPPER
-            ExceptionSink* xsink = reinterpret_cast<ExceptionSink*>(ptr);
-            xsink->clear();
-            delete xsink;
+            jni_handle_consume<JniExceptionHandle>(ptr);
             break;
         }
         case 3: {  // NativeCleanup.KIND_OBJECT_BASE_WEAK
             // releases the weak reference
-            delete reinterpret_cast<JniObjectHandle*>(ptr);
+            jni_handle_consume<JniObjectHandle>(ptr);
             break;
         }
         case 4: {  // NativeCleanup.KIND_SANDBOX_POLICY
             // a QoreSandbox.Policy that was not closed
             jni_release_sandbox_policy(ptr);
+            break;
+        }
+        case 5: {  // NativeCleanup.KIND_CLASSPATH_POLICY
+            // the policy that is bound to classpath entries of a class loader
+            jni_release_classpath_policy(ptr);
             break;
         }
         default:
@@ -5428,6 +5963,12 @@ jlong Globals::getContextProgram(jobject new_syscl, bool& created) {
 }
 
 QoreProgram* Globals::createJavaContextProgram() {
+    // no Program can be created in a child process created with fork(), as the JVM cannot be used there, and a thread
+    // of the parent can have held the lock; the Program is missing there only if the fork interrupted the module's
+    // initialization, and libqore then fails the load of the module in the child, so no jni API reaches this
+    if (jni::Jvm::isForkedChild()) {
+        return context_pgm.load(std::memory_order_acquire);
+    }
     std::lock_guard<std::recursive_mutex> guard(getContextLock());
     if (!qph) {
         // the global context Program is deleted when the module's shutdown starts (clearGlobalContext()), and a
@@ -5492,8 +6033,9 @@ void Globals::releaseContextProgram() noexcept {
     --context_holders_in_thread;
     context_holders.fetch_sub(1, std::memory_order_seq_cst);
     // clearGlobalContext() reads the count after it has set the flag: if the flag is not set here, it sees this
-    // release; if it is, it is woken, the lock making sure that it either has not checked the count yet or waits
-    if (jni_shutting_down.load(std::memory_order_seq_cst)) {
+    // release; if it is, it is woken, the lock making sure that it either has not checked the count yet or waits; in a
+    // child process created with fork(), no thread waits, and a thread of the parent can have held the lock
+    if (jni_shutting_down.load(std::memory_order_seq_cst) && !jni::Jvm::isForkedChild()) {
         // std::mutex::lock() throws only for a system error (ex: EDEADLK, which this lock cannot raise, as it is never
         // taken recursively), which ends the process here, as the release is noexcept
         std::lock_guard<std::mutex> guard(getContextHolderLock());
@@ -5541,7 +6083,7 @@ QoreProgram* JniContextProgramHolder::acquire() {
         throw;
     }
     if (!rv) {
-        // the module's shutdown has started
+        // the module's shutdown has started (see createJavaContextProgram() for a child process created with fork())
         Globals::releaseContextProgram();
         return nullptr;
     }
@@ -5549,10 +6091,211 @@ QoreProgram* JniContextProgramHolder::acquire() {
     return rv;
 }
 
+#ifdef DEBUG
+namespace {
+//! A thread that holds the context lock or the global context Program; see Globals::dbgHoldContext()
+struct DbgContextHold {
+    std::thread thread;
+    std::promise<void> held;
+    std::promise<void> release;
+};
+
+//! Never destroyed: in a child process created with fork(), the thread of the hold does not exist
+DbgContextHold* dbg_context_hold = nullptr;
+
+//! Writes a marker of the module's shutdown to stderr, if QORE_JNI_DBG_FORK_MARKERS is set
+void dbg_context_marker(const char* marker) {
+    if (getenv("QORE_JNI_DBG_FORK_MARKERS")) {
+        ssize_t rc = write(STDERR_FILENO, marker, strlen(marker));
+        (void)rc;
+    }
+}
+}
+
+void Globals::dbgContextMarker(const char* marker) {
+    dbg_context_marker(marker);
+}
+
+bool Globals::dbgHoldContext(DbgContextHoldKind kind) {
+    if (dbg_context_hold) {
+        return false;
+    }
+    QoreThreadLock* save_object_lock = nullptr;
+    if (kind == DbgContextHoldKind::SaveObject) {
+        JniExternalProgramData* jpc = jni_get_context();
+        if (!jpc) {
+            return false;
+        }
+        save_object_lock = &jpc->dbgSaveObjectLock();
+    }
+    std::unique_ptr<DbgContextHold> hold(new DbgContextHold);
+    std::future<void> held = hold->held.get_future();
+    std::future<void> release = hold->release.get_future();
+    hold->thread = std::thread([p = hold.get(), kind, save_object_lock, release = std::move(release)] () {
+        switch (kind) {
+            case DbgContextHoldKind::Lock: {
+                std::lock_guard<std::recursive_mutex> guard(getContextLock());
+                p->held.set_value();
+                release.wait();
+                break;
+            }
+            case DbgContextHoldKind::Program: {
+                holdContextProgram();
+                p->held.set_value();
+                release.wait();
+                releaseContextProgram();
+                break;
+            }
+            case DbgContextHoldKind::Registry: {
+                std::lock_guard<std::mutex> guard(jni_dbg_program_registry_lock());
+                p->held.set_value();
+                release.wait();
+                break;
+            }
+            case DbgContextHoldKind::SaveObject: {
+                AutoLocker guard(*save_object_lock);
+                p->held.set_value();
+                release.wait();
+                break;
+            }
+            case DbgContextHoldKind::ShutdownGate: {
+                std::shared_lock<std::shared_mutex> guard(getShutdownGate());
+                p->held.set_value();
+                release.wait();
+                break;
+            }
+        }
+    });
+    held.wait();
+    dbg_context_hold = hold.release();
+    return true;
+}
+
+void Globals::dbgReleaseContextHold() {
+    if (!dbg_context_hold) {
+        return;
+    }
+    std::unique_ptr<DbgContextHold> hold(dbg_context_hold);
+    dbg_context_hold = nullptr;
+    hold->release.set_value();
+    hold->thread.join();
+}
+#else
+#define dbg_context_marker(marker)
+#endif
+
+void Globals::clearGlobalContextInForkedChild() {
+    // called when the module is deleted, after qore_cleanup() has waited for the child's Qore threads, so no lock is
+    // needed; one that a thread of the parent held is never released
+    jni_shutting_down.store(true, std::memory_order_seq_cst);
+    context_pgm.store(nullptr, std::memory_order_seq_cst);
+    std::unique_ptr<QoreProgramHelper> old = std::move(qph);
+    if (old) {
+        if (context_holders_in_thread) {
+            // this thread uses the Program: it is not deleted under the caller
+            old.release();
+            dbg_context_marker("jni-dbg: clearGlobalContext: forked child: kept the Program for this thread\n");
+        } else {
+            old.reset();
+#ifdef DEBUG
+            dbg_context_programs_deleted.fetch_add(1, std::memory_order_relaxed);
+#endif
+            dbg_context_marker("jni-dbg: clearGlobalContext: forked child: deleted the Program\n");
+        }
+    }
+    getGlobalXsink().handleExceptions();
+}
+
+std::shared_mutex& Globals::getShutdownGate() {
+    static std::shared_mutex* gate = new std::shared_mutex;
+    return *gate;
+}
+
+bool Globals::enterShutdownGate(std::shared_lock<std::shared_mutex>& lock) {
+    // a child process created with fork() cannot use the JVM, and the gate can be held by a thread that it does not have
+    if (jni::Jvm::isForkedChild() || shutdown_gate_closing.load(std::memory_order_seq_cst)) {
+        return false;
+    }
+    lock = std::shared_lock<std::shared_mutex>(getShutdownGate());
+    return !shutdown_gate_closing.load(std::memory_order_seq_cst) && !q_libqore_shutdown() && !isShuttingDown();
+}
+
+#ifdef DEBUG
+//! Writes the marker \a shut_down or \a not_shut_down for the state of libqore's shutdown flag (debug builds only)
+static void dbg_shutdown_gate_marker(const char* shut_down, const char* not_shut_down) {
+    dbg_context_marker(q_libqore_shutdown() ? shut_down : not_shut_down);
+}
+#endif
+
+void Globals::closeShutdownGateAtCleanup() noexcept {
+    // announced before the wait, so that new checks do not take the gate and only those running are waited for
+    shutdown_gate_closing.store(true, std::memory_order_seq_cst);
+    // a child process created with fork() runs no process-end callback, and the gate can be held there by a thread of
+    // the parent, which it does not have
+    if (jni::Jvm::isForkedChild()) {
+        return;
+    }
+#ifdef DEBUG
+    dbg_shutdown_gate_marker("jni-dbg: process end: closing the shutdown gate; libqore shut down: yes\n",
+        "jni-dbg: process end: closing the shutdown gate; libqore shut down: no\n");
+    // a test can release a check that holds the gate here, once the closing is announced and before the wait for it
+    dbg_jni_run_shutdown_gate_closing_hook();
+#endif
+    try {
+        // waits for the checks that run; released at once, as the announcement keeps every later check out
+        std::unique_lock<std::shared_mutex> gate(getShutdownGate());
+#ifdef DEBUG
+        dbg_shutdown_gate_marker("jni-dbg: process end: closed the shutdown gate; libqore shut down: yes\n",
+            "jni-dbg: process end: closed the shutdown gate; libqore shut down: no\n");
+#endif
+    } catch (...) {
+        // std::shared_mutex::lock() throws only for a system error (ex: EDEADLK, which this thread cannot raise, as
+        // it holds the gate in no mode here); the announcement stays, and clearGlobalContext() waits for the checks
+    }
+}
+
+void Globals::announceShutdownGateClosing() noexcept {
+    shutdown_gate_closing.store(true, std::memory_order_seq_cst);
+}
+
+bool Globals::tryCloseShutdownGate() noexcept {
+    shutdown_gate_closing.store(true, std::memory_order_seq_cst);
+    if (jni::Jvm::isForkedChild()) {
+        return false;
+    }
+    try {
+        std::unique_lock<std::shared_mutex> gate(getShutdownGate(), std::try_to_lock);
+        return gate.owns_lock();
+    } catch (...) {
+        // a system error; the check that holds the gate, if any, runs on
+        return false;
+    }
+}
+
 void Globals::clearGlobalContext() {
+    // first, before the shutdown gate: a child takes neither the gate nor any lock here, and clears the Program
+    if (jni::Jvm::isForkedChild()) {
+        clearGlobalContextInForkedChild();
+        return;
+    }
     std::unique_ptr<QoreProgramHelper> old;
     {
+        // announced before the wait, so that new checks do not take the gate and only those running are waited for;
+        // the process-end callback of qore_cleanup() has normally announced it and waited for the checks already
+        // (closeShutdownGateAtCleanup()), and the gate is then taken here with no check left to wait for
+        shutdown_gate_closing.store(true, std::memory_order_seq_cst);
+#ifdef DEBUG
+        dbg_shutdown_gate_marker("jni-dbg: clearGlobalContext: closing the shutdown gate; libqore shut down: yes\n",
+            "jni-dbg: clearGlobalContext: closing the shutdown gate; libqore shut down: no\n");
+        // as in closeShutdownGateAtCleanup(), if the callback did not run it (a one-shot hook)
+        dbg_jni_run_shutdown_gate_closing_hook();
+#endif
+        // taken first and released before the Program is deleted: an access check that runs ends before
+        // jni_shutting_down is set, and takes neither of the other locks while this thread waits for it
+        std::unique_lock<std::shared_mutex> gate(getShutdownGate());
+        dbg_context_marker("jni-dbg: clearGlobalContext: taking the context lock\n");
         std::lock_guard<std::recursive_mutex> guard(getContextLock());
+        dbg_context_marker("jni-dbg: clearGlobalContext: has the context lock\n");
         // sequentially consistent, as the holders of the Program check it (see context_holders)
         jni_shutting_down.store(true, std::memory_order_seq_cst);
         context_pgm.store(nullptr, std::memory_order_seq_cst);
@@ -5560,7 +6303,10 @@ void Globals::clearGlobalContext() {
     }
     if (old) {
         // a thread that obtained the Program before the shutdown started can still be using it (qore#6829)
-        if (waitForContextHolders()) {
+        dbg_context_marker("jni-dbg: clearGlobalContext: waiting for the holders\n");
+        int own_holders = waitForContextHolders();
+        dbg_context_marker("jni-dbg: clearGlobalContext: no other holders\n");
+        if (own_holders) {
             // this thread holds the Program, and cannot wait for itself: it is left allocated, as
             // abandonGlobalContext() leaves it, as deleting it would free it under the caller
             printd(5, "Globals::clearGlobalContext(): the thread holds the global context Program; it is not "
@@ -5577,7 +6323,17 @@ void Globals::clearGlobalContext() {
 }
 
 void Globals::abandonGlobalContext() {
-    std::lock_guard<std::recursive_mutex> guard(getContextLock());
+    // in a child process created with fork(), the lock can be held by a thread of the parent, which does not exist
+    // there; this runs in the exit handler, which exit() runs only when no other Qore thread is left, and the Program is
+    // only forgotten
+    std::unique_lock<std::recursive_mutex> guard(getContextLock(), std::defer_lock);
+    if (jni::Jvm::isForkedChild()) {
+        if (qph) {
+            dbg_context_marker("jni-dbg: abandonGlobalContext: forked child: left the Program allocated\n");
+        }
+    } else {
+        guard.lock();
+    }
     jni_shutting_down.store(true, std::memory_order_seq_cst);
     context_pgm.store(nullptr, std::memory_order_seq_cst);
     qph.release();

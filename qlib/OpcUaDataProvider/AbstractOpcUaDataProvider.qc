@@ -25,18 +25,91 @@
 #! contains all public definitions in the OpcUaDataProvider module
 public namespace OpcUaDataProvider {
 #! Abstract base class for OPC UA data provider classes
-/**
+/** The OPC UA client and the connection options, with the credentials and key store passwords of the provider's
+    creator, are \c private:internal members, which a subclass cannot read.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the OPC UA client and the
+    connection options with the credentials of their creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvider {
-    private {
-        #! The OPC UA client
-        OpcUaClient client;
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
 
-        #! The endpoint URL
-        string url;
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "opcua", self.className());
+    }
+
+    private:internal {
+        #! The OPC UA client
+        /** It and the constructor options hold the host's credentials and key store passwords, so subclasses, which
+            restricted code can declare, use them only through the token-gated methods of this class (qore#7866)
+        */
+        transient OpcUaClient client;
 
         #! Constructor options for the client
-        hash<auto> copts;
+        transient hash<auto> copts;
+    }
+
+    private {
+        #! The endpoint URL
+        string url;
+    }
+
+    #! Returns the OPC UA client for the classes of this module (qore#7866)
+    /** The token is a class of the module that code outside it cannot name or create, so only the module's own
+        classes can call it; a subclass that other code declares cannot
+    */
+    final private *OpcUaClient getOpcUaClientIntern(Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        return client;
+    }
+
+    #! Sets the OPC UA client for the classes of this module (qore#7866)
+    /** @see getOpcUaClientIntern()
+    */
+    final private setOpcUaClientIntern(OpcUaClient c, Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        client = c;
+    }
+
+    #! Releases the OPC UA client for the classes of this module (qore#7866)
+    /** @see getOpcUaClientIntern()
+    */
+    final private clearOpcUaClientIntern(Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        delete client;
+    }
+
+    #! Returns the constructor options of the client for the classes of this module (qore#7866)
+    /** @see getOpcUaClientIntern()
+    */
+    final private hash<auto> getOpcUaOptionsIntern(Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        return copts;
+    }
+
+    #! Sets the constructor options of the client for the classes of this module (qore#7866)
+    /** @see getOpcUaClientIntern()
+    */
+    final private setOpcUaOptionsIntern(hash<auto> opts, Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        copts = opts;
     }
 
     #! Creates the object without any arguments for child classes
@@ -49,12 +122,14 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     private constructor(AbstractOpcUaDataProvider prev) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
-        client = prev.client;
+        # the child does not take the parent's client: it makes its own when it connects, as the parent does; a child
+        # that shared the parent's client disconnected and deleted it when it was destroyed (qore#7978)
         url = prev.url;
         copts = prev.copts;
-        if (prev.logger) {
-            setLogger(prev.logger);
-        }
+        # the child inherits the parent's logger as it is: assigned directly, as setLogger() refuses code that acts for
+        # sandboxed code to change the logger of an object that its sandbox did not create, and a child that host code
+        # creates in a call that sandboxed code makes on a lent provider is the host's (qore#7978)
+        logger = prev.logger;
     }
 
     destructor() {
@@ -70,6 +145,14 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             }
         }
         delete client;
+    }
+
+    #! A copy makes its own client when it connects, as the original does
+    /** Before, the copy took the original's client, and the copy's destructor disconnected and deleted it
+        (qore#7978)
+    */
+    copy() {
+        remove client;
     }
 
     #! Awaits a CompletableFuture with an overall deadline and cooperative cancellation

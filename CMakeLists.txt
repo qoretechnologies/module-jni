@@ -149,6 +149,35 @@ if(QORE_JNI_HAVE_GENERIC_CLASS_TYPES)
 endif()
 message(STATUS "Qore generic class type API support: ${QORE_JNI_HAVE_GENERIC_CLASS_TYPES}")
 
+# Qore #6419 changed qore_type_get_type_arguments() within the unreleased module API 2.3 from returning a
+# "const type_vec_t*" to copying the arguments to a caller's type_vec_t and returning bool; the module API version
+# is the same for both forms and Qore defines no feature macro, so the form is detected by compiling a call
+if(QORE_JNI_HAVE_GENERIC_CLASS_TYPES)
+    include(CheckCXXSourceCompiles)
+    set(_save_CMAKE_REQUIRED_INCLUDES "${CMAKE_REQUIRED_INCLUDES}")
+    set(_save_CMAKE_REQUIRED_LIBRARIES "${CMAKE_REQUIRED_LIBRARIES}")
+    set(CMAKE_REQUIRED_INCLUDES ${QORE_INCLUDE_DIRS})
+    set(CMAKE_REQUIRED_LIBRARIES ${QORE_LIBRARY})
+    # check again on every configure, so a build directory reconfigured against another Qore gets the right form
+    unset(QORE_JNI_TYPE_ARGS_BY_REF CACHE)
+    check_cxx_source_compiles("
+#include <qore/Qore.h>
+
+int main() {
+    const QoreTypeInfo* ti = nullptr;
+    type_vec_t args;
+    bool rv = qore_type_get_type_arguments(ti, args);
+    return rv ? 0 : 1;
+}
+" QORE_JNI_TYPE_ARGS_BY_REF)
+    set(CMAKE_REQUIRED_INCLUDES "${_save_CMAKE_REQUIRED_INCLUDES}")
+    set(CMAKE_REQUIRED_LIBRARIES "${_save_CMAKE_REQUIRED_LIBRARIES}")
+    if(QORE_JNI_TYPE_ARGS_BY_REF)
+        add_definitions(-DQORE_JNI_TYPE_ARGS_BY_REF=1)
+    endif()
+    message(STATUS "Qore type arguments copied to a caller's vector (#6419): ${QORE_JNI_TYPE_ARGS_BY_REF}")
+endif()
+
 if(DEFINED QORE_HAVE_COLUMNAR_RESULT_V2)
     set(QORE_JNI_HAVE_COLUMNAR_RESULT_V2 ${QORE_HAVE_COLUMNAR_RESULT_V2})
 else()
@@ -340,15 +369,17 @@ set(QORE_AOT_QMOD_DIR ${CMAKE_BINARY_DIR}/qlib-qmod)
 
 # ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/qore-dataprovider-excel.jar
 set(EXCEL_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-excel.jar)
-set(EXCEL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar)
+set(EXCEL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar)
 set(EXCEL_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(EXCEL_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/)
 set(EXCEL_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelIterator.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelGridReader.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelWriter.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelTemplate.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelTestHelper.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/SheetSource.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/MergedCellSheetSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/WorkbookSheetSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/XlsxSheetSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelFile.java
@@ -381,12 +412,14 @@ install(FILES ${EXCEL_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/ExcelDataProvide
 
 # Word data provider jar
 set(WORD_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-word.jar)
-set(WORD_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar)
+set(WORD_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/commons-compress-1.28.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/commons-io-2.20.0.jar)
 set(WORD_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(WORD_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/)
 set(WORD_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordIterator.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordWriter.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordTemplate.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordTemplatePackage.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordTestHelper.java
 )
 
@@ -830,7 +863,9 @@ install(FILES ${FLYWAY_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/FlywayDataProvi
 
 # Apache Tika data provider jar
 set(TIKA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-tika.jar)
-set(TIKA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-codec-1.17.1.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-csv-1.12.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-io-2.17.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/jsoup-1.18.1.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/juniversalchardet-2.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/slf4j-api-2.0.16.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-core-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-html-module-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-text-module-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-xml-module-3.0.0.jar)
+file(GLOB TIKA_DEPENDENCIES "${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/*.jar")
+list(REMOVE_ITEM TIKA_DEPENDENCIES "${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/qore-dataprovider-tika.jar")
+list(JOIN TIKA_DEPENDENCIES ":" TIKA_CLASSPATH)
 set(TIKA_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(TIKA_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/tika/)
 set(TIKA_SOURCES
@@ -846,7 +881,7 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar/
-    DEPENDS ${module_name} ${TIKA_SOURCES} ${QORE_STREAM_SOURCES}
+    DEPENDS ${module_name} ${TIKA_SOURCES} ${QORE_STREAM_SOURCES} ${TIKA_DEPENDENCIES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -1045,7 +1080,9 @@ set (JNI_BIN_FILES
 
 # Java sources built in to the binary module with an indication of inner classes, if any
 generate_java(org/qore/jni/QoreJavaApi.java)
-generate_java(org/qore/jni/QoreSandbox.java $Policy)
+generate_java(org/qore/jni/QoreSandbox.java $Policy $ClasspathPolicy)
+generate_java(org/qore/jni/QoreClasspathGuard.java)
+generate_java(org/qore/jni/QoreCompilerClasspath.java $Budget $Copy $PrivateParent)
 generate_java(org/qore/jni/JavaCollectionTypes.java)
 generate_java(org/qore/jni/QoreExceptionWrapper.java)
 generate_java(org/qore/jni/QoreException.java)
@@ -1130,8 +1167,9 @@ add_java_compiler_source(org/qore/jni/compiler/QoreJavaCompiler.java JavaFileObj
 add_java_compiler_source(org/qore/jni/compiler/QoreJavaCompilerException.java $SafeDiagnostic)
 add_java_compiler_source(org/qore/jni/compiler/QoreJavaFileManager.java)
 add_java_compiler_source(org/qore/jni/compiler/CompilerOutput.java)
+add_java_compiler_source(org/qore/jni/compiler/QoreCompilerPolicy.java)
 if (HAVE_KOTLIN_COMPILER)
-    add_java_compiler_source(org/qore/jni/compiler/QoreKotlinCompiler.java)
+    add_java_compiler_source(org/qore/jni/compiler/QoreKotlinCompiler.java 1 2)
     add_java_compiler_source(org/qore/jni/compiler/QoreKotlinCompilerException.java)
 endif()
 
@@ -1246,9 +1284,17 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/ObjectHolder.java
     test/java/src/org/qore/jni/test/JdbcTransactionDriver.java
     test/java/src/org/qore/jni/test/JdbcConnectionDriver.java
+    test/java/src/org/qore/jni/test/JdbcRestrictedUrlDriver.java
     test/java/src/org/qore/jni/test/Callbacks.java
     test/java/src/org/qore/jni/test/ClassPtrProbe.java
+    test/java/src/org/qore/jni/test/ClasspathUrlProbe.java
     test/java/src/org/qore/jni/test/GovernedProgramProbe.java
+    test/java/src/org/qore/jni/test/HostObjectProbe.java
+    test/java/src/org/qore/jni/test/SuppliedClosureProbe.java
+    test/java/src/org/qore/jni/test/SuppliedFunction.java
+    test/java/src/org/qore/jni/test/SuppliedTask.java
+    test/java/src/org/qore/jni/test/LibraryFieldHolder.java
+    test/java/src/org/qore/jni/test/NativeHandleProbe.java
     test/java/src/org/qore/jni/test/SandboxIo.java
     test/java/src/org/qore/jni/test/CrossProgramCalls.java
     test/java/src/org/qore/jni/test/CrossProgramStatic.java
@@ -1299,12 +1345,60 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/ClosureTest2.java
     test/java/src/org/qore/jni/test/ClosureTest3.java
     test/java/src/org/qore/jni/test/StaticFields.java
+    test/java/src/org/qore/jni/test/FailedParentBase.java
+    test/java/src/org/qore/jni/test/FailedParentChild.java
+    test/java/src/org/qore/jni/test/CycleBase.java
+    test/java/src/org/qore/jni/test/CycleChild.java
+    test/java/src/org/qore/jni/test/CycleOther.java
+    test/java/src/org/qore/jni/test/CycleMap.java
+    test/java/src/org/qore/jni/test/NestedParentBase.java
+    test/java/src/org/qore/jni/test/NestedParentMid.java
+    test/java/src/org/qore/jni/test/NestedParentLeaf.java
+    test/java/src/org/qore/jni/test/NestedParentSibling.java
+    test/java/src/org/qore/jni/test/IncompleteSuper.java
+    test/java/src/org/qore/jni/test/IncompleteBroken.java
+    test/java/src/org/qore/jni/test/IncompleteChild.java
+    test/java/src/org/qore/jni/test/BrokenConstant.java
+    test/java/src/org/qore/jni/test/SelfRefClass.java
+    test/java/src/org/qore/jni/test/MutualA.java
+    test/java/src/org/qore/jni/test/MutualB.java
+    test/java/src/org/qore/jni/test/CrossZ.java
+    test/java/src/org/qore/jni/test/CrossC.java
+    test/java/src/org/qore/jni/test/CrossA.java
+    test/java/src/org/qore/jni/test/HandoffX.java
+    test/java/src/org/qore/jni/test/HandoffY.java
+    test/java/src/org/qore/jni/test/HandedS.java
+    test/java/src/org/qore/jni/test/HandedB.java
+    test/java/src/org/qore/jni/test/HandedA.java
+    test/java/src/org/qore/jni/test/DefaultMethodBase.java
+    test/java/src/org/qore/jni/test/DefaultMethodDefault.java
+    test/java/src/org/qore/jni/test/DefaultMethodAbstract.java
+    test/java/src/org/qore/jni/test/DefaultMethodConcrete.java
+    test/java/src/org/qore/jni/test/DefaultMethodOverride.java
+    test/java/src/org/qore/jni/test/DefaultMethodDirect.java
+    test/java/src/org/qore/jni/test/GenericDefaultBase.java
+    test/java/src/org/qore/jni/test/GenericDefaultImpl.java
+    test/java/src/org/qore/jni/test/GenericDefaultAbstract.java
+    test/java/src/org/qore/jni/test/GenericDefaultConcrete.java
+    test/java/src/org/qore/jni/test/DiamondA.java
+    test/java/src/org/qore/jni/test/DiamondJ1.java
+    test/java/src/org/qore/jni/test/DiamondJ2.java
+    test/java/src/org/qore/jni/test/DiamondK.java
+    test/java/src/org/qore/jni/test/DiamondS.java
+    test/java/src/org/qore/jni/test/Diamond.java
+    test/java/src/org/qore/jni/test/DiamondMulti.java
+    test/java/src/org/qore/jni/test/DiamondSub.java
+    test/java/src/org/qore/jni/test/DiamondOver.java
     test/java/src/org/qore/jni/test/StaticMethods.java
     test/java/src/org/qore/jni/test/ValueTypeMapping.java
     test/java/src/org/qore/jni/test/StringFactory.java
     test/java/src/org/qore/jni/test/QoreCallback.java
     test/java/src/org/qore/jni/test/OverloadedMethods.java
     test/java/src/org/qore/jni/test/JvmPrimaryReaperExit.java
+    test/java/src/org/qore/jni/test/JvmPrimarySandboxTrust.java
+    test/java/src/org/qore/jni/test/ClassLoaderAccessProbe.java
+    test/java/src/org/qore/jni/test/ClasspathLookupProbe.java
+    test/java/src/qore/JniClassLoaderAccessFixture.java
     test/java/src/org/qore/jni/test/GeneratedBindings.java
     test/java/src/org/qore/jni/test/CachedProgramPtrProbe.java
     test/java/src/org/qore/jni/test/ContextProgramLifetimeProbe.java
@@ -1312,6 +1406,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/GlobalContextTeardownFixture.java
     test/java/src/org/qore/jni/test/JvmSignals.java
     test/java/src/org/qore/jni/test/NativeExceptionProbe.java
+    test/java/src/org/qore/jni/test/ProcessEndGateProbe.java
     test/java/src/org/qore/jni/test/ReleasedHandleCalls.java
     test/java/src/org/qore/jni/test/ShutdownWindowProbe.java
     test/java/src/org/qore/jni/test/Utf8Boundary.java
@@ -1361,6 +1456,40 @@ add_custom_target(jni-classpath-manifest-jars ALL
 )
 add_dependencies(jni-classpath-manifest-jars ${CPMAN_JARS})
 
+# the jars of the provider path tests (test/jni-provider-path-restricted.qtest): on no classpath, they are given to
+# the classpath options of the JDBC and JMS data providers; each has one class of its own, generated from
+# test/java/provpath/PathMarker.java.in, so that each test case uses a jar that no other case loads; they are copied
+# to test/jni-provider-path-jars
+set(PROVPATH_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-path-jars)
+set(PROVPATH_JARS)
+foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent JdbcLibrary JmsLibrary JdbcDatabase)
+    set(PROVPATH_CLASS ${_provpath_name}Marker)
+    set(_provpath_src ${CMAKE_CURRENT_BINARY_DIR}/provpath-src/${_provpath_name}/org/qore/jni/test/provpath)
+    configure_file(test/java/provpath/PathMarker.java.in ${_provpath_src}/${PROVPATH_CLASS}.java @ONLY)
+    string(TOLOWER ${_provpath_name} _provpath_lower)
+    add_jar(jni-provider-path-${_provpath_lower} ${_provpath_src}/${PROVPATH_CLASS}.java
+        OUTPUT_DIR ${PROVPATH_JAR_DIR})
+    list(APPEND PROVPATH_JARS jni-provider-path-${_provpath_lower})
+endforeach()
+add_custom_target(jni-provider-path-jars ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROVPATH_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-provider-path-jars
+)
+add_dependencies(jni-provider-path-jars ${PROVPATH_JARS})
+
+# the jar of the provider credentials tests (test/jni-provider-credentials-restricted.qtest): a JMS connection
+# factory and a JDBC driver that need no broker or database, given to the classpath options of the JMS and JDBC data
+# providers; it is on no classpath, and it is copied to test/jni-provider-credentials-jars
+set(PROVCRED_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-credentials-jars)
+add_jar(jni-provider-credentials
+    test/java/provcred/StubConnectionFactory.java
+    test/java/provcred/StubDriver.java
+    INCLUDE_JARS ${CMAKE_CURRENT_SOURCE_DIR}/qlib/JakartaJmsDataProvider/jar/jakarta.jms-api-3.1.0.jar
+    OUTPUT_DIR ${PROVCRED_JAR_DIR})
+add_custom_target(jni-provider-credentials-jars ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROVCRED_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-provider-credentials-jars
+)
+add_dependencies(jni-provider-credentials-jars jni-provider-credentials)
+
 set(QPP_SRC
     src/ql_jni.qpp
     src/QC_JavaArray.qpp
@@ -1381,6 +1510,7 @@ set(CPP_SRC
     src/Globals.cpp
     src/JavaSandbox.cpp
     src/GeneratedBinding.cpp
+    src/JniHandleRegistry.cpp
     src/ql_jni_debug.cpp
     src/InvocationHandler.cpp
     src/Method.cpp
@@ -1390,6 +1520,7 @@ set(CPP_SRC
     src/JniQoreClass.cpp
     src/QoreJdbcDriver.cpp
     src/QoreJdbcConnection.cpp
+    src/QoreJdbcUrlPolicy.cpp
     src/QoreJdbcStatement.cpp
     src/QoreJdbcPreparedStatement.cpp
 )
@@ -1692,6 +1823,11 @@ target_include_directories(generated_binding_registry PRIVATE ${QORE_INCLUDE_DIR
 target_link_libraries(generated_binding_registry ${QORE_LIBRARY} Threads::Threads)
 add_test(NAME generated_binding_registry COMMAND generated_binding_registry)
 set_tests_properties(generated_binding_registry PROPERTIES TIMEOUT 30)
+add_executable(jni_handle_registry test/jni_handle_registry.cpp src/JniHandleRegistry.cpp)
+target_include_directories(jni_handle_registry PRIVATE ${QORE_INCLUDE_DIRS} ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(jni_handle_registry ${QORE_LIBRARY} Threads::Threads)
+add_test(NAME jni_handle_registry COMMAND jni_handle_registry)
+set_tests_properties(jni_handle_registry PROPERTIES TIMEOUT 60)
 add_executable(foreign_thread_deref_crash test/foreign_thread_deref_crash.cpp)
 target_include_directories(foreign_thread_deref_crash PRIVATE ${QORE_INCLUDE_DIRS})
 target_link_libraries(foreign_thread_deref_crash ${QORE_LIBRARY} Threads::Threads)
@@ -1705,6 +1841,73 @@ add_test(NAME jvm_primary_reaper_exit COMMAND ${CMAKE_COMMAND} -E env
     -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
     org.qore.jni.test.JvmPrimaryReaperExit)
 set_tests_properties(jvm_primary_reaper_exit PROPERTIES TIMEOUT 10)
+add_test(NAME jvm_primary_sandbox_trust COMMAND ${CMAKE_COMMAND} -E env
+    QORE_LIBRARY=${QORE_LIBRARY}
+    QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}
+    ${Java_JAVA_EXECUTABLE}
+    --enable-native-access=ALL-UNNAMED
+    -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader
+    -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
+    org.qore.jni.test.JvmPrimarySandboxTrust)
+set_tests_properties(jvm_primary_sandbox_trust PROPERTIES TIMEOUT 30)
+add_test(NAME jvm_primary_new_class_loader COMMAND ${CMAKE_COMMAND} -E env
+    QORE_LIBRARY=${QORE_LIBRARY}
+    QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}
+    ${Java_JAVA_EXECUTABLE}
+    --enable-native-access=ALL-UNNAMED
+    -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader
+    -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
+    org.qore.jni.test.JvmPrimarySandboxTrust new-loader)
+set_tests_properties(jvm_primary_new_class_loader PROPERTIES TIMEOUT 30)
+add_test(NAME jvm_primary_close_after_shutdown COMMAND ${CMAKE_COMMAND} -E env
+    QORE_LIBRARY=${QORE_LIBRARY}
+    QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}
+    ${Java_JAVA_EXECUTABLE}
+    --enable-native-access=ALL-UNNAMED
+    -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader
+    -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
+    org.qore.jni.test.JvmPrimarySandboxTrust close-after-shutdown)
+set_tests_properties(jvm_primary_close_after_shutdown PROPERTIES TIMEOUT 30)
+add_test(NAME jvm_primary_close_during_shutdown COMMAND ${CMAKE_COMMAND} -E env
+    QORE_LIBRARY=${QORE_LIBRARY}
+    QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}
+    ${Java_JAVA_EXECUTABLE}
+    --enable-native-access=ALL-UNNAMED
+    -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader
+    -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
+    org.qore.jni.test.JvmPrimarySandboxTrust close-during-shutdown)
+set_tests_properties(jvm_primary_close_during_shutdown PROPERTIES TIMEOUT 30)
+# Kotlin scripts in a JVM-primary process: without the Kotlin scripting JARs, the test is not registered, except in CI,
+# where it fails
+set(JVM_PRIMARY_KOTLIN_CP "")
+foreach(kotlin_dir "$ENV{KOTLIN_SCRIPTING_JARS}" "$ENV{KOTLIN_HOME}/lib/scripting"
+        "/usr/share/qore/java/kotlin/lib/scripting" "/opt/kotlin/lib/scripting")
+    file(GLOB kotlin_jsr223 "${kotlin_dir}/kotlin-scripting-jsr223*.jar")
+    if(kotlin_jsr223)
+        file(GLOB kotlin_jars "${kotlin_dir}/*.jar")
+        get_filename_component(kotlin_lib "${kotlin_dir}" DIRECTORY)
+        foreach(kotlin_jar kotlin-stdlib.jar kotlin-reflect.jar)
+            if(EXISTS "${kotlin_lib}/${kotlin_jar}")
+                list(APPEND kotlin_jars "${kotlin_lib}/${kotlin_jar}")
+            endif()
+        endforeach()
+        string(REPLACE ";" ":" JVM_PRIMARY_KOTLIN_CP "${kotlin_jars}")
+        break()
+    endif()
+endforeach()
+if(JVM_PRIMARY_KOTLIN_CP)
+    add_test(NAME jvm_primary_kotlin_script COMMAND ${CMAKE_COMMAND} -E env
+        QORE_LIBRARY=${QORE_LIBRARY}
+        QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}
+        ${Java_JAVA_EXECUTABLE}
+        --enable-native-access=ALL-UNNAMED
+        -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader
+        -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar:${JVM_PRIMARY_KOTLIN_CP}
+        org.qore.jni.test.JvmPrimarySandboxTrust kotlin)
+    set_tests_properties(jvm_primary_kotlin_script PROPERTIES TIMEOUT 120)
+elseif(DEFINED ENV{CI})
+    add_test(NAME jvm_primary_kotlin_script COMMAND ${CMAKE_COMMAND} -E false)
+endif()
 add_test(NAME java_provider_profile_validator
     COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
         ${CMAKE_SOURCE_DIR}/test/test-java-provider-profiles.py

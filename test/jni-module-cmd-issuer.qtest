@@ -269,11 +269,11 @@ class JniModuleCmdIssuerTest inherits QUnit::Test {
                 "code: " + out);
             out = run(sprintf("%s %s %s/JniReplayFixture.qmod %s", qore, load, qmod_dir, kind), \rc);
             # a compiled module is native code: since qore#6776, the core refuses to load one from a path outside the
-            # module path into a sandboxed Program (whose sandbox does not allow uncontrolled APIs), before its
-            # recorded commands are replayed; with an earlier core, and for the Program that is only restricted with
-            # parse options, the module is loaded and its replayed command is refused by the jni module for the
+            # module path into a sandboxed Program (whose sandbox does not allow uncontrolled APIs), and a current core
+            # also into a Program whose functional domains are restricted, before its recorded commands are replayed;
+            # with an earlier core, the module is loaded and its replayed command is refused by the jni module for the
             # add-classpath command and the loader, not by another error
-            if (kind == "sandboxed" && trim(out) =~ /^LOAD-MODULE-ERROR: /) {
+            if (trim(out) =~ /^LOAD-MODULE-ERROR: /) {
                 assertRegex("^LOAD-MODULE-ERROR: cannot load binary module '[^']*/JniReplayFixture\\.qmod': code that "
                     "a sandbox governs or whose functional domains are restricted can load native code only from the "
                     "module path", trim(out), kind + ": a module chosen by path: the core refuses its native code: "
@@ -342,11 +342,21 @@ class JniModuleCmdIssuerTest inherits QUnit::Test {
         # that its Program inherited from the code that loaded it first (for example a %no-filesystem loader);
         # JNI-ERROR is the error of the jdbc driver that is not found after the option was accepted; the jdbc driver
         # does not connect for a sandboxed caller at all (qore#5747), which refuses it before the option is processed
+        # With a Qore library that records the domains of the code that library code acts for (qore#7910), the
+        # connection that the library code chose for a caller restricted by parse options is limited to the
+        # allow-listed jdbc drivers (qore#7867), which the qore-none URL of the fixture is not: the classpath option
+        # was still accepted, as the refusal comes from the driver check, not from the classpath option's
+        bool caller_domains = get_module_hash().jni.info.jdbc_chooser_caller_domains ?? False;
         foreach hash<auto> c in ({"kind": "trusted", "expected": "JNI-ERROR"},
-                {"kind": "no-filesystem", "expected": "JNI-ERROR"},
-                {"kind": "no-uncontrolled", "expected": "JNI-ERROR"},
+                {"kind": "no-filesystem", "expected": caller_domains ? "JNI-SANDBOX-ERROR" : "JNI-ERROR"},
+                {"kind": "no-uncontrolled", "expected": caller_domains ? "JNI-SANDBOX-ERROR" : "JNI-ERROR"},
                 {"kind": "sandboxed", "expected": "NETWORK-ACCESS-DENIED"}) {
-            assertEq(c.expected, runLibrary(c.kind, "jdbc").split(":")[0], c.kind + " first loader");
+            string rv = runLibrary(c.kind, "jdbc");
+            assertEq(c.expected, rv.split(":")[0], c.kind + " first loader");
+            if (c.expected == "JNI-SANDBOX-ERROR") {
+                assertRegex("allow-listed client/server driver", rv, c.kind + ": refused by the driver check");
+                assertFalse(rv =~ /classpath/, c.kind + ": the classpath option was accepted");
+            }
         }
     }
 

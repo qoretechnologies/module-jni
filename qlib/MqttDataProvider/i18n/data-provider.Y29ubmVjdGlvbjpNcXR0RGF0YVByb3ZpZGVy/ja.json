@@ -16,7 +16,7 @@
           "message": "MQTTサーバーへの接続タイムアウト（秒単位）"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF90aW1lb3V0.display_name": {
-          "source": "Connect Timeout",
+          "source": "Connect timeout",
           "message": "接続タイムアウト"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF90aW1lb3V0.short_desc": {
@@ -28,7 +28,7 @@
           "message": "MQTT 5 CONNECTパケットに含めるアプリケーションレベルのキー値文字列メタデータ。これらのプロパティは接続確立時にブローカーに送信されます"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF91c2VyX3Byb3BlcnRpZXM.display_name": {
-          "source": "Connect User Properties",
+          "source": "Connect user properties",
           "message": "接続ユーザー属性"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF91c2VyX3Byb3BlcnRpZXM.short_desc": {
@@ -40,7 +40,7 @@
           "message": "サーバーが既存のセッションを破棄して新しいセッションを開始するかどうかを制御します。\n- `True` に設定すると、サーバーは既存のセッション状態を破棄し、新しいクリーンセッションを開始します。以前のセッションからのサブスクリプションや未配信メッセージは失われます。\n- `False` に設定すると、利用可能な既存のセッションを再開します。以前のセッションからのサブスクリプションおよびQoS 1/2の未配信メッセージは保持されます。\n\nブローカーが切断後にセッション状態を保持する期間を制御するために `session_expiry_interval` と併用してください"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y2xlYW5fc3RhcnQ.display_name": {
-          "source": "Clean Start",
+          "source": "Clean start",
           "message": "クリーンスタート"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y2xlYW5fc3RhcnQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "出力および入力されるMQTTペイロードを検証するために使用されるAsyncAPIスキーマのURLまたはファイルパス。このオプションは `validator` と競合します"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGk.display_name": {
-          "source": "AsyncAPI Schema",
+          "source": "AsyncAPI schema",
           "message": "AsyncAPI スキーマ"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGk.short_desc": {
@@ -76,7 +76,7 @@
           "message": "`asyncapi` または `validator` が設定されている場合に使用する AsyncAPI チャネル名"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGlfY2hhbm5lbA.display_name": {
-          "source": "AsyncAPI Channel",
+          "source": "AsyncAPI channel",
           "message": "AsyncAPI チャネル"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGlfY2hhbm5lbA.short_desc": {
@@ -88,7 +88,7 @@
           "message": "MQTT 5の強化認証用の認証データ。チャレンジ・レスポンス認証フローで `auth_method` と併用されます"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9kYXRh.display_name": {
-          "source": "Auth Data",
+          "source": "Auth data",
           "message": "認証データ"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9kYXRh.short_desc": {
@@ -100,7 +100,7 @@
           "message": "MQTT 5の強化認証方法の名前（例： `SCRAM-SHA-256` ）。設定すると、ブローカーとクライアントは拡張認証交換を実行します"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9tZXRob2Q.display_name": {
-          "source": "Auth Method",
+          "source": "Auth method",
           "message": "認証方法"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9tZXRob2Q.short_desc": {
@@ -112,7 +112,7 @@
           "message": "クライアントが接続が失われた場合にサーバーに自動的に再接続を試みるかどうかを設定します。\n- `False` に設定すると、接続が失われた場合、クライアントは自動的に再接続を試みません。\n- `True` に設定すると、接続が失われた場合、クライアントはサーバーに再接続を試みます。初回の再接続試行は1秒待機後に行われ、失敗するたびに待機時間は2倍になり、最大2分に達するとそれ以上増加しません"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0b19yZWNvbm5lY3Q.display_name": {
-          "source": "Auto Reconnect",
+          "source": "Auto reconnect",
           "message": "自動再接続"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0b19yZWNvbm5lY3Q.short_desc": {
@@ -124,7 +124,7 @@
           "message": "自動pingを無効にします。レート制限や従量制の接続に役立ちます"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZGlzYWJsZV9hdXRvbWF0aWNfcGluZ3M.display_name": {
-          "source": "Disable Automatic Pings?",
+          "source": "Disable automatic pings?",
           "message": "自動pingを無効にしますか？"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZGlzYWJsZV9hdXRvbWF0aWNfcGluZ3M.short_desc": {
@@ -136,7 +136,7 @@
           "message": "文字列メッセージの文字エンコーディング；`message_format` が `string` の場合にのみ適用されます"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZW5jb2Rpbmc.display_name": {
-          "source": "String Character Encoding",
+          "source": "String character encoding",
           "message": "文字列の文字エンコーディング"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZW5jb2Rpbmc.short_desc": {
@@ -148,7 +148,7 @@
           "message": "\"Keep-Alive\"間隔を設定します。この値は秒単位で、送信または受信するメッセージ間の最大間隔を定義します。これにより、TCP/IPタイムアウトを待たずにサーバーが利用できなくなったかどうかをクライアントが検出できます。クライアントは、各Keep-Alive期間内に少なくとも1つのメッセージがネットワークを通過することを保証します。データ関連のメッセージが期間中に送信されない場合、クライアントは非常に小さな\"ping\"メッセージを送信し、サーバーはそれを確認します。`0` の値はクライアントでのKeepalive処理を無効にします"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.a2VlcF9hbGl2ZV9pbnRlcnZhbA.display_name": {
-          "source": "Keep-Alive Interval",
+          "source": "Keep-alive interval",
           "message": "Keep-Alive間隔"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.a2VlcF9hbGl2ZV9pbnRlcnZhbA.short_desc": {
@@ -160,7 +160,7 @@
           "message": "自動再接続試行間の最大遅延（ミリ秒）。クライアントは1秒から始まる指数バックオフを使用します"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4X3JlY29ubmVjdF9kZWxheQ.display_name": {
-          "source": "Max Reconnect Delay",
+          "source": "Max reconnect delay",
           "message": "最大再接続遅延"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4X3JlY29ubmVjdF9kZWxheQ.short_desc": {
@@ -172,7 +172,7 @@
           "message": "クライアントが受け入れることを許容する最大MQTTパケットサイズ（バイト単位）。サーバーはこの値より大きなパケットを送信しない"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4aW11bV9wYWNrZXRfc2l6ZQ.display_name": {
-          "source": "Maximum Packet Size",
+          "source": "Maximum packet size",
           "message": "最大パケットサイズ"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4aW11bV9wYWNrZXRfc2l6ZQ.short_desc": {
@@ -232,7 +232,7 @@
           "message": "メッセージのデータ形式"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.display_name": {
-          "source": "Message Format",
+          "source": "Message format",
           "message": "メッセージ形式"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.short_desc": {
@@ -256,7 +256,7 @@
           "message": "クライアントが切断された後、ブローカーがセッション状態を保持する時間（秒単位）。\n- `0`: 切断時に即座にセッションが終了\n- 省略/`NOTHING`: サーバーのデフォルトが適用される\n\n再接続時にセッションを再開するには、`clean_start`を`False`に設定してください"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c2Vzc2lvbl9leHBpcnlfaW50ZXJ2YWw.display_name": {
-          "source": "Session Expiry Interval",
+          "source": "Session expiry interval",
           "message": "セッション有効期限間隔"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c2Vzc2lvbl9leHBpcnlfaW50ZXJ2YWw.short_desc": {
@@ -268,7 +268,7 @@
           "message": "接続用に有効なSSL/TLS暗号スイートのカンマ区切りリスト"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmNpcGhlci5zdWl0ZXM.display_name": {
-          "source": "SSL Cipher Suites",
+          "source": "SSL cipher suites",
           "message": "SSL暗号スイート"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmNpcGhlci5zdWl0ZXM.short_desc": {
@@ -280,7 +280,7 @@
           "message": "相互TLS認証用のクライアント証明書および秘密鍵を含むクライアントキーストアファイルのパス"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
-          "source": "SSL Keystore Location",
+          "source": "SSL keystore location",
           "message": "SSLキーストア場所"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.short_desc": {
@@ -292,7 +292,7 @@
           "message": "クライアントキーストアファイルのパスワード"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.display_name": {
-          "source": "SSL Keystore Password",
+          "source": "SSL keystore password",
           "message": "SSLキーストアパスワード"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.short_desc": {
@@ -304,7 +304,7 @@
           "message": "クライアントキーストアの種類（例：`PKCS12`、`JKS`）"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnR5cGU.display_name": {
-          "source": "SSL Keystore Type",
+          "source": "SSL keystore type",
           "message": "SSL キーストアタイプ"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnR5cGU.short_desc": {
@@ -316,7 +316,7 @@
           "message": "接続に使用するSSL/TLSプロトコルバージョン（例: `TLSv1.3`, `TLSv1.2`）"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnByb3RvY29s.display_name": {
-          "source": "SSL Protocol",
+          "source": "SSL protocol",
           "message": "SSL プロトコル"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnByb3RvY29s.short_desc": {
@@ -328,7 +328,7 @@
           "message": "サーバー証明書の検証に使用する信頼されたCA証明書を含むトラストストアファイルのパス"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
-          "source": "SSL Truststore Location",
+          "source": "SSL truststore location",
           "message": "SSL信頼ストアの場所"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.short_desc": {
@@ -340,7 +340,7 @@
           "message": "トラストストアファイルのパスワード"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.display_name": {
-          "source": "SSL Truststore Password",
+          "source": "SSL truststore password",
           "message": "SSL 信頼ストア パスワード"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.short_desc": {
@@ -352,7 +352,7 @@
           "message": "トラストストアの種類（例: `PKCS12`, `JKS`）"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUudHlwZQ.display_name": {
-          "source": "SSL Truststore Type",
+          "source": "SSL truststore type",
           "message": "SSL 信頼ストア タイプ"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
@@ -376,7 +376,7 @@
           "message": "クライアントが同時に処理できるQoS 1およびQoS 2メッセージの最大数。サーバーはこの数を超える未確認メッセージをクライアントに送信しない"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVjZWl2ZV9tYXhpbXVt.display_name": {
-          "source": "Receive Maximum",
+          "source": "Receive maximum",
           "message": "受信最大数"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVjZWl2ZV9tYXhpbXVt.short_desc": {
@@ -388,7 +388,7 @@
           "message": "`True` に設定されている場合、サーバーは障害時に理由文字列とユーザー属性を送信する可能性がある。`False` の場合、この情報は送信されない"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9wcm9ibGVtX2luZm8.display_name": {
-          "source": "Request Problem Info",
+          "source": "Request problem info",
           "message": "問題情報の要求"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9wcm9ibGVtX2luZm8.short_desc": {
@@ -400,7 +400,7 @@
           "message": "`True` に設定すると、サーバーは CONNACK パケットに応答情報を返す可能性があります。これはリクエスト/レスポンス相互作用モデルで使用されます"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9yZXNwb25zZV9pbmZv.display_name": {
-          "source": "Request Response Info",
+          "source": "Request response info",
           "message": "リクエスト/レスポンス情報"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9yZXNwb25zZV9pbmZv.short_desc": {
@@ -412,7 +412,7 @@
           "message": "クライアントがサーバーから受け入れることを許容するトピックエイリアスの最大数です。トピックエイリアスはトピック文字列を短い整数識別子で置き換えることで、PUBLISH パケットのサイズを小さくします"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dG9waWNfYWxpYXNfbWF4aW11bQ.display_name": {
-          "source": "Topic Alias Maximum",
+          "source": "Topic alias maximum",
           "message": "トピックエイリアス最大数"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dG9waWNfYWxpYXNfbWF4aW11bQ.short_desc": {
@@ -436,7 +436,7 @@
           "message": "出力および入力MQTTペイロードを検証するために使用されるAsyncAPIスキーマの場所またはスキーマファイルのデータ。このオプションは`asyncapi`と競合し、`asyncapi_channel`を必要とします。"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dmFsaWRhdG9y.display_name": {
-          "source": "AsyncAPI Validator",
+          "source": "AsyncAPI validator",
           "message": "AsyncAPI バリデータ"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dmFsaWRhdG9y.short_desc": {

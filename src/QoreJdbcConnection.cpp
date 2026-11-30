@@ -24,11 +24,16 @@
 #include "QoreJdbcConnection.h"
 #include "QoreJdbcStatement.h"
 #include "QoreJdbcDriver.h"
+#include "QoreJdbcUrlPolicy.h"
 #include "LocalReference.h"
 #include "Globals.h"
 #include "QoreToJava.h"
 #include "Env.h"
 
+#include <algorithm>
+#include <cctype>
+#include <map>
+#include <utility>
 #include <vector>
 
 namespace jni {
@@ -55,16 +60,320 @@ static void set_prop(Env& env, LocalReference<jobject>& props, const char* prop,
     LocalReference<jobject> ignore = env.callObjectMethod(props, Globals::methodPropertiesSetProperty, &jargs[0]);
 }
 
-QoreJdbcConnection::QoreJdbcConnection(Datasource* ds, ExceptionSink* xsink) : ds(ds) {
-    assert(pgm);
+//! The masked form of a secret in the text of an exception (qore#7344)
+static constexpr const char* JDBC_MASK = "****";
+
+//! The shortest secret that is masked wherever it is in the text of an exception; a shorter one (ex: a short
+//! password) is masked only where it is not next to an ASCII letter or digit, so that it is not masked in words that
+//! contain it (ex: a password "p" in "SQLException")
+static constexpr size_t JDBC_MASK_ANYWHERE_MIN = 6;
+
+//! A secret of a connection and the text that replaces it in the text of an exception
+typedef std::pair<std::string, std::string> jdbc_secret_t;
+
+//! A list of secrets of a connection
+typedef std::vector<jdbc_secret_t> jdbc_secret_list_t;
+
+//! Returns a connection value of the datasource in UTF-8: in the datasource's encoding, as it is passed to Java
+/** a value that cannot be converted is returned as it is
+*/
+static std::string ds_utf8(const Datasource* ds, const std::string& val) {
+    const QoreEncoding* enc = ds->getQoreEncoding();
+    if (!enc) {
+        enc = QCS_DEFAULT;
+    }
+    if (enc == QCS_UTF8 || val.empty()) {
+        return val;
+    }
+    QoreString str(val.data(), val.size(), enc);
+    ExceptionSink xsink;
+    TempEncodingHelper utf8(str, QCS_UTF8, &xsink);
+    if (xsink) {
+        xsink.clear();
+        return val;
+    }
+    return std::string(utf8->c_str(), utf8->size());
+}
+
+//! Returns a string with its percent-encoded bytes decoded
+static std::string jdbc_percent_decode(const std::string& str) {
+    std::string rv;
+    rv.reserve(str.size());
+    for (size_t i = 0; i < str.size(); ++i) {
+        if (str[i] == '%' && i + 2 < str.size() && isxdigit(static_cast<unsigned char>(str[i + 1]))
+            && isxdigit(static_cast<unsigned char>(str[i + 2]))) {
+            rv += static_cast<char>(std::stoi(str.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            rv += str[i];
+        }
+    }
+    return rv;
+}
+
+//! Adds a credential value of a URL and its percent-decoded form to the secrets
+static void jdbc_add_credential(jdbc_secret_list_t& secrets, const std::string& val) {
+    if (val.empty()) {
+        return;
+    }
+    secrets.emplace_back(val, JDBC_MASK);
+    std::string decoded = jdbc_percent_decode(val);
+    if (!decoded.empty() && decoded != val) {
+        secrets.emplace_back(decoded, JDBC_MASK);
+    }
+    // the form decoding of java.net.URLDecoder, which also gives "+" as a space
+    if (val.find('+') != std::string::npos) {
+        std::string spaced = val;
+        std::replace(spaced.begin(), spaced.end(), '+', ' ');
+        std::string form_decoded = jdbc_percent_decode(spaced);
+        if (form_decoded != decoded) {
+            secrets.emplace_back(std::move(form_decoded), JDBC_MASK);
+        }
+    }
+}
+
+//! Returns true if the name of a URL property is the name of a property whose value is a secret
+static bool jdbc_is_secret_property(std::string name) {
+    std::transform(name.begin(), name.end(), name.begin(),
+        [](unsigned char c) { return static_cast<char>(tolower(c)); });
+    // names that contain one of these
+    static const char* const words[] = {"pass", "pwd", "secret", "token", "credential", "apikey", "api_key",
+        "accesskey", "access_key", "privatekey", "private_key", "pvtkey", "sslkey", "jwt", "sharedaccesssignature"};
+    for (const char* word : words) {
+        if (name.find(word) != std::string::npos) {
+            return true;
+        }
+    }
+    // names that are one of these
+    return name == "sas" || name == "auth";
+}
+
+//! Adds a JDBC URL, its forms and the credentials in it to the secrets of a connection
+/** @param secrets the list to add to
+    @param str the URL as it was configured, with or without the \c jdbc: prefix, in UTF-8
+*/
+static void jdbc_add_url_secrets(jdbc_secret_list_t& secrets, const std::string& str) {
+    if (str.empty()) {
+        return;
+    }
+    // the URL as it is passed to the driver manager (see QoreJdbcConnection::connect())
+    std::string url = !str.rfind("jdbc:", 0) ? str : "jdbc:" + str;
+    // the "jdbc:<subprotocol>:" prefix, which is kept in the masked form
+    size_t pos = url.find(':', 5);
+    std::string prefix = pos == std::string::npos ? std::string("jdbc:") : url.substr(0, pos + 1);
+    secrets.emplace_back(url, prefix + JDBC_MASK);
+    // the URL without "jdbc:"
+    secrets.emplace_back(url.substr(5), prefix.substr(5) + JDBC_MASK);
+    if (str != url && str != url.substr(5)) {
+        secrets.emplace_back(str, JDBC_MASK);
+    }
+
+    // the password in the user info of an authority: "//user:password@host"
+    for (size_t start = url.find("//"); start != std::string::npos; start = url.find("//", start + 2)) {
+        size_t end = url.find_first_of("/?;#", start + 2);
+        std::string authority = url.substr(start + 2, end == std::string::npos ? std::string::npos
+            : end - start - 2);
+        size_t at = authority.rfind('@');
+        if (at == std::string::npos) {
+            continue;
+        }
+        size_t colon = authority.find(':');
+        if (colon != std::string::npos && colon < at) {
+            jdbc_add_credential(secrets, authority.substr(colon + 1, at - colon - 1));
+        }
+    }
+
+    // an Oracle-style "user/password@" after the last ':' before the first '@' (ex:
+    // "jdbc:oracle:thin:scott/password@host:1521:sid")
+    {
+        size_t at = url.find('@');
+        if (at != std::string::npos) {
+            size_t colon = url.rfind(':', at);
+            if (colon != std::string::npos && colon >= 4) {
+                std::string cred = url.substr(colon + 1, at - colon - 1);
+                size_t slash = cred.find('/');
+                if (slash != std::string::npos && slash > 0 && cred.find_first_of(";?&=") == std::string::npos) {
+                    jdbc_add_credential(secrets, cred.substr(slash + 1));
+                }
+            }
+        }
+    }
+
+    // the values of properties whose name is the name of a secret: "password=value" after one of ";&?:,(" or a space;
+    // a value in braces (ex: "password={a;b}") ends with the closing brace
+    for (size_t eq = url.find('='); eq != std::string::npos; eq = url.find('=', eq + 1)) {
+        size_t kstart = eq;
+        while (kstart > 0) {
+            unsigned char c = url[kstart - 1];
+            if (!isalnum(c) && c != '_' && c != '.' && c != '-') {
+                break;
+            }
+            --kstart;
+        }
+        if (kstart == eq || (kstart > 0 && (!url[kstart - 1] || !strchr(";&?:,( \t/", url[kstart - 1])))) {
+            continue;
+        }
+        if (!jdbc_is_secret_property(url.substr(kstart, eq - kstart))) {
+            continue;
+        }
+        size_t vstart = eq + 1;
+        size_t vend;
+        if (vstart < url.size() && url[vstart] == '{') {
+            size_t close = url.find('}', vstart);
+            vend = close == std::string::npos ? url.size() : close + 1;
+            // the value in the braces too
+            jdbc_add_credential(secrets, close == std::string::npos ? url.substr(vstart + 1)
+                : url.substr(vstart + 1, close - vstart - 1));
+        } else {
+            vend = url.find_first_of(";&,) \t", vstart);
+            if (vend == std::string::npos) {
+                vend = url.size();
+            }
+        }
+        jdbc_add_credential(secrets, url.substr(vstart, vend - vstart));
+    }
+}
+
+//! Returns true if \a secret is at \a pos in \a text; ASCII letters are matched in any case
+static bool jdbc_match_at(const char* text, size_t len, size_t pos, const std::string& secret) {
+    if (secret.size() > len - pos) {
+        return false;
+    }
+    for (size_t i = 0; i < secret.size(); ++i) {
+        if (tolower(static_cast<unsigned char>(text[pos + i])) != tolower(static_cast<unsigned char>(secret[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void QoreJdbcSecretMasker::addUsedUrl(const std::string& used) {
+    if (used.empty() || std::find(used_urls.begin(), used_urls.end(), used) != used_urls.end()) {
+        return;
+    }
+    if (used_urls.size() == 16) {
+        used_urls.erase(used_urls.begin());
+    }
+    used_urls.push_back(used);
+}
+
+bool QoreJdbcSecretMasker::maskText(QoreString& text) const {
+    if (text.empty()) {
+        return false;
+    }
+    jdbc_secret_list_t secrets;
+    // the url option, in UTF-8, or the database name if there is no url option, as connect() uses them: a database
+    // name that the url option overrides is often a placeholder (ex: "ignored") that is not masked
+    if (!url.empty()) {
+        jdbc_add_url_secrets(secrets, url);
+    } else {
+        jdbc_add_url_secrets(secrets, ds_utf8(ds, ds->getDBNameStr()));
+    }
+    // the URLs that the connection used, which an open Java connection can still name
+    for (const std::string& used : used_urls) {
+        jdbc_add_url_secrets(secrets, used);
+    }
+    // the password of the datasource, which is passed to the driver as a property
+    {
+        std::string pass = ds_utf8(ds, ds->getPasswordStr());
+        if (!pass.empty()) {
+            secrets.emplace_back(std::move(pass), JDBC_MASK);
+        }
+    }
+    if (secrets.empty()) {
+        return false;
+    }
+    // the longest first, so that the URL is replaced with its masked form before the credentials in it
+    std::stable_sort(secrets.begin(), secrets.end(), [](const jdbc_secret_t& a, const jdbc_secret_t& b) {
+        return a.first.size() > b.first.size();
+    });
+
+    // one pass over the text: a replacement is not searched again
+    const char* p = text.c_str();
+    size_t len = text.size();
+    QoreString rv(text.getEncoding());
+    bool masked = false;
+    size_t pos = 0;
+    size_t copied = 0;
+    while (pos < len) {
+        const jdbc_secret_t* match = nullptr;
+        for (const jdbc_secret_t& secret : secrets) {
+            if (!secret.first.empty() && jdbc_match_at(p, len, pos, secret.first)
+                && (secret.first.size() >= JDBC_MASK_ANYWHERE_MIN
+                    || ((!pos || !isalnum(static_cast<unsigned char>(p[pos - 1])))
+                        && (pos + secret.first.size() == len
+                            || !isalnum(static_cast<unsigned char>(p[pos + secret.first.size()])))))) {
+                match = &secret;
+                break;
+            }
+        }
+        if (!match) {
+            ++pos;
+            continue;
+        }
+        rv.concat(p + copied, pos - copied);
+        rv.concat(match->second.c_str(), match->second.size());
+        pos += match->first.size();
+        copied = pos;
+        masked = true;
+    }
+    if (!masked) {
+        return false;
+    }
+    rv.concat(p + copied, len - copied);
+    text.set(rv);
+    return true;
+}
+
+QoreJdbcConnection::QoreJdbcConnection(Datasource* ds, std::shared_ptr<QoreJdbcSecretMasker> masker,
+        ExceptionSink* xsink) : ds(ds), masker(std::move(masker)) {
+    assert(this->masker);
+    assert(pgm.get());
+    // the secrets of the connection are masked in the text of the Java exceptions raised while it is opened by the
+    // helper of the caller, jdbc_open(), which shares the masker (qore#7344)
     // before the options are processed: the classpath option loads jars and instantiates the JDBC drivers in them
     if (checkSandbox(xsink)) {
         return;
     }
+    // the Program is used while the connection is opened, from before its jni data is looked up, so that its teardown
+    // waits for the connection to be opened; a Program whose teardown has marked its state deleted (ex: a connection
+    // opened in the context of a deleted Program) is not used (qore#7665)
+    QoreJdbcProgramUse use;
     try {
-        jpc = JniExternalProgramData::getCreateJniProgramData(pgm);
+        if (!Jvm::isForkedChild()) {
+            pgm_state = QoreJdbcProgramState::get(pgm.get());
+        }
+        if (!useProgram(use)) {
+            xsink->raiseException("JDBC-CONNECTION-ERROR", "the Program that opens the jdbc connection has been "
+                "deleted; the connection cannot be opened");
+            return;
+        }
+    } catch (std::exception& e) {
+        // no C++ exception may reach libqore, which calls the driver
+        xsink->raiseException("JDBC-CONNECTION-ERROR", "error taking the Program of the jdbc connection: %s",
+            e.what());
+        if (pgm_state) {
+            // best effort: if the state cannot be discarded, its registry entry stays until the process ends
+            try {
+                use.reset();
+                QoreJdbcProgramState::discardUnused(pgm.get(), pgm_state);
+            } catch (std::exception& e) {
+                xsink->raiseException("JDBC-CONNECTION-ERROR", "error releasing the Program of the jdbc connection: "
+                    "%s", e.what());
+            }
+        }
+        return;
+    }
+    try {
+        jpc = JniExternalProgramData::getCreateJniProgramData(pgm.get());
     } catch (jni::Exception& e) {
         e.convert(xsink);
+        // the state of a Program that has no jni data, which would unregister it, is not kept; the use is released
+        // first
+        use.reset();
+        if (pgm_state) {
+            QoreJdbcProgramState::discardUnused(pgm.get(), pgm_state);
+        }
         return;
     }
     assert(jpc);
@@ -119,6 +428,176 @@ QoreJdbcConnection::QoreJdbcConnection(Datasource* ds, ExceptionSink* xsink) : d
 
 QoreJdbcConnection::~QoreJdbcConnection() {
     assert(!connection);
+}
+
+bool QoreJdbcConnection::useProgram(QoreJdbcProgramUse& use) const {
+    QoreProgram* p = pgm.get();
+    assert(p);
+    // the dependency reference keeps the Program allocated, so its address names no other Program: a thread that runs
+    // in it keeps its data, as its teardown destroys the data only once no other thread is in it (its own destructors
+    // run in the thread that deletes it, before the data is destroyed).  A thread can also have the Program as its
+    // current Program without having entered it (counted as one of its threads): while a Program is parsed, for
+    // metadata lookups, and with QoreProgramContextHelper; the teardown does not wait for such a thread.  None of
+    // them makes a jdbc operation, and code that runs in the Program, which a jdbc operation is called from, has
+    // entered it, so such a thread does not reach this shortcut in practice
+    if (p == ::getProgram()) {
+        return true;
+    }
+    // Java cannot be used in a child process created with fork(), and a thread of the parent can have held the
+    // state's lock when the process was created: the operation fails in Java, as it did before; no state is taken in
+    // the child
+    if (Jvm::isForkedChild()) {
+        return true;
+    }
+    assert(pgm_state);
+    // the cleanup callback of the Program's teardown marks the state deleted and waits for the uses held by other
+    // threads before the data is destroyed
+    return use.acquire(pgm_state);
+}
+
+namespace {
+//! the states of the Programs that opened jdbc connections, by Program id; created on first use and never destroyed,
+//! as the cleanup callback of a Program deleted during the process's static destruction can use it
+struct QoreJdbcProgramStateRegistry {
+    std::mutex lock;
+    std::map<qore_program_id_t, std::shared_ptr<QoreJdbcProgramState>> map;
+};
+
+QoreJdbcProgramStateRegistry& jdbc_program_states() {
+    static QoreJdbcProgramStateRegistry& reg = *new QoreJdbcProgramStateRegistry;
+    return reg;
+}
+}  // namespace
+
+std::shared_ptr<QoreJdbcProgramState> QoreJdbcProgramState::get(QoreProgram* pgm) {
+    QoreJdbcProgramStateRegistry& reg = jdbc_program_states();
+    std::lock_guard<std::mutex> guard(reg.lock);
+    std::shared_ptr<QoreJdbcProgramState>& entry = reg.map[pgm->getProgramId()];
+    if (!entry) {
+        entry = std::make_shared<QoreJdbcProgramState>();
+    }
+    return entry;
+}
+
+void QoreJdbcProgramState::programDeleted(QoreProgram* pgm) {
+    // in a child process created with fork(), no thread uses Java, and a thread of the parent can have held a lock
+    if (Jvm::isForkedChild()) {
+        return;
+    }
+    std::shared_ptr<QoreJdbcProgramState> state;
+    {
+        QoreJdbcProgramStateRegistry& reg = jdbc_program_states();
+        std::lock_guard<std::mutex> guard(reg.lock);
+        auto i = reg.map.find(pgm->getProgramId());
+        if (i != reg.map.end()) {
+            state = i->second;
+        } else if (JniExternalProgramData::hasProgramData(pgm)) {
+            // the state stays registered, deleted, until the Program's jni data is destroyed, so that a connection
+            // that the Program opens later is refused to other threads
+            state = std::make_shared<QoreJdbcProgramState>();
+            reg.map[pgm->getProgramId()] = state;
+        }
+        // a Program without jni data and without a state has no connection; if it gets jni data later (its own
+        // destructors run code in it), the destruction of the data marks the state (see programDataDestroyed())
+    }
+    if (state) {
+        state->markDeleted();
+    }
+}
+
+void QoreJdbcProgramState::programDataDestroyed(const QoreProgram* pgm) noexcept {
+    if (Jvm::isForkedChild()) {
+        return;
+    }
+    // called from a destructor: no exception may leave it (no memory is allocated here; a lock error is reported)
+    jni_teardown_step("marking the jdbc connections of a Program deleted", [pgm] () {
+        programDataDestroyedIntern(pgm);
+    });
+}
+
+void QoreJdbcProgramState::programDataDestroyedIntern(const QoreProgram* pgm) {
+    QoreJdbcProgramStateRegistry& reg = jdbc_program_states();
+    qore_program_id_t id = pgm->getProgramId();
+    std::shared_ptr<QoreJdbcProgramState> state;
+    {
+        std::lock_guard<std::mutex> guard(reg.lock);
+        auto i = reg.map.find(id);
+        if (i == reg.map.end()) {
+            return;
+        }
+        state = i->second;
+    }
+    // the state of a connection opened after the cleanup callback (by the Program's own destructors) is marked here,
+    // before the data is destroyed; a state that the callback marked is already deleted.  The state stays registered
+    // while the uses are waited for, so that a connection opened meanwhile gets the deleted state
+    state->markDeleted();
+    std::lock_guard<std::mutex> guard(reg.lock);
+    reg.map.erase(id);
+}
+
+void QoreJdbcProgramState::discardUnused(const QoreProgram* pgm, std::shared_ptr<QoreJdbcProgramState>& state) {
+    QoreJdbcProgramStateRegistry& reg = jdbc_program_states();
+    std::lock_guard<std::mutex> guard(reg.lock);
+    auto i = reg.map.find(pgm->getProgramId());
+    // released first: the state is discarded only if no other connection holds it and the Program has no jni data
+    state.reset();
+    if (i != reg.map.end() && i->second.use_count() == 1 && !JniExternalProgramData::hasProgramData(pgm)) {
+        reg.map.erase(i);
+    }
+}
+
+bool QoreJdbcProgramState::acquire() {
+    std::lock_guard<std::mutex> guard(m);
+    if (deleted) {
+        return false;
+    }
+    ++users[q_gettid()];
+    return true;
+}
+
+void QoreJdbcProgramState::release() {
+    // a use held by the thread that created a child process with fork() is not released in the child: a thread of
+    // the parent can have held the lock then, and no thread of the child waits for the use
+    if (Jvm::isForkedChild()) {
+        return;
+    }
+    std::lock_guard<std::mutex> guard(m);
+    auto i = users.find(q_gettid());
+    assert(i != users.end());
+    if (!--i->second) {
+        users.erase(i);
+        if (deleted) {
+            cv.notify_all();
+        }
+    }
+}
+
+void QoreJdbcProgramState::markDeleted() {
+    int tid = q_gettid();
+    std::unique_lock<std::mutex> guard(m);
+    deleted = true;
+    // an operation of another thread that uses the Program completes before its data is destroyed; an operation of
+    // this thread that deletes the Program (ex: by releasing its last reference) is not waited for, as that would
+    // never end
+    auto done = [this, tid] () { return users.empty() || (users.size() == 1 && users.count(tid)); };
+#ifdef DEBUG
+    // a test can wait until the teardown has marked the state, and see whether it blocks for the operations of other
+    // threads (see dbg_jni_jdbc_deleted_wait()): the wait is reported when this thread is about to block in it, with
+    // the state's lock held, so it cannot have ended before an operation that it waits for has released its use
+    bool reported = false;
+    while (!done()) {
+        if (!reported) {
+            reported = true;
+            dbg_jni_jdbc_deleted_wait_entered(true);
+        }
+        cv.wait(guard);
+    }
+    if (!reported) {
+        dbg_jni_jdbc_deleted_wait_entered(false);
+    }
+#else
+    cv.wait(guard, done);
+#endif
 }
 
 int QoreJdbcConnection::reconnect(Env& env, ExceptionSink* xsink) {
@@ -218,10 +697,19 @@ static bool jdbc_chooser_refused(bool trusted, const QoreSandboxManager* mgr) {
 #endif
 }
 
-int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
+int QoreJdbcConnection::checkChoosers(bool& restricted, ExceptionSink* xsink) {
     // the url option and the database name choose the destination of the connection and carry the driver properties
     // that make a JDBC driver instantiate classes, so they are judged by the code that set them, as the classpath
-    // option is: trusted code that opens a datasource that sandboxed code configured is otherwise refused nothing
+    // option is: trusted code that opens a datasource that sandboxed code configured is otherwise refused nothing.
+    //
+    // The parse options of the same code limit the connection to the allow-listed drivers and URLs (qore#7867): code
+    // restricted from the filesystem, the network, external processes, uncontrolled APIs or embedded logic cannot
+    // choose a driver that can reach them for it (an embedded database's files, code that its SQL defines).  The code
+    // that opens the connection is not judged by them: a connection that trusted code chose is a capability that it
+    // can lend to restricted code, which can also open it (a DatasourcePool grows on the thread that needs a
+    // connection)
+    restricted = false;
+    const QoreParseOptions restricting_options(JDBC_RESTRICTING_OPTIONS);
 #ifdef _QORE_HAS_DATASOURCE_CONNECT_CHOOSERS
     // the code that chose the connection (qore#6142): the creators of the datasource, the setters of the connection
     // values in use (also the database name), and the setter of the url option
@@ -232,6 +720,10 @@ int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
     if (!db.empty() && ds->addOptionChooser(JDBC_OPT_URL, choosers, xsink) < 0) {
         return -1;
     }
+    // a missing record is never a permission: a datasource always has a creator
+    if (!choosers.size()) {
+        restricted = true;
+    }
     for (size_t i = 0, e = choosers.size(); i < e; ++i) {
         ReferenceHolder<QoreSandboxManager> mgr(choosers.getPolicyManagerRef(i), xsink);
         if (jdbc_chooser_refused(choosers.allowsUncontrolledApis(i), *mgr)) {
@@ -240,6 +732,20 @@ int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
                 "set its database name, connection values or '%s' option)", JDBC_OPT_URL);
             return -1;
         }
+        if (!restricted) {
+            QoreModuleCommandRestrictions r;
+            // a missing record is not a permission
+            restricted = !choosers.getRestrictions(i, r) || r.hasAny(restricting_options);
+        }
+#ifdef _QORE_HAS_DATASOURCE_CHOOSER_CALLER_DOMAINS
+        // the domains of the code that the chooser acted for (qore#7910): library module code has no parse options
+        // of its own, so a datasource that a library module creates or configures from a value that restricted code
+        // gives is judged by the restricted code
+        if (!restricted) {
+            QoreParseOptions dom;
+            restricted = !choosers.getCallerDomainRestrictions(i, dom) || dom.hasAny(restricting_options);
+        }
+#endif
     }
 #elif defined(_QORE_HAS_DATASOURCE_OPTION_RESTRICTIONS) && defined(QORE_JNI_HAS_COMMAND_CONTEXT)
     // the setter of the url option (qore#5741); the database name has no recorded setter with this Qore library, so
@@ -269,8 +775,16 @@ int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
                     JDBC_OPT_URL);
                 return -1;
             }
+            restricted = setter.hasAny(restricting_options);
         }
     }
+    // this Qore library records no other code that chose the connection: it is judged by the code that opens it
+    if (!restricted) {
+        restricted = QoreModuleCommandRestrictions::getCallerRestrictions().hasAny(restricting_options);
+    }
+#else
+    // this Qore library records no code that chose the connection: it is judged by the code that opens it
+    restricted = QoreReflectionCaller().getParseOptions().hasAny(restricting_options);
 #endif
     return 0;
 }
@@ -278,7 +792,8 @@ int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
 int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
     assert(!connection);
     // also for a reconnect, which can be made for other code than the code that opened the connection
-    if (checkSandbox(xsink) || checkChoosers(xsink)) {
+    bool restricted;
+    if (checkSandbox(xsink) || checkChoosers(restricted, xsink)) {
         return -1;
     }
 
@@ -290,7 +805,33 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
         return -1;
     }
     // the url option is in UTF-8, and the database name in the datasource's encoding (see ds_string())
-    std::string url = !str.rfind("jdbc:", 0) ? str : "jdbc:" + str;
+    std::string url;
+    // the drivers that may serve a connection that restricted code chose and its properties (qore#7867); no driver
+    // classes if not restricted
+    QoreJdbcRestrictedUrl allowed;
+    const std::vector<std::string>& driver_classes = allowed.driver_classes;
+    // no C++ exception may reach libqore, which calls the driver (ex: std::bad_alloc)
+    try {
+        url = !str.rfind("jdbc:", 0) ? str : "jdbc:" + str;
+        if (restricted) {
+            std::string error;
+            if (!qore_jdbc_check_restricted_url(url, allowed, error)) {
+                xsink->raiseException("JNI-SANDBOX-ERROR", "the jdbc driver cannot connect for code that chose the "
+                    "connection and is restricted from the filesystem, the network, external processes, uncontrolled "
+                    "APIs or embedded logic, except with an allow-listed client/server driver and URL: %s",
+                    error.c_str());
+                return -1;
+            }
+            assert(!driver_classes.empty());
+        }
+    } catch (std::exception& e) {
+        xsink->raiseException("JDBC-CONNECTION-ERROR", "error building the JDBC URL: %s", e.what());
+        return -1;
+    }
+
+    // the URL is masked in the text of the Java exceptions of the connection also after the url option changes
+    // (qore#7344)
+    masker->addUsedUrl(db.empty() ? ds_utf8(ds, str) : str);
 
     printd(5, "QoreJdbcConnection::connect() using URL '%s' (jpc: %p: %x)\n", url.c_str(), jpc,
         env.callIntMethod(jpc->getClassLoader(), jni::Globals::methodObjectHashCode, nullptr));
@@ -309,6 +850,11 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
                 set_prop(env, props, "password", ds, str);
             }
         }
+        // the properties that turn off the features of an allowed driver that reach local files or the credentials
+        // of the host (qore#7867)
+        for (const auto& i : allowed.properties) {
+            set_prop(env, props, i.first.c_str(), ds, i.second);
+        }
 
         // use the dynamic API to ensure that the DriverManager.getConnection() call is made in the right context
         LocalReference<jstring> jurl = db.empty()
@@ -318,8 +864,23 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
         jargs[0].l = jurl;
         jargs[1].l = props;
 
-        connection = env.callStaticObjectMethod(jpc->getDynamicApi(), jpc->getGetConnectionMethodId(), &jargs[0])
-            .makeGlobal();
+        if (driver_classes.empty()) {
+            connection = env.callStaticObjectMethod(jpc->getDynamicApi(), jpc->getGetConnectionMethodId(),
+                &jargs[0]).makeGlobal();
+        } else {
+            // the connection is made with the driver that DriverManager selects for the URL, which must be one of
+            // the expected classes, so that no other driver on the classpath that accepts the URL serves it
+            LocalReference<jobjectArray> jclasses = env.newObjectArray(static_cast<jsize>(driver_classes.size()),
+                Globals::classString);
+            for (size_t i = 0, e = driver_classes.size(); i < e; ++i) {
+                LocalReference<jstring> name = env.newString(driver_classes[i].c_str());
+                env.setObjectArrayElement(jclasses, static_cast<jsize>(i), name);
+            }
+            jargs.resize(3);
+            jargs[2].l = jclasses;
+            connection = env.callStaticObjectMethod(jpc->getDynamicApi(),
+                jpc->getGetRestrictedConnectionMethodId(), &jargs[0]).makeGlobal();
+        }
 
         printd(5, "QoreJdbcConnection::connect() got connection: %p\n", (jobject)connection);
 
@@ -480,10 +1041,10 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
                 ReferenceHolder<QoreSandboxManager> setter_policy(ds->getOptionPolicyManagerRef(opt), xsink);
                 checked = ::jni_check_classpath_policy(*setter_policy, env, jcp);
             } else {
-                checked = ::jni_check_classpath_sandbox("jdbc classpath option", pgm, env, jcp, false);
+                checked = ::jni_check_classpath_sandbox("jdbc classpath option", pgm.get(), env, jcp, false);
             }
 #else
-            checked = ::jni_check_classpath_sandbox("jdbc classpath option", pgm, env, jcp, false);
+            checked = ::jni_check_classpath_sandbox("jdbc classpath option", pgm.get(), env, jcp, false);
 #endif
             // the classpath of the connection is already this value: nothing to add
             if (classpath == arg.c_str()) {
@@ -534,6 +1095,7 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
             return -1;
         }
         db.assign(db_str->c_str(), db_str->size());
+        masker->url = db;
     } else if (!strcasecmp(opt, JDBC_OPT_LOB_MAX_SIZE)) {
         // an integer, or a string of digits only (ex: from a datasource string); "2G" or "1e9x" is refused
         int64 v = -1;

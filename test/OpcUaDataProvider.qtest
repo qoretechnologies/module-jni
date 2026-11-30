@@ -10,6 +10,7 @@
 %requires QUnit
 %requires DataProvider
 %requires ConnectionProvider
+%requires Logger
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %requires OpcUaDataProvider
 
@@ -96,6 +97,10 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             \genericServerRuntimeAssignedPortTest());
         addTestCase("generic OPC UA server runtime stop releases an OS-assigned port",
             \genericServerRuntimeStopReleasesPortTest());
+        addTestCase("generic OPC UA server runtime stop holds the port release when stop() overtakes the close listeners",
+            \genericServerRuntimeStopOvertakesCloseListenersTest());
+        addTestCase("generic OPC UA server runtime holds the port release in the task of the listener's close",
+            \genericServerRuntimeHoldInCloseTaskTest());
         addTestCase("generic OPC UA server runtime stop fails if an OS-assigned port is not released in time",
             \genericServerRuntimeStopReleaseTimeoutTest());
         addTestCase("generic OPC UA server runtime stop releases a configured port",
@@ -112,6 +117,8 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         addTestCase("generic OPC UA server runtime materializes nested browse paths",
             \genericServerRuntimeNestedPathTest());
         addTestCase("OPC UA integration test", \opcuaIntegrationTest());
+        addTestCase("the child providers and copies of a connected provider leave its client and subscription",
+            \childKeepsParentClientTest());
 
         # Absent optional fixtures skip; configured setup failures must fail the suite.
         setupConnection();
@@ -1871,8 +1878,80 @@ sub sandboxProbe() {
         holds = processHoldsPort(port);
         GenericServer::releasePortReleaseHoldForTest();
 
-        assertTrue(held, "the port release was held after the listener's channel was closed");
+        assertTrue(held, "the listener's close took the port release hold");
         # a hold that ended at its bound would have released the port whether stop() waited for it or not
+        assertFalse(timed_out, "the hold ended when stop() waited for the release, not at its bound");
+        assertFalse(holds, "the port is released when stop() returns");
+    }
+
+    #! the port release hold is taken even if stop() goes on before the event loop runs the close future's listeners
+    /** A close future wakes its waiters before it runs its listeners, so stop() can reach its wait for the release
+        first; the listeners are stalled here with a test hook until it has, which makes that order deterministic
+    */
+    genericServerRuntimeStopOvertakesCloseListenersTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:generic-runtime-stop-overtakes-test"),
+        }, NOTHING);
+        on_exit {
+            GenericServer::releasePortReleaseHoldForTest();
+            runtime.stop();
+        }
+
+        int port = runtime.getPort();
+        *bool holds = processHoldsPort(port);
+        if (!exists holds) {
+            testSkip("no /proc: the port release cannot be checked without binding the port");
+        }
+        runtime.start();
+        assertTrue(processHoldsPort(port), "this process holds the port while the runtime runs");
+
+        GenericServer::stallCloseListenersForTest();
+        GenericServer::holdPortReleaseForTest(True);
+        runtime.stop();
+        bool held = GenericServer::isPortReleaseHeldForTest();
+        bool timed_out = GenericServer::isPortReleaseHoldTimedOutForTest();
+        holds = processHoldsPort(port);
+        GenericServer::releasePortReleaseHoldForTest();
+
+        assertTrue(held, "the listener's close took the port release hold");
+        assertFalse(timed_out, "the hold ended when stop() waited for the release, not at its bound");
+        assertFalse(holds, "the port is released when stop() returns");
+    }
+
+    #! the port release hold blocks the task that closes the listener, so no select can release the port before it
+    /** The event loop can run a select between two tasks, which deregisters a closed channel and releases its port, so
+        a hold that is a task of its own may begin after the port was released.  The close handler marks its thread
+        around the close and the hold, so only a hold in the close's own task is reported, whatever the timing
+    */
+    genericServerRuntimeHoldInCloseTaskTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:generic-runtime-hold-in-close-task-test"),
+        }, NOTHING);
+        on_exit {
+            GenericServer::releasePortReleaseHoldForTest();
+            runtime.stop();
+        }
+
+        int port = runtime.getPort();
+        *bool holds = processHoldsPort(port);
+        if (!exists holds) {
+            testSkip("no /proc: the port release cannot be checked without binding the port");
+        }
+        runtime.start();
+        assertTrue(processHoldsPort(port), "this process holds the port while the runtime runs");
+
+        GenericServer::holdPortReleaseForTest(True);
+        runtime.stop();
+        bool held = GenericServer::isPortReleaseHeldForTest();
+        bool in_close_task = GenericServer::isPortReleaseHeldInCloseTaskForTest();
+        bool timed_out = GenericServer::isPortReleaseHoldTimedOutForTest();
+        holds = processHoldsPort(port);
+        GenericServer::releasePortReleaseHoldForTest();
+
+        assertTrue(held, "the listener's close took the port release hold");
+        assertTrue(in_close_task, "the hold began in the task that closed the listener");
         assertFalse(timed_out, "the hold ended when stop() waited for the release, not at its bound");
         assertFalse(holds, "the port is released when stop() returns");
     }
@@ -1908,7 +1987,7 @@ sub sandboxProbe() {
         assertThrows("JNI-ERROR", "IllegalStateException: the OS-assigned port " + port + " was not released within " +
             "1 ms after the server was stopped; stop\\(\\) can be called again", \runtime.stop());
         assertTrue(GenericServer::isPortReleaseHeldForTest(),
-            "the port release was held after the listener's channel was closed");
+            "the listener's close took the port release hold");
         assertTrue(processHoldsPort(port), "the port is still held while its release is held");
 
         GenericServer::setPortReleaseTimeoutForTest(0);
@@ -1957,7 +2036,7 @@ sub sandboxProbe() {
         assertThrows("JNI-ERROR", "IllegalStateException: the configured port " + port + " was not released within " +
             "1 ms after the server was stopped; stop\\(\\) can be called again", \runtime.stop());
         assertTrue(GenericServer::isPortReleaseHeldForTest(),
-            "the port release was held after the listener's channel was closed");
+            "the listener's close took the port release hold");
         assertTrue(processHoldsPort(port), "the port is still held while its release is held");
 
         GenericServer::setPortReleaseTimeoutForTest(0);
@@ -2120,7 +2199,7 @@ sub sandboxProbe() {
         GenericServer::setPortReleaseTimeoutForTest(1);
         assertThrows("JNI-ERROR", "IllegalStateException: the OS-assigned port " + port + " was not released within " +
             "1 ms after the server was stopped; stop\\(\\) can be called again", \runtime.stop());
-        assertTrue(GenericServer::isPortReleaseHeldForTest(), "the event loop is held after the listener closed");
+        assertTrue(GenericServer::isPortReleaseHeldForTest(), "the listener's close took the port release hold");
         assertFalse(GenericServer::isPortReleaseHoldTimedOutForTest(),
             "stop() returned while the event loop was held");
 
@@ -2520,6 +2599,89 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertEq(5, imported.endpoints.size(), "exported NodeSet2 endpoint count");
     }
 
+    #! The child providers and the copies of a connected provider make their own clients when they connect, and
+    #! leave the provider's client and subscription to it (qore#7978)
+    /** Before the fix, the \c devices child and a copy of a provider took the provider's client, and a copy its
+        subscription as well; their destructors disconnected and deleted the client (and a copy's deleted the
+        subscription), so that the provider's session was closed and its data-change events stopped
+    */
+    childKeepsParentClientTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:7967"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        hash<string, hash<auto>> by_id = map {$1.endpoint_id: $1}, runtime.getSchemaSnapshot().endpoints;
+
+        OpcUaTestLogAppender log();
+        Logger logger("opcua-7967", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+
+        Queue events();
+        OpcUaDataProvider subscriber({
+            "url": runtime.getEndpointUrl(),
+            "monitored_nodes": (by_id.temperature.node_id,),
+            "publishing_interval": 100,
+            "sampling_interval": 50,
+            "auto_reconnect": False,
+        });
+        subscriber.setLogger(logger);
+        subscriber.registerObserver(new OpcUaTestObserver(events));
+        # the provider's destructor stops its events
+        subscriber.observersReady();
+        assertEq(1, log.count("OPC UA: Connected to"), "the subscriber connects");
+
+        # children and copies of the connected provider; a copy makes its own client when it is used
+        {
+            AbstractDataProvider child = subscriber.getChildProviderEx("devices");
+            AbstractDataProvider child2 = subscriber.getChildProviderEx("devices");
+            assertEq("devices", child.getName());
+            assertEq("devices", child2.getName());
+            OpcUaDataProvider copy = subscriber.copy();
+            OpcUaTestLogAppender copy_log();
+            Logger l2("opcua-7967-copy", LoggerLevel::getLevelDebug());
+            l2.addAppender(copy_log);
+            copy.setLogger(l2);
+            assertEq("fixed", copy.doRequest({"action": "read-value", "node_id": by_id.readonly.node_id}).value,
+                "a copy reads with a client of its own");
+            assertEq(1, copy_log.count("OPC UA: Connected to"), "a copy connects with a client of its own");
+            delete copy;
+            assertEq(1, copy_log.count("OPC UA: Disconnected from"), "a copy disconnects its own client");
+            # a copy that is never used has no client to disconnect
+            {
+                OpcUaDataProvider unused = subscriber.copy();
+                assertEq(subscriber.getName(), unused.getName());
+            }
+        }
+        assertEq(0, log.count("OPC UA: Disconnected from"), "the children and copies leave the provider's client");
+
+        # the provider still receives its data-change events on its subscription
+        runtime.publishDataChange("temperature", 7967);
+        bool observed = False;
+        for (int i = 0; i < 16; ++i) {
+            *hash<auto> changed = events.get(EventTimeoutMs);
+            if (changed.value == 7967) {
+                observed = True;
+                break;
+            }
+        }
+        assertTrue(observed, "the provider's subscription delivers after its children and copies are destroyed");
+        # and reads on its own session
+        assertEq("fixed", subscriber.doRequest({"action": "read-value", "node_id": by_id.readonly.node_id}).value,
+            "the provider reads after its children and copies are destroyed");
+        assertEq(1, log.count("OPC UA: Connected to"), "the provider does not connect again");
+
+        # a child of a provider that is destroyed first makes its own client
+        AbstractDataProvider child = subscriber.getChildProviderEx("devices");
+        subscriber.stopEvents();
+        assertEq(1, log.count("OPC UA: Disconnected from"), "the provider disconnects its client when it stops");
+        delete subscriber;
+        assertEq("devices", child.getName(), "a child that outlives its parent");
+        delete child;
+        assertEq(1, log.count("OPC UA: Disconnected from"), "the client is disconnected once");
+    }
+
     private hash<auto> genericServerRuntimeSchema(string ns) {
         return {
             "contract_version": 1,
@@ -2853,6 +3015,33 @@ hash<auto> sub sandboxRuntimeSchema() {
 }
 
 #! Observer class for capturing OPC UA events in integration tests
+#! Records the messages of a logger, which the client's threads can log as well
+class OpcUaTestLogAppender inherits LoggerAppenderWithLayout {
+    private {
+        list<string> messages;
+        Mutex lck();
+    }
+
+    constructor() : LoggerAppenderWithLayout("opcua-test", new LoggerLayoutPattern("%m")) {
+        open();
+    }
+
+    processEventImpl(int type, auto params) {
+        if (type == EVENT_LOG) {
+            lck.lock();
+            on_exit lck.unlock();
+            messages += params;
+        }
+    }
+
+    #! Returns the number of messages that start with the given text
+    int count(string prefix) {
+        lck.lock();
+        on_exit lck.unlock();
+        return (select messages, $1.equalPartial(prefix)).size();
+    }
+}
+
 class OpcUaTestObserver inherits Observer {
     private {
         Queue queue;

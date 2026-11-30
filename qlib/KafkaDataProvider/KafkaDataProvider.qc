@@ -25,7 +25,18 @@
 #! Contains all public definitions in the KafkaDataProvider module
 public namespace KafkaDataProvider {
 #! Event- and message-based data provider for KAFKA client-side events
-/**
+/** @note getClientConfig() returns the connection and the creator's options of a provider, and refuses them to code
+    restricted from a functional domain of the connection's clients (\c NETWORK, \c FILESYSTEM) and to sandboxed
+    code, also when the host lent the provider to such code, as they can hold the host's credentials and key store
+    and trust store settings.  The creator's options are a \c private:internal member (qore#7811).
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the connection and the options
+    with the credentials of their creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class KafkaDataProvider inherits KafkaDataProviderBase {
     public {
@@ -105,8 +116,11 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         };
     }
 
-    private {
-        *hash<auto> opts;
+    private:internal {
+        #! the options of the creator, which a subclass cannot change (qore#7811)
+        /** They can hold credentials (such as key store passwords), so they are not serialized (qore#7944)
+        */
+        transient *hash<auto> opts;
     }
 
     private static hash<auto> makeConnectionConfig(*hash<auto> opts) {
@@ -129,10 +143,54 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
     }
 
     #! Creates the object from a connection object
-    constructor(KafkaConnection conn, *hash<auto> opts) : KafkaDataProviderBase(conn) {
+    constructor(KafkaConnection conn, *hash<auto> opts)
+            # a static method of the connection proves the connection is genuine and confines it (qore#7944)
+            : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn, opts)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         self.opts = opts;
+    }
+
+    #! Returns the connection and the creator's options of the provider, to make a client of the same cluster
+    /** The connection is the one that the provider's child providers are created with, and the options are the ones
+        that the provider's creator gave it, without the options of the connection.
+
+        @return a hash with the following keys:
+        - \c connection: the provider's @ref KafkaConnection
+        - \c options: the options that the provider's creator gave it without the connection options
+          (@ref ConnectionConstructorOptions), or @ref nothing if none were given
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @par Example:
+        @code{.py}
+hash<auto> config = provider.getClientConfig();
+KafkaProducerDataProvider producer(config.connection, config.options);
+        @endcode
+
+        @note a sandbox that trusts the code with uncontrolled APIs can read the internals of objects with the
+        reflection module, so it is not a credential boundary (qore#7944)
+
+        @since KafkaDataProvider 2.1
+    */
+    final hash<auto> getClientConfig() {
+        # the connection and options can hold the host's credentials and key stores (qore#7811)
+        if (SandboxManager::isLentToRestricted(DOM_NETWORK | DOM_FILESYSTEM)) {
+            throw "PERMISSION-DENIED", "the calling code may not read the connection and options of a kafka data "
+                "provider, as it is restricted from the NETWORK or FILESYSTEM functional domain";
+        }
+        # sandboxed code receives no host credentials either
+        if (!SandboxManager::callerMayReceiveHostSecrets()) {
+            throw "PERMISSION-DENIED", "the calling code may not read the connection and options of a kafka data "
+                "provider, as sandboxed code receives no host credentials";
+        }
+        return {
+            "connection": getConnectionIntern(Priv::Token),
+            "options": opts,
+        };
     }
 
     string getName() {
@@ -163,7 +221,9 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
     */
     private *DataProvider::AbstractDataProvider getChildProviderImpl(string name) {
         if (*Class cls = ChildMap{name}) {
-            return cls.newObject(conn, opts);
+            # the options of this object's creator (qore#7811)
+            Priv::CreatorOptions token = Priv::Token;
+            return cls.newObject(getConnectionIntern(token), opts, token);
         }
     }
 }

@@ -39,26 +39,86 @@ static constexpr int jdbc_caps = DBI_CAP_TRANSACTION_MANAGEMENT
    | DBI_CAP_HAS_NUMBER_SUPPORT
    | DBI_CAP_SERVER_TIME_ZONE
    | DBI_CAP_AUTORECONNECT
+   // without the url option, the database name is the JDBC URL, which can hold credentials, so it is masked where
+   // Qore shows the connection values of a datasource (qore#7275)
+#ifdef QORE_HAVE_DBI_SENSITIVE_DBNAME
+   | DBI_CAP_SENSITIVE_DBNAME
+#else
+   // an older Qore library has no such capability and shows the database name
+#endif
 ;
 
 DBIDriver* DBID_JDBC = nullptr;
 
-static int jdbc_open(Datasource* ds, ExceptionSink* xsink) {
-    try {
-        std::unique_ptr<QoreJdbcConnection> conn(new QoreJdbcConnection(ds, xsink));
-        if (*xsink) {
-            return -1;
-        }
-        ds->setPrivateData(static_cast<void*>(conn.release()));
+//! Returns the masker of the secrets of a connection, if any (qore#7344)
+static std::shared_ptr<const JavaExceptionTextMasker> jdbc_masker(const QoreJdbcConnection* conn) {
+    return conn ? conn->getMasker() : nullptr;
+}
+
+//! Checks that the Program that opened the connection can be used for an operation (qore#7665)
+/** The connection keeps the Program that opened it (see QoreJdbcConnection::useProgram()): if that Program has been
+    deleted, its jni data is gone and the connection cannot be used for the operation; it is aborted, as a lost
+    connection that cannot be re-established is, which closes its JDBC connection and ends its transaction
+
+    @return 0 if the operation can proceed, -1 if an exception was raised; the datasource's connection, its
+    statements and \a conn are deleted then
+*/
+static int jdbc_use_program(Datasource* ds, QoreJdbcConnection* conn, QoreJdbcProgramUse& use,
+        ExceptionSink* xsink) {
+    if (!conn) {
         return 0;
-    } catch (jni::Exception& e) {
-        e.convert(xsink);
+    }
+    try {
+        if (conn->useProgram(use)) {
+            return 0;
+        }
+    } catch (std::exception& e) {
+        // no C++ exception may reach libqore, which calls the driver; the connection is not aborted
+        xsink->raiseException("JDBC-CONNECTION-ERROR", "error taking the Program of the jdbc connection: %s",
+            e.what());
+        return -1;
+    }
+    xsink->raiseException("JDBC-CONNECTION-ERROR", "the Program that opened the jdbc connection has been deleted; "
+        "the connection cannot be used for this operation and has been aborted");
+    // closes the datasource's statements and the connection, which deletes conn: it is not used after this call
+    ds->connectionAborted(xsink);
+    return -1;
+}
+
+//! Checks that the Program that opened the connection of the statement's datasource can be used; see
+//! jdbc_use_program()
+static int jdbc_stmt_use_program(SQLStatement* stmt, QoreJdbcProgramUse& use, ExceptionSink* xsink) {
+    Datasource* ds = stmt->getDatasource();
+    return jdbc_use_program(ds, ds->getPrivateData<QoreJdbcConnection>(), use, xsink);
+}
+
+static int jdbc_open(Datasource* ds, ExceptionSink* xsink) {
+    // no C++ exception may reach libqore, which calls the driver (ex: std::bad_alloc)
+    try {
+        // the secrets of the connection are masked in the text of the Java exceptions of the operation, also of those
+        // converted here (qore#7344); the helper stays in scope while a Java exception is converted below
+        std::shared_ptr<QoreJdbcSecretMasker> masker = std::make_shared<QoreJdbcSecretMasker>(ds);
+        JavaExceptionMaskHelper mask_helper(masker);
+        try {
+            std::unique_ptr<QoreJdbcConnection> conn(new QoreJdbcConnection(ds, masker, xsink));
+            if (*xsink) {
+                return -1;
+            }
+            ds->setPrivateData(static_cast<void*>(conn.release()));
+            return 0;
+        } catch (jni::Exception& e) {
+            e.convert(xsink);
+        }
+    } catch (std::exception& e) {
+        xsink->raiseException("JDBC-CONNECTION-ERROR", "error opening the jdbc connection: %s", e.what());
     }
     return -1;
 }
 
 static int jdbc_close(Datasource* ds) {
     std::unique_ptr<QoreJdbcConnection> conn(ds->getPrivateData<QoreJdbcConnection>());
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn.get()));
     ExceptionSink xsink;
     // the connection is closed on a cancelled thread too
     QoreCancelDeferralHelper cancel_deferral;
@@ -76,6 +136,8 @@ static int jdbc_close(Datasource* ds) {
 
 static int jdbc_commit(Datasource* ds, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
     int rc = conn->commit(xsink);
     if (rc) {
@@ -87,6 +149,8 @@ static int jdbc_commit(Datasource* ds, ExceptionSink* xsink) {
 
 static int jdbc_rollback(Datasource* ds, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
     int rc = conn->rollback(xsink);
     if (rc) {
@@ -98,7 +162,14 @@ static int jdbc_rollback(Datasource* ds, ExceptionSink* xsink) {
 
 static int jdbc_begin_transaction(Datasource* ds, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_use_program(ds, conn, use, xsink)) {
+        return -1;
+    }
     int rc = conn->beginTransaction(xsink);
     if (rc) {
         ds->connectionAborted(xsink);
@@ -108,7 +179,14 @@ static int jdbc_begin_transaction(Datasource* ds, ExceptionSink* xsink) {
 
 static QoreValue jdbc_select(Datasource* ds, const QoreString* qstr, const QoreListNode* args, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_use_program(ds, conn, use, xsink)) {
+        return QoreValue();
+    }
     return conn->select(qstr, args, xsink);
 }
 
@@ -116,7 +194,14 @@ static QoreValue jdbc_select(Datasource* ds, const QoreString* qstr, const QoreL
 static QoreColumnarResult* jdbc_select_columnar(Datasource* ds, const QoreString* qstr, const QoreListNode* args,
         ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_use_program(ds, conn, use, xsink)) {
+        return nullptr;
+    }
     return conn->selectColumnar(qstr, args, xsink);
 }
 #endif
@@ -124,37 +209,69 @@ static QoreColumnarResult* jdbc_select_columnar(Datasource* ds, const QoreString
 static QoreHashNode* jdbc_select_row(Datasource* ds, const QoreString* qstr, const QoreListNode* args,
         ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_use_program(ds, conn, use, xsink)) {
+        return nullptr;
+    }
     return conn->selectRow(qstr, args, xsink);
 }
 
 static QoreValue jdbc_select_rows(Datasource* ds, const QoreString* qstr, const QoreListNode* args,
         ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_use_program(ds, conn, use, xsink)) {
+        return QoreValue();
+    }
     return conn->selectRows(qstr, args, xsink);
 }
 
 static QoreValue jdbc_exec(Datasource* ds, const QoreString* qstr, const QoreListNode* args, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_use_program(ds, conn, use, xsink)) {
+        return QoreValue();
+    }
     return conn->exec(qstr, args, xsink);
 }
 
 static QoreValue jdbc_exec_raw(Datasource* ds, const QoreString* qstr, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_use_program(ds, conn, use, xsink)) {
+        return QoreValue();
+    }
     return conn->execRaw(qstr, xsink);
 }
 
 static QoreValue jdbc_get_server_version(Datasource* ds, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
     return conn->getServerVersion(xsink);
 }
 
 static QoreValue jdbc_get_client_version(const Datasource* ds, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     if (!conn) {
         xsink->raiseException("JDBC-CONNECTION-ERROR", "there is no open connection; client info is provided by the "
             "Java jdbc driver used for the DB connection by this Qore driver; please open a connection to the server "
@@ -166,12 +283,21 @@ static QoreValue jdbc_get_client_version(const Datasource* ds, ExceptionSink* xs
 
 static QoreStringNode* jdbc_get_driver_real_name(Datasource* ds, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
     return conn->getDriverRealName(xsink);
 }
 
 static int jdbc_stmt_prepare(SQLStatement* stmt, const QoreString& str, const QoreListNode* args,
         ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return -1;
+    }
     assert(!stmt->getPrivateData());
 
     QoreJdbcPreparedStatement* ps = new QoreJdbcPreparedStatement(
@@ -182,6 +308,13 @@ static int jdbc_stmt_prepare(SQLStatement* stmt, const QoreString& str, const Qo
 }
 
 static int jdbc_stmt_prepare_raw(SQLStatement* stmt, const QoreString& str, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return -1;
+    }
     assert(!stmt->getPrivateData());
 
     QoreJdbcPreparedStatement* ps = new QoreJdbcPreparedStatement(
@@ -192,6 +325,13 @@ static int jdbc_stmt_prepare_raw(SQLStatement* stmt, const QoreString& str, Exce
 }
 
 static int jdbc_stmt_bind(SQLStatement* stmt, const QoreListNode& args, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return -1;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -205,6 +345,13 @@ static int jdbc_stmt_bind_placeholders(SQLStatement* stmt, const QoreListNode& a
 }
 
 static int jdbc_stmt_bind_values(SQLStatement* stmt, const QoreListNode& args, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return -1;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -212,6 +359,13 @@ static int jdbc_stmt_bind_values(SQLStatement* stmt, const QoreListNode& args, E
 }
 
 static int jdbc_stmt_exec(SQLStatement* stmt, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return -1;
+    }
     // SQLStatement retains the connection until commit/rollback, but the core does not call
     // the begin callback on this path. Preserve implicit transactions for prepared writes.
     Datasource* ds = stmt->getDatasource();
@@ -237,6 +391,13 @@ static int jdbc_stmt_affected_rows(SQLStatement* stmt, ExceptionSink* xsink) {
 }
 
 static QoreHashNode* jdbc_stmt_get_output(SQLStatement* stmt, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return nullptr;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -244,6 +405,13 @@ static QoreHashNode* jdbc_stmt_get_output(SQLStatement* stmt, ExceptionSink* xsi
 }
 
 static QoreHashNode* jdbc_stmt_get_output_rows(SQLStatement* stmt, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return nullptr;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -251,6 +419,13 @@ static QoreHashNode* jdbc_stmt_get_output_rows(SQLStatement* stmt, ExceptionSink
 }
 
 static QoreHashNode* jdbc_stmt_fetch_row(SQLStatement* stmt, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return nullptr;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -258,6 +433,13 @@ static QoreHashNode* jdbc_stmt_fetch_row(SQLStatement* stmt, ExceptionSink* xsin
 }
 
 static QoreListNode* jdbc_stmt_fetch_rows(SQLStatement* stmt, int maxRows, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return nullptr;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -265,6 +447,13 @@ static QoreListNode* jdbc_stmt_fetch_rows(SQLStatement* stmt, int maxRows, Excep
 }
 
 static QoreHashNode* jdbc_stmt_fetch_columns(SQLStatement* stmt, int maxRows, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return nullptr;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -273,6 +462,13 @@ static QoreHashNode* jdbc_stmt_fetch_columns(SQLStatement* stmt, int maxRows, Ex
 
 #ifdef QORE_JNI_HAVE_COLUMNAR_RESULT_V2
 static QoreColumnarResult* jdbc_stmt_fetch_columnar(SQLStatement* stmt, int maxRows, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return nullptr;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -281,6 +477,13 @@ static QoreColumnarResult* jdbc_stmt_fetch_columnar(SQLStatement* stmt, int maxR
 #endif
 
 static QoreHashNode* jdbc_stmt_describe(SQLStatement* stmt, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return nullptr;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -288,6 +491,13 @@ static QoreHashNode* jdbc_stmt_describe(SQLStatement* stmt, ExceptionSink* xsink
 }
 
 static bool jdbc_stmt_next(SQLStatement* stmt, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    // the operation can use the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return false;
+    }
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -295,6 +505,8 @@ static bool jdbc_stmt_next(SQLStatement* stmt, ExceptionSink* xsink) {
 }
 
 static int jdbc_stmt_free(SQLStatement* stmt, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -304,6 +516,8 @@ static int jdbc_stmt_free(SQLStatement* stmt, ExceptionSink* xsink) {
 }
 
 static int jdbc_stmt_close(SQLStatement* stmt, ExceptionSink* xsink) {
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
     QoreJdbcPreparedStatement* ps = stmt->getPrivateData<QoreJdbcPreparedStatement>();
     assert(ps);
 
@@ -319,12 +533,21 @@ static int jdbc_stmt_close(SQLStatement* stmt, ExceptionSink* xsink) {
 
 static int jdbc_opt_set(Datasource* ds, const char* opt, const QoreValue val, ExceptionSink* xsink) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     assert(conn);
+    // the classpath option uses the Program that opened the connection (qore#7665)
+    QoreJdbcProgramUse use;
+    if (!strcasecmp(opt, JDBC_OPT_CLASSPATH) && jdbc_use_program(ds, conn, use, xsink)) {
+        return -1;
+    }
     return conn->setOption(opt, val, xsink);
 }
 
 static QoreValue jdbc_opt_get(const Datasource* ds, const char* opt) {
     QoreJdbcConnection* conn = ds->getPrivateData<QoreJdbcConnection>();
+    // the secrets of the connection are masked in the text of the Java exceptions of the operation (qore#7344)
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(conn));
     return conn ? conn->getOption(opt) : QoreValue();
 }
 
@@ -371,18 +594,38 @@ void setup_jdbc_driver() {
     methods.add(QDBI_METHOD_OPT_SET, jdbc_opt_set);
     methods.add(QDBI_METHOD_OPT_GET, jdbc_opt_get);
 
-    methods.registerOption(DBI_OPT_NUMBER_OPT, "when set, numeric/decimal values are returned as integers if "
+    // the options that are not sensitive are registered with option flags, so that their values can be shown where
+    // Qore shows the options of a datasource; an option registered without flags counts as undeclared, and its value
+    // is masked (qore#7070)
+    auto register_plain_option = [&methods](const char* name, const char* desc, const QoreTypeInfo* type = nullptr) {
+#ifdef QORE_HAVE_DBI_SENSITIVE_OPTIONS
+        methods.registerOption(name, desc, type, 0);
+#else
+        methods.registerOption(name, desc, type);
+#endif
+    };
+
+    register_plain_option(DBI_OPT_NUMBER_OPT, "when set, numeric/decimal values are returned as integers if "
         "possible, otherwise as arbitrary-precision number values; the argument is ignored; setting this option "
         "turns it on and turns off 'string-numbers' and 'numeric-numbers'");
-    methods.registerOption(DBI_OPT_NUMBER_STRING, "when set, numeric/decimal values are returned as strings for "
+    register_plain_option(DBI_OPT_NUMBER_STRING, "when set, numeric/decimal values are returned as strings for "
         "backwards-compatibility; the argument is ignored; setting this option turns it on and turns off "
         "'optimal-numbers' and 'numeric-numbers'");
-    methods.registerOption(DBI_OPT_NUMBER_NUMERIC, "when set, numeric/decimal values are returned as "
+    register_plain_option(DBI_OPT_NUMBER_NUMERIC, "when set, numeric/decimal values are returned as "
         "arbitrary-precision number values; the argument is ignored; setting this option turns it on and turns off "
         "'string-numbers' and 'optimal-numbers'");
-    methods.registerOption(JDBC_OPT_CLASSPATH, "set the classpath before loading the driver", stringTypeInfo);
-    methods.registerOption(JDBC_OPT_URL, "override the database string with the jdbc driver URL", stringTypeInfo);
-    methods.registerOption(JDBC_OPT_LOB_MAX_SIZE, "the most bytes or characters read from a large object whose "
+    register_plain_option(JDBC_OPT_CLASSPATH, "set the classpath before loading the driver", stringTypeInfo);
+    // a JDBC URL can hold credentials (ex: user and password properties, keystore and truststore passwords, or
+    // tokens, as for Firebird's Jaybird driver), so its value is masked where Qore shows the options of a datasource
+    // (qore#7070)
+#ifdef QORE_HAVE_DBI_SENSITIVE_OPTIONS
+    methods.registerOption(JDBC_OPT_URL, "override the database string with the jdbc driver URL; it can hold "
+        "credentials and is sensitive", stringTypeInfo, QDBI_OPT_SENSITIVE);
+#else
+    methods.registerOption(JDBC_OPT_URL, "override the database string with the jdbc driver URL; it can hold "
+        "credentials and is sensitive", stringTypeInfo);
+#endif
+    register_plain_option(JDBC_OPT_LOB_MAX_SIZE, "the most bytes or characters read from a large object whose "
         "length the driver does not give (default: 2 GiB); a larger one raises JDBC-LOB-SIZE-ERROR", bigIntTypeInfo);
 
     DBID_JDBC = DBI.registerDriver("jdbc", methods, jdbc_caps);

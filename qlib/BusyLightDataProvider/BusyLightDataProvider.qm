@@ -121,6 +121,15 @@ module BusyLightDataProvider {
 /** @page busylightdataproviderreleasenotes BusyLightDataProvider Release Notes
 
     @section BusyLightDataProvider_v1_1 BusyLightDataProvider v1.1
+    - fixed a bug where the \c busylight child of an MQTT data provider's \c devices child took the provider's MQTT
+      client, so that the provider and the \c devices child could not be used any more and a second \c busylight
+      child could not be created; the child shares the client of the provider now (MqttDataProvider v3.0)
+      (<a href="https://github.com/qoretechnologies/qore/issues/7967">issue 7967</a>)
+    - <b>Behavior change</b>: BusyLightConnection declares the \c FILESYSTEM domain, as MqttConnection does: code
+      restricted from it cannot create such a connection, and the data provider of a connection that host code lent to
+      such code is created only from the members and options that its creator gave it (also none that name no path, such
+      as the device options)
+      (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
     - the app declares \c external_io (@ref DataProvider::DataProviderAppInfo "DataProviderAppInfo"): its Java code does
       network or filesystem I/O that the sandbox does not control, so data provider consumers refuse it to sandboxed
       callers (\c APP-SANDBOX-ACCESS-DENIED); the module requires \c DataProvider 3.12 or later
