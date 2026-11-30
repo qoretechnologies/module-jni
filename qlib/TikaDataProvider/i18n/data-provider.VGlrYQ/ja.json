@@ -40,8 +40,8 @@
           "message": "フルコンテンツを抽出せずにファイルの MIME タイプを検出"
         },
         "app.VGlrYQ.action.ZXh0cmFjdA.desc": {
-          "source": "Extracts text content, metadata, and MIME type from a file at a specific file location using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the length of the extracted text content\n\nTika automatically detects the file format and applies the appropriate parser.",
-          "message": "Apache Tika を使用して特定ファイル位置にあるファイルからテキストコンテンツ、メタデータ、MIME タイプを抽出します。\n\n以下を含む単一レコードを返します:\n- `content` — 抽出されたテキストコンテンツ\n- `content_type` — 検出された MIME タイプ\n- `metadata` — 抽出されたメタデータのハッシュ (作成者、タイトル、日付など)\n- `content_length` — 抽出されたテキストコンテンツの長さ\n\nTika はファイルフォーマットを自動的に検出し、適切なパーサーを適用します。"
+          "source": "Extracts text content, metadata, and MIME type from a file at a specific file location using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the original input size in bytes\n- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\nTika automatically detects the file format and applies the appropriate parser.",
+          "message": "Apache Tika を使用して特定ファイル位置にあるファイルからテキストコンテンツ、メタデータ、MIME タイプを抽出します。\n\n以下を含む単一レコードを返します:\n- `content` — 抽出されたテキストコンテンツ\n- `content_type` — 検出された MIME タイプ\n- `metadata` — 抽出されたメタデータのハッシュ (作成者、タイトル、日付など)\n- `content_length` — 元の入力データのバイト数\n- `extraction_status` — `extracted`, `no_text` または `unsupported_parser`\n\nTika はファイルフォーマットを自動的に検出し、適切なパーサーを適用します。"
         },
         "app.VGlrYQ.action.ZXh0cmFjdA.display_name": {
           "source": "Extract Content from File",
@@ -64,8 +64,8 @@
           "message": "ファイルからテキストコンテンツとメタデータを抽出"
         },
         "app.VGlrYQ.action.ZXh0cmFjdC1kYXRh.desc": {
-          "source": "Extracts text content, metadata, and MIME type from inline binary data using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the length of the extracted text content\n\nUse this action when the file content is already available in memory as binary data.",
-          "message": "Apache Tika を使用してインラインバイナリデータからテキストコンテンツ、メタデータ、MIME タイプを抽出します。\n\n以下を含む単一レコードを返します:\n- `content` — 抽出されたテキストコンテンツ\n- `content_type` — 検出された MIME タイプ\n- `metadata` — 抽出されたメタデータのハッシュ (作成者、タイトル、日付など)\n- `content_length` — 抽出されたテキストコンテンツの長さ\n\nファイルコンテンツがすでにバイナリデータとしてメモリ上にある場合は、このアクションを使用します。"
+          "source": "Extracts text content, metadata, and MIME type from inline binary data using Apache Tika.\n\nReturns a single record containing:\n- `content` — the extracted text content\n- `content_type` — the detected MIME type\n- `metadata` — a hash of extracted metadata (author, title, dates, etc.)\n- `content_length` — the original input size in bytes\n- `extraction_status` — `extracted`, `no_text`, or `unsupported_parser`\n\nUse this action when the file content is already available in memory as binary data.",
+          "message": "Apache Tika を使用してインラインバイナリデータからテキストコンテンツ、メタデータ、MIME タイプを抽出します。\n\n以下を含む単一レコードを返します:\n- `content` — 抽出されたテキストコンテンツ\n- `content_type` — 検出された MIME タイプ\n- `metadata` — 抽出されたメタデータのハッシュ (作成者、タイトル、日付など)\n- `content_length` — 元の入力データのバイト数\n- `extraction_status` — `extracted`, `no_text` または `unsupported_parser`\n\nファイルコンテンツがすでにバイナリデータとしてメモリ上にある場合は、このアクションを使用します。"
         },
         "app.VGlrYQ.action.ZXh0cmFjdC1kYXRh.display_name": {
           "source": "Extract Content from Inline Data",
@@ -88,8 +88,8 @@
           "message": "インラインバイナリデータからテキストコンテンツとメタデータを抽出"
         },
         "app.VGlrYQ.desc": {
-          "source": "Detect content types and extract text from documents using [Apache Tika](https://tika.apache.org/).\n\n**Capabilities**:\n- Extract text content from HTML, XML, plain text, and other formats\n- Detect MIME content types automatically\n- Extract document metadata (author, title, creation date, etc.)\n\nAdditional format support (PDF, Office, images) can be enabled by adding Tika parser module JARs to the Java classpath.",
-          "message": "[Apache Tika](https://tika.apache.org/) を使用してドキュメントのコンテンツタイプを検出し、テキストを抽出します。\n\n**機能**:\n- HTML、XML、プレーンテキスト、その他のフォーマットからテキストコンテンツを抽出\n- MIME コンテンツタイプを自動検出\n- ドキュメントのメタデータ (作成者、タイトル、作成日など) を抽出\n\nJava クラスパスに Tika パーサーモジュールの JAR を追加することで、追加のフォーマットサポート (PDF、Office、画像) を有効にできます。"
+          "source": "Detect content types and extract text from documents using [Apache Tika](https://tika.apache.org/).\n\n**Capabilities**:\n- Extract text content from digital PDF, HTML, XML, and plain text\n- Detect MIME content types automatically\n- Extract document metadata (author, title, creation date, etc.)\n\nAdditional format support (Office, images) can be enabled by adding Tika parser module JARs to the Java classpath.",
+          "message": "[Apache Tika](https://tika.apache.org/) を使用してドキュメントのコンテンツタイプを検出し、テキストを抽出します。\n\n**機能**:\n- デジタルPDF、HTML、XML、プレーンテキスト、その他のフォーマットからテキストコンテンツを抽出\n- MIME コンテンツタイプを自動検出\n- ドキュメントのメタデータ (作成者、タイトル、作成日など) を抽出\n\nJava クラスパスに Tika パーサーモジュールの JAR を追加することで、追加のフォーマットサポート (Office、画像) を有効にできます。"
         },
         "app.VGlrYQ.display_name": {
           "source": "Apache Tika",

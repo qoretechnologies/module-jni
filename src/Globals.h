@@ -737,6 +737,33 @@ public:
     */
     DLLLOCAL static bool enterShutdownGate(std::shared_lock<std::shared_mutex>& lock);
 
+    //! Closes the shutdown gate when qore_cleanup() starts, before libqore sets its shutdown flag (qore#7173)
+    /** Called by the module's process-end callback for \c QPE_CLEANUP, on the thread that runs qore_cleanup(), which
+        holds no lock of the library or of the module then.  The closing is announced first, so that no new check takes
+        the gate; the gate is then taken exclusively, which waits for the checks already running, and released at once:
+        the announcement stays, so that every later check fails in enterShutdownGate() without using a Qore API, and
+        clearGlobalContext() later closes the gate again with no check left to wait for.
+
+        A check that runs holds no lock that the thread running qore_cleanup() holds, and runs no %Qore code, so the
+        wait is bounded by the check itself.  The module's shutdown flag (isShuttingDown()) is not set here: the
+        modules torn down after the callback can still use the global context Program until clearGlobalContext().
+    */
+    DLLLOCAL static void closeShutdownGateAtCleanup() noexcept;
+
+    //! Announces the closing of the shutdown gate without waiting for the checks that run (qore#7173)
+    /** For the process-end callback for \c QPE_EXIT: the process ends with C exit(), without qore_cleanup(); a check
+        that starts from now on uses no Qore API
+    */
+    DLLLOCAL static void announceShutdownGateClosing() noexcept;
+
+    //! Announces the closing of the shutdown gate and tries to take it once, without blocking (qore#7173)
+    /** For the process-end callback for \c QPE_QUICK_EXIT: other threads can still run and hold the gate, and the
+        process ends with _Exit() at once, which tears nothing of the library down that a check could use
+
+        @return true if no check held the gate (it is released again), false if a check held it
+    */
+    DLLLOCAL static bool tryCloseShutdownGate() noexcept;
+
     //! Returns true if the JNI module is shutting down
     /** Java background threads (e.g. ActiveMQ/JMS listeners) must check
         this before calling back into Qore — after shutdown starts, the
@@ -818,7 +845,8 @@ private:
     //! The global context Program in qph, or nullptr, for the lookup with no lock in getJavaContextProgram(); set and
     //! cleared under getContextLock()
     DLLLOCAL static std::atomic<QoreProgram*> context_pgm;
-    //! Set before clearGlobalContext() waits for the shutdown gate; see enterShutdownGate()
+    //! Set before the shutdown gate is closed (closeShutdownGateAtCleanup(), clearGlobalContext()) and never cleared;
+    //! see enterShutdownGate()
     DLLLOCAL static std::atomic<bool> shutdown_gate_closing;
     //! Returns the lock that serializes the creation of the global context Program (qph) with the start of the
     //! module's shutdown

@@ -1,0 +1,176 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# test-platform: macos - file location streams, write completion and workbook I/O through JNI
+# Copyright 2026 Qore Technologies, s.r.o. MIT license.
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires QUnit
+%requires FsUtil
+%requires process
+%requires ExcelDataProvider
+%requires FileLocationHandler
+%exec-class ExcelTemplateTest
+
+class ExcelTemplateTestLocation inherits AbstractFileLocationHandler {
+    private {
+        string path;
+        bool writable;
+    }
+    public {
+        int opens;
+    }
+    constructor(string path, bool writable) {
+        self.path = path;
+        self.writable = writable;
+    }
+    private binary getBinaryFileImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "use the binary stream";
+    }
+    private OutputStreamWrapper getOutputStreamImpl(string scheme, string location, *hash<auto> opts) {
+        ++opens;
+        if (!writable) {
+            throw "READ-ONLY-LOCATION", "template location is read-only";
+        }
+        OutputStreamWrapper os = FileLocationHandler::getOutputStreamForLocation(path);
+        if (location == "fail") {
+            os.setIoError(<ExceptionInfo>{"err": "UPLOAD-FAILED", "desc": "test completion error"});
+        }
+        return os;
+    }
+    private string getTextFileImpl(string scheme, string location, *hash<auto> opts) { throw "UNSUPPORTED", "text"; }
+    private AbstractPollOperation getIoPollerForLocationImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "poll";
+    }
+    private StreamReader getStreamReaderImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "text stream";
+    }
+    private InputStream getBinaryStreamImpl(string scheme, string location, *hash<auto> opts) {
+        return new FileInputStream(path);
+    }
+    private writeFileImpl(string scheme, string location, data contents, *hash<auto> opts) {
+        throw "UNSUPPORTED", "stream writes only";
+    }
+    private hash<string, hash<FileHandlerOptionInfo>> getReadOptionsImpl() { return {}; }
+    private hash<string, hash<FileHandlerOptionInfo>> getWriteOptionsImpl() { return {}; }
+}
+
+class ExcelTemplateTest inherits QUnit::Test {
+    private {
+        string fixture = get_script_dir() + "/excel-template/shipment-template.xlsx";
+        binary original = ReadOnlyFile::readBinaryFile(fixture);
+        TmpDir dir();
+        ExcelTemplateTestLocation dest;
+        const Source = "xlsxtemplateread://original";
+        const Target = "xlsxtemplatewrite://result";
+    }
+
+    constructor() : QUnit::Test("Excel template actions", "1.0", \ARGV) {
+        FileLocationHandler::registerHandler("xlsxtemplateread", new ExcelTemplateTestLocation(fixture, False));
+        FileLocationHandler::registerHandler("xlsxtemplatewrite", dest = new ExcelTemplateTestLocation(dir.path + "/out.xlsx", True));
+        addTestCase("inspect writable targets", \discover());
+        addTestCase("fill and reopen workbooks", \render());
+        addTestCase("validate before opening a destination", \invalidMappings());
+        addTestCase("reject protected and unsupported templates", \unsupported());
+        addTestCase("apply the Excel sandbox policy", \sandboxPolicy());
+        addTestCase("propagate location errors", \locations());
+        set_return_value(main());
+    }
+
+    private hash<auto> runAction(string name, hash<auto> req) {
+        auto action = DataProviderActionCatalog::getAppActionEx("Excel", name);
+        auto provider = DataProviderActionCatalog::getDataProviderForAction(action, \req);
+        return provider.doRequest(req);
+    }
+
+    private hash<auto> mappings() {
+        auto rows = map ("Shipment ID": sprintf("%05d", $1), "Ship date": 2025-11-02, "Units": $1), (1, 2, 3);
+        return {"Partner": "=literal", "Shipments": rows};
+    }
+
+    private packageCheck(string mode) {
+        Process p("python3", ("-I", get_script_dir() + "/excel-template/check_workbook.py", mode, fixture, dir.path));
+        p.wait();
+        assertEq(0, p.exitCode(), p.readStderr(8192));
+    }
+
+    discover() {
+        auto result = runAction("inspect-template", {"template_data": original});
+        assertEq({"kind": "cell", "sheet": "Shipment Form", "address": "B3"}, result.targets.Partner);
+        assertEq({"kind": "table", "sheet": "Shipment Form", "address": "A5:C6",
+            "columns": ("Shipment ID", "Ship date", "Units")}, result.targets.Shipments);
+        assertEq(2, result.targets.size());
+        assertEq(("string", "number", "boolean", "date", "blank"), result.value_types);
+        auto action = DataProviderActionCatalog::getAppActionEx("Excel", "inspect-template");
+        assertEq(("targets", "value_types"), keys action.output_type.getFields());
+        assertEq(result, runAction("inspect-template", {"template_path": Source}));
+    }
+
+    render() {
+        auto filled = runAction("fill-template", {"template_data": original, "mappings": mappings()});
+        assertEq(3, filled.record_count);
+        FileLocationHandler::writeFileToLocation(dir.path + "/inline.xlsx", filled.data);
+        auto located = runAction("fill-template", {"template_path": Source, "mappings": mappings(), "path": Target});
+        assertEq(3, located.record_count);
+        assertEq(located.data, ReadOnlyFile::readBinaryFile(dir.path + "/out.xlsx"));
+        FileLocationHandler::writeFileToLocation(dir.path + "/location.xlsx", located.data);
+        auto empty = runAction("fill-template", {"template_path": Source, "mappings": {"Partner": "=literal", "Shipments": ()}});
+        assertEq(0, empty.record_count);
+        FileLocationHandler::writeFileToLocation(dir.path + "/empty.xlsx", empty.data);
+        hash<auto> scalar = runAction("fill-template", {
+            "template_data": original,
+            "mappings": {"Partner": True, "Shipments": ({"Shipment ID": "=1+2", "Ship date": NULL, "Units": False},)},
+        });
+        FileLocationHandler::writeFileToLocation(dir.path + "/scalar.xlsx", scalar.data);
+        packageCheck("verify");
+        assertEq(original, ReadOnlyFile::readBinaryFile(fixture));
+    }
+
+    invalidMappings() {
+        int opens = dest.opens;
+        foreach auto invalid in ((mappings() - "Partner", mappings() + {"extra": 1}, mappings() + {"Partner": {}},
+                mappings() + {"Shipments": ({"Units": 1},)}, mappings() + {"Shipments": "not rows"})) {
+            assertThrows("EXCEL-TEMPLATE-ERROR", \runAction(), ("fill-template",
+                {"template_data": original, "mappings": invalid, "path": Target}));
+        }
+        assertEq(opens, dest.opens);
+        assertThrows("EXCEL-TEMPLATE-ERROR", \runAction(), ("inspect-template", {}));
+        assertThrows("EXCEL-TEMPLATE-ERROR", \runAction(), ("inspect-template", {"template_data": original, "template_path": Source}));
+    }
+
+    unsupported() {
+        packageCheck("prepare");
+        binary large = ReadOnlyFile::readBinaryFile(dir.path + "/oversize.xlsx");
+        assertThrows("EXCEL-TEMPLATE-ERROR", "exceeds 16 MiB", \runAction(),
+            ("inspect-template", {"template_data": large}));
+        assertThrows("EXCEL-TEMPLATE-ERROR", "exceeds 16 MiB", \runAction(),
+            ("inspect-template", {"template_path": dir.path + "/oversize.xlsx"}));
+        assertThrows("EXCEL-TEMPLATE-ERROR", \runAction(), ("inspect-template", {"template_data": binary("not XLSX")}));
+        foreach string name in (("overlap", "table-overlap", "ambiguous", "protected", "totals")) {
+            assertThrows("EXCEL-TEMPLATE-ERROR", \runAction(), ("inspect-template", {"template_path": dir.path + "/" + name + ".xlsx"}));
+        }
+    }
+
+    sandboxPolicy() {
+        ExcelInspectTemplateDataProvider inspector();
+        ExcelFillTemplateDataProvider filler();
+        SandboxManager policy();
+        policy.setNetworkDefaultPolicy(True);
+        Program p(PO_NEW_STYLE);
+        p.setSandboxManager(policy);
+        p.parse("auto sub invoke(code callback) { return callback(); }", "excel-template-policy");
+        assertThrows("APP-SANDBOX-ACCESS-DENIED", sub () {
+            p.callFunction("invoke", auto sub () { return inspector.doRequest({"template_data": original}); });
+        });
+        assertThrows("APP-SANDBOX-ACCESS-DENIED", sub () {
+            p.callFunction("invoke", auto sub () {
+                return filler.doRequest({"template_data": original, "mappings": mappings()});
+            });
+        });
+    }
+
+    locations() {
+        assertThrows("READ-ONLY-LOCATION", \runAction(), ("fill-template", {"template_data": original, "mappings": mappings(), "path": Source}));
+        assertThrows("UPLOAD-FAILED", \runAction(), ("fill-template", {"template_path": Source, "mappings": mappings(), "path": "xlsxtemplatewrite://fail"}));
+    }
+}

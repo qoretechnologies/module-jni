@@ -23,7 +23,9 @@ package org.qore.dataprovider.tika;
 
 import org.apache.tika.Tika;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.AutoDetectParser;
+import org.apache.tika.parser.EmptyParser;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.BodyContentHandler;
 
@@ -34,6 +36,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 
 import org.qore.jni.Hash;
 
@@ -96,11 +99,11 @@ public class TikaExtractor implements Closeable {
      *         - content (String): extracted text
      *         - content_type (String): detected MIME type
      *         - metadata (Hash): all metadata key-value pairs
+     *         - extraction_status (String): extracted, no_text, or unsupported_parser
      *         - content_length (Long): original data size in bytes
      * @throws Exception if an error occurs during extraction
      */
     public Hash extractContent() throws Exception {
-        Tika tika = new Tika();
         AutoDetectParser parser = new AutoDetectParser();
         Metadata metadata = new Metadata();
         // -1 means no write limit
@@ -110,21 +113,30 @@ public class TikaExtractor implements Closeable {
             parser.parse(inputStream, handler, metadata, new ParseContext());
         }
 
-        String contentType;
-        try (ByteArrayInputStream detectStream = new ByteArrayInputStream(data)) {
-            contentType = tika.detect(detectStream);
-        }
+        String content = handler.toString();
+        // TIKA_PARSED_BY records the parser of this document. The FULL_SET property
+        // also includes embedded resources, which must not determine the outer result.
+        boolean unsupported = Arrays.asList(metadata.getValues(TikaCoreProperties.TIKA_PARSED_BY))
+                .contains(EmptyParser.class.getName());
+        String status = unsupported ? "unsupported_parser" : content.isBlank() ? "no_text" : "extracted";
+        return record(detect(), content, status, metadata, data.length);
+    }
 
-        Hash metadataHash = new Hash();
-        for (String name : metadata.names()) {
-            metadataHash.put(name, metadata.get(name));
-        }
+    /** Detects a document without invoking a content parser. */
+    public Hash detectRecord() throws IOException {
+        String contentType = detect();
+        Metadata metadata = new Metadata();
+        metadata.set(Metadata.CONTENT_TYPE, contentType);
+        return record(contentType, "", "metadata_only", metadata, 0);
+    }
 
+    private static Hash record(String contentType, String content, String status, Metadata metadata, long length) {
         Hash result = new Hash();
-        result.put("content", handler.toString());
+        result.put("content", content);
         result.put("content_type", contentType);
-        result.put("metadata", metadataHash);
-        result.put("content_length", (long) data.length);
+        result.put("extraction_status", status);
+        result.put("metadata", metadataHash(metadata));
+        result.put("content_length", length);
         return result;
     }
 
@@ -157,6 +169,10 @@ public class TikaExtractor implements Closeable {
             parser.parse(inputStream, handler, metadata, new ParseContext());
         }
 
+        return metadataHash(metadata);
+    }
+
+    private static Hash metadataHash(Metadata metadata) {
         Hash metadataHash = new Hash();
         for (String name : metadata.names()) {
             metadataHash.put(name, metadata.get(name));
