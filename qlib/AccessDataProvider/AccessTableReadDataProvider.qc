@@ -49,8 +49,10 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         #! the name of the table
         string table_name;
 
-        #! Temp file path for binary data cleanup
-        *string temp_path;
+        #! The temporary file of a database given as data (qore#6954)
+        /** Its path is never given to the calling code; it is removed when the object is destroyed
+        */
+        transient *FsUtil::TmpFile temp_file;
     }
 
     #! Creates the AccessTableReadDataProvider with the database path, name, and table name
@@ -100,13 +102,11 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
             i = new AccessIterator(copts.path, table_name);
             name = copts.path;
         } else if (copts.data) {
-            # Write data to temp file (Jackcess requires a File)
-            temp_path = tmp_location() + "/qore-access-" + get_random_string(16) + ".accdb";
-            File f();
-            f.open(temp_path, O_CREAT | O_WRONLY | O_TRUNC);
-            f.write(copts.data);
+            # Jackcess requires a file: the data is written to a temporary file of the module, also for a caller
+            # restricted from the file system (qore#6954)
+            temp_file = Priv::TempDatabase::make(copts.data);
             try {
-                i = new AccessIterator(temp_path, table_name);
+                i = new AccessIterator(temp_file.path, table_name);
             } catch (hash<ExceptionInfo> ex) {
                 cleanupTempFile();
                 rethrow;
@@ -122,7 +122,7 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         file, which the object deletes, are never taken from serialized data
     */
     private:internal deserializeMembers(hash<auto> members) {
-        self += members - ("temp_path", "i");
+        self += members - ("temp_path", "temp_file", "i");
     }
 
     #! Refuses the serialization of the object (qore#7944)
@@ -140,10 +140,7 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
 
     #! Removes the temporary file, if one was created
     private:internal cleanupTempFile() {
-        if (temp_path && is_file(temp_path)) {
-            unlink(temp_path);
-            temp_path = NOTHING;
-        }
+        Priv::TempDatabase::release(\temp_file);
     }
 
     #! Returns the object name

@@ -34,6 +34,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 %requires AccessDataProvider
@@ -73,6 +74,7 @@ public class AccessDataProviderTest inherits QUnit::Test {
         addTestCase("edge case: special characters", \testEdgeCaseSpecialChars());
         addTestCase("edge case: null values", \testEdgeCaseNullValues());
         addTestCase("action registration", \testActionRegistration());
+        addTestCase("temporary files of databases given as data", \testTempFiles());
 
         set_return_value(main());
     }
@@ -365,5 +367,97 @@ public class AccessDataProviderTest inherits QUnit::Test {
         assertTrue(action_map."read-data".options.hasKey("data"), "read-data action should have 'data' option");
         assertTrue(action_map."read-data".options.hasKey("table_name"),
             "read-data action should have 'table_name' option");
+    }
+
+    #! A database given as data is written to one temporary file of the module, which is removed (qore#6954)
+    /** The providers are used by the code of a %Program whose temporary directory the test sets (only with a %Qore
+        library that has Program::setTempDir()), so that the files of the module are observed in a directory of the
+        test's own; the objects are held and released by the test
+    */
+    testTempFiles() {
+        TmpDir dir("qore-access-test-");
+        Program p(PO_NEW_STYLE);
+        try {
+            call_object_method(p, "setTempDir", dir.path);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "METHOD-DOES-NOT-EXIST") {
+                rethrow;
+            }
+            testSkip("this Qore library cannot set the temporary directory of a Program");
+        }
+        p.loadModule("AccessDataProvider");
+        p.parse("
+AccessReadDataProvider sub new_read(binary data, *string table) {
+    return new AccessReadDataProvider({\"data\": data, \"table_name\": table});
+}
+AccessTableReadDataProvider sub new_table(binary data, string table) {
+    return new AccessTableReadDataProvider({\"data\": data, \"table_name\": table});
+}
+list<string> sub tables(AccessReadDataProvider dp) { return dp.getChildProviderNames(); }
+int sub count(AbstractDataProvider dp) { return (map $1, dp.searchRecords()).size(); }
+int sub child_count(AccessReadDataProvider dp, string name) {
+    return (map $1, dp.getChildProviderEx(name).searchRecords()).size();
+}
+", "access-temp-files");
+
+        binary data = AccessTestHelper::createSimpleAccdbBytes();
+        code files = list<string> sub () { Dir d(); d.chdir(dir.path); return sort(d.listFiles() ?? ()); };
+
+        {
+            AccessReadDataProvider dp = p.callFunction("new_read", data);
+            assertEq((), files(), "no file before the database is used");
+            # each use of the database wrote another temporary file, of which only the last was removed
+            list<string> tables = sort(p.callFunction("tables", dp));
+            assertTrue(inlist("Users", tables), "the tables of the database");
+            list<string> first = files();
+            assertEq(1, first.size(), "one temporary file");
+            assertRegex("^qore-access-.*\\.accdb$", first[0] ?? "", "the name of the temporary file");
+            assertEq(tables, sort(p.callFunction("tables", dp)), "the tables again");
+            assertEq(first, files(), "the temporary file is reused");
+            assertEq(3, p.callFunction("child_count", dp, "Users"), "a child provider reads");
+            # the child provider is given the data: it has a temporary file of its own, removed with it
+            assertEq(first, files(), "the child's temporary file is removed with it");
+        }
+        assertEq((), files(), "the temporary file is removed with the provider");
+
+        {
+            AccessReadDataProvider dp = p.callFunction("new_read", data, "Users");
+            assertEq(3, p.callFunction("count", dp), "a provider with a table reads");
+            assertEq(3, p.callFunction("count", dp), "a provider with a table reads again");
+            assertEq(1, files().size(), "one temporary file for a provider with a table");
+        }
+        assertEq((), files(), "the temporary file of a provider with a table is removed with it");
+
+        {
+            AccessTableReadDataProvider dp = p.callFunction("new_table", data, "Users");
+            assertEq(1, files().size(), "a table provider writes one temporary file");
+            assertEq(3, p.callFunction("count", dp), "a table provider reads");
+        }
+        assertEq((), files(), "the temporary file of a table provider is removed with it");
+
+        # negative: a table provider that cannot be created leaves no file
+        assertThrows("JNI-ERROR", \p.callFunction(), ("new_table", data, "NoSuchTable"));
+        assertEq((), files(), "a table provider for an unknown table leaves no file");
+        assertThrows("JNI-ERROR", \p.callFunction(), ("new_table", <00>, "Users"));
+        assertEq((), files(), "a table provider for invalid data leaves no file");
+
+        # negative: a provider whose data is not a database keeps one file and removes it
+        {
+            AccessReadDataProvider dp = p.callFunction("new_read", <00>);
+            assertThrows("JNI-ERROR", \p.callFunction(), ("tables", dp));
+            assertThrows("JNI-ERROR", \p.callFunction(), ("tables", dp));
+            assertEq(1, files().size(), "invalid data: one temporary file");
+        }
+        assertEq((), files(), "invalid data: the temporary file is removed with the provider");
+
+        # the file that a provider removes may already be gone
+        {
+            AccessReadDataProvider dp = p.callFunction("new_read", data, "Users");
+            assertEq(3, p.callFunction("count", dp), "a provider reads before its file is removed");
+            foreach string file in (files()) {
+                assertEq(0, unlink(dir.path + "/" + file), "the file is removed by other means: " + file);
+            }
+        }
+        assertEq((), files(), "a provider whose file is gone is released without an error");
     }
 }
