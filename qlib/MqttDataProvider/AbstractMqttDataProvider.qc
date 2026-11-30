@@ -322,8 +322,11 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         Priv::MqttSharedClient c = getSharedClient();
         # the provider's earlier handler is replaced in one step of the dispatcher, so that an event is given to one
         # of them, never both; no network call is made
-        c.registerHandler(reg, remove mqtt_callback);
+        # the provider holds the new registration before it is registered, so that an exception after the
+        # dispatcher registered it does not leave a registration that the provider cannot remove
+        *Priv::MqttHandlerRegistration old = remove mqtt_callback;
         mqtt_callback = reg;
+        c.registerHandler(reg, old);
     }
 
     #! Sets the subscription of the provider's events from its checked options, for the classes of this module

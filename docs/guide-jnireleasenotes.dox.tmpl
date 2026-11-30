@@ -155,8 +155,8 @@
         receives the connection's messages that match the topic filter, with observers of its own, and one that is
         released does not take the events of the others with it; the connection is subscribed to the filter once
         for all of them, so a retained message is delivered normally once (see the exceptions in the module docs:
-        after an automatic reconnect or a late disconnected event; a subscribe that each of them repeated made the
-        broker send it again to all of them)
+        after an automatic reconnect or a late disconnected event); before, a subscribe that each of them repeated
+        made the broker send it again to all of them
       - <b>Security</b>, MqttDataProvider (also BusyLightDataProvider) (qore#7979): the subscription of a data
         provider's events (the topic filter, the QoS and the subscription options) is held in \c private:internal
         members: a subclass that code a provider was lent to declared could set them in a child or copy of the lent

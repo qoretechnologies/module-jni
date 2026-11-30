@@ -135,9 +135,10 @@ class MqttCallbackDispatcher {
         #! The number of subscribe claims, which identifies the claim of a pending subscribe
         int claims = 0;
 
-        #! A test hook, called with no lock held when a handler registration is done
+        #! A test hook, called when a handler registration is done, without the dispatcher's lock
         /** Not an API: only trusted code can set it, with the reflection module (test/MqttDataProvider.qtest uses it
-            to send an event while a handler is replaced)
+            to send an event while a handler is replaced).  The registering provider's lock is held, so the hook must
+            not start or stop that provider's events
         */
         *code registration_hook;
 
@@ -145,7 +146,6 @@ class MqttCallbackDispatcher {
         Mutex lck();
     }
 
-    #! Registers a handler
     #! Registers a handler, and removes the provider's earlier handler in the same step
     /** @param reg the handler
         @param old the provider's earlier handler, if any: it is removed under the same lock, so that a dispatch
