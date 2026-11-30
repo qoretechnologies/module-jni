@@ -428,6 +428,16 @@ private:
             map.bootstrap_tid.store(0, std::memory_order_relaxed);
         }
         done = true;
+        // the Java references of the published classes are saved outside m (codeGenLock), as for the classes created
+        // after the initialization, now that their signature hashes are set
+        {
+            std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>> saves;
+            saves.swap(map.bootstrap_save);
+            for (auto& i : saves) {
+                i.first->saveClass(*i.second,
+                    static_cast<Class*>(i.second->getManagedUserData())->getJavaObjectRef());
+            }
+        }
         std::vector<std::pair<std::string, QoreProgram*>> adds;
         adds.swap(map.bootstrap_add_to_program);
         if (!add_to_programs) {
@@ -1557,9 +1567,14 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     bool bootstrap = btid && btid == q_gettid();
     if (!bootstrap) {
         qc->runtimeResolveAbstractMethods();
-    } else if (bootstrap_unpublished.size() == bootstrap_unpublished.capacity()) {
-        // the entry is allocated before the class is taken from its holder
-        bootstrap_unpublished.reserve(bootstrap_unpublished.empty() ? 64 : bootstrap_unpublished.size() * 2);
+    } else {
+        if (bootstrap_unpublished.size() == bootstrap_unpublished.capacity()) {
+            // the entry is allocated before the class is taken from its holder
+            bootstrap_unpublished.reserve(bootstrap_unpublished.empty() ? 64 : bootstrap_unpublished.size() * 2);
+        }
+        if (bootstrap_save.size() == bootstrap_save.capacity()) {
+            bootstrap_save.reserve(bootstrap_save.empty() ? 64 : bootstrap_save.size() * 2);
+        }
     }
 
     // Phase 2 (publish under m): commit the finished class into the map + namespace.
@@ -1599,8 +1614,14 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
         fin.commit();
     }
 
-    // save the Java reference OUTSIDE m (codeGenLock; see the existing_rv path above)
-    jpc->saveClass(*committed, jc->getJavaObjectRef());
+    // save the Java reference OUTSIDE m (codeGenLock; see the existing_rv path above); a class created by
+    // initIntern() is saved once it is published, as the key of the cache is its signature hash, which is set then
+    if (bootstrap) {
+        // the entry was allocated above: no exception
+        bootstrap_save.emplace_back(jpc, committed);
+    } else {
+        jpc->saveClass(*committed, jc->getJavaObjectRef());
+    }
 
     printd(LogLevel, "QoreJniClassMap::createClassInNamespace() '%s' returning qc: %p ns: %p -> '%s::%s'\n", jpath,
         committed, ns, ns->getName(), committed->getName());

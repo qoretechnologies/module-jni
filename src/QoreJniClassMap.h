@@ -546,6 +546,12 @@ private:
     //! addClassToProgram())
     std::vector<std::pair<std::string, QoreProgram*>> bootstrap_add_to_program;
 
+    //! the classes created by initIntern() whose Java references are saved once they are published (see saveClass())
+    /** The key of the compilation cache is the class's signature hash, which is set when the class is published:
+        saving a class before that read an unset hash (an assertion in a debug libqore)
+    */
+    std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>> bootstrap_save;
+
     class BootstrapPublisher;
     friend class BootstrapPublisher;
 
