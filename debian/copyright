@@ -55,6 +55,16 @@ Comment: org.eclipse.angus:angus-activation:2.0.2
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/angus-activation-2.0.2.jar.txt.
 
+Files: qlib/TikaDataProvider/jar/angus-activation-2.0.3.jar
+       vendor/poms/angus-activation-2.0.3.pom
+       vendor/sources/angus-activation-2.0.3-sources.jar
+Copyright: Copyright (c) 2018 Oracle and/or its affiliates. All rights reserved.
+License: BSD-3-Clause
+Comment: org.eclipse.angus:angus-activation:2.0.3
+ Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.3/angus-activation-2.0.3.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/angus-activation-2.0.3.jar.txt.
+
 Files: qlib/EmailDataProvider/jar/angus-mail-2.0.3.jar
        vendor/poms/angus-mail-2.0.3.pom
        vendor/sources/angus-mail-2.0.3-sources.jar
@@ -99,6 +109,16 @@ Comment: org.apache.avro:avro:1.12.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/avro-1.12.0.jar.txt.
 
+Files: qlib/TikaDataProvider/jar/bcjmail-jdk18on-1.87.jar
+       vendor/poms/bcjmail-jdk18on-1.87.pom
+       vendor/sources/bcjmail-jdk18on-1.87-sources.jar
+Copyright: Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
+License: MIT
+Comment: org.bouncycastle:bcjmail-jdk18on:1.87
+ Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcjmail-jdk18on/1.87/bcjmail-jdk18on-1.87.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/bcjmail-jdk18on-1.87.jar.txt.
+
 Files: qlib/OpcUaDataProvider/jar/bcpkix-jdk18on-1.84.jar
        vendor/poms/bcpkix-jdk18on-1.84.pom
        vendor/sources/bcpkix-jdk18on-1.84-sources.jar
@@ -108,6 +128,16 @@ Comment: org.bouncycastle:bcpkix-jdk18on:1.84
  Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.84/bcpkix-jdk18on-1.84.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/bcpkix-jdk18on-1.84.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/bcpkix-jdk18on-1.87.jar
+       vendor/poms/bcpkix-jdk18on-1.87.pom
+       vendor/sources/bcpkix-jdk18on-1.87-sources.jar
+Copyright: Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
+License: MIT
+Comment: org.bouncycastle:bcpkix-jdk18on:1.87
+ Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.87/bcpkix-jdk18on-1.87.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/bcpkix-jdk18on-1.87.jar.txt.
 
 Files: qlib/OdsDataProvider/jar/bcprov-jdk18on-1.83.jar
        vendor/poms/bcprov-jdk18on-1.83.pom
@@ -129,6 +159,16 @@ Comment: org.bouncycastle:bcprov-jdk18on:1.84
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/bcprov-jdk18on-1.84.jar.txt.
 
+Files: qlib/TikaDataProvider/jar/bcprov-jdk18on-1.87.jar
+       vendor/poms/bcprov-jdk18on-1.87.pom
+       vendor/sources/bcprov-jdk18on-1.87-sources.jar
+Copyright: Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
+License: MIT
+Comment: org.bouncycastle:bcprov-jdk18on:1.87
+ Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.87/bcprov-jdk18on-1.87.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/bcprov-jdk18on-1.87.jar.txt.
+
 Files: qlib/OpcUaDataProvider/jar/bcutil-jdk18on-1.84.jar
        vendor/poms/bcutil-jdk18on-1.84.pom
        vendor/sources/bcutil-jdk18on-1.84-sources.jar
@@ -138,6 +178,16 @@ Comment: org.bouncycastle:bcutil-jdk18on:1.84
  Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.84/bcutil-jdk18on-1.84.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/bcutil-jdk18on-1.84.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/bcutil-jdk18on-1.87.jar
+       vendor/poms/bcutil-jdk18on-1.87.pom
+       vendor/sources/bcutil-jdk18on-1.87-sources.jar
+Copyright: Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
+License: MIT
+Comment: org.bouncycastle:bcutil-jdk18on:1.87
+ Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.87/bcutil-jdk18on-1.87.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/bcutil-jdk18on-1.87.jar.txt.
 
 Files: byte-buddy/byte-buddy-1.18.10.jar
        vendor/poms/byte-buddy-1.18.10.pom
@@ -668,7 +718,6 @@ Comment: commons-codec:commons-codec:1.17.0
  /usr/share/doc/qore-jni-module/third-party-notices/commons-codec-1.17.0.jar.txt.
 
 Files: qlib/CamelDataProvider/jar/commons-codec-1.17.1.jar
-       qlib/TikaDataProvider/jar/commons-codec-1.17.1.jar
        vendor/poms/commons-codec-1.17.1.pom
        vendor/sources/commons-codec-1.17.1-sources.jar
 Copyright: Copyright 2002-2024 The Apache Software Foundation
@@ -690,6 +739,16 @@ Comment: commons-codec:commons-codec:1.19.0
  Upstream binary: https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.19.0/commons-codec-1.19.0.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-codec-1.19.0.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/commons-codec-1.23.0.jar
+       vendor/poms/commons-codec-1.23.0.pom
+       vendor/sources/commons-codec-1.23.0-sources.jar
+Copyright: Copyright 2002-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: commons-codec:commons-codec:1.23.0
+ Upstream binary: https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.23.0/commons-codec-1.23.0.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/commons-codec-1.23.0.jar.txt.
 
 Files: qlib/JasperReportsDataProvider/jar/commons-collections-3.2.2.jar
        qlib/OdsDataProvider/jar/commons-collections-3.2.2.jar
@@ -766,15 +825,15 @@ Comment: org.apache.commons:commons-csv:1.10.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-csv-1.10.0.jar.txt.
 
-Files: qlib/TikaDataProvider/jar/commons-csv-1.12.0.jar
-       vendor/poms/commons-csv-1.12.0.pom
-       vendor/sources/commons-csv-1.12.0-sources.jar
-Copyright: Copyright 2005-2024 The Apache Software Foundation
+Files: qlib/TikaDataProvider/jar/commons-csv-1.14.1.jar
+       vendor/poms/commons-csv-1.14.1.pom
+       vendor/sources/commons-csv-1.14.1-sources.jar
+Copyright: Copyright 2005-2025 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.commons:commons-csv:1.12.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.12.0/commons-csv-1.12.0.jar
+Comment: org.apache.commons:commons-csv:1.14.1
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.14.1/commons-csv-1.14.1.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-csv-1.12.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/commons-csv-1.14.1.jar.txt.
 
 Files: qlib/JasperReportsDataProvider/jar/commons-digester-2.1.jar
        qlib/OdsDataProvider/jar/commons-digester-2.1.jar
@@ -797,16 +856,6 @@ Comment: commons-io:commons-io:2.16.1
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-io-2.16.1.jar.txt.
 
-Files: qlib/TikaDataProvider/jar/commons-io-2.17.0.jar
-       vendor/poms/commons-io-2.17.0.pom
-       vendor/sources/commons-io-2.17.0-sources.jar
-Copyright: Copyright 2002-2024 The Apache Software Foundation
-License: Apache-2.0
-Comment: commons-io:commons-io:2.17.0
- Upstream binary: https://repo.maven.apache.org/maven2/commons-io/commons-io/2.17.0/commons-io-2.17.0.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-io-2.17.0.jar.txt.
-
 Files: qlib/ExcelDataProvider/jar/commons-io-2.20.0.jar
        qlib/OdsDataProvider/jar/commons-io-2.20.0.jar
        vendor/poms/commons-io-2.20.0.pom
@@ -817,6 +866,16 @@ Comment: commons-io:commons-io:2.20.0
  Upstream binary: https://repo.maven.apache.org/maven2/commons-io/commons-io/2.20.0/commons-io-2.20.0.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-io-2.20.0.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/commons-io-2.22.0.jar
+       vendor/poms/commons-io-2.22.0.pom
+       vendor/sources/commons-io-2.22.0-sources.jar
+Copyright: Copyright 2002-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: commons-io:commons-io:2.22.0
+ Upstream binary: https://repo.maven.apache.org/maven2/commons-io/commons-io/2.22.0/commons-io-2.22.0.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/commons-io-2.22.0.jar.txt.
 
 Files: qlib/AccessDataProvider/jar/commons-lang3-3.10.jar
        vendor/poms/commons-lang3-3.10.pom
@@ -888,6 +947,16 @@ Comment: commons-logging:commons-logging:1.3.5
  Upstream binary: https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.3.5/commons-logging-1.3.5.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-logging-1.3.5.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/commons-logging-1.4.0.jar
+       vendor/poms/commons-logging-1.4.0.pom
+       vendor/sources/commons-logging-1.4.0-sources.jar
+Copyright: Copyright 2001-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: commons-logging:commons-logging:1.4.0
+ Upstream binary: https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.4.0/commons-logging-1.4.0.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/commons-logging-1.4.0.jar.txt.
 
 Files: qlib/ExcelDataProvider/jar/commons-math3-3.6.1.jar
        vendor/poms/commons-math3-3.6.1.pom
@@ -1121,6 +1190,20 @@ Comment: org.flywaydb:flyway-database-postgresql:10.20.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/flyway-database-postgresql-10.20.0.jar.txt.
 
+Files: qlib/TikaDataProvider/jar/fontbox-3.0.8.jar
+       vendor/poms/fontbox-3.0.8.pom
+       vendor/sources/fontbox-3.0.8-sources.jar
+Copyright: Copyright 2008-2026 The Apache Software Foundation
+           Copyright (c) 2006-2007, www.fontbox.org
+           Copyright 2017 Unicode, Inc.
+           Copyright 2011-15 Lohit Fonts Project contributors
+           Copyright 2010 The Josefin Sans Project Authors (https://github.com/ThomasJockin/JosefinSansFont-master),
+License: PDFBox-notices
+Comment: org.apache.pdfbox:fontbox:3.0.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/pdfbox/fontbox/3.0.8/fontbox-3.0.8.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/fontbox-3.0.8.jar.txt.
+
 Files: qlib/VcfDataProvider/jar/freemarker-2.3.32.jar
        vendor/poms/freemarker-2.3.32.pom
        vendor/sources/freemarker-2.3.32-sources.jar
@@ -1155,6 +1238,7 @@ Comment: org.mnode.ical4j:ical4j:4.0.8
  /usr/share/doc/qore-jni-module/third-party-notices/ical4j-4.0.8.jar.txt.
 
 Files: qlib/CamelDataProvider/jar/istack-commons-runtime-4.1.2.jar
+       qlib/TikaDataProvider/jar/istack-commons-runtime-4.1.2.jar
        vendor/poms/istack-commons-runtime-4.1.2.pom
        vendor/sources/istack-commons-runtime-4.1.2-sources.jar
 Copyright: Copyright (c) 1997, 2021 Oracle and/or its affiliates. All rights reserved.
@@ -1374,6 +1458,16 @@ Comment: jakarta.activation:jakarta.activation-api:2.1.3
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jakarta.activation-api-2.1.3.jar.txt.
 
+Files: qlib/TikaDataProvider/jar/jakarta.activation-api-2.1.4.jar
+       vendor/poms/jakarta.activation-api-2.1.4.pom
+       vendor/sources/jakarta.activation-api-2.1.4-sources.jar
+Copyright: Copyright (c) 2018 Oracle and/or its affiliates. All rights reserved.
+License: BSD-3-Clause
+Comment: jakarta.activation:jakarta.activation-api:2.1.4
+ Upstream binary: https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jakarta.activation-api-2.1.4.jar.txt.
+
 Files: qlib/JakartaJmsDataProvider/jar/jakarta.jms-api-3.1.0.jar
        vendor/poms/jakarta.jms-api-3.1.0.pom
        vendor/sources/jakarta.jms-api-3.1.0-sources.jar
@@ -1430,6 +1524,16 @@ Comment: jakarta.xml.bind:jakarta.xml.bind-api:4.0.2
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jakarta.xml.bind-api-4.0.2.jar.txt.
 
+Files: qlib/TikaDataProvider/jar/jakarta.xml.bind-api-4.0.5.jar
+       vendor/poms/jakarta.xml.bind-api-4.0.5.pom
+       vendor/sources/jakarta.xml.bind-api-4.0.5-sources.jar
+Copyright: Copyright (c) 2017, 2018 Oracle and/or its affiliates. All rights reserved.
+License: BSD-3-Clause
+Comment: jakarta.xml.bind:jakarta.xml.bind-api:4.0.5
+ Upstream binary: https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.5/jakarta.xml.bind-api-4.0.5.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jakarta.xml.bind-api-4.0.5.jar.txt.
+
 Files: qlib/JasperReportsDataProvider/jar/jasperreports-6.21.3.jar
        vendor/poms/jasperreports-6.21.3.pom
        vendor/sources/jasperreports-6.21.3-sources.jar
@@ -1480,6 +1584,16 @@ Comment: org.glassfish.jaxb:jaxb-core:4.0.5
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jaxb-core-4.0.5.jar.txt.
 
+Files: qlib/TikaDataProvider/jar/jaxb-core-4.0.9.jar
+       vendor/poms/jaxb-core-4.0.9.pom
+       vendor/sources/jaxb-core-4.0.9-sources.jar
+Copyright: Copyright (c) 2018 Oracle and/or its affiliates. All rights reserved.
+License: BSD-3-Clause
+Comment: org.glassfish.jaxb:jaxb-core:4.0.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.9/jaxb-core-4.0.9.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jaxb-core-4.0.9.jar.txt.
+
 Files: qlib/CamelDataProvider/jar/jaxb-runtime-4.0.5.jar
        vendor/poms/jaxb-runtime-4.0.5.pom
        vendor/sources/jaxb-runtime-4.0.5-sources.jar
@@ -1497,6 +1611,16 @@ Comment: org.glassfish.jaxb:jaxb-runtime:4.0.5
  Upstream binary: https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.5/jaxb-runtime-4.0.5.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jaxb-runtime-4.0.5.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/jaxb-runtime-4.0.9.jar
+       vendor/poms/jaxb-runtime-4.0.9.pom
+       vendor/sources/jaxb-runtime-4.0.9-sources.jar
+Copyright: Copyright (c) 2018 Oracle and/or its affiliates. All rights reserved.
+License: BSD-3-Clause
+Comment: org.glassfish.jaxb:jaxb-runtime:4.0.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.9/jaxb-runtime-4.0.9.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jaxb-runtime-4.0.9.jar.txt.
 
 Files: qlib/JasperReportsDataProvider/jar/jcommon-1.0.23.jar
        vendor/poms/jcommon-1.0.23.pom
@@ -1564,6 +1688,17 @@ Comment: org.jfree:jcommon:1.0.23
  Upstream binary: https://repo.maven.apache.org/maven2/org/jfree/jcommon/1.0.23/jcommon-1.0.23.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jcommon-1.0.23.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/jempbox-1.8.17.jar
+       vendor/poms/jempbox-1.8.17.pom
+       vendor/sources/jempbox-1.8.17-sources.jar
+Copyright: Copyright 2008-2022 The Apache Software Foundation
+           Copyright (c) 2006-2007, www.jempbox.org
+License: Apache-2.0
+Comment: org.apache.pdfbox:jempbox:1.8.17
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/pdfbox/jempbox/1.8.17/jempbox-1.8.17.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jempbox-1.8.17.jar.txt.
 
 Files: qlib/OdsDataProvider/jar/jena-base-4.10.0.jar
        vendor/poms/jena-base-4.10.0.pom
@@ -1815,15 +1950,15 @@ Comment: org.jsoup:jsoup:1.16.1
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jsoup-1.16.1.jar.txt.
 
-Files: qlib/TikaDataProvider/jar/jsoup-1.18.1.jar
-       vendor/poms/jsoup-1.18.1.pom
-       vendor/sources/jsoup-1.18.1-sources.jar
-Copyright: Copyright (c) 2009-2024 Jonathan Hedley
+Files: qlib/TikaDataProvider/jar/jsoup-1.24.1.jar
+       vendor/poms/jsoup-1.24.1.pom
+       vendor/sources/jsoup-1.24.1-sources.jar
+Copyright: Copyright (c) 2009-2026 Jonathan Hedley <https://jsoup.org/>
 License: MIT
-Comment: org.jsoup:jsoup:1.18.1
- Upstream binary: https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.18.1/jsoup-1.18.1.jar
+Comment: org.jsoup:jsoup:1.24.1
+ Upstream binary: https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.24.1/jsoup-1.24.1.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jsoup-1.18.1.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/jsoup-1.24.1.jar.txt.
 
 Files: qlib/OpcUaDataProvider/jar/jspecify-1.0.0.jar
        vendor/poms/jspecify-1.0.0.pom
@@ -1836,9 +1971,9 @@ Comment: org.jspecify:jspecify:1.0.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jspecify-1.0.0.jar.txt.
 
-Files: qlib/TikaDataProvider/jar/juniversalchardet-2.5.0.jar
-       vendor/poms/juniversalchardet-2.5.0.pom
-       vendor/sources/juniversalchardet-2.5.0-sources.jar
+Files: qlib/TikaDataProvider/jar/juniversalchardet-2.5.2.jar
+       vendor/poms/juniversalchardet-2.5.2.pom
+       vendor/sources/juniversalchardet-2.5.2-sources.jar
 Copyright: (C) Copyright 2001 Netscape Communications Corporation.
            (C) Copyright 2006-2007 Kohei TAKETA  (Java port)
            (C) Copyright 2007 Kohei TAKETA  (Java port)
@@ -1847,10 +1982,10 @@ Copyright: (C) Copyright 2001 Netscape Communications Corporation.
            Portions created by the Initial Developer are Copyright (C) 2001
            Portions created by the Initial Developer are Copyright (C) 2005
 License: MPL-1.1
-Comment: com.github.albfernandez:juniversalchardet:2.5.0
- Upstream binary: https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.0/juniversalchardet-2.5.0.jar
+Comment: com.github.albfernandez:juniversalchardet:2.5.2
+ Upstream binary: https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/juniversalchardet-2.5.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/juniversalchardet-2.5.2.jar.txt.
 
 Files: qlib/KafkaDataProvider/jar/kafka-clients-3.9.0.jar
        vendor/poms/kafka-clients-3.9.0.pom
@@ -2273,6 +2408,57 @@ Comment: org.eclipse.paho:org.eclipse.paho.mqttv5.common:1.2.5
  /usr/share/doc/qore-jni-module/third-party-notices/org.eclipse.paho.mqttv5.common-1.2.5.jar.txt.
  The pinned upstream binary is Eclipse Paho 1.2.5-SNAPSHOT, timestamp 20200713.194952-3.
 
+Files: qlib/TikaDataProvider/jar/pdfbox-3.0.8.jar
+       vendor/poms/pdfbox-3.0.8.pom
+       vendor/sources/pdfbox-3.0.8-sources.jar
+Copyright: Copyright 2002-2026 The Apache Software Foundation
+           Copyright (c) 2002-2007, www.pdfbox.org
+           Copyright 1997, 1998, 2002, 2007, 2010 Adobe Systems Incorporated.
+           Copyright 2002, 2010 Adobe Systems Incorporated.
+           Copyright 1991-2015 Unicode, Inc.
+           Copyright 2008-2016 Harald Kuhr
+           Copyright 1990-2009 Adobe Systems Incorporated.
+           Copyright (c) 1997,1998,2002,2007 Adobe Systems Incorporated
+           Copyright (c) 2012 Red Hat, Inc.
+           Copyright (c) 2008-2016, Harald Kuhr
+           Copyright 2011-15 Lohit Fonts Project contributors
+           Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
+License: PDFBox-notices
+Comment: org.apache.pdfbox:pdfbox:3.0.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox/3.0.8/pdfbox-3.0.8.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/pdfbox-3.0.8.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/pdfbox-io-3.0.8.jar
+       vendor/poms/pdfbox-io-3.0.8.pom
+       vendor/sources/pdfbox-io-3.0.8-sources.jar
+Copyright: Copyright 2002-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.pdfbox:pdfbox-io:3.0.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-io/3.0.8/pdfbox-io-3.0.8.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/pdfbox-io-3.0.8.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/pdfbox-tools-3.0.8.jar
+       vendor/poms/pdfbox-tools-3.0.8.pom
+       vendor/sources/pdfbox-tools-3.0.8-sources.jar
+Copyright: Copyright 2002-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.pdfbox:pdfbox-tools:3.0.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-tools/3.0.8/pdfbox-tools-3.0.8.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/pdfbox-tools-3.0.8.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/picocli-4.7.7.jar
+       vendor/poms/picocli-4.7.7.pom
+       vendor/sources/picocli-4.7.7-sources.jar
+Copyright: Copyright 2017 Remko Popma
+License: Apache-2.0
+Comment: info.picocli:picocli:4.7.7
+ Upstream binary: https://repo.maven.apache.org/maven2/info/picocli/picocli/4.7.7/picocli-4.7.7.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/picocli-4.7.7.jar.txt.
+
 Files: qlib/ExcelDataProvider/jar/poi-5.5.0.jar
        vendor/poms/poi-5.5.0.pom
        vendor/sources/poi-5.5.0-sources.jar
@@ -2427,7 +2613,6 @@ Comment: org.slf4j:slf4j-api:2.0.13
 Files: qlib/CamelDataProvider/jar/slf4j-api-2.0.16.jar
        qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar
        qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar
-       qlib/TikaDataProvider/jar/slf4j-api-2.0.16.jar
        vendor/poms/slf4j-api-2.0.16.pom
        vendor/sources/slf4j-api-2.0.16-sources.jar
 Copyright: Copyright (c) 2004-2011 QOS.ch
@@ -2456,6 +2641,16 @@ Comment: org.slf4j:slf4j-api:2.0.18
  Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/slf4j-api-2.0.18.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/slf4j-api-2.0.20.jar
+       vendor/poms/slf4j-api-2.0.20.pom
+       vendor/sources/slf4j-api-2.0.20-sources.jar
+Copyright: Copyright (c) 2004-2023 QOS.ch
+License: MIT
+Comment: org.slf4j:slf4j-api:2.0.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/slf4j-api-2.0.20.jar.txt.
 
 Files: qlib/OdsDataProvider/jar/slf4j-nop-1.7.30.jar
        vendor/poms/slf4j-nop-1.7.30.pom
@@ -2490,7 +2685,6 @@ Comment: org.slf4j:slf4j-nop:2.0.13
 Files: qlib/CamelDataProvider/jar/slf4j-nop-2.0.16.jar
        qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
        qlib/KafkaDataProvider/jar/slf4j-nop-2.0.16.jar
-       qlib/TikaDataProvider/jar/slf4j-nop-2.0.16.jar
        vendor/poms/slf4j-nop-2.0.16.pom
        vendor/sources/slf4j-nop-2.0.16-sources.jar
 Copyright: Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
@@ -2509,6 +2703,16 @@ Comment: org.slf4j:slf4j-nop:2.0.18
  Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/slf4j-nop-2.0.18.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/slf4j-nop-2.0.18.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/slf4j-nop-2.0.20.jar
+       vendor/poms/slf4j-nop-2.0.20.pom
+       vendor/sources/slf4j-nop-2.0.20-sources.jar
+Copyright: Copyright (c) 2004-2023 QOS.ch
+License: MIT
+Comment: org.slf4j:slf4j-nop:2.0.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.20/slf4j-nop-2.0.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/slf4j-nop-2.0.20.jar.txt.
 
 Files: qlib/CamelDataProvider/jar/snakeyaml-2.2.jar
        vendor/poms/snakeyaml-2.2.pom
@@ -2567,56 +2771,66 @@ Comment: org.threeten:threeten-extra:1.8.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/threeten-extra-1.8.0.jar.txt.
 
-Files: qlib/TikaDataProvider/jar/tika-core-3.0.0.jar
-       vendor/poms/tika-core-3.0.0.pom
-       vendor/sources/tika-core-3.0.0-sources.jar
-Copyright: Copyright (c) Ian F. Darwin 1986, 1987, 1989, 1990, 1991, 1992, 1994, 1995.
-           Copyright 2007-2024 The Apache Software Foundation
-           Copyright 2016 Norconex Inc.
-           Standard, July 2010, Copyright 2010 International Press Telecommunications
-           standard. These parts Copyright 2010 International Press Telecommunications
+Files: qlib/TikaDataProvider/jar/tika-core-3.4.0.jar
+       vendor/poms/tika-core-3.4.0.pom
+       vendor/sources/tika-core-3.4.0-sources.jar
+Copyright: Copyright 2007-2026 The Apache Software Foundation
+           Copyright (c) Ian F. Darwin 1986, 1987, 1989, 1990, 1991, 1992, 1994, 1995.
 License: Apache-2.0
-Comment: org.apache.tika:tika-core:3.0.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-core/3.0.0/tika-core-3.0.0.jar
+Comment: org.apache.tika:tika-core:3.4.0
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-core/3.4.0/tika-core-3.4.0.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/tika-core-3.0.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/tika-core-3.4.0.jar.txt.
 
-Files: qlib/TikaDataProvider/jar/tika-parser-html-module-3.0.0.jar
-       vendor/poms/tika-parser-html-module-3.0.0.pom
-       vendor/sources/tika-parser-html-module-3.0.0-sources.jar
-Copyright: Copyright 2007-2024 The Apache Software Foundation
+Files: qlib/TikaDataProvider/jar/tika-parser-html-module-3.4.0.jar
+       vendor/poms/tika-parser-html-module-3.4.0.pom
+       vendor/sources/tika-parser-html-module-3.4.0-sources.jar
+Copyright: Copyright 2007-2026 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.tika:tika-parser-html-module:3.0.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-html-module/3.0.0/tika-parser-html-module-3.0.0.jar
+Comment: org.apache.tika:tika-parser-html-module:3.4.0
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-html-module/3.4.0/tika-parser-html-module-3.4.0.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/tika-parser-html-module-3.0.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/tika-parser-html-module-3.4.0.jar.txt.
 
-Files: qlib/TikaDataProvider/jar/tika-parser-text-module-3.0.0.jar
-       vendor/poms/tika-parser-text-module-3.0.0.pom
-       vendor/sources/tika-parser-text-module-3.0.0-sources.jar
-Copyright: Copyright (C) 1996-2013, International Business Machines Corporation and    *
-           Copyright (C) 2005 - 2012, International Business Machines Corporation and  *
-           Copyright (C) 2005 - 2014, International Business Machines Corporation and  *
-           Copyright (C) 2005-2012, International Business Machines Corporation and    *
-           Copyright (C) 2005-2012, International Business Machines Corporation and *
-           Copyright (C) 2005-2013, International Business Machines Corporation and *
-           Copyright (C) 2005-2016, International Business Machines Corporation and    *
-           Copyright 2007-2024 The Apache Software Foundation
+Files: qlib/TikaDataProvider/jar/tika-parser-pdf-module-3.4.0.jar
+       vendor/poms/tika-parser-pdf-module-3.4.0.pom
+       vendor/sources/tika-parser-pdf-module-3.4.0-sources.jar
+Copyright: Copyright 2007-2026 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.tika:tika-parser-text-module:3.0.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-text-module/3.0.0/tika-parser-text-module-3.0.0.jar
+Comment: org.apache.tika:tika-parser-pdf-module:3.4.0
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-pdf-module/3.4.0/tika-parser-pdf-module-3.4.0.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/tika-parser-text-module-3.0.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/tika-parser-pdf-module-3.4.0.jar.txt.
 
-Files: qlib/TikaDataProvider/jar/tika-parser-xml-module-3.0.0.jar
-       vendor/poms/tika-parser-xml-module-3.0.0.pom
-       vendor/sources/tika-parser-xml-module-3.0.0-sources.jar
-Copyright: Copyright 2007-2024 The Apache Software Foundation
+Files: qlib/TikaDataProvider/jar/tika-parser-text-module-3.4.0.jar
+       vendor/poms/tika-parser-text-module-3.4.0.pom
+       vendor/sources/tika-parser-text-module-3.4.0-sources.jar
+Copyright: Copyright 2007-2026 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.tika:tika-parser-xml-module:3.0.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xml-module/3.0.0/tika-parser-xml-module-3.0.0.jar
+Comment: org.apache.tika:tika-parser-text-module:3.4.0
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-text-module/3.4.0/tika-parser-text-module-3.4.0.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/tika-parser-xml-module-3.0.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/tika-parser-text-module-3.4.0.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/tika-parser-xml-module-3.4.0.jar
+       vendor/poms/tika-parser-xml-module-3.4.0.pom
+       vendor/sources/tika-parser-xml-module-3.4.0-sources.jar
+Copyright: Copyright 2007-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.tika:tika-parser-xml-module:3.4.0
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xml-module/3.4.0/tika-parser-xml-module-3.4.0.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/tika-parser-xml-module-3.4.0.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/tika-parser-xmp-commons-3.4.0.jar
+       vendor/poms/tika-parser-xmp-commons-3.4.0.pom
+       vendor/sources/tika-parser-xmp-commons-3.4.0-sources.jar
+Copyright: Copyright 2007-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.tika:tika-parser-xmp-commons:3.4.0
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xmp-commons/3.4.0/tika-parser-xmp-commons-3.4.0.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/tika-parser-xmp-commons-3.4.0.jar.txt.
 
 Files: qlib/CamelDataProvider/jar/txw2-4.0.5.jar
        vendor/poms/txw2-4.0.5.pom
@@ -2632,6 +2846,16 @@ Comment: org.glassfish.jaxb:txw2:4.0.5
  Upstream binary: https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.5/txw2-4.0.5.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/txw2-4.0.5.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/txw2-4.0.9.jar
+       vendor/poms/txw2-4.0.9.pom
+       vendor/sources/txw2-4.0.9-sources.jar
+Copyright: Copyright (c) 2018 Oracle and/or its affiliates. All rights reserved.
+License: BSD-3-Clause
+Comment: org.glassfish.jaxb:txw2:4.0.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.9/txw2-4.0.9.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/txw2-4.0.9.jar.txt.
 
 Files: qlib/VcfDataProvider/jar/vinnie-2.0.2.jar
        vendor/poms/vinnie-2.0.2.pom
@@ -2693,6 +2917,16 @@ Comment: org.apache.xmlbeans:xmlbeans:5.3.0
  Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlbeans/xmlbeans/5.3.0/xmlbeans-5.3.0.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/xmlbeans-5.3.0.jar.txt.
+
+Files: qlib/TikaDataProvider/jar/xmpbox-3.0.8.jar
+       vendor/poms/xmpbox-3.0.8.pom
+       vendor/sources/xmpbox-3.0.8-sources.jar
+Copyright: Copyright 2002-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.pdfbox:xmpbox:3.0.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/pdfbox/xmpbox/3.0.8/xmpbox-3.0.8.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/xmpbox-3.0.8.jar.txt.
 
 Files: qlib/KafkaDataProvider/jar/zstd-jni-1.5.6-9.jar
        vendor/sources/zstd-jni-1.5.6-9.tar.gz
@@ -3018,6 +3252,12 @@ License: MPL-2.0
 License: Public-domain
  The upstream JSON-java project dedicates its source to the public domain.
  See the source notices and upstream project metadata shipped with this package.
+
+License: PDFBox-notices
+ PDFBox and FontBox use Apache-2.0 and include separately licensed resources
+ such as fonts and Adobe character mappings. The complete upstream terms and
+ attributions are included in META-INF/LICENSE and META-INF/NOTICE in each JAR
+ and installed under /usr/share/doc/qore-jni-module/third-party-notices/.
 
 License: OpenPDF-notices
  (1)

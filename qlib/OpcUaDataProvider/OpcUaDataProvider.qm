@@ -496,6 +496,11 @@ module OpcUaDataProvider {
     sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
     the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
 
+    @par Child providers and copies
+    A data provider makes its client when it connects.  Its child providers and its copies do not share it: each
+    makes its own client, with a session of its own, when it connects, so they can be used and destroyed in any order
+    without closing the provider's session or its subscription (qore#7978).
+
     @section opcuadataproviderexamples OPC UA Data Provider Examples
 
     These examples are with \c qdp, the command-line interface to the Data Provider API.
@@ -562,6 +567,11 @@ module OpcUaDataProvider {
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - the \c devices child of a data provider that has not connected yet can be created; it raised
       \c RUNTIME-TYPE-ERROR
+    - fixed a bug where the \c devices child and a copy of a connected data provider took the provider's client (a
+      copy also its subscription), and their destructors disconnected and deleted it, so that the provider's session
+      was closed and its data-change events stopped; restricted code that was lent a provider could close the host's
+      session this way.  The child providers and copies make their own clients when they connect, as the provider
+      does (<a href="https://github.com/qoretechnologies/qore/issues/7978">issue 7978</a>, found with issue 7967)
     - <b>Security</b>: the token that the module's own classes pass to the accessors that give the OPC UA client and
       the connection options (AbstractOpcUaDataProvider::getOpcUaClientIntern(), \c getOpcUaOptionsIntern() and the
       others) is now the module's own token object, checked by identity: code outside the module could declare a

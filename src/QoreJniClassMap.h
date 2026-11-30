@@ -32,6 +32,9 @@
 #include "ql_jni_debug.h"
 
 #include <atomic>
+#include <string>
+#include <utility>
+#include <vector>
 #include <set>
 #include <map>
 #include <mutex>
@@ -456,6 +459,15 @@ protected:
     DLLLOCAL void doMethodsIntern(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
         jobjectArray mArray);
 
+    //! Adds the variants of the default methods that a class inherits from its interfaces and that implement an
+    //! abstract declaration of a supertype
+    /** A variant is found in the parent classes in the order they are declared, depth first: the abstract
+        declaration of the method in a parent class (ex: an interface that the superclass implements) could be found
+        before the default method of another interface, which would make the class abstract (qore#7702).  The
+        variant of the class calls the method of the object, as Java does.
+    */
+    DLLLOCAL void doInheritedDefaultMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env);
+
     //! Adds a variant for an inherited public Java method with fixed parameters and the given parameter types
     /** A variant that a parent class has for a public Java method with fixed parameters (ex: \c A.m(String)) is added
         to the class, calling the Java method, when the class has a varargs method with the same name (ex:
@@ -513,9 +525,37 @@ protected:
     DLLLOCAL JniQoreClass* findCreateQoreClassInBase(Env& env, QoreString& name, const char* jpath, Class* c, QoreProgram* pgm);
     DLLLOCAL Class* loadClass(Env& env, const char* name, bool& base, JniExternalProgramData* jpc = nullptr);
 
+public:
+#ifdef DEBUG
+    //! the number of classes whose members were added after they were published in a namespace (qore#7702)
+    static std::atomic<int64> dbg_populated_after_publish;
+#endif
+
 private:
     // initialization flag
     static bool init_done;
+
+    //! the thread that runs initIntern(), while it runs; the classes that it creates meanwhile are published at its end
+    std::atomic<int> bootstrap_tid{0};
+
+    //! the classes created by initIntern(), in the order they were built, with their namespaces
+    /** They are published in their namespaces at the end of initIntern(), once the members of all of them have been
+        added: the members of a class are added before it is published (qore#7702)
+    */
+    std::vector<std::pair<QoreNamespace*, JniQoreClass*>> bootstrap_unpublished;
+
+    //! the Java paths of the classes created by initIntern() that are added to a Program once they are published (see
+    //! addClassToProgram())
+    std::vector<std::pair<std::string, QoreProgram*>> bootstrap_add_to_program;
+
+    //! the classes created by initIntern() whose Java references are saved once they are published (see saveClass())
+    /** The key of the compilation cache is the class's signature hash, which is set when the class is published:
+        saving a class before that read an unset hash (an assertion in a debug libqore)
+    */
+    std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>> bootstrap_save;
+
+    class BootstrapPublisher;
+    friend class BootstrapPublisher;
 
     DLLLOCAL void initIntern(QoreProgram* pgm);
 

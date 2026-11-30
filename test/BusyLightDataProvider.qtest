@@ -11,6 +11,9 @@
 %requires Util
 %requires QUnit
 %requires BusyLightDataProvider
+%requires MqttDataProvider
+%requires DataProvider
+%requires Logger
 
 %exec-class BusyLightDataProviderTest
 
@@ -24,10 +27,15 @@ public class BusyLightDataProviderTest inherits QUnit::Test {
         };
 
         const OptionColumn = 22;
+
+        #! The options of a provider whose broker cannot be reached: no server listens on the port
+        const UnreachableOpts = {"url": "tcp://127.0.0.1:1", "connect_timeout": 1};
     }
 
     constructor() : Test("BusyLightDataProviderTest Test", "1.0", \ARGV, MyOpts) {
         addTestCase("BusyLight test", \busylightTest());
+        addTestCase("the busylight child shares the client of its MQTT parent", \childSharesClientTest());
+        addTestCase("the busylight child shares the connection of its MQTT parent", \childSharesConnectionTest());
 
         # Absent optional fixtures skip; configured setup failures must fail the suite.
         setupConnection();
@@ -42,6 +50,99 @@ public class BusyLightDataProviderTest inherits QUnit::Test {
         }
 
         assertEq("busylight", busylight.getName());
+    }
+
+    #! The busylight child of an MQTT provider's devices child shares the provider's client (qore#7967)
+    /** Before the fix, the devices child took the client of its MQTT parent, and the busylight child took it from the
+        devices child: the parent and the devices child could not be used any more, and a second busylight child could
+        not be created.  No broker is used: a provider that has its client tries to connect to a port where no server
+        listens
+    */
+    childSharesClientTest() {
+        MqttDataProvider parent(UnreachableOpts);
+        AbstractDataProvider devices = parent.getChildProviderEx("devices");
+        AbstractDataProvider bl1 = devices.getChildProviderEx("busylight");
+        AbstractDataProvider bl2 = devices.getChildProviderEx("busylight");
+        assertEq("busylight", bl1.getName());
+        assertEq("busylight", bl2.getName(), "a second busylight child");
+        assertConnectRefused(parent, "the parent after its children are created");
+        assertConnectRefused(bl1, "the first busylight child");
+        assertConnectRefused(bl2, "the second busylight child");
+
+        # a child destroyed before its parent
+        delete bl2;
+        assertConnectRefused(parent, "the parent after a busylight child is destroyed");
+        assertConnectRefused(bl1, "the other busylight child");
+
+        # the parent and the devices child destroyed before the busylight child
+        delete parent;
+        delete devices;
+        assertConnectRefused(bl1, "a busylight child that outlives its parents");
+
+        # a busylight provider's copy shares its client as well
+        BusyLightDataProvider bl(UnreachableOpts);
+        {
+            BusyLightDataProvider copy = bl.copy();
+            assertConnectRefused(copy, "a copy of a busylight provider");
+        }
+        assertConnectRefused(bl, "a busylight provider after its copy is destroyed");
+    }
+
+    #! The busylight child of an MQTT provider's devices child sends on the provider's connection (qore#7967)
+    /** The parent receives the update messages of its busylight child on the connection that they share; the
+        connection stays open while one of them uses it, and is closed once, when the last of them is released
+    */
+    childSharesConnectionTest() {
+        *string url = ENV.MQTT_CONNECTION;
+        if (!url.val()) {
+            testSkip("no MQTT connection configured (set MQTT_CONNECTION)");
+        }
+        if (url !~ /^(mqtt(tcp|ssl)?|tcp|ssl)[.:\/]/) {
+            url = get_connection(url).getUrl();
+        }
+        url =~ s/^mqtt:/tcp:/;
+        url =~ s/^mqtt//;
+
+        string topic = "qore/test/7967/busylight/" + get_random_string(8);
+        BusyLightTestLogAppender log();
+        Logger logger("busylight-7967", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+
+        MqttDataProvider parent({"url": url, "subscription_topic": topic,
+            "client_id": "QoreTest7967Bl-" + get_random_string(4)});
+        parent.setLogger(logger);
+        Queue msg_queue();
+        parent.registerObserver(new BusyLightTestObserver(msg_queue));
+        parent.observersReady();
+        assertEq(1, log.count("MQTT: Connected to server"), "the parent connects");
+
+        AbstractDataProvider bl = parent.getChildProviderEx("devices").getChildProviderEx("busylight");
+        hash<auto> update = {"topic": topic, "color": {"r": 1, "g": 2, "b": 3}, "on": 10, "off": 20};
+        bl.sendMessage(BusyLightDataProvider::MESSAGE_BL_UPDATE, update);
+        auto received = msg_queue.get(10s);
+        assertEq(15, received.payload.downlinks[0].f_port, "the parent receives the update of its child");
+        assertEq(1, log.count("MQTT: Connected to server"), "the child sends on the parent's connection");
+
+        # the parent is released before its child, which keeps the connection
+        parent.stopEvents();
+        delete parent;
+        assertEq(0, log.count("MQTT: Disconnected from"), "the child keeps the connection");
+        bl.sendMessage(BusyLightDataProvider::MESSAGE_BL_UPDATE, update);
+        assertEq(1, log.count("MQTT: Connected to server"), "the child sends on the connection after its parent");
+        delete bl;
+        assertEq(1, log.count("MQTT: Disconnected from"), "the connection is closed once, with the last provider");
+    }
+
+    #! Sends a message with the provider, whose broker cannot be reached: the provider connects with its own client
+    private assertConnectRefused(AbstractDataProvider dp, string label) {
+        assertThrows("SEND-MESSAGE-ERROR", "Unable to connect to server", sub () {
+            if (dp instanceof BusyLightDataProvider) {
+                dp.sendMessage(BusyLightDataProvider::MESSAGE_BL_UPDATE, {"topic": "qore/test/7967",
+                    "color": {"r": 1, "g": 2, "b": 3}});
+            } else {
+                dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967", "payload": "x"});
+            }
+        }, NOTHING, label);
     }
 
     private usageIntern() {
@@ -64,5 +165,49 @@ public class BusyLightDataProviderTest inherits QUnit::Test {
             error("connection %y is type %y; expecting \"BusyLightConnection\"", conn_name, conn.className());
         }
         busylight = conn.getDataProvider();
+    }
+}
+
+#! Records the messages of a logger, which the Paho client's thread can log as well
+class BusyLightTestLogAppender inherits LoggerAppenderWithLayout {
+    private {
+        list<string> messages;
+        Mutex lck();
+    }
+
+    constructor() : LoggerAppenderWithLayout("busylight-test", new LoggerLayoutPattern("%m")) {
+        open();
+    }
+
+    processEventImpl(int type, auto params) {
+        if (type == EVENT_LOG) {
+            lck.lock();
+            on_exit lck.unlock();
+            messages += params;
+        }
+    }
+
+    #! Returns the number of messages that start with the given text
+    int count(string prefix) {
+        lck.lock();
+        on_exit lck.unlock();
+        return (select messages, $1.equalPartial(prefix)).size();
+    }
+}
+
+#! Captures the messages that an MQTT provider receives
+class BusyLightTestObserver inherits Observer {
+    private {
+        Queue queue;
+    }
+
+    constructor(Queue queue) {
+        self.queue = queue;
+    }
+
+    update(string event_id, hash<auto> data) {
+        if (event_id == MqttDataProvider::EVENT_MQTT_MESSAGE) {
+            queue.push(data);
+        }
     }
 }

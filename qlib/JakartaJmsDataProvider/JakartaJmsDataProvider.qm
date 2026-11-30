@@ -30,7 +30,7 @@
 %module-cmd(jni) global-add-relative-classpath ./jar/jakarta.jms-api-3.1.0.jar
 
 # implements a data provider for JMS functionality
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.13
 # implements support for JMS connections
 %requires(reexport) ConnectionProvider
 
@@ -189,7 +189,7 @@ module JakartaJmsDataProvider {
     same name (class @ref JakartaJmsDataProvider::JmsDataProvider "JmsDataProvider").
 
     @par Sandbox access
-    The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.
+    The app requires DataProvider 3.13 or later and declares <tt>external_io</tt> for its Java calls.
     Data provider consumers reject sandboxed callers with <tt>APP-SANDBOX-ACCESS-DENIED</tt>.
 
     The \c provider_classpath and \c connection_factory_class options are refused to sandboxed code
@@ -443,6 +443,10 @@ module JakartaJmsDataProvider {
 
     @section JakartaJmsDataProvider_v1_0 JakartaJmsDataProvider Module Version 1.0
     - initial release
+    - \c JmsPollingDataProvider reports \c supports_refusal_redelivery in its provider info, as a message that an
+      observer refuses is rolled back and redelivered by the broker, up to the broker's redelivery limit; the module
+      requires \c DataProvider 3.13
+      (<a href="https://github.com/qoretechnologies/qore/issues/7559">issue 7559</a>)
     - <b>Behavior change</b>: the \c provider_classpath option is refused to calling code that is restricted from the
       \c FILESYSTEM functional domain, also to the code that a lent object was lent to: a method of a host object
       that was lent to such code and creates a data provider with a path of the host gets \c PERMISSION-DENIED,

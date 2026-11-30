@@ -53,6 +53,7 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelIterator
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelFile
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelGridReader
+%module-cmd(jni) import org.qore.dataprovider.excel.ExcelTemplate
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
@@ -240,6 +241,24 @@ module ExcelDataProvider {
                 }
             ),
         });
+        DataProviderActionCatalog::registerAction(<DataProviderActionInfo>{
+            "app": ExcelDataProvider::AppName, "path": "/", "action": "inspect-template",
+            "display_name": "Inspect Excel Template", "short_desc": "Inspect Excel Template",
+            "desc": "List writable named cells and table columns in an XLSX template.",
+            "action_code": DPAT_API, "cls": "ExcelDataProvider::ExcelInspectTemplateDataProvider",
+            "output_type": ExcelInspectTemplateDataProvider::ResponseType,
+            "options": DataProviderActionCatalog::getActionOptionFromFields(ExcelTemplateRequestType::SourceFields),
+        });
+        DataProviderActionCatalog::registerAction(<DataProviderActionInfo>{
+            "app": ExcelDataProvider::AppName, "path": "/", "action": "fill-template",
+            "display_name": "Fill Excel Template", "short_desc": "Fill Excel Template",
+            "desc": "Fill named cells and table rows in an existing XLSX workbook.",
+            "action_code": DPAT_API, "cls": "ExcelDataProvider::ExcelFillTemplateDataProvider",
+            "output_type": GeneratedDataOutputDataType,
+            "options": DataProviderActionCatalog::getActionOptionFromFields(
+                ExcelTemplateRequestType::FillFields{"mappings",}, {"required": True, "preselected": True}
+            ) + DataProviderActionCatalog::getActionOptionFromFields(ExcelTemplateRequestType::FillFields - "mappings"),
+        });
     };
     # PROCESS_CONTROL: its init registers data provider factory (process-wide registrations)
     # (a Program restricted like a Qorus interface can load the module only when it declares them; Qore #5803)
@@ -415,6 +434,46 @@ module ExcelDataProvider {
     @endcode
 
     @section ExcelDataProvider_writing Writing Excel Files
+
+    @subsection ExcelDataProvider_templates Filling an existing XLSX template
+
+    The <tt>inspect-template</tt> and <tt>fill-template</tt> actions take exactly one of \c template_data
+    (workbook bytes) and \c template_path (a FileLocationHandler location). The input limit is 16 MiB.
+    Inspection returns the supported scalar \c value_types and a \c targets hash keyed by mapping name. Each target gives its \c kind (\c cell or
+    \c table), \c sheet and A1 \c address. A table also lists its ordered \c columns.
+
+    A scalar target is an Excel defined name referring to one absolute cell. Names of formulas, formula
+    cells, print areas and multi-cell ranges are retained in the workbook. A table target is an Excel
+    table with a header and at least one sample data row. Provide every discovered target once in
+    \c mappings, using its exact name. Distinct targets must have unique names and disjoint cells.
+    Map a cell to a string, boolean, finite number, date (local wall-clock time), or null (blank).
+    Strings beginning with an equals sign are written as text. Existing number and date formats apply.
+
+    Map a table to a list of records with exactly its header keys. Extra rows inherit the sample row's
+    height and cell styles. Growth inserts whole worksheet rows, moving content below the table,
+    including formulas, merged ranges and defined names. An empty list clears the sample values and
+    retains one blank data row. Shorter lists clear unused samples without moving the layout up.
+    Protected targets, calculated table columns, totals rows, and growth that splits merged ranges or
+    tables or would move a drawing are unsupported. Growth on a sheet with data validation, a worksheet
+    autofilter or a pivot table is also unsupported. Supply an ordinary, macro-free XLSX workbook.
+    Formulas are preserved and Excel is asked to recalculate when opening the result.
+
+    Filling returns \c data (XLSX bytes) and \c record_count (the total number of table records written).
+    An optional \c path writes the same bytes to a FileLocationHandler destination. The action renders
+    and validates the workbook before opening it and waits for the destination to finish.
+
+    @code{.py}
+    hash<auto> request = {
+        "template_path": "file:///data/shipment-template.xlsx",
+        "mappings": {
+            "Partner": "Northwind Freight",
+            "Shipments": ({"Shipment ID": "00001", "Ship date": 2025-11-02, "Units": 12},),
+        },
+    };
+    auto action = DataProviderActionCatalog::getAppActionEx("Excel", "fill-template");
+    auto provider = DataProviderActionCatalog::getDataProviderForAction(action, \request);
+    hash<auto> result = provider.doRequest(request);
+    @endcode
 
     @subsection ExcelDataProvider_writing_basic Basic Writing
 
@@ -651,6 +710,8 @@ module ExcelDataProvider {
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
 
     @section ExcelDataProvider_v1_1 ExcelDataProvider v1.1
+    - added the <tt>inspect-template</tt> and <tt>fill-template</tt> actions for
+      @ref ExcelDataProvider_templates "populating existing XLSX workbook templates"
     - request locations of the file system are refused to code that is restricted from the \c FILESYSTEM
       functional domain, also when the provider was lent to it
       (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)

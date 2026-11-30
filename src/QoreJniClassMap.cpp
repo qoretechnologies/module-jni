@@ -378,6 +378,90 @@ void QoreJniClassMap::init(QoreProgram* pgm, bool already_initialized) {
     }
 }
 
+//! Publishes the classes that initIntern() created, and ends the deferral of their publication (qore#7702)
+/** If the initialization fails, the classes are published as they are, so that their namespaces own them
+*/
+class QoreJniClassMap::BootstrapPublisher {
+public:
+    DLLLOCAL BootstrapPublisher(QoreJniClassMap& map) : map(map) {
+    }
+
+    DLLLOCAL ~BootstrapPublisher() {
+        if (!done) {
+            try {
+                publishIntern(false);
+            } catch (...) {
+                // the initialization fails with its own exception
+            }
+        }
+    }
+
+    //! Publishes the classes in their namespaces, then adds them to the Programs that they were added to while they
+    //! were not published
+    DLLLOCAL void publish() {
+        publishIntern(true);
+    }
+
+private:
+    QoreJniClassMap& map;
+    bool done = false;
+
+    DLLLOCAL void publishIntern(bool add_to_programs) {
+        // the classes are published in the order they were built; a class is removed from the list once published,
+        // so that the destructor publishes the others if publishing one fails; the classes are created by this
+        // thread only while it publishes them
+        {
+            JniClassMapLocker al;
+            std::vector<std::pair<QoreNamespace*, JniQoreClass*>>& v = map.bootstrap_unpublished;
+            size_t i = 0;
+            try {
+                for (size_t e = v.size(); i < e; ++i) {
+                    v[i].first->addSystemClass(v[i].second);
+                }
+            } catch (...) {
+                v.erase(v.begin(), v.begin() + i);
+                map.bootstrap_tid.store(0, std::memory_order_relaxed);
+                throw;
+            }
+            v.clear();
+            // another thread that waits for a class finds it published from now on
+            map.bootstrap_tid.store(0, std::memory_order_relaxed);
+        }
+        done = true;
+        // the Java references of the published classes are saved outside m (codeGenLock), as for the classes created
+        // after the initialization, now that their signature hashes are set
+        {
+            std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>> saves;
+            saves.swap(map.bootstrap_save);
+            for (auto& i : saves) {
+                i.first->saveClass(*i.second,
+                    static_cast<Class*>(i.second->getManagedUserData())->getJavaObjectRef());
+            }
+        }
+        std::vector<std::pair<std::string, QoreProgram*>> adds;
+        adds.swap(map.bootstrap_add_to_program);
+        if (!add_to_programs) {
+            return;
+        }
+        // each class is added once
+        std::set<std::pair<std::string, QoreProgram*>> added;
+        // the class is looked up again: a class whose build failed is not in the map
+        for (auto& i : adds) {
+            if (!added.insert(i).second) {
+                continue;
+            }
+            JniQoreClass* qc;
+            {
+                JniClassMapLocker al;
+                qc = map.findInternal(i.first.c_str());
+            }
+            if (qc && qc->getNamespace()) {
+                map.addClassToProgram(qc, i.first.c_str(), i.second);
+            }
+        }
+    }
+};
+
 void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     // create java.lang namespace with automatic class loader handler
     QoreNamespace* javans = new QoreNamespace("Jni::java");
@@ -395,6 +479,12 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     if (!QC_JAVAARRAY) {
         preinitJavaArrayClass();
     }
+
+    // the classes created from here on by this thread are published at the end, once all of them have their members
+    // (qore#7702); if the initialization fails, they are published as they are, so that their namespaces own them
+    assert(!bootstrap_tid.load(std::memory_order_relaxed));
+    bootstrap_tid.store(q_gettid(), std::memory_order_relaxed);
+    BootstrapPublisher publisher(*this);
 
     // add "Object" class
     // find/create parent namespace in default / master Jni namespace first
@@ -442,6 +532,16 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     for (auto& i : jcmap) {
         i.second->rescanParents();
     }
+
+    // publish the classes created by this function, now that their members have been added: the abstract methods of
+    // each class are resolved with the members of the class and of its parent classes, in the order the classes were
+    // built, which is the order of the parent classes first, except for a class built while its parent class was
+    // populated, as for the classes created after the initialization; a class is published in its namespace with its
+    // members (qore#7702)
+    for (auto& i : bootstrap_unpublished) {
+        i.second->runtimeResolveAbstractMethods();
+    }
+    publisher.publish();
 
     // add low-level API classes
     {
@@ -1155,6 +1255,11 @@ void QoreJniClassMap::addClassToProgram(JniQoreClass* qc, const char* jpath, Qor
     if (!qc->getNamespace()) {
         printd(LogLevel, "QoreJniClassMap::addClassToProgram() '%s' qc: %p not yet published to its "
             "declaring namespace; deferring to the frame that owns its creation\n", jpath, qc);
+        // a class that initIntern() created is added once it is published (qore#7702)
+        int btid = bootstrap_tid.load(std::memory_order_relaxed);
+        if (btid && btid == q_gettid()) {
+            bootstrap_add_to_program.emplace_back(jpath, pgm);
+        }
         return;
     }
 
@@ -1453,6 +1558,13 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                 existing_rv = dup;
                 break;
             }
+            // while the module is initialized, a class is in the map before it is published (qore#7702)
+            if (bootstrap_tid.load(std::memory_order_relaxed)) {
+                if (JniQoreClass* dup = map.findInternal(jpath)) {
+                    existing_rv = dup;
+                    break;
+                }
+            }
             QoreJniClassMapBase::in_progress_class_map_t::iterator i = map.jcmap_inprogress.find(jpath_key);
             if (i != map.jcmap_inprogress.end()) {
                 QoreJniClassMapBase::ClassCreateInProgress* ip = i->second;
@@ -1578,8 +1690,22 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
 
     // issue #5056: resolve abstract methods at runtime for classes created dynamically
     // this is needed for JNI classes imported through Python where abstract method resolution
-    // that normally happens at parse time doesn't get called
-    qc->runtimeResolveAbstractMethods();
+    // that normally happens at parse time doesn't get called; a class created by initIntern() is published at its
+    // end, once all the classes that it created have their members: its abstract methods are resolved then
+    // (qore#7702)
+    int btid = bootstrap_tid.load(std::memory_order_relaxed);
+    bool bootstrap = btid && btid == q_gettid();
+    if (!bootstrap) {
+        qc->runtimeResolveAbstractMethods();
+    } else {
+        if (bootstrap_unpublished.size() == bootstrap_unpublished.capacity()) {
+            // the entry is allocated before the class is taken from its holder
+            bootstrap_unpublished.reserve(bootstrap_unpublished.empty() ? 64 : bootstrap_unpublished.size() * 2);
+        }
+        if (bootstrap_save.size() == bootstrap_save.capacity()) {
+            bootstrap_save.reserve(bootstrap_save.empty() ? 64 : bootstrap_save.size() * 2);
+        }
+    }
 
     // Phase 2 (publish under m): commit the finished class into the map + namespace.
     // ns->addSystemClass() for a program-attached namespace is serialized by the caller's parse
@@ -1605,15 +1731,27 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             committed = existing;
         } else {
             map.add(jpath, static_cast<JniQoreClass*>(qc_holder.release()));
-            ns->addSystemClass(qc);
+            if (!bootstrap) {
+                ns->addSystemClass(qc);
+            } else {
+                // the members of the class are added before it is published in its namespace, at the end of
+                // initIntern() (qore#7702)
+                bootstrap_unpublished.emplace_back(ns, qc);
+            }
             committed = qc;
         }
         // remove the marker + wake waiters while still under m
         fin.commit();
     }
 
-    // save the Java reference OUTSIDE m (codeGenLock; see the existing_rv path above)
-    jpc->saveClass(*committed, jc->getJavaObjectRef());
+    // save the Java reference OUTSIDE m (codeGenLock; see the existing_rv path above); a class created by
+    // initIntern() is saved once it is published, as the key of the cache is its signature hash, which is set then
+    if (bootstrap) {
+        // the entry was allocated above: no exception
+        bootstrap_save.emplace_back(jpc, committed);
+    } else {
+        jpc->saveClass(*committed, jc->getJavaObjectRef());
+    }
 
     printd(LogLevel, "QoreJniClassMap::createClassInNamespace() '%s' returning qc: %p ns: %p -> '%s::%s'\n", jpath,
         committed, ns, ns->getName(), committed->getName());
@@ -1876,7 +2014,17 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
     qc.addBuiltinVirtualBaseClass(pc);
 }
 
+#ifdef DEBUG
+std::atomic<int64> QoreJniClassMap::dbg_populated_after_publish{0};
+#endif
+
 void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm) {
+#ifdef DEBUG
+    // the members of a class are added before it is published in its namespace (qore#7702)
+    if (qc.getNamespace()) {
+        ++dbg_populated_after_publish;
+    }
+#endif
     // do constructors
     doConstructors(qc, jc, pgm);
 
@@ -3007,6 +3155,29 @@ void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* p
 
     LocalReference<jobjectArray> mArray = jc->getDeclaredMethods();
     doMethodsIntern(qc, jc, pgm, env, mArray);
+
+    // a class has the variants of the default methods that it inherits from its interfaces and that implement an
+    // abstract declaration of a supertype (qore#7702): a variant is found in the parent classes in the order they are
+    // declared, depth first, so the abstract declaration (ex: of an interface that the superclass implements) could
+    // be found before the default method of another interface, making the class abstract; not for a class with a
+    // Qore parent class, whose abstract variants are not known to Java
+    if (!jni_has_qore_parent(qc)) {
+        doInheritedDefaultMethods(qc, jc, pgm, env);
+    }
+}
+
+void QoreJniClassMap::doInheritedDefaultMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env) {
+    jvalue jarg;
+    jarg.l = jc->getJavaObject();
+    LocalReference<jobjectArray> dArray = env.callStaticObjectMethod(Globals::classJavaCollectionTypes,
+        Globals::methodJavaCollectionTypesGetAbstractImplementingDefaults, &jarg).as<jobjectArray>();
+    if (!dArray) {
+        return;
+    }
+    printd(LogLevel, "QoreJniClassMap::doInheritedDefaultMethods() %s: %d inherited default method(s)\n",
+        qc.getName(), (int)env.getArrayLength(dArray));
+    // the variants are added as for the methods of the class; a variant that the class already has is not added
+    doMethodsIntern(qc, jc, pgm, env, dArray);
 }
 
 static int qore_jni_get_acc_visibility(ClassAccess access) {
