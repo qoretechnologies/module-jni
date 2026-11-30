@@ -212,6 +212,42 @@ DLLLOCAL bool dbg_jni_fail_point_hit(DbgJniFailPoint point);
 DLLLOCAL inline bool dbg_jni_fail_at(DbgJniFailPoint point) {
     return dbg_jni_fail_point_set.load(std::memory_order_acquire) && dbg_jni_fail_point_hit(point);
 }
+
+//! Records that a thread found the lock of the abstract-method resolution of the classes held, and waits for it
+//! (qore#7993); see Jni::dbg_jni_wait_abstract_resolve_contender()
+DLLLOCAL void dbg_jni_abstract_resolve_contended();
+
+//! Records a thread in the abstract-method resolution of a class, and holds it there if the gate of
+//! Jni::dbg_jni_arm_abstract_resolve_gate() is armed for \a jpath (qore#7993)
+/** @param qc the class resolved: its copies share its ID, as they share its private data
+    @param jpath the internal Java name of the class, or nullptr (the gate then does not hold the thread)
+    @param copy true for the resolution of a Program's copy of a class, false for that of a class that is created
+    @param contended true if dbg_jni_abstract_resolve_contended() was called for this resolution
+*/
+DLLLOCAL void dbg_jni_abstract_resolve_enter(const QoreClass& qc, const char* jpath, bool copy, bool contended);
+
+//! Records that a thread left the abstract-method resolution of a class entered with dbg_jni_abstract_resolve_enter()
+DLLLOCAL void dbg_jni_abstract_resolve_leave(const QoreClass& qc, bool copy) noexcept;
+
+//! Records a thread in the abstract-method resolution of a class for its scope (qore#7993)
+class DbgJniAbstractResolveScope {
+public:
+    DLLLOCAL DbgJniAbstractResolveScope(const QoreClass& qc, const char* jpath, bool copy, bool contended)
+            : qc(qc), copy(copy) {
+        dbg_jni_abstract_resolve_enter(qc, jpath, copy, contended);
+    }
+
+    DLLLOCAL ~DbgJniAbstractResolveScope() {
+        dbg_jni_abstract_resolve_leave(qc, copy);
+    }
+
+    DbgJniAbstractResolveScope(const DbgJniAbstractResolveScope&) = delete;
+    DbgJniAbstractResolveScope& operator=(const DbgJniAbstractResolveScope&) = delete;
+
+private:
+    const QoreClass& qc;
+    bool copy;
+};
 #endif
 
 #endif // QORE_JNI_QL_JNI_DEBUG_H
