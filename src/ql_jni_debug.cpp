@@ -943,6 +943,116 @@ static QoreValue f_dbg_jni_release_own_context_program(const QoreListNode* args,
 
 std::atomic<bool> dbg_jni_save_object_gate_set{false};
 
+std::atomic<bool> dbg_jni_class_build_gate_set{false};
+
+namespace {
+//! the state of a class build gate
+struct ClassBuildGate {
+    //! if a thread reached the gate
+    bool entered = false;
+    //! if the gate was released
+    bool released = false;
+};
+
+//! the class build gates by internal class name, guarded by class_build_gate_lock
+std::mutex class_build_gate_lock;
+std::condition_variable class_build_gate_cond;
+std::map<std::string, ClassBuildGate> class_build_gates;
+}
+
+void dbg_jni_run_class_build_gate(const char* jpath) {
+    std::unique_lock<std::mutex> lock(class_build_gate_lock);
+    std::string name(jpath);
+    auto i = class_build_gates.find(name);
+    // one-shot: only the first thread that builds the class is held
+    if (i == class_build_gates.end() || i->second.entered) {
+        return;
+    }
+    i->second.entered = true;
+    class_build_gate_cond.notify_all();
+    class_build_gate_cond.wait(lock, [&name] () {
+        auto j = class_build_gates.find(name);
+        return j == class_build_gates.end() || j->second.released;
+    });
+}
+
+//! Arms a gate that holds the thread that builds the given class (internal name, ex: "a/b/C") before its members
+//! are added (qore#7703)
+static QoreValue f_dbg_jni_arm_class_build_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    class_build_gates[jpath->c_str()] = ClassBuildGate();
+    dbg_jni_class_build_gate_set.store(true, std::memory_order_release);
+    return QoreValue();
+}
+
+//! Waits until a thread is held by the gate of the given class
+static QoreValue f_dbg_jni_wait_class_build_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    std::string name(jpath->c_str());
+    std::unique_lock<std::mutex> lock(class_build_gate_lock);
+    if (class_build_gates.find(name) == class_build_gates.end()) {
+        return xsink->raiseException("DBG-JNI-HOOK-ERROR", "no class build gate is armed for '%s'", name.c_str());
+    }
+    class_build_gate_cond.wait(lock, [&name] () {
+        auto i = class_build_gates.find(name);
+        return i == class_build_gates.end() || i->second.entered;
+    });
+    return QoreValue();
+}
+
+//! Releases the thread held by the gate of the given class
+static QoreValue f_dbg_jni_release_class_build_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    auto i = class_build_gates.find(jpath->c_str());
+    if (i != class_build_gates.end()) {
+        i->second.released = true;
+    }
+    class_build_gate_cond.notify_all();
+    return QoreValue();
+}
+
+namespace {
+//! the number of times that a thread waited for the creation of a class by another thread, by internal class name;
+//! guarded by class_build_gate_lock
+std::map<std::string, int64> class_create_waits;
+}
+
+void dbg_jni_class_create_waiting(const char* jpath) {
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    ++class_create_waits[jpath];
+    class_build_gate_cond.notify_all();
+}
+
+//! Waits until a thread waits for the creation of the given class by another thread, and returns the number of
+//! such waits so far
+static QoreValue f_dbg_jni_wait_class_create_waiter(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    std::string name(jpath->c_str());
+    std::unique_lock<std::mutex> lock(class_build_gate_lock);
+    class_build_gate_cond.wait(lock, [&name] () {
+        auto i = class_create_waits.find(name);
+        return i != class_create_waits.end() && i->second > 0;
+    });
+    return class_create_waits[name];
+}
+
+//! Removes every class build gate, releasing the threads that they hold
+static QoreValue f_dbg_jni_clear_class_build_gates(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    class_build_gates.clear();
+    class_create_waits.clear();
+    dbg_jni_class_build_gate_set.store(false, std::memory_order_release);
+    class_build_gate_cond.notify_all();
+    return QoreValue();
+}
+
 namespace {
 //! the state of the gate of dbg_jni_run_save_object_gate()
 std::mutex save_object_gate_lock;
@@ -1278,6 +1388,16 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, nothingTypeInfo);
     ns.addBuiltinVariant("dbg_jni_arm_save_object_gate", f_dbg_jni_arm_save_object_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_arm_class_build_gate", f_dbg_jni_arm_class_build_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
+        nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+    ns.addBuiltinVariant("dbg_jni_wait_class_build_gate", f_dbg_jni_wait_class_build_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
+        nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+    ns.addBuiltinVariant("dbg_jni_release_class_build_gate", f_dbg_jni_release_class_build_gate, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+    ns.addBuiltinVariant("dbg_jni_clear_class_build_gates", f_dbg_jni_clear_class_build_gates, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_wait_class_create_waiter", f_dbg_jni_wait_class_create_waiter, QCF_NO_FLAGS,
+        QDOM_DEFAULT, bigIntTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_wait_save_object_gate", f_dbg_jni_wait_save_object_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo);
     ns.addBuiltinVariant("dbg_jni_release_save_object_gate", f_dbg_jni_release_save_object_gate, QCF_NO_FLAGS,

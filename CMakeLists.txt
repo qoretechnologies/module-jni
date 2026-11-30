@@ -1360,6 +1360,11 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/IncompleteChild.java
     test/java/src/org/qore/jni/test/BrokenConstant.java
     test/java/src/org/qore/jni/test/SelfRefClass.java
+    test/java/src/org/qore/jni/test/MutualA.java
+    test/java/src/org/qore/jni/test/MutualB.java
+    test/java/src/org/qore/jni/test/CrossZ.java
+    test/java/src/org/qore/jni/test/CrossC.java
+    test/java/src/org/qore/jni/test/CrossA.java
     test/java/src/org/qore/jni/test/DefaultMethodBase.java
     test/java/src/org/qore/jni/test/DefaultMethodDefault.java
     test/java/src/org/qore/jni/test/DefaultMethodAbstract.java

@@ -347,6 +347,18 @@ private:
     QoreString desc;
 };
 
+//! Raised instead of waiting for the creation of a class by another thread when the wait would close a cycle of
+//! waits between threads that create classes, which would never end (qore#8135)
+/** It is not relaxed like other errors of the type of a member (see QoreJniClassMap::getQoreTypeIntern()): the
+    creation fails, so that a class is not built with a type that depends on the order in which threads ran
+*/
+class JniClassCreationCycleException : public QoreJniException {
+public:
+    DLLLOCAL JniClassCreationCycleException(const std::string& desc) : QoreJniException("JNI-CLASS-CREATION-CYCLE",
+            "%s", desc.c_str()) {
+    }
+};
+
 /**
  * \brief A C++ wrapper for an exception raised in the ExceptionSink.
  */

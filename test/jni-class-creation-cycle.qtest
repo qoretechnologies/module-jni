@@ -1,0 +1,130 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# Two threads that create the Qore classes of Java classes that need each other deadlocked: each waited for the other's
+# class creation (qore#8135).  A wait that would close a cycle of waits between threads is now refused with
+# JNI-CLASS-CREATION-CYCLE; the other thread completes, and the refused class can be created again afterwards.  The
+# cases run test/jni-class-creation-cycle-child.q in a child process (a thread that is blocked cannot be ended), with
+# the class build gates of a debug build of the module to make the order of the threads deterministic; they are skipped
+# with a release build.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+
+%exec-class JniClassCreationCycleTest
+
+class JniClassCreationCycleTest inherits QUnit::Test {
+    private {
+        #! the reason the cases are skipped, if the module is not a debug build
+        *string skip_reason;
+    }
+
+    constructor() : Test("jni class creation cycle test", "1.0", \ARGV) {
+        # only a debug build has the class build gates; the check is made in a Program, so that this script parses
+        # with a release build of the module too
+        try {
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            p.parse("%requires jni\nnothing sub gate() { "
+                "Jni::org::qore::jni::dbg_jni_clear_class_build_gates(); }", "dbg");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "PARSE-EXCEPTION" || ex.desc !~ /dbg_jni_/) {
+                rethrow;
+            }
+            skip_reason = ex.desc;
+        }
+
+        addTestCase("regression: classes that need each other in their method signatures (qore#8135)",
+            \mutualTest());
+        addTestCase("regression: a member type whose superclasses lead back to the class being created (qore#8135)",
+            \crossTest());
+        addTestCase("regression: a cycle found by the class handler while code is parsed (qore#8135)",
+            \handlerTest());
+        addTestCase("negative: a thread that waits for a class created by another thread, with no cycle",
+            \chainTest());
+        set_return_value(main());
+    }
+
+    mutualTest() {
+        # thread 1 waits for MutualB first; thread 2 would then close the cycle and is refused
+        hash<auto> res = runChild("mutual");
+        assertEq("ok", getResult(res, "thread 1"));
+        assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
+            "'org/qore/jni/test/MutualA': it is being created by another thread", getResult(res, "thread 2"));
+        checkUsable(res);
+    }
+
+    crossTest() {
+        # thread 2 waits for CrossZ first; thread 1 would then close the cycle (with the superclass of CrossA) and is
+        # refused
+        hash<auto> res = runChild("cross");
+        assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
+            "'org/qore/jni/test/CrossC': it is being created by another thread", getResult(res, "thread 1"));
+        assertEq("ok", getResult(res, "thread 2"));
+        checkUsable(res);
+    }
+
+    handlerTest() {
+        # the class handler that the Qore library calls while code is parsed cannot raise the exception: the class
+        # is not found, the parse raises its error, and the reason is displayed
+        hash<auto> res = runChild("mutual-handler");
+        assertEq("ok", getResult(res, "thread 1"));
+        assertRegex("^PARSE-EXCEPTION: .*Jni::org::qore::jni::test::MutualB", getResult(res, "thread 2"));
+        assertRegex("JNI-CLASS-CREATION-CYCLE", res.out, "the reason is displayed");
+        checkUsable(res);
+    }
+
+    chainTest() {
+        hash<auto> res = runChild("chain");
+        assertEq("ok", getResult(res, "thread 1"));
+        assertEq("ok", getResult(res, "thread 2"));
+        checkUsable(res);
+    }
+
+    #! runs the child with the case; skips the test case if the module is not a debug build
+    private hash<auto> runChild(string mode) {
+        if (skip_reason) {
+            testSkip("the jni module is not a debug build: %s", skip_reason);
+        }
+        # the test jar is on the JVM's classpath: its classes are loaded by the JVM's class loader; the child is ended
+        # if it does not end (both threads blocked before qore#8135)
+        string jar = get_script_dir() + "qore-jni-test.jar";
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s timeout 400 %s -b --enable-debug %s %s 2>&1",
+            shellQuote("-Djava.class.path=" + jar), shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + "jni-class-creation-cycle-child.q"), mode);
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", mode, rc, out);
+        }
+        assertEq(0, rc, mode + ": exit status (1: a thread is blocked): " + out);
+        assertRegex("(^|\n)end\n", out, mode + ": the child ran to its end");
+        assertFalse(out =~ /Assertion/, mode + ": an assertion failed: " + out);
+        return {"rc": rc, "out": out, "mode": mode};
+    }
+
+    #! returns the result of a thread or of a check
+    private static string getResult(hash<auto> res, string label) {
+        string prefix = "result: " + label + ": ";
+        foreach string line in (res.out.split("\n")) {
+            if (line.equalPartial(prefix)) {
+                return line.substr(prefix.length());
+            }
+        }
+        return sprintf("<no result for %s>", label);
+    }
+
+    #! checks that the classes are complete and usable in both Programs afterwards
+    private checkUsable(hash<auto> res) {
+        assertEq("True", getResult(res, "p1"), res.mode + ": the classes are usable in Program 1");
+        assertEq("True", getResult(res, "p2"), res.mode + ": the classes are usable in Program 2");
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}

@@ -1959,6 +1959,12 @@ QoreClass* jni_class_handler(QoreNamespace* ns, const char* cname) {
     } catch (jni::JavaException& e) {
         // ignore class not found exceptions here
         e.ignoreOrRethrowNoClass();
+    } catch (JniClassCreationCycleException& e) {
+        // the class's creation would have waited forever for another thread (qore#8135); the Qore library calls the
+        // handler while code is parsed and takes no exception from it: the class is not found, so that the parse
+        // raises its error for the class name, and the reason is displayed on the console
+        ExceptionSink xsink;
+        e.convert(&xsink);
     } catch (jni::Exception& e) {
         // display exception info on the console as an unhandled exception
         {

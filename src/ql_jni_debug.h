@@ -48,6 +48,21 @@ DLLLOCAL extern std::atomic<bool> dbg_jni_save_object_gate_set;
 //! Holds the thread that changes a save object callback, once, between its read of the old callback and the change
 DLLLOCAL void dbg_jni_run_save_object_gate();
 
+//! True while a class build gate is armed (see Jni::dbg_jni_arm_class_build_gate()); checked inline before
+//! dbg_jni_run_class_build_gate()
+DLLLOCAL extern std::atomic<bool> dbg_jni_class_build_gate_set;
+
+//! Holds the thread that builds the class with the internal name \a jpath, once, if a gate is armed for it
+/** Called by QoreJniClassMap::createClassInNamespace() once the class's marker is installed and its parent classes
+    are added, before its members are added, with no class-map lock held, so that a test can make two threads build
+    classes at the same time in a given order
+*/
+DLLLOCAL void dbg_jni_run_class_build_gate(const char* jpath);
+
+//! Records that the calling thread waits for the creation of the class with the internal name \a jpath by another
+//! thread (see Jni::dbg_jni_wait_class_create_waiter())
+DLLLOCAL void dbg_jni_class_create_waiting(const char* jpath);
+
 //! The points of a call at which a gate set with Jni::dbg_jni_set_context_gate() can run
 enum class DbgJniGatePoint {
     //! between the lookup of a Program's jni context and its use
