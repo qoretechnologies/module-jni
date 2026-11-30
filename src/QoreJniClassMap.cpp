@@ -343,7 +343,14 @@ void QoreJniClassMap::staticInitBackground(ExceptionSink* xsink, void* pgm_ptr) 
     try {
         qjcm.initIntern(pgm);
     } catch (jni::Exception& e) {
-        e.convert(xsink);
+        // a Java exception is described as text: converting it would create the Qore class of the exception with the
+        // class map whose initialization failed (qore#7985)
+        JavaException* je = dynamic_cast<JavaException*>(&e);
+        if (je) {
+            xsink->raiseException("JNI-ERROR", je->toString());
+        } else {
+            e.convert(xsink);
+        }
     }
 }
 #endif
@@ -364,12 +371,10 @@ void QoreJniClassMap::init(QoreProgram* pgm, bool already_initialized) {
     // wait for initialization to complete
     init_cond.wait(init_lock);
 #else
-    // there should be no reason to initialize in a background thread
-    try {
-        qjcm.initIntern(pgm);
-    } catch (jni::Exception& e) {
-        e.convert(&xsink);
-    }
+    // there should be no reason to initialize in a background thread; an exception is described by the caller
+    // (jni_module_init_finalize()), which describes a Java exception as text: converting it here would create the
+    // Qore class of the exception with the class map whose initialization failed (qore#7985)
+    qjcm.initIntern(pgm);
 #endif
 
     // if the background thread threw an exception, then rethrow it here
@@ -379,7 +384,14 @@ void QoreJniClassMap::init(QoreProgram* pgm, bool already_initialized) {
 }
 
 //! Publishes the classes that initIntern() created, and ends the deferral of their publication (qore#7702)
-/** If the initialization fails, the classes are published as they are, so that their namespaces own them
+/** publish() publishes classes that can be used: initIntern() resolves their abstract methods first, and they are
+    then saved in the compilation cache and added to the Programs that they were added to while they were not
+    published.
+
+    If the initialization fails, the destructor publishes the classes as they are only so that their namespaces own
+    them: their abstract methods are not resolved, and they are neither saved in the compilation cache nor added to a
+    Program, as the module is not loaded and its rollback destroys the class map with the classes
+    (jni_module_init_rollback()); no code can use them.
 */
 class QoreJniClassMap::BootstrapPublisher {
 public:
@@ -389,6 +401,7 @@ public:
     DLLLOCAL ~BootstrapPublisher() {
         if (!done) {
             try {
+                // the initialization failed: the classes are only given to their namespaces
                 publishIntern(false);
             } catch (...) {
                 // the initialization fails with its own exception
@@ -406,7 +419,9 @@ private:
     QoreJniClassMap& map;
     bool done = false;
 
-    DLLLOCAL void publishIntern(bool add_to_programs) {
+    //! Publishes the classes in their namespaces; if \a usable, also saves them in the compilation cache and adds
+    //! them to the Programs that they were added to while they were not published
+    DLLLOCAL void publishIntern(bool usable) {
         // the classes are published in the order they were built; a class is removed from the list once published,
         // so that the destructor publishes the others if publishing one fails; the classes are created by this
         // thread only while it publishes them
@@ -421,27 +436,28 @@ private:
             } catch (...) {
                 v.erase(v.begin(), v.begin() + i);
                 map.bootstrap_tid.store(0, std::memory_order_relaxed);
+                // the threads that wait for the classes see that the initialization is over
+                QoreJniClassMap::class_create_cond.broadcast();
                 throw;
             }
             v.clear();
             // another thread that waits for a class finds it published from now on
             map.bootstrap_tid.store(0, std::memory_order_relaxed);
+            QoreJniClassMap::class_create_cond.broadcast();
         }
         done = true;
-        // the Java references of the published classes are saved outside m (codeGenLock), as for the classes created
-        // after the initialization, now that their signature hashes are set
-        {
-            std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>> saves;
-            saves.swap(map.bootstrap_save);
-            for (auto& i : saves) {
-                i.first->saveClass(*i.second,
-                    static_cast<Class*>(i.second->getManagedUserData())->getJavaObjectRef());
-            }
-        }
+        std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>> saves;
+        saves.swap(map.bootstrap_save);
         std::vector<std::pair<std::string, QoreProgram*>> adds;
         adds.swap(map.bootstrap_add_to_program);
-        if (!add_to_programs) {
+        if (!usable) {
+            // the initialization failed: the classes are destroyed with the class map (see the class description)
             return;
+        }
+        // the Java references of the published classes are saved outside m (codeGenLock), as for the classes created
+        // after the initialization, now that their signature hashes are set
+        for (auto& i : saves) {
+            i.first->saveClass(*i.second, static_cast<Class*>(i.second->getManagedUserData())->getJavaObjectRef());
         }
         // each class is added once
         std::set<std::pair<std::string, QoreProgram*>> added;
@@ -1636,6 +1652,8 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     // into the map under m (the old approach), we install a per-class marker and release m while
     // building.  See JniClassMapLocker and ClassCreateInProgress.
     JniQoreClass* existing_rv = nullptr;
+    // if existing_rv is a class created by initIntern() that is not published yet (qore#7702)
+    bool existing_unpublished = false;
     bool same_thread_partial = false;
     QoreJniClassMapBase::ClassCreateInProgress* marker = nullptr;
     {
@@ -1647,10 +1665,19 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                 existing_rv = dup;
                 break;
             }
-            // while the module is initialized, a class is in the map before it is published (qore#7702)
-            if (bootstrap_tid.load(std::memory_order_relaxed)) {
+            // while the module is initialized, a class is in the map before it is published (qore#7702); only the
+            // thread that initializes the module uses such classes: another thread waits until they are published,
+            // as the cache key of a class, its signature hash, is set then (qore#8111), and a class that is not
+            // published cannot be added to a Program
+            if (int btid = bootstrap_tid.load(std::memory_order_relaxed)) {
+                if (btid != mytid) {
+                    // woken by BootstrapPublisher once the classes are published, also when the initialization fails
+                    QoreJniClassMap::class_create_cond.wait(QoreJniClassMap::m);
+                    continue;
+                }
                 if (JniQoreClass* dup = map.findInternal(jpath)) {
                     existing_rv = dup;
+                    existing_unpublished = true;
                     break;
                 }
             }
@@ -1704,7 +1731,13 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                 map.add(jpath, existing_rv);
             }
         }
-        jpc->saveClass(*existing_rv, jc->getJavaObjectRef());
+        if (existing_unpublished) {
+            // a class created by initIntern() is saved once it is published, as the key of the cache is its
+            // signature hash, which is set then (qore#8111); only this thread uses the list until then
+            bootstrap_save.emplace_back(jpc, existing_rv);
+        } else {
+            jpc->saveClass(*existing_rv, jc->getJavaObjectRef());
+        }
         // qc_holder will delete the unused new class
         return existing_rv;
     }
@@ -3451,6 +3484,9 @@ size_t JniExternalProgramData::getCompilationCacheSizeForTest() {
 #endif
 
 void JniExternalProgramData::saveClass(const QoreClass& qc, LocalReference<jclass> jcls) {
+    // the key of the cache is the signature hash of the class, which is set when the class is published: a class
+    // created by initIntern() is saved once it is published (qore#8111)
+    assert(qc.getNamespace());
     CodeGenLocker al(*this);
 
     std::string cls_hash = get_class_hash(qc);

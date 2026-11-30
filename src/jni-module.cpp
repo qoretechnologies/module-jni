@@ -53,6 +53,7 @@
 #include "defs.h"
 #include "Jvm.h"
 #include "QoreJniClassMap.h"
+#include "Array.h"
 #include "GeneratedBinding.h"
 #include "Method.h"
 #include "QoreToJava.h"
@@ -710,11 +711,19 @@ static void jni_module_init_rollback(bool vm_created) noexcept {
     // registered, so its cached entries are purged
     jni::jni_teardown_step("clearing the global context", [] () { Globals::clearGlobalContext(); });
     jni::jni_teardown_step("destroying the class map", [] () {
+        // the JavaArray class is created before the Java classes, and a namespace of the class map owns it once the
+        // initialization adds it at its end: a failed initialization deletes it here when no namespace owns it; it is
+        // deleted after the classes, whose variants can take it (qore#7985)
+        QoreClass* unowned_array_class = QC_JAVAARRAY && !QC_JAVAARRAY->getNamespace() ? QC_JAVAARRAY : nullptr;
         // the class map's namespaces exist from the module's load on, also if they were never initialized
         ExceptionSink xsink;
         qjcm.destroy(xsink);
         // a failure to release them cannot be reported, as the module initialization already failed
         xsink.clear();
+        // deleted with the public holder (the destructor of QoreClass is not public)
+        QoreClassHolder array_class_holder(unowned_array_class);
+        // the class no longer exists in either case
+        QC_JAVAARRAY = nullptr;
     });
     if (vm_created) {
         // stops the NativeCleanup thread, releases the global references, and destroys the JVM; the atexit handler

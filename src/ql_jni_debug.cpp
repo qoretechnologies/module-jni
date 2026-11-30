@@ -45,6 +45,7 @@
 #include <condition_variable>
 #include <map>
 #include <set>
+#include <string>
 #include <vector>
 #include <mutex>
 #include <new>
@@ -438,12 +439,25 @@ int dbg_jni_set_fail_point(const char* name, int64 skip) {
 }
 
 QoreStringNode* dbg_jni_set_env_fail_point() {
-    TempString name(SystemEnvironment::get("QORE_JNI_DBG_FAIL_POINT"));
-    if (!name || name->empty()) {
+    TempString value(SystemEnvironment::get("QORE_JNI_DBG_FAIL_POINT"));
+    if (!value || value->empty()) {
         return nullptr;
     }
-    if (dbg_jni_set_fail_point(name->c_str())) {
-        return new QoreStringNodeMaker("QORE_JNI_DBG_FAIL_POINT: unknown fail point '%s'", name->c_str());
+    // "<point>" or "<point>:<skip>" (qore#7985)
+    std::string name(value->c_str());
+    int64 skip = 0;
+    std::string::size_type colon = name.find(':');
+    if (colon != std::string::npos) {
+        std::string count = name.substr(colon + 1);
+        name.erase(colon);
+        if (count.empty() || count.size() > 9 || count.find_first_not_of("0123456789") != std::string::npos) {
+            return new QoreStringNodeMaker("QORE_JNI_DBG_FAIL_POINT: invalid skip count '%s' in '%s'; expecting a "
+                "non-negative integer", count.c_str(), value->c_str());
+        }
+        skip = std::stoll(count);
+    }
+    if (dbg_jni_set_fail_point(name.c_str(), skip)) {
+        return new QoreStringNodeMaker("QORE_JNI_DBG_FAIL_POINT: unknown fail point '%s'", name.c_str());
     }
     return nullptr;
 }
