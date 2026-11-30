@@ -6,6 +6,16 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: AccessDataProvider could not read a database given as \c data for code restricted from the
+      \c FILESYSTEM functional domain with a %Qore library whose Util refuses \c tmp_location() to such code
+      (qore#6954): the module writes the data to a temporary file of its own with FsUtil::TmpFile, through a
+      capability that it creates at its initialization with Qore::SandboxManager::createSystemPolicyCall() for such
+      a caller (code that a sandbox governs creates the file itself, under its sandbox's policy); the file is created
+      in the temporary directory that the host set for the caller's Program (Qore::Program::setTempDir()), if any,
+      and exclusively with mode 0600 (it was opened without \c O_EXCL and with the default mode), and its path is
+      never given to the calling code; an AccessReadDataProvider writes the data once instead of once per use (only
+      the last file was removed before), and the file is removed when the data provider is destroyed or cannot be
+      created
     - Fixed: importing the %Qore class of a Java class into another Program with Qore::Program::importClass() crashed
       the process; the imported class keeps the flags of the class (the Java language, its public members, member
       gate access and the relaxed matching of abstract variants) (qore#7984)
