@@ -79,6 +79,9 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("an observer stops events while another provider is registered and messages flow",
             \callbackStopWithRegisteredSharerTest());
         addTestCase("an observer releases the last provider of a connection", \callbackReleasesLastShareTest());
+        addTestCase("broker redelivers after an observer refuses a message", \brokerRedeliveryTest());
+        addTestCase("shared handlers acknowledge each successful message once", \manualAcksTest());
+        addTestCase("automatic acknowledgment after an observer error", \automaticAcksTest());
         addTestCase("fake broker: a refused subscription raises an error and is made again",
             \fakeBrokerSubackRefusedTest());
         addTestCase("fake broker: a joined pending subscribe fails", \fakeBrokerPendingJoinFailsTest());
@@ -1509,6 +1512,77 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq(1, log.count("MQTT: Disconnected from"), "the client is disconnected once");
     }
 
+    brokerRedeliveryTest() {
+        checkBroker();
+        string id = "qore-6398-" + get_random_string(8);
+        string topic = "qore/test/" + id;
+        hash<auto> options = {"url": mqtt_url, "client_id": id, "subscription_topic": topic,
+            "subscription_qos": 1, "manual_acks": True, "clean_start": False, "session_expiry_interval": 60};
+        Queue seen();
+        hash<auto> first;
+        {
+            MqttDataProvider subscriber(options);
+            subscriber.registerObserver(new MqttTestObserver(seen, True));
+            subscriber.observersReady();
+            MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": topic});
+            publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic,
+                "payload": {"test": id}, "qos": 1});
+            first = seen.get(10s);
+            assertEq({"test": id}, first.payload);
+            subscriber.stopEvents();
+        }
+        {
+            MqttDataProvider subscriber(options);
+            subscriber.registerObserver(new MqttTestObserver(seen));
+            subscriber.observersReady();
+            hash<auto> retry = seen.get(10s);
+            assertEq(first.id, retry.id);
+            assertEq(first.payload, retry.payload);
+            subscriber.stopEvents();
+        }
+    }
+
+    manualAcksTest() {
+        MqttFakeBroker broker(1);
+        hash<auto> options = {"url": broker.url, "client_id": "manual-acks", "subscription_topic": "t",
+            "subscription_qos": 1, "manual_acks": True, "clean_start": False, "session_expiry_interval": 60};
+        Queue seen();
+        {
+            MqttDataProvider dp(options);
+            dp.registerObserver(new MqttRefusingObserver());
+            dp.observersReady();
+            MqttDataProvider copy = dp.copy();
+            copy.registerObserver(new MqttTestObserver(seen));
+            copy.observersReady();
+            # QoS 0, then QoS 1 packets with identifiers 1 and 2. The observer refuses 1.
+            broker.deliver(<30050001740030>);
+            broker.deliver(<320700017400010031>);
+            broker.deliver(<320700017400020032>);
+            assertEq(0, seen.get(10s).qos);
+            assertEq(1, seen.get(10s).id);
+            assertEq(2, seen.get(10s).id);
+            assertEq("PUBACK 2", broker.waitFor("PUBACK"));
+            copy.stopEvents();
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone());
+        assertEq((2,), broker.getPubAcks(), "each successful delivery is acknowledged once");
+    }
+
+    automaticAcksTest() {
+        MqttFakeBroker broker(1);
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": "auto-acks", "subscription_topic": "t",
+                "subscription_qos": 1});
+            dp.registerObserver(new MqttRefusingObserver());
+            dp.observersReady();
+            broker.deliver(<320700017400010031>);
+            assertEq("PUBACK 1", broker.waitFor("PUBACK"));
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone());
+    }
+
     #! A subscription that the broker refuses in its SUBACK raises MQTT-SUBSCRIBE-ERROR, and is made again by the
     #! next provider that starts its events (qore#7967)
     /** Paho does not raise an error for a refused subscription; it was recorded as made for the connection
@@ -2067,6 +2141,7 @@ class MqttFakeBroker {
         hash<string, Counter> sub_gate;
         #! the accepted connections
         list<Socket> sockets = ();
+        list<int> pubacks = ();
         Mutex m();
     }
 
@@ -2077,6 +2152,19 @@ class MqttFakeBroker {
         ls.listen();
         serving.inc();
         background acceptConnections(connections);
+    }
+
+    #! Sends a test packet to the most recently accepted connection
+    deliver(binary packet) {
+        m.lock();
+        on_exit m.unlock();
+        sockets[-1].send(packet);
+    }
+
+    list<int> getPubAcks() {
+        m.lock();
+        on_exit m.unlock();
+        return pubacks;
     }
 
     #! Closes the gate of the SUBACK of the given SUBSCRIBE; returns the gate, which the test opens with dec()
@@ -2210,6 +2298,14 @@ class MqttFakeBroker {
                     case 0x30:
                         events.push("PUBLISH");
                         break;
+                    case 0x40: {
+                        int id = body[0] * 256 + body[1];
+                        m.lock();
+                        on_exit m.unlock();
+                        push pubacks, id;
+                        events.push("PUBACK " + id);
+                        break;
+                    }
                     case 0xc0:
                         s.send(<d000>);
                         break;
@@ -2426,15 +2522,30 @@ class MqttTestLogAppender inherits LoggerAppenderWithLayout {
 class MqttTestObserver inherits Observer {
     private {
         Queue queue;
+        bool refuse;
     }
 
-    constructor(Queue queue) {
+    constructor(Queue queue, bool refuse = False) {
+        self.refuse = refuse;
         self.queue = queue;
     }
 
     update(string event_id, hash<auto> data) {
         if (event_id == MqttDataProvider::EVENT_MQTT_MESSAGE) {
             queue.push(data);
+            if (refuse) {
+                throw "MESSAGE-REFUSED", "handler failed";
+            }
+        }
+    }
+}
+
+
+#! Simulates an observer whose handler fails on the first QoS 1 packet
+class MqttRefusingObserver inherits Observer {
+    update(string event_id, hash<auto> data) {
+        if (event_id == MqttDataProvider::EVENT_MQTT_MESSAGE && data.id == 1) {
+            throw "MESSAGE-REFUSED", "could not process message";
         }
     }
 }
