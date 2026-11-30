@@ -186,6 +186,50 @@ module MqttDataProvider {
     sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
     the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
 
+    @par Child providers and copies share the connection
+    The child providers of a data provider (the \c devices child and its children, such as the \c busylight child of
+    the BusyLightDataProvider module) and its copies share its MQTT client: one connection to the broker with the
+    provider's client ID, which a client of their own would take over on the broker.  The provider stays usable
+    after its children are created, and any number of them can be created.  The connection stays open while one of
+    the providers that share it uses it, and is closed once, when the last of them stops its events or is destroyed,
+    in whichever order they are released; while a child provider or a copy is in use, the connection stays open
+    also after the provider that created it stopped its events.
+
+    The providers that share a connection have the same subscription topic filter and options, which a subclass
+    cannot change (qore#7979).  Each of them that has started its events receives the messages of the connection
+    that match the filter, and the connected and disconnected events of the connection, with observers of its own (a
+    copy starts without observers).  The connection is subscribed to the filter once, by the first of them that
+    starts its events, so the broker sends the filter's retained messages once, to the providers that have started
+    their events then; a provider that starts its events later on the same connection receives the messages that
+    arrive from then on, and not the retained messages again, which the others would receive as well.
+
+    After the connection is lost, the next provider that starts its events (and connects the client again)
+    subscribes the filter again, for all of them, as a new session has no subscriptions; the providers that had
+    started their events before receive no messages on the new connection until then, as a single provider did not
+    subscribe again after an automatic reconnect either.  When a provider connects the client again and the broker
+    resumes a session that does not start clean, its subscriptions are kept and the filter is not subscribed again.
+    After an automatic reconnect (also one that the client made before its callbacks were dispatched, so that a
+    provider that starts its events finds the client connected), the filter is subscribed again by the next provider
+    that starts its events, as the reconnect callback does not tell if the session was resumed, and the broker sends
+    the retained messages again then.  The filter is also subscribed again, once, when a disconnected event is
+    received after a provider connected the client again, as the event cannot tell which connection it was of.  The
+    providers that start their events at once after a connection change join one subscribe.
+
+    When a provider stops its events, the subscription stays on the connection for the others, and ends with the
+    connection (or as a disconnect leaves it in a session that does not start clean); its messages that arrive while
+    no provider has started its events are not delivered.  If the subscribe of the first provider fails, the
+    providers that started their events while it was in progress have no subscription either, until a provider
+    starts its events again: the error, which only the first provider receives, says how many other providers of the
+    connection have no subscription; a provider whose subscribe of an earlier connection fails after another
+    provider took the subscription over on the new connection receives no error, as that subscribe covers it.  A
+    message that is being given to a provider's observers when it stops its
+    events completes its delivery: an observer can receive one event while or just after \c stopEvents() returns, as
+    with a single provider.  When the last provider is released on the client's callback thread (an observer stops
+    its events), the client is disconnected by a Java thread, as Paho refuses a disconnect on that thread.  A client
+    with \c auto_reconnect that is released while its connection is lost does not reconnect; if it is released in
+    the handler of its disconnected event, Paho starts its reconnect timer after the release, which no Paho API
+    stops, and its thread keeps the process from exiting (qore#7967).
+
     @section mqttdataprovider_examples MQTT Data Provider Examples
 
     These examples are with \c qdp, the command-line interface to the Data Provider API.
@@ -239,6 +283,29 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
+    - <b>Security</b>: the subscription of a data provider's events (the topic filter, which also routes the
+      messages of a shared connection, the QoS and the \c no_local, \c retain_as_published and \c retain_handling
+      options) is held in \c private:internal members of AbstractMqttDataProvider: a subclass, which code that a
+      provider was lent to can declare, could set them in a child or copy of the lent provider and subscribe the
+      host's connection to a topic filter of its choosing with the host's credentials, or replace the host's
+      subscription with weaker options
+      (<a href="https://github.com/qoretechnologies/qore/issues/7979">issue 7979</a>)
+    - added AbstractMqttDataProvider::topicFilterMatches(), which matches a topic with an MQTT 5 subscription topic
+      filter, also a shared subscription's
+      (<a href="https://github.com/qoretechnologies/qore/issues/7967">issue 7967</a>)
+    - fixed a bug where creating the \c devices child of a data provider moved the provider's MQTT client and
+      connection options into the child: the provider could not send messages any more, a second child could not be
+      created, and restricted code that was lent a provider could disable the host's provider this way; the child
+      providers and the copies of a provider now share its client, which is disconnected once, when the last of them
+      is released; each of them that started its events receives the connection's messages that match the topic
+      filter with observers of its own, the connection is subscribed to the filter once, so a retained message is
+      delivered normally once (see the exceptions in the module docs: after an automatic reconnect or a late
+      disconnected event), and one that is released does not take the events of the others with it (see
+      @ref mqttdataproviderintro); before, the destructor of a
+      copy disconnected and deleted the client of the original, the destructor of a child provider disconnected the
+      client that it took from its parent, and a copy that started its events took the original's callback and
+      notified the original's observers
+      (<a href="https://github.com/qoretechnologies/qore/issues/7967">issue 7967</a>)
     - <b>Behavior change</b>: the data providers of the module (AbstractMqttDataProvider and its subclasses, also
       BusyLightDataProvider) cannot be serialized: serialization raises \c SERIALIZATION-ERROR, as they hold the MQTT
       client and the connection options with the credentials of their creator (before, their serialization failed on the

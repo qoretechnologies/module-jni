@@ -547,12 +547,9 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             ? AbstractMqttDataProvider::getClient(copts, logger, Priv::Token)
             : AbstractMqttDataProvider::getClient(copts, logger);
         setMqttClientIntern(cinfo, Priv::Token);
-        topic = copts.subscription_topic;
-        qos = copts.subscription_qos;
+        # the subscription is private:internal in the base class (qore#7979)
+        setMqttSubscriptionIntern(copts, Priv::Token);
         message_format = copts.message_format;
-        no_local = copts.no_local ?? False;
-        retain_as_published = copts.retain_as_published ?? False;
-        retain_handling = copts.retain_handling ?? 0;
 %ifdef NoJson
         if (message_format == "json") {
             throw "MESSAGE-FORMAT-ERROR", "cannot support format \"json\" without the json module";
@@ -623,6 +620,13 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         stop();
     }
 
+    #! A copy has no observers of its own until they are registered with it
+    /** Before, a copy notified the observers of the original when it started its events (qore#7967)
+    */
+    copy() {
+        observer_map = {};
+    }
+
     #! Called when all observers have been added to the object
     /** This method is meant to trigger event generation
     */
@@ -637,42 +641,44 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         stop();
     }
 
-    #! Disconnects the client and stops generating events
+    #! Stops generating events and releases the provider's share of the client
+    /** The provider's callback handler is removed from the client, which is disconnected if no other provider shares
+        it: the child providers and the copies of a provider share its client (qore#7967)
+    */
     private stop() {
-        Priv::CreatorOptions token = Priv::Token;
-        *MqttClient mc = getMqttClientIntern(token);
-        if (mc && mc.isConnected()) {
-            mc.disconnect();
-            debug("MQTT: Disconnected from %y", mc.getServerURI());
-        }
-        clearMqttClientIntern(token);
+        clearMqttClientIntern(Priv::Token);
     }
 
     #! Connects and starts receiving messages
     private start() {
         try {
-            # set MqttCallback to handle incoming messages; store as member to prevent GC
-            lang::Class cb_cls = load_class("org/eclipse/paho/mqttv5/client/MqttCallback");
-            mqtt_callback = cast<MqttCallback>(
-                implement_interface(new QoreInvocationHandler(\mqttCallbackHandler()), cb_cls));
-            getMqttClientIntern(Priv::Token).setCallback(mqtt_callback);
+            # the handler receives the messages of the provider's subscription and the client's other callbacks; the
+            # client can be shared with other providers, whose handlers are called as well (qore#7967)
+            setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token);
 
-            connect();
+            # the provider's events can be stopped as soon as its handler is registered (ex: by an observer on the
+            # client's callback thread, when the shared connection is subscribed already): then there is nothing more
+            # to start
+            if (!getMqttClientIntern(Priv::Token)) {
+                return;
+            }
+            try {
+                connect();
+            } catch (hash<ExceptionInfo> ex) {
+                if (ex.err == "MQTT-CLIENT-ERROR" && !getMqttClientIntern(Priv::Token)) {
+                    return;
+                }
+                rethrow;
+            }
 
-            # subscribe with MQTT 5 subscription options
-            MqttSubscription mqtt_sub(topic, qos);
-            mqtt_sub.setNoLocal(no_local);
-            mqtt_sub.setRetainAsPublished(retain_as_published);
-            mqtt_sub.setRetainHandling(retain_handling);
-            getMqttClientIntern(Priv::Token).subscribe((mqtt_sub,));
-            debug("MQTT: Listening on topic: %y (no_local: %y, retain_as_published: %y, retain_handling: %d)",
-                topic, no_local, retain_as_published, retain_handling);
+            # subscribe with MQTT 5 subscription options, which a subclass cannot change (qore#7979)
+            subscribeMqttIntern(Priv::Token);
         } catch (hash<ExceptionInfo> ex) {
             if (ex.arg instanceof object && ex.arg.hasCallableMethod("toString")) {
                 LoggerWrapper::error("MQTT: Error subscribing to topic: %s", ex.arg.toString());
                 rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
             }
-            LoggerWrapper::error("MQTT: Error subscribing to topic: %s", ex.err, ex.desc);
+            LoggerWrapper::error("MQTT: Error subscribing to topic: %s: %s", ex.err, ex.desc);
             rethrow;
         }
     }
@@ -687,19 +693,33 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         @param retained if the broker retains the message
     */
     private publishIntern(string topic, binary payload, int qos, bool retained) {
-        getMqttClientIntern(Priv::Token).publish(topic, payload, qos, retained);
+        getPublishClient().publish(topic, payload, qos, retained);
     }
 
     #! Connects to the server if necessary
     private connect() {
-        Priv::CreatorOptions token = Priv::Token;
-        MqttClient mc = getMqttClientIntern(token);
-        if (mc.isConnected()) {
-            return;
+        # the client can be shared with other providers, which can connect it at the same time (qore#7967)
+        if (connectMqttClientIntern(Priv::Token)) {
+            # the provider's events can have been stopped meanwhile, by an observer of the connected event
+            *MqttClient mc = getMqttClientIntern(Priv::Token);
+            if (mc) {
+                debug("MQTT: Connected to server %y", mc.getServerURI());
+            }
         }
-        debug("MQTT: Connecting to server %y", mc.getServerURI());
-        mc.connect(getMqttOptionsIntern(token));
-        debug("MQTT: Connected to server %y", mc.getServerURI());
+    }
+
+    #! Returns the client to publish with, or throws an exception if the provider has released it
+    /** private:internal: a subclass, which restricted code can declare, cannot call it
+
+        @throw MQTT-CLIENT-ERROR the provider has released its client: it stopped its events
+    */
+    private:internal MqttClient getPublishClient() {
+        *MqttClient mc = getMqttClientIntern(Priv::Token);
+        if (!mc) {
+            throw "MQTT-CLIENT-ERROR", sprintf("the %y data provider has no MQTT client: it was released when the "
+                "provider stopped its events", getName());
+        }
+        return mc;
     }
 
     #! Reports an error raised in an MQTT callback
@@ -995,7 +1015,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                         mqtt_msg.setProperties(props);
                     }
 
-                    getMqttClientIntern(Priv::Token).publish(msg.topic, mqtt_msg);
+                    getPublishClient().publish(msg.topic, mqtt_msg);
                     debug("MQTT: Published topic: %y qos: %y payload: %y retained: %y", msg.topic,
                         msg.qos, msg.payload, msg.retained);
                     break;
@@ -1010,7 +1030,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                 LoggerWrapper::error("MQTT: Error sending message: %s", ex.arg.toString());
                 rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
             }
-            LoggerWrapper::error("MQTT: Error sending message: %s", ex.err, ex.desc);
+            LoggerWrapper::error("MQTT: Error sending message: %s: %s", ex.err, ex.desc);
             rethrow;
         }
     }
