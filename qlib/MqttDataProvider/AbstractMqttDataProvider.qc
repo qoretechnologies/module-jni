@@ -131,9 +131,11 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         no_local = prev.no_local;
         retain_as_published = prev.retain_as_published;
         retain_handling = prev.retain_handling;
-        if (prev.logger) {
-            setLogger(prev.logger);
-        }
+        # the child inherits the parent's logger as it is: assigned directly, as setLogger() refuses code that acts for
+        # sandboxed code to change the logger of an object that its sandbox did not create, and a child that host code
+        # creates in a call that sandboxed code makes on a lent provider is the host's; the shared client already has
+        # the parent's logger for its release (qore#7967)
+        logger = prev.logger;
     }
 
     #! Releases the client; it is disconnected when the last provider that shares it releases it (qore#7967)

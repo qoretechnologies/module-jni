@@ -126,9 +126,10 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         # that shared the parent's client disconnected and deleted it when it was destroyed (qore#7978)
         url = prev.url;
         copts = prev.copts;
-        if (prev.logger) {
-            setLogger(prev.logger);
-        }
+        # the child inherits the parent's logger as it is: assigned directly, as setLogger() refuses code that acts for
+        # sandboxed code to change the logger of an object that its sandbox did not create, and a child that host code
+        # creates in a call that sandboxed code makes on a lent provider is the host's (qore#7978)
+        logger = prev.logger;
     }
 
     destructor() {
