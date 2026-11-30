@@ -112,6 +112,9 @@ public:
         JniQoreClass* partial;              //!< the not-yet-populated class (same-thread self-reference)
         //! if \a partial was given to a class built in the meantime, which can keep it (qore#7985)
         bool handed_out = false;
+        //! the serial of the creation, unique in the process: the waits for the creation are recorded with it, and
+        //! removed with it when the creation ends (qore#8135)
+        uint64_t serial = 0;
     };
     // markers keyed by java path (ex 'java/lang/Object'); guarded by QoreJniClassMap::m
     typedef std::map<std::string, ClassCreateInProgress*> in_progress_class_map_t;
