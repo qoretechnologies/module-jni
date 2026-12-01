@@ -279,11 +279,13 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         - \c sasl.jaas.config must be a single entry for one of Kafka's own login modules
           (@ref BuiltinLoginModules), as it names the login module class to instantiate
 
-        Trusted code is not restricted.
+        Trusted code is not restricted.  The options that name a command are checked with checkCommandOptions().
 
         @param opts the client options
 
-        @throw JNI-SANDBOX-ERROR the caller may not load arbitrary classes, and an option names a class
+        @throw JNI-SANDBOX-ERROR the caller may not load arbitrary classes, and an option names a class, or the caller
+        is sandboxed, and an option names a command (see checkCommandOptions())
+        @throw PERMISSION-DENIED see checkCommandOptions()
     */
     static checkClassOptions(hash<auto> opts) {
         foreach hash<auto> i in (ClassOptions.pairIterator()) {
@@ -291,12 +293,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
                 Jni::org::qore::jni::check_class_option("kafka", i.key);
             }
         }
-        # the Kafka client runs this command in Java, outside of the process controls of Qore (qore#5743)
-        foreach hash<auto> i in (CommandOptions.pairIterator()) {
-            if (opts{i.key}.val() && !i.value{opts{i.key}}) {
-                Jni::org::qore::jni::check_class_option("kafka", i.key, "names a command for the Kafka client to run");
-            }
-        }
+        KafkaDataProviderBase::checkCommandOptions(opts);
         foreach string opt in (SerdeOptions) {
             if (opts{opt}.val() && !BuiltinSerdeClasses{opts{opt}}) {
                 Jni::org::qore::jni::check_class_option("kafka", opt);
@@ -304,6 +301,43 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         }
         if (opts."sasl.jaas.config".val() && !KafkaDataProviderBase::isBuiltinJaasConfig(opts."sasl.jaas.config")) {
             Jni::org::qore::jni::check_class_option("kafka", "sasl.jaas.config");
+        }
+    }
+
+    #! Refuses the client options that make the Kafka client run a command to code that may not run one (qore#5743)
+    /** The Kafka client runs the command of an option of @ref CommandOptions in Java, outside of the process controls
+        of Qore, so a value other than the allowed ones (the connection's default) is refused:
+        - to code that a sandbox governs, unless the sandbox trusts it with uncontrolled APIs (see
+          \c Jni::org::qore::jni::check_class_option())
+        - to calling code that is restricted from the \c EXTERNAL_PROCESS functional domain (for example with
+          \c PO_NO_EXTERNAL_PROCESS or \c PO_LOCKDOWN), also to the code that a lent object was lent to
+          (\c SandboxManager::isLentToRestricted()): the module's code runs with its own %Program's options, so the
+          restrictions of the calling code are checked here.  The domain is not lent with an object: a connection
+          or data provider that trusted code configured with such a command is refused to such code too.  The
+          host's own code that such code calls (a closure or capability of the host's %Program) answers for
+          itself, as for every caller check of %Qore
+
+        Called by the connection's constructors and by checkClassOptions(), before the Kafka client is created.
+
+        @param opts the client options
+
+        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a command other than an allowed one
+        @throw PERMISSION-DENIED the calling code is restricted from the \c EXTERNAL_PROCESS functional domain, and an
+        option names a command other than an allowed one
+    */
+    static checkCommandOptions(*hash<auto> opts) {
+        foreach hash<auto> i in (CommandOptions.pairIterator()) {
+            auto val = opts{i.key};
+            if (!val.val() || (val.typeCode() == NT_STRING && i.value{val})) {
+                continue;
+            }
+            Jni::org::qore::jni::check_class_option("kafka", i.key, "names a command for the Kafka client to run");
+            if (SandboxManager::isLentToRestricted(DOM_EXTERNAL_PROCESS)) {
+                throw "PERMISSION-DENIED", sprintf("the calling code may not use the kafka option %y with a value "
+                    "other than %s: it names a command that the Kafka client runs outside of the process controls "
+                    "of Qore, and the calling code is restricted from the EXTERNAL_PROCESS functional domain",
+                    i.key, (map sprintf("%y", $1), keys i.value).join(", "));
+            }
         }
     }
 

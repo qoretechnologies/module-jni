@@ -787,8 +787,17 @@ public class Fetcher {
     them.
 
     The Kafka \c sasl.kerberos.kinit.cmd option names a command that the Kafka client runs in Java, outside of the
-    process controls of %Qore.  It is trusted configuration: code that no sandbox governs can set it, so an application
-    must not take its value from a less trusted source.
+    process controls of %Qore.  A value other than the default (\c /usr/bin/kinit) is refused to sandboxed code as
+    above, and, unlike the options that load Java code, also to calling code that is restricted from the
+    \c EXTERNAL_PROCESS functional domain by its parse options (ex: \c PO_NO_EXTERNAL_PROCESS or \c PO_LOCKDOWN),
+    with \c PERMISSION-DENIED: the restrictions of the calling code are resolved with
+    \c SandboxManager::isLentToRestricted(), so they count also inside a method of an object that the host lent to
+    such code.  The domain is not lent with an object: a connection or data provider that trusted code configured
+    with another command is refused to such code as well, while the host's own code that such code calls (a closure
+    or capability of the host's Program) answers for itself, as for every caller check of %Qore;
+    \c PO_NO_PROCESS_CONTROL alone does not refuse it.  The connection's constructors and data providers check it
+    before the Kafka client is created.  It is trusted configuration: unrestricted code can set it, so an
+    application must not take its value from a less trusted source.
 
     @subsection jni_fork Child Processes Created with fork()
 
