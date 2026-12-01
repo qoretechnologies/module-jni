@@ -191,6 +191,21 @@ sub out_values(Program p, string cls, string dir) {
     out("cpx:utf7-allowed:check", p.callFunction("check_classpath", convert_encoding(dir + "/x.jar", "UTF-7")));
 }
 
+#! Returns "proc" if the jni module reads the environment that the process started with from /proc/self/environ,
+#! "current" if it reads the current environment when it is initialized instead
+string sub startup_env_source() {
+    if (Platform.OS != "Linux") {
+        return "current";
+    }
+    try {
+        ReadOnlyFile f("/proc/self/environ");
+        f.readBinary(-1);
+        return "proc";
+    } catch (hash<ExceptionInfo> ex) {
+        return "current";
+    }
+}
+
 string mode = shift ARGV ?? "";
 string cls = shift ARGV ?? "com.example.qoretest.AllowedDriver";
 string dir = shift ARGV ?? "/nonexistent-qore-test-dir/allowed";
@@ -206,6 +221,10 @@ switch (mode) {
 
 map load_module($1), ("jni", "JdbcDataProvider", "JakartaJmsDataProvider", "AllowlistLentLibrary");
 Program tp = get_program(0);
+
+# where the jni module read the environment that the process started with: on Linux, /proc/self/environ when it can
+# be read; otherwise the current environment when the module was initialized
+out("startup-env", startup_env_source());
 
 switch (mode) {
     # the values with what the environment allowed, if anything

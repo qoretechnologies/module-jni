@@ -48,6 +48,7 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         addTestCase("an empty environment variable enables strict mode", \envEmptyTest());
         addTestCase("invalid entries of the environment variables are ignored", \envInvalidTest());
         addTestCase("a change of the environment after the start changes nothing", \setenvTest());
+        addTestCase("without /proc, the environment when the module is loaded is read", \setenvFallbackTest());
         addTestCase("strict mode from the setters", \setterTest());
         addTestCase("strict mode without an allowlist", \enableTest());
         addTestCase("the setters with invalid arguments", \setterInvalidTest());
@@ -58,8 +59,13 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
     }
 
     #! Runs the child in the given mode with the environment variables given
-    private hash<string, string> runChild(string mode, *hash<string, string> env) {
-        string cmd = sprintf("env -u %s -u %s %s %s -b --enable-debug %s %s %s %s", ClassesVar, ClasspathsVar,
+    /** @param mode the mode of the child
+        @param env the environment variables for the child
+        @param wrap a command that runs the child, as its arguments
+    */
+    private hash<string, string> runChild(string mode, *hash<string, string> env, *string wrap) {
+        string cmd = sprintf("%s env -u %s -u %s %s %s -b --enable-debug %s %s %s %s", wrap ?? "", ClassesVar,
+            ClasspathsVar,
             (map sprintf("%s=%s", $1.key, shellQuote($1.value)), env.pairIterator()).join(" "),
             shellQuote(QORE_ARGV[0]), shellQuote(get_script_dir() + DirSep + "jni-provider-strict-allowlist-child.q"),
             shellQuote(mode), shellQuote(Cls), shellQuote(Dir));
@@ -191,12 +197,46 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
     }
 
     setenvTest() {
-        # set after the start: strict mode stays off
         hash<string, string> res = runChild("setenv");
-        assertValues(res, False, False, False, "set after the start");
-        # unset after the start: strict mode stays on with the allowlist of the start
-        res = runChild("unsetenv", {ClassesVar: Cls, ClasspathsVar: Dir});
-        assertValues(res, True, True, True, "unset after the start");
+        if (res."startup-env" == "proc") {
+            # set after the start: strict mode stays off
+            assertValues(res, False, False, False, "set after the start");
+            # unset after the start: strict mode stays on with the allowlist of the start
+            res = runChild("unsetenv", {ClassesVar: Cls, ClasspathsVar: Dir});
+            assertEq("proc", res."startup-env", "unset after the start: the environment of the start");
+            assertValues(res, True, True, True, "unset after the start");
+        } else {
+            # without a copy of the environment of the start, the current environment when the module is loaded is
+            # read
+            assertEq("current", res."startup-env", "the environment when the module is loaded");
+            assertSetenvFallback(res, runChild("unsetenv", {ClassesVar: Cls, ClasspathsVar: Dir}));
+        }
+    }
+
+    #! The results of the "setenv" and "unsetenv" children with the current environment when the module is loaded
+    private assertSetenvFallback(hash<string, string> setenv_res, hash<string, string> unsetenv_res) {
+        # set before the module is loaded: strict mode with the directory that was set
+        assertValues(setenv_res, False, True, True, "fallback: set before the module is loaded");
+        # unset before the module is loaded: strict mode stays off
+        assertEq("current", unsetenv_res."startup-env", "fallback: unset: the environment when the module is loaded");
+        assertValues(unsetenv_res, False, False, False, "fallback: unset before the module is loaded");
+    }
+
+    #! The fallback of a process without /proc/self/environ, in a user and mount namespace without /proc (Linux)
+    setenvFallbackTest() {
+        if (Platform.OS != "Linux") {
+            testSkip("the environment of the start is only read from /proc on Linux");
+        }
+        # a tmpfs mounted on /proc in a mount namespace of the child, where an unprivileged user can mount one
+        string wrap = "unshare --user --map-root-user --mount sh -c 'mount -t tmpfs none /proc && exec \"$0\" \"$@\"'";
+        int rc;
+        string out = backquote(wrap + " test ! -e /proc/self/environ 2>&1", \rc);
+        if (rc) {
+            testSkip("cannot run a child without /proc: " + trim(out));
+        }
+        hash<string, string> setenv_res = runChild("setenv", NOTHING, wrap);
+        assertEq("current", setenv_res."startup-env", "fallback: setenv: the environment when the module is loaded");
+        assertSetenvFallback(setenv_res, runChild("unsetenv", {ClassesVar: Cls, ClasspathsVar: Dir}, wrap));
     }
 
     envEmptyTest() {
