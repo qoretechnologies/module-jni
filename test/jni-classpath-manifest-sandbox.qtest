@@ -86,6 +86,8 @@ class JniClasspathManifestSandboxTest inherits QUnit::Test {
         addTestCase("coverage: Class-Path attributes with no sandbox are unchanged", \unsandboxedTest());
         addTestCase("regression: a Class-Path is refused on an unverified JDK version", \jdkGateTest());
         addTestCase("regression: the manifest checks of callers not restricted for the filesystem", \callersTest());
+        addTestCase("regression: a network-only sandbox follows the JDK's URL check of Class-Path entries",
+            \urlCheckTest());
         set_return_value(main());
     }
 
@@ -311,11 +313,35 @@ class JniClasspathManifestSandboxTest inherits QUnit::Test {
     }
 
     #! runs a case of the child and checks its results, and that it reached its end
-    private checkCase(string name, list<string> expected) {
+    urlCheckTest() {
+        # the JDK's URL check disabled after the class loader was initialized, and cleared again
+        checkCase("urlcheck", (map "result: urlcheck: " + $1 + ": OK", (
+            "the property is not set at startup",
+            "with the URL check disabled, a Class-Path that names a URL is refused",
+            "the refusal names the entry",
+            "the jar is not added",
+            "the class of the jar is not loaded",
+            "with the property cleared, the entry is decided as the class loader does",
+            "the class of the jar is loaded exactly when the jar is added",
+        )));
+        # disabled when the JVM starts, then cleared: the class loader read it when it was initialized
+        checkCase("urlcheck-startup", (map "result: urlcheck-startup: " + $1 + ": OK", (
+            "the property is set at startup",
+            "the property is cleared",
+            "a Class-Path that names a URL is still refused",
+            "the refusal names the entry",
+            "the jar is not added",
+            "the class of the jar is not loaded",
+        )), "-Djdk.net.URLClassPath.disableClassPathURLCheck=true");
+    }
+
+    #! runs a case of the child; \a jvm_args, if given, are the JVM arguments (QORE_JNI_JVM_ARGS) of the child
+    private checkCase(string name, list<string> expected, *string jvm_args) {
         # the variables that could add to the child's classpath or make the JVM print a notice are removed
         string child = normalize_dir(get_script_dir() + "/jni-classpath-manifest-sandbox-child.q");
+        string jvm_env = jvm_args ? "QORE_JNI_JVM_ARGS=" + shellQuote(jvm_args) : "-u QORE_JNI_JVM_ARGS";
         string cmd = sprintf("env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS -u QORE_JNI_CLASSPATH "
-            "-u QORE_JNI_JVM_ARGS %s -b --enable-debug %s %s %s 2>&1", shellQuote(QORE_ARGV[0]), shellQuote(child),
+            "%s %s -b --enable-debug %s %s %s 2>&1", jvm_env, shellQuote(QORE_ARGV[0]), shellQuote(child),
             name, shellQuote(root));
         int rc;
         string out = backquote(cmd, \rc);
@@ -323,7 +349,7 @@ class JniClasspathManifestSandboxTest inherits QUnit::Test {
         list<string> lines = select out.split("\n"), $1 =~ /^result: /;
         *list<*string> gate = (out =~ x/^jdk-gate: (verified|refused) ([0-9]+)$/m);
         assertEq(2, gate.size(), "the child did not report the JDK gate: " + out);
-        if (gate[0] == "verified" || name == "unsandboxed" || name == "callers") {
+        if (gate[0] == "verified" || inlist(name, ("unsandboxed", "callers", "urlcheck", "urlcheck-startup"))) {
             assertEq(expected, lines, out);
         } else {
             # the JDK is outside the verified versions: every check of the documented refusal must hold (qore#7204)
