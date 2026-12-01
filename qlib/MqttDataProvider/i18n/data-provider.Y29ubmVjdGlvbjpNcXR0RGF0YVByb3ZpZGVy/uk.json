@@ -16,7 +16,7 @@
           "message": "Час очікування підключення до сервера MQTT у секундах"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF90aW1lb3V0.display_name": {
-          "source": "Connect Timeout",
+          "source": "Connect timeout",
           "message": "Тайм-аут з'єднання"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF90aW1lb3V0.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Метадані рядків ключ-значення рівня додатка, які включаються в пакет CONNECT MQTT 5. Ці властивості надсилаються брокеру під час установки з'єднання"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF91c2VyX3Byb3BlcnRpZXM.display_name": {
-          "source": "Connect User Properties",
+          "source": "Connect user properties",
           "message": "Властивості користувача під час підключення"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y29ubmVjdF91c2VyX3Byb3BlcnRpZXM.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Керує тим, чи повинен сервер видалити будь-який існуючий сеанс і почати новий.\n- Якщо встановлено на `True`, сервер видалить будь-який існуючий стан сеансу і почне новий чистий сеанс. Підписки та непередані повідомлення з попереднього сеансу будуть втрачені.\n- Якщо встановлено на `False`, сервер відновить існуючий сеанс, якщо він доступний. Підписки та непередані повідомлення QoS 1/2 з попереднього сеансу будуть збережені.\n\nВикористовуйте разом з `session_expiry_interval` для керування тим, як довго брокер зберігає стан сеансу після роз’єднання"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y2xlYW5fc3RhcnQ.display_name": {
-          "source": "Clean Start",
+          "source": "Clean start",
           "message": "Очистити початковий стан"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.Y2xlYW5fc3RhcnQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "URL або шлях до файлу схеми AsyncAPI, що використовується для перевірки вихідних та вхідних повідомлень MQTT. Ця опція конфліктують із `validator`"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGk.display_name": {
-          "source": "AsyncAPI Schema",
+          "source": "AsyncAPI schema",
           "message": "Схема AsyncAPI"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGk.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Назва каналу AsyncAPI, яка використовується, коли налаштовано `asyncapi` або `validator`"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGlfY2hhbm5lbA.display_name": {
-          "source": "AsyncAPI Channel",
+          "source": "AsyncAPI channel",
           "message": "Канал AsyncAPI"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXN5bmNhcGlfY2hhbm5lbA.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Дані автентифікації для розширеної автентифікації MQTT 5. Використовується разом із `auth_method` для потоків автентифікації з викликом-відповіддю"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9kYXRh.display_name": {
-          "source": "Auth Data",
+          "source": "Auth data",
           "message": "Дані аутентифікації"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9kYXRh.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Назва методу розширеної автентифікації MQTT 5 (наприклад, `SCRAM-SHA-256`). Коли встановлено, брокер і клієнт виконують розширений обмін автентифікацією"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9tZXRob2Q.display_name": {
-          "source": "Auth Method",
+          "source": "Auth method",
           "message": "Метод автентифікації"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0aF9tZXRob2Q.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Встановлює, чи буде клієнт автоматично намагатися відновити з'єднання з сервером у разі втрати з'єднання\n- Якщо встановлено на `False`, клієнт не буде намагатися автоматично відновити з'єднання з сервером у разі втрати з'єднання\n- Якщо встановлено на `True`, у разі втрати з'єднання клієнт спробує відновити з'єднання з сервером. Спочатку він буде чекати 1 секунду перед спробою відновлення; при кожній невдалі спробі затримка подвоюється, доки не досягне 2 хвилин, після чого затримка залишиться на рівні 2 хвилин"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0b19yZWNvbm5lY3Q.display_name": {
-          "source": "Auto Reconnect",
+          "source": "Auto reconnect",
           "message": "Автоматичне відновлення з'єднання"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.YXV0b19yZWNvbm5lY3Q.short_desc": {
@@ -124,7 +124,7 @@
           "message": "Вимикає автоматичні ping-запити; корисно для з'єднань із лімітом швидкості або обліком трафіку"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZGlzYWJsZV9hdXRvbWF0aWNfcGluZ3M.display_name": {
-          "source": "Disable Automatic Pings?",
+          "source": "Disable automatic pings?",
           "message": "Вимкнути автоматичні ping-запити?"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZGlzYWJsZV9hdXRvbWF0aWNfcGluZ3M.short_desc": {
@@ -136,7 +136,7 @@
           "message": "Кодування символів для рядкових повідомлень; застосовується лише у разі, якщо `message_format` є `string`"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZW5jb2Rpbmc.display_name": {
-          "source": "String Character Encoding",
+          "source": "String character encoding",
           "message": "Кодування символів рядка"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.ZW5jb2Rpbmc.short_desc": {
@@ -148,7 +148,7 @@
           "message": "Встановлює інтервал «підтримки живим». Це значення, виміряне в секундах, визначає максимальний інтервал між надсиланням або отриманням повідомлень. Це дозволяє клієнту виявити, чи сервер більше недоступний, не чекаючи на тайм-аут TCP/IP. Клієнт забезпечить, що принаймні одне повідомлення передається по мережі протягом кожного періоду підтримки живим. У разі відсутності повідомлення, пов’язаного з даними, протягом цього періоду, клієнт надсилає дуже маленьке повідомлення «ping», яке сервер підтвердить. Значення `0` вимикає обробку підтримки живим у клієнті"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.a2VlcF9hbGl2ZV9pbnRlcnZhbA.display_name": {
-          "source": "Keep-Alive Interval",
+          "source": "Keep-alive interval",
           "message": "Інтервал підтримки живим"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.a2VlcF9hbGl2ZV9pbnRlcnZhbA.short_desc": {
@@ -160,7 +160,7 @@
           "message": "Максимальна затримка у мілісекундах між автоматичними спробами перепідключення. Клієнт використовує експоненційну затримку, починаючи з 1 секунди до цього максимального значення"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4X3JlY29ubmVjdF9kZWxheQ.display_name": {
-          "source": "Max Reconnect Delay",
+          "source": "Max reconnect delay",
           "message": "Макс. затримка перепідключення"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4X3JlY29ubmVjdF9kZWxheQ.short_desc": {
@@ -172,7 +172,7 @@
           "message": "Максимальний розмір MQTT-пакета у байтах, який клієнт готовий приймати. Сервер не надсилатиме пакети більшого розміру, ніж це значення"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4aW11bV9wYWNrZXRfc2l6ZQ.display_name": {
-          "source": "Maximum Packet Size",
+          "source": "Maximum packet size",
           "message": "Макс. розмір пакета"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4aW11bV9wYWNrZXRfc2l6ZQ.short_desc": {
@@ -232,7 +232,7 @@
           "message": "Формат даних для повідомлень"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.display_name": {
-          "source": "Message Format",
+          "source": "Message format",
           "message": "Формат повідомлення"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.short_desc": {
@@ -256,7 +256,7 @@
           "message": "Як довго (у секундах) брокер зберігає стан сеансу після роз’єднання клієнта.\n- `0`: Сеанс завершується одразу після роз’єднання\n- Пропущено/`NOTHING`: застосовується значення за замовчуванням сервера\n\nВикористовуйте разом із `clean_start`, встановленим на `False`, щоб відновити сеанси після повторних підключень"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c2Vzc2lvbl9leHBpcnlfaW50ZXJ2YWw.display_name": {
-          "source": "Session Expiry Interval",
+          "source": "Session expiry interval",
           "message": "Інтервал закінчення сеансу"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c2Vzc2lvbl9leHBpcnlfaW50ZXJ2YWw.short_desc": {
@@ -268,7 +268,7 @@
           "message": "Список увімкнених шифрів SSL/TLS для з’єднання, розділених комами"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmNpcGhlci5zdWl0ZXM.display_name": {
-          "source": "SSL Cipher Suites",
+          "source": "SSL cipher suites",
           "message": "Шифри SSL"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmNpcGhlci5zdWl0ZXM.short_desc": {
@@ -280,7 +280,7 @@
           "message": "Шлях до файлу клієнтського хранилища ключів, що містить сертифікат та приватний ключ клієнта для взаємної аутентифікації TLS"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
-          "source": "SSL Keystore Location",
+          "source": "SSL keystore location",
           "message": "Розташування ключового сховища SSL"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.short_desc": {
@@ -292,7 +292,7 @@
           "message": "Пароль до файлу клієнтського хранилища ключів"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.display_name": {
-          "source": "SSL Keystore Password",
+          "source": "SSL keystore password",
           "message": "Пароль хранилища ключів SSL"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.short_desc": {
@@ -304,7 +304,7 @@
           "message": "Тип клієнтського хранилища ключів (наприклад, `PKCS12`, `JKS`)"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnR5cGU.display_name": {
-          "source": "SSL Keystore Type",
+          "source": "SSL keystore type",
           "message": "Тип хранилища ключів SSL"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLmtleXN0b3JlLnR5cGU.short_desc": {
@@ -316,7 +316,7 @@
           "message": "Версія протоколу SSL/TLS для використання при підключенні (наприклад, `TLSv1.3`, `TLSv1.2`)"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnByb3RvY29s.display_name": {
-          "source": "SSL Protocol",
+          "source": "SSL protocol",
           "message": "SSL-протокол"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnByb3RvY29s.short_desc": {
@@ -328,7 +328,7 @@
           "message": "Шлях до файлу хранилища довіри, що містить сертифікати Центру сертифікації, які довіряються для перевірки сертифіката сервера"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
-          "source": "SSL Truststore Location",
+          "source": "SSL truststore location",
           "message": "Розташування довіри SSL"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.short_desc": {
@@ -340,7 +340,7 @@
           "message": "Пароль для файлу хранилища довіри"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.display_name": {
-          "source": "SSL Truststore Password",
+          "source": "SSL truststore password",
           "message": "Пароль довіри SSL"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.short_desc": {
@@ -352,7 +352,7 @@
           "message": "Тип довіреної колекції (наприклад, `PKCS12`, `JKS`)"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUudHlwZQ.display_name": {
-          "source": "SSL Truststore Type",
+          "source": "SSL truststore type",
           "message": "Тип довіри SSL"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
@@ -376,7 +376,7 @@
           "message": "Максимальна кількість одночасних повідомлень QoS 1 і QoS 2, які клієнт готовий обробляти. Сервер не надсилатиме більше цієї кількості непідтверджених повідомлень клієнтові"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVjZWl2ZV9tYXhpbXVt.display_name": {
-          "source": "Receive Maximum",
+          "source": "Receive maximum",
           "message": "Максимальна кількість прийому"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVjZWl2ZV9tYXhpbXVt.short_desc": {
@@ -388,7 +388,7 @@
           "message": "Якщо встановлено на `True`, сервер може надіслати рядок причини та користувацькі властивості у разі помилок. Якщо `False`, сервер не надсилатиме цю інформацію"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9wcm9ibGVtX2luZm8.display_name": {
-          "source": "Request Problem Info",
+          "source": "Request problem info",
           "message": "Запит інформації про проблему"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9wcm9ibGVtX2luZm8.short_desc": {
@@ -400,7 +400,7 @@
           "message": "Якщо встановлено на `True`, сервер може повернути інформацію про відповідь у пакеті CONNACK. Це використовується у моделі взаємодії запит/відповідь"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9yZXNwb25zZV9pbmZv.display_name": {
-          "source": "Request Response Info",
+          "source": "Request response info",
           "message": "Запит інформації про відповідь"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.cmVxdWVzdF9yZXNwb25zZV9pbmZv.short_desc": {
@@ -412,7 +412,7 @@
           "message": "Максимальна кількість псевдонімів тем, яку клієнт готовий прийняти від сервера. Псевдоніми тем зменшують розмір пакетів PUBLISH, замінюючи рядки тем короткими цілими ідентифікаторами"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dG9waWNfYWxpYXNfbWF4aW11bQ.display_name": {
-          "source": "Topic Alias Maximum",
+          "source": "Topic alias maximum",
           "message": "Максимальна кількість псевдонімів тем"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dG9waWNfYWxpYXNfbWF4aW11bQ.short_desc": {
@@ -436,7 +436,7 @@
           "message": "Розташування схеми AsyncAPI або дані файлу схеми для валідації вихідних та вхідних повідомлень MQTT. Цей параметр конфліктують із `asyncapi` і вимагає `asyncapi_channel`"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dmFsaWRhdG9y.display_name": {
-          "source": "AsyncAPI Validator",
+          "source": "AsyncAPI validator",
           "message": "Валідатор AsyncAPI"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.dmFsaWRhdG9y.short_desc": {

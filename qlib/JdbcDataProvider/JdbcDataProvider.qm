@@ -164,6 +164,27 @@ module JdbcDataProvider {
     The \c classpath and \c driver_class options, and a \c url with driver properties, are refused to sandboxed
       code (\c JNI-SANDBOX-ERROR).
 
+    Code restricted from the \c DATABASE or \c FILESYSTEM functional domain cannot create a data provider from options
+    (\c PERMISSION-DENIED), as it cannot create a connection: the options (the URL, for example of a file database, and
+    the \c classpath, which names local files that Java loads as code) name what the data provider uses.  The data
+    providers of a connection that host code lent to such code are created only from the members and options that the
+    connection's creator gave it (JdbcConnection::getDataProviderSource()), also when such code creates them itself or
+    with library code.
+
+    The JDBC connection of a data provider is open and authenticated with the credentials of its creator:
+    JdbcDataProvider::getConnection(), JdbcDataProvider::getIntrospector() and JdbcDataProvider::getExecutor()
+    refuse it (\c PERMISSION-DENIED) to code that is restricted from the \c DATABASE, \c FILESYSTEM or \c NETWORK
+    functional domain, also to the code that the provider was lent to, and to sandboxed code; the members that hold
+    it are \c private:internal, so that a subclass that such code declares cannot read them.  Such code uses the
+    provider's child providers (\c tables, \c query and \c exec).  The data providers cannot be serialized
+    (\c SERIALIZATION-ERROR), and the members that hold the connection are \c transient.
+
+    @par Credentials and restricted code
+    The refusals above and the \c private:internal members protect the credentials from code restricted by parse
+    options (such as \c PO_NO_FILESYSTEM or \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read
+    the internals of objects with the reflection module, so it is not a credential boundary (qore#7944).
+
     @section jdbcdataprovider_examples JDBC Data Provider Examples
 
     These examples are with \c qdp, the command-line interface to the Data Provider API.
@@ -189,6 +210,32 @@ module JdbcDataProvider {
 
     @section jdbcdataprovider_v1_0 JdbcDataProvider Module Version 1.0
     - initial release
+    - <b>Behavior change</b>: code restricted from the \c DATABASE or \c FILESYSTEM functional domain cannot create a
+      JdbcDataProvider from options, as it cannot create a JdbcConnection: the options (the URL, for example of a file
+      database, and the \c classpath of the driver, which names local files that Java loads as code) name what it uses
+      (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
+    - <b>Behavior change</b>: the data providers of a connection that host code lent to code restricted from a domain of
+      its clients are created only from the members and options that its creator gave it, also when that code creates
+      them itself from the connection or with library code: such code can give them no options (also none that name no
+      path, such as \c url or \c user) and change none of the connection's members
+      (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
+    - <b>Behavior change</b>: JdbcDataProvider::getConnection(), JdbcDataProvider::getIntrospector() and
+      JdbcDataProvider::getExecutor() are \c final and refuse the open connection to code that is restricted from the
+      \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain, also to the code that the provider was lent to,
+      and to sandboxed code (\c PERMISSION-DENIED); the connection, introspector and executor of the data providers
+      are \c private:internal members, which a subclass cannot read
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Security</b>: the data provider reads the options of a connection object given to it through a static method
+      of JdbcConnection that calls the base connection's \c final \c private \c getLentDataProviderSource(), which
+      a look-alike object (of a class that other code declares with the name and signature of JdbcConnection) does
+      not have, so it is refused; before, such a look-alike let restricted code make the module open a database of
+      its choosing with its own driver, bypassing the creator check
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - <b>Behavior change</b>: the data providers of the module (JdbcDataProvider and its child providers) cannot be
+      serialized: serialization raises \c SERIALIZATION-ERROR, as they hold the open JDBC connection of their creator
+      (before, their serialization failed on it); the members that hold the creator's credentials or live connection
+      state are \c transient as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
 */
 
 #! Contains all public definitions in the JdbcDataProvider module
@@ -198,6 +245,50 @@ public const AppName = "JdbcDP";
 }
 
 namespace Priv {
+
+#! Refuses the host's database connection of a data provider to restricted or sandboxed code (qore#7944)
+/** @param what what the calling code reads, for the error
+
+    @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+    \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain, or is sandboxed
+*/
+sub check_host_secrets(string what) {
+    # the connection is open and authenticated with the credentials of the provider's creator
+    if (SandboxManager::isLentToRestricted(DOM_DATABASE | DOM_FILESYSTEM | DOM_NETWORK)) {
+        throw "PERMISSION-DENIED", sprintf("the calling code may not read the %s of a jdbc-dp data provider, as it "
+            "is restricted from the DATABASE, FILESYSTEM or NETWORK functional domain", what);
+    }
+    # sandboxed code receives no host credentials either
+    if (!SandboxManager::callerMayReceiveHostSecrets()) {
+        throw "PERMISSION-DENIED", sprintf("the calling code may not read the %s of a jdbc-dp data provider, as "
+            "sandboxed code receives no host credentials", what);
+    }
+}
+
+#! Refuses a data provider that code restricted from the domains of its connections creates itself (qore#7811)
+/** A data provider of the module connects to a database, and its options (the URL, for example of a file database,
+    and the classpath of the driver) name what it uses, as the options of a JdbcConnection do: code restricted from the
+    domains of the connection (\c DATABASE and \c FILESYSTEM) cannot create the connection, and so it cannot create
+    the data provider itself either; such code uses the data provider of a connection that the host lent it
+    (JdbcConnection::getDataProvider()), which is created with the options of the connection's creator (see
+    JdbcConnection::getDataProviderSource())
+
+    @throw PERMISSION-DENIED the calling code is restricted from the \c DATABASE or \c FILESYSTEM functional domain
+*/
+sub check_creator() {
+    list<string> denied = ();
+    if (SandboxManager::isCallerRestricted(DOM_DATABASE)) {
+        denied += "DATABASE";
+    }
+    if (SandboxManager::isCallerRestricted(DOM_FILESYSTEM)) {
+        denied += "FILESYSTEM";
+    }
+    if (denied) {
+        throw "PERMISSION-DENIED", sprintf("code restricted from the %s functional domain%s cannot create a jdbc-dp "
+            "data provider itself; use the data provider of a connection that the host provides",
+            denied.join(" and "), denied.size() > 1 ? "s" : "");
+    }
+}
 
 #! Adds JDBC driver classpath entries and optionally instantiates the driver class
 /** @param copts connection options; supports optional \c classpath and \c driver_class keys

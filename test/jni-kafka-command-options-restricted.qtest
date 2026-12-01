@@ -1,0 +1,269 @@
+#!/usr/bin/env qore
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%requires QUnit
+%requires ConnectionProvider
+
+%exec-class JniKafkaCommandOptionsRestrictedTest
+
+#! The Kafka option that names a command is refused to code restricted from external processes (qore#5743)
+/** The Kafka client runs the command of \c sasl.kerberos.kinit.cmd in Java, outside of the process controls of Qore;
+    a value other than the connection's default is refused to calling code that is restricted from the
+    \c EXTERNAL_PROCESS functional domain by its parse options, also when it uses a connection that trusted code
+    created, and also when an administrator allowed the command; code that only forbids process control
+    (\c PO_NO_PROCESS_CONTROL) and unrestricted code are not refused a command that an administrator allowed (the
+    test allows its command with KafkaDataProviderBase::allowCommand() first; see jni-kafka-kinit-allowlist.qtest for
+    commands that are not allowed)
+*/
+class JniKafkaCommandOptionsRestrictedTest inherits QUnit::Test {
+    private:internal {
+        const Opt = "sasl.kerberos.kinit.cmd";
+        const Default = "/usr/bin/kinit";
+        const Other = "/nonexistent-qore-test-dir/kinit";
+
+        const Conn = "new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, %s)";
+
+        #! Code of a trusted Program that makes what the test gives to restricted code
+        const TrustedCode = sprintf("
+KafkaDataProvider::KafkaConnection sub make_connection(string cmd) {
+    return new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, {%y: cmd});
+}
+
+code sub make_capability(string cmd) {
+    return SandboxManager::createSystemPolicyCall(sub () {
+        KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions({%y: cmd});
+    });
+}
+
+KafkaDataProvider::KafkaDataProvider sub make_parent(string cmd) {
+    return new KafkaDataProvider::KafkaDataProvider(make_connection(cmd));
+}
+
+auto sub barrier(code c) {
+    return SandboxManager::callWithSystemPolicy(c);
+}
+
+code sub make_callback_capability(code c) {
+    return SandboxManager::createSystemPolicyCall(sub () { return c(); });
+}
+
+string sub make_provider(KafkaDataProvider::KafkaConnection c, string cls) {
+    object o = cls == \"consumer\"
+        ? new KafkaDataProvider::KafkaConsumerDataProvider(c, {\"topics\": (\"t\",)})
+        : new KafkaDataProvider::KafkaProducerDataProvider(c);
+    return o.className();
+}
+", Opt, Opt);
+
+        #! Code of the restricted Program that uses what trusted code made
+        const UseCode = "
+string sub run_code(code c) {
+    try {
+        c();
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+string sub consumer(KafkaDataProvider::KafkaConnection c) {
+    try {
+        new KafkaDataProvider::KafkaConsumerDataProvider(c, {\"topics\": (\"t\",)});
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+string sub producer(KafkaDataProvider::KafkaConnection c) {
+    try {
+        new KafkaDataProvider::KafkaProducerDataProvider(c);
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+string sub child(KafkaDataProvider::KafkaConnection c, string name, *hash<auto> opts) {
+    try {
+        c.getDataProvider(opts).getChildProviderEx(name);
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+string sub parent_child(object parent) {
+    try {
+        parent.getChildProviderEx(\"producer\");
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+code sub own_closure(string cmd) {
+    return sub () {
+        new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {},
+            {\"sasl.kerberos.kinit.cmd\": cmd});
+    };
+}
+
+string sub run_own(string cmd) {
+    return run_code(sub () {
+        KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions({\"sasl.kerberos.kinit.cmd\": cmd});
+    });
+}
+";
+    }
+
+    constructor() : QUnit::Test("JNI Kafka command options of restricted code", "1.0", \ARGV) {
+        # the administrator allows the command: the checks of restricted code apply to it all the same (qore#5743)
+        getProgram(0, sprintf("KafkaDataProvider::KafkaDataProviderBase::allowCommand(%y, %y);", Opt, Other),
+            "jni-kafka-command-options-admin").run();
+        addTestCase("the check", \checkTest());
+        addTestCase("connections that restricted code creates", \connectionTest());
+        addTestCase("connections that trusted code created", \trustedConnectionTest());
+        addTestCase("code that the host and the restricted code run", \capabilityTest());
+        addTestCase("unrestricted and process-control-restricted code", \allowedTest());
+        set_return_value(main());
+    }
+
+    #! Returns a Program with the given parse options that loaded the Kafka module
+    private static Program getProgram(int po, string code, string label) {
+        Program p(PO_NEW_STYLE | po);
+        p.loadModule("KafkaDataProvider");
+        p.parse(code, label);
+        return p;
+    }
+
+    #! Runs the body in a new Program with the given parse options; returns the error code and sets the description
+    private static string runAs(int po, string body, *reference<string> desc) {
+        Program p = getProgram(po, "sub run() {\n" + body + "\n}\n", "jni-kafka-command-options");
+        try {
+            p.callFunction("run");
+            return "ok";
+        } catch (hash<ExceptionInfo> ex) {
+            desc = ex.desc;
+            return ex.err;
+        }
+    }
+
+    #! Checks that the body is refused to code restricted from external processes because of the option
+    private assertRefused(string body, string label) {
+        string desc;
+        assertEq("PERMISSION-DENIED", runAs(PO_NO_EXTERNAL_PROCESS, body, \desc), label);
+        assertRegex(Opt, desc, label + ": the option is named");
+        assertRegex("EXTERNAL_PROCESS", desc, label + ": the reason is given");
+    }
+
+    #! Checks that the result of restricted code that used a trusted object is the refusal of the option
+    private assertRefusedResult(string result, string label) {
+        assertRegex("^PERMISSION-DENIED: ", result, label);
+        assertRegex(Opt, result, label + ": the option is named");
+        assertRegex("EXTERNAL_PROCESS", result, label + ": the reason is given");
+    }
+
+    checkTest() {
+        assertRefused(sprintf("KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions({%y: %y});", Opt, Other),
+            "checkCommandOptions()");
+        assertRefused(sprintf("KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({%y: %y});", Opt, Other),
+            "checkClassOptions()");
+        # the default command, no command and an empty value are not refused
+        foreach string opts in (sprintf("{%y: %y}", Opt, Default), "{}", sprintf("{%y: \"\"}", Opt)) {
+            assertEq("ok", runAs(PO_NO_EXTERNAL_PROCESS,
+                "KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions(" + opts + ");"), opts);
+        }
+        # a value that is not a string is not one of the allowed values
+        assertRefused(sprintf("KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions({%y: 1});", Opt),
+            "not a string");
+        # only the exact allowed value is allowed
+        assertRefused(sprintf("KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions({%y: %y});", Opt,
+            Default + " "), "padded default");
+    }
+
+    connectionTest() {
+        string opts = sprintf("{%y: %y}", Opt, Other);
+        assertRefused(sprintf(Conn, opts) + ";", "constructor with arguments");
+        assertRefused(sprintf("new KafkaDataProvider::KafkaConnection({\"name\": \"k\", \"url\": "
+            "\"kafka://127.0.0.1:1\", \"opts\": %s});", opts), "constructor with a config hash");
+        assertRefused(sprintf("new KafkaDataProvider::KafkaConsumerDataProvider(%s, {\"topics\": (\"t\",)});",
+            sprintf(Conn, opts)), "consumer of an own connection");
+        assertRefused(sprintf("new KafkaDataProvider::KafkaProducerDataProvider(%s);", sprintf(Conn, opts)),
+            "producer of an own connection");
+        # a connection with the default command or without one is not refused
+        assertEq("ok", runAs(PO_NO_EXTERNAL_PROCESS, sprintf(Conn, sprintf("{%y: %y}", Opt, Default)) + ";"),
+            "default command");
+        assertEq("ok", runAs(PO_NO_EXTERNAL_PROCESS, sprintf(Conn, "{}") + ";"), "no command");
+        # a connection that the restricted code created with the default command, and whose option it then changes
+        assertRefused(sprintf("KafkaDataProvider::KafkaConnection c = %s; c.opts.%y = %y; "
+            "new KafkaDataProvider::KafkaProducerDataProvider(c);", sprintf(Conn, "{}"), Opt, Other),
+            "changed option");
+    }
+
+    trustedConnectionTest() {
+        Program tp = getProgram(0, TrustedCode, "jni-kafka-command-options-trusted");
+        Program rp = getProgram(PO_NO_EXTERNAL_PROCESS, UseCode, "jni-kafka-command-options-use");
+        object c = tp.callFunction("make_connection", Other);
+        # the trusted code that created it uses it
+        assertEq("KafkaConsumerDataProvider", tp.callFunction("make_provider", c, "consumer"), "trusted consumer");
+        assertEq("KafkaProducerDataProvider", tp.callFunction("make_provider", c, "producer"), "trusted producer");
+        # restricted code that was given it cannot: the domain is not lent with the connection
+        assertRefusedResult(rp.callFunction("consumer", c), "consumer");
+        assertRefusedResult(rp.callFunction("producer", c), "producer");
+        assertRefusedResult(rp.callFunction("child", c, "consumer", {"topics": ("t",)}),
+            "child consumer");
+        assertRefusedResult(rp.callFunction("child", c, "producer"), "child producer");
+        # a trusted connection with the default command is not refused
+        object dc = tp.callFunction("make_connection", Default);
+        assertEq("ok", rp.callFunction("consumer", dc), "consumer: default command");
+        assertEq("ok", rp.callFunction("producer", dc), "producer: default command");
+
+        # a data provider that trusted code created from the connection, whose child the restricted code creates
+        assertRefusedResult(rp.callFunction("parent_child", tp.callFunction("make_parent", Other)),
+            "child of a trusted data provider");
+        assertEq("ok", rp.callFunction("parent_child", tp.callFunction("make_parent", Default)),
+            "child of a trusted data provider: default command");
+
+        # code also restricted from the connection's domains gets the creator's options (qore#7811): still refused
+        Program cp = getProgram(PO_NO_EXTERNAL_PROCESS | PO_NO_NETWORK | PO_NO_FILESYSTEM, UseCode,
+            "jni-kafka-command-options-use-confined");
+        assertRefusedResult(cp.callFunction("producer", c), "confined borrower");
+        assertEq("ok", cp.callFunction("producer", dc), "confined borrower: default command");
+    }
+
+    capabilityTest() {
+        Program tp = getProgram(0, TrustedCode, "jni-kafka-command-options-trusted");
+        Program rp = getProgram(PO_NO_EXTERNAL_PROCESS, UseCode, "jni-kafka-command-options-use");
+        # the host's own code that the restricted code calls answers for itself, as for every caller check of Qore
+        assertEq("ok", rp.callFunction("run_code", tp.callFunction("make_capability", Other)), "host capability");
+        # a closure of the restricted code is the restricted code
+        assertRefusedResult(rp.callFunction("run_own", Other), "own closure");
+        assertEq("ok", rp.callFunction("run_own", Default), "own closure: default command");
+        # a closure of the restricted code that the host's policy barrier or capability calls is still restricted
+        assertRefusedResult(rp.callFunction("run_code", sub () { tp.callFunction("barrier",
+            rp.callFunction("own_closure", Other)); }), "policy barrier");
+        assertRefusedResult(rp.callFunction("run_code", tp.callFunction("make_callback_capability",
+            rp.callFunction("own_closure", Other))), "capability calling restricted code");
+        assertEq("ok", rp.callFunction("run_code", tp.callFunction("make_callback_capability",
+            rp.callFunction("own_closure", Default))), "capability calling restricted code: default command");
+    }
+
+    allowedTest() {
+        string opts = sprintf("{%y: %y}", Opt, Other);
+        foreach hash<auto> i in ({"po": 0, "label": "unrestricted"},
+                {"po": PO_NO_PROCESS_CONTROL, "label": "PO_NO_PROCESS_CONTROL"}) {
+            assertEq("ok", runAs(i.po, sprintf(Conn, opts) + ";"), i.label + ": connection");
+            assertEq("ok", runAs(i.po, sprintf("new KafkaDataProvider::KafkaConsumerDataProvider(%s, "
+                "{\"topics\": (\"t\",)});", sprintf(Conn, opts))), i.label + ": consumer");
+            assertEq("ok", runAs(i.po, sprintf("new KafkaDataProvider::KafkaProducerDataProvider(%s);",
+                sprintf(Conn, opts))), i.label + ": producer");
+            assertEq("ok", runAs(i.po, sprintf("KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions("
+                "{%y: %y});", Opt, Other)), i.label + ": check");
+        }
+    }
+}

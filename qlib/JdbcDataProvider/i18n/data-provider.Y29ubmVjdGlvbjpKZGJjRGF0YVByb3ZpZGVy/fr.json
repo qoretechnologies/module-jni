@@ -16,7 +16,7 @@
           "message": "Fichier JAR du pilote JDBC, répertoire ou liste de classpath à ajouter au classpath JNI avant d'ouvrir la connexion. Les entrées séparées par des virgules sont également acceptées"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.display_name": {
-          "source": "Driver Classpath",
+          "source": "Driver classpath",
           "message": "Classpath du pilote"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Classe Java du pilote JDBC facultative à instancier avant la connexion, par exemple `org.postgresql.Driver`"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.display_name": {
-          "source": "Driver Class",
+          "source": "Driver class",
           "message": "Classe du pilote"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.short_desc": {

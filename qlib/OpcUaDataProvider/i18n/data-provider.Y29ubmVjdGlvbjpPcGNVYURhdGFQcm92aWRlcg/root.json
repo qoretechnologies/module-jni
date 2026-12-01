@@ -16,8 +16,8 @@
           "message": "A connection to an OPC UA server"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fbmFtZQ.display_name": {
-          "source": "Application Name",
-          "message": "Application Name"
+          "source": "Application name",
+          "message": "Application name"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fbmFtZQ.short_desc": {
           "source": "The OPC UA client application name",
@@ -40,8 +40,8 @@
           "message": "The application URI used to identify this client to the OPC UA server"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0aF90eXBl.display_name": {
-          "source": "Authentication Type",
-          "message": "Authentication Type"
+          "source": "Authentication type",
+          "message": "Authentication type"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0aF90eXBl.short_desc": {
           "source": "Authentication method for the OPC UA server",
@@ -88,8 +88,8 @@
           "message": "Authenticate using an X.509 client certificate"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0b19yZWNvbm5lY3Q.display_name": {
-          "source": "Auto Reconnect",
-          "message": "Auto Reconnect"
+          "source": "Auto reconnect",
+          "message": "Auto reconnect"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0b19yZWNvbm5lY3Q.short_desc": {
           "source": "Automatically reconnect on connection loss",
@@ -100,8 +100,8 @@
           "message": "If set to `True`, the client will automatically attempt to reconnect to the server if the connection is lost"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.Y29ubmVjdF90aW1lb3V0.display_name": {
-          "source": "Connect Timeout",
-          "message": "Connect Timeout"
+          "source": "Connect timeout",
+          "message": "Connect timeout"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.Y29ubmVjdF90aW1lb3V0.short_desc": {
           "source": "Connection timeout in milliseconds",
@@ -112,8 +112,8 @@
           "message": "The connection timeout to the OPC UA server in milliseconds"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.display_name": {
-          "source": "Message Security Mode",
-          "message": "Message Security Mode"
+          "source": "Message security mode",
+          "message": "Message security mode"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.short_desc": {
           "source": "Message security mode for the connection",
@@ -172,8 +172,8 @@
           "message": "Inline OPC UA `NodeSet2` XML to import into the generic schema snapshot contract"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDItbG9jYXRpb24.display_name": {
-          "source": "OPC UA NodeSet2 Location",
-          "message": "OPC UA NodeSet2 Location"
+          "source": "OPC UA NodeSet2 location",
+          "message": "OPC UA NodeSet2 location"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDItbG9jYXRpb24.short_desc": {
           "source": "NodeSet2 XML location",
@@ -184,8 +184,8 @@
           "message": "Deprecated hyphenated alias for `nodeset2_location`; accepted for declarative service metadata compatibility"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDJfbG9jYXRpb24.display_name": {
-          "source": "OPC UA NodeSet2 Location",
-          "message": "OPC UA NodeSet2 Location"
+          "source": "OPC UA NodeSet2 location",
+          "message": "OPC UA NodeSet2 location"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDJfbG9jYXRpb24.short_desc": {
           "source": "NodeSet2 XML location",
@@ -208,8 +208,8 @@
           "message": "The password for username/password authentication"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cmVxdWVzdF90aW1lb3V0.display_name": {
-          "source": "Request Timeout",
-          "message": "Request Timeout"
+          "source": "Request timeout",
+          "message": "Request timeout"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cmVxdWVzdF90aW1lb3V0.short_desc": {
           "source": "Request timeout in milliseconds",
@@ -220,8 +220,8 @@
           "message": "The timeout in milliseconds for OPC UA service requests"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1h.display_name": {
-          "source": "OPC UA Schema",
-          "message": "OPC UA Schema"
+          "source": "OPC UA schema",
+          "message": "OPC UA schema"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1h.short_desc": {
           "source": "Schema snapshot for API management",
@@ -232,8 +232,8 @@
           "message": "A generic OPC UA schema snapshot hash used for schema-driven API management. When this option is provided, the provider can expose API-management endpoints without connecting to a remote OPC UA server. The hash must follow the module's schema snapshot contract with `namespaces` and `endpoints` keys"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hLWxvY2F0aW9u.display_name": {
-          "source": "OPC UA Schema Location",
-          "message": "OPC UA Schema Location"
+          "source": "OPC UA schema location",
+          "message": "OPC UA schema location"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hLWxvY2F0aW9u.short_desc": {
           "source": "Schema snapshot or NodeSet2 location",
@@ -244,8 +244,8 @@
           "message": "Deprecated hyphenated alias for `schema_location`; accepted for declarative service metadata compatibility"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hX2xvY2F0aW9u.display_name": {
-          "source": "OPC UA Schema Location",
-          "message": "OPC UA Schema Location"
+          "source": "OPC UA schema location",
+          "message": "OPC UA schema location"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hX2xvY2F0aW9u.short_desc": {
           "source": "Schema snapshot or NodeSet2 location",
@@ -256,8 +256,8 @@
           "message": "A `FileLocationHandler` location containing a `NodeSet2` XML document for schema-driven API management.\n\n**Sandbox note**: sandboxed embedders should restrict this option to `resource://` service resources"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.display_name": {
-          "source": "Security Policy",
-          "message": "Security Policy"
+          "source": "Security policy",
+          "message": "Security policy"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.short_desc": {
           "source": "Security policy for the OPC UA connection",
@@ -316,8 +316,8 @@
           "message": "AES-256 encryption with SHA-256 signatures and RSA-PSS key wrapping"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2Vzc2lvbl90aW1lb3V0.display_name": {
-          "source": "Session Timeout",
-          "message": "Session Timeout"
+          "source": "Session timeout",
+          "message": "Session timeout"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2Vzc2lvbl90aW1lb3V0.short_desc": {
           "source": "Session timeout in milliseconds",
@@ -328,8 +328,8 @@
           "message": "The session timeout in milliseconds; the server will close the session if no activity is detected within this interval"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
-          "source": "SSL Keystore Location",
-          "message": "SSL Keystore Location"
+          "source": "SSL keystore location",
+          "message": "SSL keystore location"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.short_desc": {
           "source": "Path to the client keystore file",
@@ -340,8 +340,8 @@
           "message": "Path to the client keystore file containing the client certificate and private key for mutual TLS authentication"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.display_name": {
-          "source": "SSL Keystore Password",
-          "message": "SSL Keystore Password"
+          "source": "SSL keystore password",
+          "message": "SSL keystore password"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.short_desc": {
           "source": "Password for the client keystore",
@@ -352,8 +352,8 @@
           "message": "Password for the client keystore file"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.display_name": {
-          "source": "SSL Keystore Type",
-          "message": "SSL Keystore Type"
+          "source": "SSL keystore type",
+          "message": "SSL keystore type"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.short_desc": {
           "source": "Type of the client keystore",
@@ -388,8 +388,8 @@
           "message": "Java KeyStore format (.jks files)"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
-          "source": "SSL Truststore Location",
-          "message": "SSL Truststore Location"
+          "source": "SSL truststore location",
+          "message": "SSL truststore location"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.short_desc": {
           "source": "Path to the truststore file",
@@ -400,8 +400,8 @@
           "message": "Path to the truststore file containing trusted CA certificates for verifying the server's certificate"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.display_name": {
-          "source": "SSL Truststore Password",
-          "message": "SSL Truststore Password"
+          "source": "SSL truststore password",
+          "message": "SSL truststore password"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.short_desc": {
           "source": "Password for the truststore",
@@ -412,8 +412,8 @@
           "message": "Password for the truststore file"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.display_name": {
-          "source": "SSL Truststore Type",
-          "message": "SSL Truststore Type"
+          "source": "SSL truststore type",
+          "message": "SSL truststore type"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
           "source": "Type of the truststore",

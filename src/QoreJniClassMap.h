@@ -32,6 +32,9 @@
 #include "ql_jni_debug.h"
 
 #include <atomic>
+#include <string>
+#include <utility>
+#include <vector>
 #include <set>
 #include <map>
 #include <mutex>
@@ -107,6 +110,11 @@ public:
     struct ClassCreateInProgress {
         int tid;                            //!< the thread building the class
         JniQoreClass* partial;              //!< the not-yet-populated class (same-thread self-reference)
+        //! if \a partial was given to a class built in the meantime, which can keep it (qore#7985)
+        bool handed_out = false;
+        //! the serial of the creation, unique in the process: the waits for the creation are recorded with it, and
+        //! removed with it when the creation ends (qore#8135)
+        uint64_t serial = 0;
     };
     // markers keyed by java path (ex 'java/lang/Object'); guarded by QoreJniClassMap::m
     typedef std::map<std::string, ClassCreateInProgress*> in_progress_class_map_t;
@@ -454,6 +462,15 @@ protected:
     DLLLOCAL void doMethodsIntern(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
         jobjectArray mArray);
 
+    //! Adds the variants of the default methods that a class inherits from its interfaces and that implement an
+    //! abstract declaration of a supertype
+    /** A variant is found in the parent classes in the order they are declared, depth first: the abstract
+        declaration of the method in a parent class (ex: an interface that the superclass implements) could be found
+        before the default method of another interface, which would make the class abstract (qore#7702).  The
+        variant of the class calls the method of the object, as Java does.
+    */
+    DLLLOCAL void doInheritedDefaultMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env);
+
     //! Adds a variant for an inherited public Java method with fixed parameters and the given parameter types
     /** A variant that a parent class has for a public Java method with fixed parameters (ex: \c A.m(String)) is added
         to the class, calling the Java method, when the class has a varargs method with the same name (ex:
@@ -511,11 +528,61 @@ protected:
     DLLLOCAL JniQoreClass* findCreateQoreClassInBase(Env& env, QoreString& name, const char* jpath, Class* c, QoreProgram* pgm);
     DLLLOCAL Class* loadClass(Env& env, const char* name, bool& base, JniExternalProgramData* jpc = nullptr);
 
+public:
+#ifdef DEBUG
+    //! the number of classes whose members were added after they were published in a namespace (qore#7702)
+    static std::atomic<int64> dbg_populated_after_publish;
+#endif
+
 private:
     // initialization flag
     static bool init_done;
 
+    //! the thread that runs initIntern(), while it runs; the classes that it creates meanwhile are published at its end
+    std::atomic<int> bootstrap_tid{0};
+
+    //! if initIntern() failed, at any point: no class can be created or used then, as the rollback of the
+    //! initialization destroys the class map; guarded by m (qore#7985)
+    bool bootstrap_failed = false;
+
+    //! the thread that runs initIntern(), from its start until it succeeds; another thread cannot use the class map
+    //! meanwhile (see checkUsable()), also once the classes are published, as the initialization can still fail and
+    //! its rollback destroy them; set and cleared under m (qore#7985)
+    std::atomic<int> init_tid{0};
+
+    //! Throws an exception if the calling thread cannot use the class map: while another thread initializes the
+    //! module, as the classes of the initialization are not published yet, or once the initialization has failed, as
+    //! its rollback destroys the class map (qore#7985); called with m held before the map or a namespace is searched
+    DLLLOCAL void checkUsable(const char* jpath) const;
+
+    //! the classes created by initIntern(), in the order they were built, with their namespaces
+    /** They are published in their namespaces at the end of initIntern(), once the members of all of them have been
+        added: the members of a class are added before it is published (qore#7702)
+    */
+    std::vector<std::pair<QoreNamespace*, JniQoreClass*>> bootstrap_unpublished;
+
+    //! the Java paths of the classes created by initIntern() that are added to a Program once they are published (see
+    //! addClassToProgram())
+    std::vector<std::pair<std::string, QoreProgram*>> bootstrap_add_to_program;
+
+    //! the classes created by initIntern() whose Java references are saved once they are published (see saveClass())
+    /** The key of the compilation cache is the class's signature hash, which is set when the class is published:
+        saving a class before that read an unset hash (an assertion in a debug libqore)
+    */
+    std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>> bootstrap_save;
+
+    class BootstrapPublisher;
+    friend class BootstrapPublisher;
+    class InitFailureGuard;
+    friend class InitFailureGuard;
+
     DLLLOCAL void initIntern(QoreProgram* pgm);
+
+#ifdef DEBUG
+    //! test hook: another thread tries to create a class while the module is initialized, and the result is printed
+    //! to stderr (qore#7985, see test/jni-startup-failure.qtest)
+    DLLLOCAL void dbgStartupOtherThread(QoreProgram* pgm);
+#endif
 
     DLLLOCAL jarray getJavaArrayIntern(Env& env, const QoreListNode* l, jclass cls, JniExternalProgramData* jpc);
 
@@ -583,7 +650,19 @@ private:
     LocalReference<jobject> plist;
 };
 
-class JniExternalProgramData : public AbstractQoreProgramExternalData, public QoreJniClassMapBase {
+/* With QORE_JNI_PROGRAM_DATA_SINK (Qore with qore#6786, see defs.h), the jni data of a Program derives from
+   AbstractQoreProgramExternalDataEx, whose callbacks report errors in an ExceptionSink: a failed copy fails the
+   creation of the child Program with the module's exception, and the errors of the release reach the code that
+   deletes the Program (qore#6917); with an older Qore, from AbstractQoreProgramExternalData, whose callbacks cannot
+   report errors.  libqore finds the class with dynamic_cast, so the multiple inheritance is supported.
+*/
+#ifdef QORE_JNI_PROGRAM_DATA_SINK
+typedef AbstractQoreProgramExternalDataEx JniExternalProgramDataBase;
+#else
+typedef AbstractQoreProgramExternalData JniExternalProgramDataBase;
+#endif
+
+class JniExternalProgramData : public JniExternalProgramDataBase, public QoreJniClassMapBase {
 public:
     DLLLOCAL JniExternalProgramData(QoreNamespace* n_jni, QoreProgram* pgm);
 
@@ -625,6 +704,12 @@ public:
     DLLLOCAL jmethodID getGetConnectionMethodId() const {
         assert(methodQoreJavaDynamicApiGetConnection);
         return methodQoreJavaDynamicApiGetConnection;
+    }
+
+    //! QoreJavaDynamicApi.getRestrictedConnection(): connects with a driver of the given classes (qore#7867)
+    DLLLOCAL jmethodID getGetRestrictedConnectionMethodId() const {
+        assert(methodQoreJavaDynamicApiGetRestrictedConnection);
+        return methodQoreJavaDynamicApiGetRestrictedConnection;
     }
 
     DLLLOCAL jmethodID getFieldId() const {
@@ -729,6 +814,25 @@ public:
         return save_object_callback ? save_object_callback->refRefSelf() : nullptr;
     }
 
+#ifdef QORE_JNI_PROGRAM_DATA_SINK
+    // the legacy (final) callbacks stay visible through this type
+    using AbstractQoreProgramExternalDataEx::copy;
+    using AbstractQoreProgramExternalDataEx::doDeref;
+
+    //! Returns the jni data of a child Program created from the Program of this object
+    /** Never throws: an error is raised in \a xsink, which fails the creation of the child Program with the module's
+        exception (qore#6917), and nullptr is returned
+    */
+    DLLLOCAL AbstractQoreProgramExternalData* copy(QoreProgram* pgm, ExceptionSink* xsink) const noexcept override;
+
+    //! Releases the data and deletes the object
+    /** Never throws: the errors of the release (of the save object callback, which can run %Qore code, of the class
+        loader and of the JVM garbage collection hint) are raised in \a xsink, the sink of the code that deletes the
+        Program (qore#6917).  The data needs no init(), so a copy whose init() never ran (when the copy of the data of
+        another module fails) is released in the same way.
+    */
+    DLLLOCAL void doDeref(ExceptionSink* xsink) noexcept override;
+#else
     //! Returns the jni data of a child Program created from the Program of this object
     /** Never throws: libqore calls it from the constructor of the child Program, where a C++ exception ends the
         process in std::terminate(), and it cannot report an error, so if the data cannot be copied, the error is
@@ -738,6 +842,7 @@ public:
     DLLLOCAL virtual AbstractQoreProgramExternalData* copy(QoreProgram* pgm) const noexcept;
 
     DLLLOCAL virtual void doDeref();
+#endif
 
     //! Clears the compilation cache (the map of Qore classes to Java classes)
     /** The cache is guarded by codeGenLock, which this never waits for (qore#6855): it is taken by the thread that
@@ -842,6 +947,11 @@ protected:
     GlobalReference<jobject> classLoader;
     //! true if \c classLoader is the system class loader, whose reference \c Globals::syscl owns (bootstrap mode)
     bool borrowedClassLoader = false;
+#ifdef QORE_JNI_PROGRAM_DATA_SINK
+    //! the sink for the errors of the destructor, set by doDeref(ExceptionSink*) just before it deletes the object;
+    //! if null, the destructor reports them as unhandled exceptions
+    ExceptionSink* deref_xsink = nullptr;
+#endif
     // dynamic API class
     GlobalReference<jclass> dynamicApi;
     // call reference for saving object references; saveObjectCallbackLock() must be held when accessing it, and is held
@@ -860,6 +970,7 @@ protected:
     jmethodID methodQoreJavaDynamicApiLoadServiceLoader = 0;
     // QoreJavaDynamicApi.getConnection()
     jmethodID methodQoreJavaDynamicApiGetConnection = 0;
+    jmethodID methodQoreJavaDynamicApiGetRestrictedConnection = 0;
 
     // code generation mutex
     QoreRecursiveThreadLock codeGenLock;
@@ -1186,6 +1297,60 @@ DLLLOCAL void jni_enter_program_for_class_add(std::optional<JniProgramEntryHelpe
 */
 DLLLOCAL bool jni_governed_caller_reaches(const QoreProgram* pgm);
 
+//! How the calling code reaches a Program that Java names (see jni_governed_caller_verdict())
+enum class JniReach {
+    //! the call is allowed
+    Reaches,
+    //! the calling code cannot reach the Program (qore#6845, qore#7023): \c JNI-ERROR
+    NotGoverned,
+    //! the call was made by a Java object whose origin cannot be determined (qore#7081): \c JNI-SANDBOX-ERROR
+    UnknownOrigin,
+};
+
+//! The origin that a call from Java into a Program that Java names requires (qore#7081)
+/** Once sandboxed code has used Java in the process, the stack walk finds the code that made the call: the first frame
+    below the entry point of the call that is not passed over (see QoreJavaApi.callOrigin())
+*/
+enum class JniOriginRule {
+    //! a call of Qore code (a function, a static method, a constructor, a constant): refused if that frame is a
+    //! class of the JDK, an adapter or a proxy
+    Calls,
+    //! class generation and listing, which the JDK's class loading code mediates for any code: refused if an adapter
+    //! or a proxy made the call, also passing over the JDK's named classes
+    ClassLoading,
+    //! an operation on a class loader that runs no Qore code (closing it, asking whether a Program is reachable): no
+    //! origin is required
+    None,
+};
+
+//! Returns how the calling code reaches \a pgm: the rules of jni_governed_caller_reaches(), with the reason of a
+//! refusal; \a rule is the origin that the call requires
+DLLLOCAL JniReach jni_governed_caller_verdict(const QoreProgram* pgm, JniOriginRule rule = JniOriginRule::Calls);
+
+//! Throws the refusal for \a verdict, which must not be JniReach::Reaches
+/** @throw BasicException JniReach::NotGoverned (\c JNI-ERROR)
+    @throw QoreJniException JniReach::UnknownOrigin (\c JNI-SANDBOX-ERROR)
+*/
+[[noreturn]] DLLLOCAL void jni_throw_governed_refusal(JniReach verdict);
+
+//! Returns true if the calling code can reach \a pgm for an operation on a class loader that runs no %Qore code
+/** As jni_governed_caller_reaches(), except that a call whose origin cannot be determined is not refused (qore#7081):
+    for the lookups that only ask whether a Program is reachable, and for closing a class loader, which the JDK's
+    code does for the class loaders that it is given (ex: \c javac)
+*/
+DLLLOCAL bool jni_class_loader_reachable(const QoreProgram* pgm);
+
+//! Throws the refusal for a call from Java into \a pgm with the origin rule of class loading
+/** As jni_check_governed_caller_reaches() with JniOriginRule::ClassLoading: for the constants of the generated
+    classes, which their static initializers read when the JDK's code initializes them for any code (qore#7081)
+*/
+DLLLOCAL void jni_check_governed_caller_reaches_for_class_loading(const QoreProgram* pgm);
+
+//! Throws the refusal of jni_class_loader_reachable()
+/** @throw BasicException \c JNI-ERROR: the calling code cannot reach \a pgm
+*/
+DLLLOCAL void jni_check_class_loader_reach(const QoreProgram* pgm);
+
 //! The rules of jni_governed_caller_reaches() without the attribution of the Java code on the stack
 DLLLOCAL bool jni_governed_caller_reaches_intern(const QoreProgram* pgm);
 
@@ -1194,6 +1359,35 @@ DLLLOCAL bool jni_governed_caller_reaches_intern(const QoreProgram* pgm);
     limits and that allows uncontrolled APIs, does not make its code sandboxed (jni_sandbox_restricts_io(), qore#7041)
 */
 DLLLOCAL bool jni_restricting_sandbox_governs();
+
+//! Returns the Program of the calling code that a restricting sandbox governs, through library code (qore#7394)
+/** \a pgm is the Program of the calling code as the Program context of the call, or the frame of a builtin call,
+    names it.  The code of a library (a module's Program, which the code of every Program that calls it shares) runs
+    with its own Program as both: for code that a restricting sandbox governs (jni_restricting_sandbox_governs()), the
+    Program of the calling code is then the Program of the code that the library code serves, the caller Program of
+    libqore's call chain (qore_get_caller_program()), never the library's shared Program, for the Java state that the
+    module creates or places for the calling code and for the checks of the Program that Java code reaches.  Code that
+    no restricting sandbox governs keeps \a pgm.
+
+    Only the current Program is resolved, as the caller walk starts from it: a library's Program is current whenever
+    its code runs or a call enters it for an object or a class of the library, and is resolved then; a Program that is
+    not current (the Program that the frame of a builtin call names after the call entered another Program, or the
+    Program of a callback that the module set as the Program context) is returned as it is.
+
+    @param pgm the Program of the calling code
+    @param known set to false if the Program is not known: library code that a restricting sandbox governs serves code
+    that the call chain does not identify, or code of a Program that the thread does not run in (work handed to the
+    thread, whose caller the thread does not hold), or the sandbox could not be resolved
+
+    @return the Program of the calling code, or nullptr if it is not known (fail closed)
+*/
+DLLLOCAL QoreProgram* jni_calling_code_program(QoreProgram* pgm, bool& known) noexcept;
+
+//! As jni_calling_code_program(), for the Java state that the module creates or places for the calling code
+/** @throw BasicException the Program of the calling code is not known: the state would otherwise be placed in the
+    library's shared Program
+*/
+DLLLOCAL QoreProgram* jni_calling_code_program_for_state(QoreProgram* pgm);
 
 //! Returns true if \a sm restricts its code: filesystem or network access, or uncontrolled APIs
 /** Resource limits and interrupts are not isolation; a sandbox that refuses uncontrolled APIs restricts its code
@@ -1259,12 +1453,14 @@ public:
         @param ptr the Program pointer, or 0
         @param loader the class loader that Java read the pointer from, or nullptr for the thread's class loader
         context (QoreURLClassLoader.getCurrent()), which QoreURLClassLoader.getProgramPtr() reads
+        @param rule the origin that the call requires (qore#7081)
 
         @throw BasicException the pointer names no Program with jni data, as its Program has been deleted
         @throw JavaException the class loader's pointer could not be read
         @throw XsinkException the Program cannot be entered (ex: it is being torn down)
     */
-    DLLLOCAL JniJavaProgramRef(Env& env, ExceptionSink& xsink, jlong ptr, jobject loader = nullptr);
+    DLLLOCAL JniJavaProgramRef(Env& env, ExceptionSink& xsink, jlong ptr, jobject loader = nullptr,
+            JniOriginRule rule = JniOriginRule::Calls);
 
     //! Validates and holds and enters the Program \a ptr for a call of a method of an existing Qore object or closure
     /** As the constructor above, for a callback (QoreObject.callMethod(), QoreClosure.call()), which runs in its own
@@ -1278,11 +1474,13 @@ public:
         @param ptr the Program pointer, or 0
         @param loader the class loader that Java read the pointer from, or nullptr for the thread's class loader
         context
+        @param rule the origin that the call requires (qore#7081)
 
         @throw BasicException the pointer names no Program with jni data, as its Program has been deleted
         @throw JavaException the class loader's pointer could not be read
     */
-    DLLLOCAL JniJavaProgramRef(Env& env, jlong ptr, jobject loader = nullptr);
+    DLLLOCAL JniJavaProgramRef(Env& env, jlong ptr, jobject loader = nullptr,
+            JniOriginRule rule = JniOriginRule::Calls);
 
     DLLLOCAL ~JniJavaProgramRef() {
         release();
@@ -1303,7 +1501,8 @@ private:
     std::optional<JniProgramEntryHelper> epch;
 
     //! Validates the pointer and dependency-references its Program (see the constructors)
-    DLLLOCAL void acquire(Env& env, jlong ptr, jobject loader, bool callback = false);
+    DLLLOCAL void acquire(Env& env, jlong ptr, jobject loader, bool callback = false,
+            JniOriginRule rule = JniOriginRule::Calls);
 
     //! Leaves the Program, then releases its dependency reference
     DLLLOCAL void release() noexcept;

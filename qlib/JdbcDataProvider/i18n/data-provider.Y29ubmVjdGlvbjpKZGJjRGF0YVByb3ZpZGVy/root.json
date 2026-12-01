@@ -16,8 +16,8 @@
           "message": "A connection for JDBC database access providing JDBC URL, credentials, and optional driver classpath"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.display_name": {
-          "source": "Driver Classpath",
-          "message": "Driver Classpath"
+          "source": "Driver classpath",
+          "message": "Driver classpath"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.short_desc": {
           "source": "Classpath for JDBC driver JAR files",
@@ -28,8 +28,8 @@
           "message": "JDBC driver JAR file, directory, or classpath list to add to the JNI classpath before opening the connection. Comma-separated entries are also accepted"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.display_name": {
-          "source": "Driver Class",
-          "message": "Driver Class"
+          "source": "Driver class",
+          "message": "Driver class"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.short_desc": {
           "source": "Java JDBC driver class name",

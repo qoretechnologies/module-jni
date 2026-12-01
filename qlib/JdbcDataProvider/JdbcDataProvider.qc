@@ -25,9 +25,32 @@
 #! Contains all public definitions in the JdbcDataProvider module
 public namespace JdbcDataProvider {
 #! Data provider for JDBC database access
-/**
+/** getConnection(), getIntrospector() and getExecutor() are \c final and refuse the open JDBC connection
+    (\c PERMISSION-DENIED) to code restricted from the \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain, also
+    to the code that the provider was lent to, and to sandboxed code; the members that hold it are \c private:internal.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the open JDBC connection of their
+    creator; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_DATABASE or
+    \c PO_NO_FILESYSTEM) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object holds a connection or client authenticated with the credentials of its creator, or the options
+        with them; the members that hold them are \c transient, so they are never serialized, and an object restored
+        without them could not work, so serialization is refused; a data provider is created again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("a data provider of the %s module (class %y) cannot be serialized, as it "
+            "holds a connection or client authenticated with the credentials of its creator; create a new data "
+            "provider instead", "jdbc-dp", self.className());
+    }
+
     public {
         #! Provider info
         const ProviderInfo = <DataProviderInfo>{
@@ -88,16 +111,22 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
         const ChildList = ("tables", "query", "exec");
     }
 
-    private {
+    private:internal {
+        # private:internal: the JDBC connection, and the introspector and executor that use it, are open and
+        # authenticated with the credentials of the provider's creator, so subclasses, which restricted code can
+        # declare, cannot read them (qore#7944)
+
         #! The JDBC connection
-        auto connection;
+        transient auto connection;
 
         #! The schema introspector
-        JdbcSchemaIntrospector introspector;
+        transient JdbcSchemaIntrospector introspector;
 
         #! The query executor
-        JdbcQueryExecutor executor;
+        transient JdbcQueryExecutor executor;
+    }
 
+    private {
         #! The name of the provider
         string name = "jdbc-dp";
     }
@@ -106,6 +135,8 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
     constructor(*hash<auto> options) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
+        # code restricted from the connection's domains uses the data provider of a lent connection (qore#7811)
+        Priv::check_creator();
         *hash<auto> copts = checkOptions("JDBC-CONSTRUCTOR-ERROR", ConstructorOptions, options);
         if (!copts.url) {
             error("JDBC-CONSTRUCTOR-ERROR", "the \"url\" option is required");
@@ -126,7 +157,9 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
     constructor(JdbcConnection conn, *hash<auto> options) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
-        hash<auto> copts = conn.getJdbcOptions();
+        # the options of the connection's creator for code that was lent the connection (qore#7811); a static
+        # method of the connection proves the connection is genuine and confines the options (qore#7944)
+        hash<auto> copts = JdbcConnection::getConfiguredSource(conn, options).getJdbcOptions();
         if (options) {
             copts += options;
         }
@@ -148,17 +181,56 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
     }
 
     #! Returns the JDBC connection
-    auto getConnection() {
+    /** @return the open \c java.sql.Connection, authenticated with the credentials of the provider's creator
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()");
+        such code uses the provider's child data providers
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
+    */
+    final auto getConnection() {
+        Priv::check_host_secrets("connection");
         return connection;
     }
 
     #! Returns the schema introspector
-    JdbcSchemaIntrospector getIntrospector() {
+    /** @return the schema introspector, which uses the provider's JDBC connection
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()");
+        such code uses the provider's child data providers
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
+    */
+    final JdbcSchemaIntrospector getIntrospector() {
+        Priv::check_host_secrets("schema introspector");
         return introspector;
     }
 
     #! Returns the query executor
-    JdbcQueryExecutor getExecutor() {
+    /** @return the query executor, which uses the provider's JDBC connection
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()");
+        such code uses the provider's child data providers
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
+    */
+    final JdbcQueryExecutor getExecutor() {
+        Priv::check_host_secrets("query executor");
         return executor;
     }
 

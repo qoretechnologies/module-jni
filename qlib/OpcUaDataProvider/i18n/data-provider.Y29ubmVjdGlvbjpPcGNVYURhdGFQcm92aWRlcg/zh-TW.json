@@ -16,7 +16,7 @@
           "message": "與 OPC UA 伺服器的連線逾時時間（毫秒）"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.Y29ubmVjdF90aW1lb3V0.display_name": {
-          "source": "Connect Timeout",
+          "source": "Connect timeout",
           "message": "連線逾時"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.Y29ubmVjdF90aW1lb3V0.short_desc": {
@@ -28,7 +28,7 @@
           "message": "用於識別此客戶端至 OPC UA 伺服器的應用程式名稱"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fbmFtZQ.display_name": {
-          "source": "Application Name",
+          "source": "Application name",
           "message": "應用程式名稱"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fbmFtZQ.short_desc": {
@@ -88,7 +88,7 @@
           "message": "連接到 OPC UA 伺服器時要使用的驗證方法"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0aF90eXBl.display_name": {
-          "source": "Authentication Type",
+          "source": "Authentication type",
           "message": "驗證類型"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0aF90eXBl.short_desc": {
@@ -100,7 +100,7 @@
           "message": "如果設定為 `True`，當連線中斷時，用戶端將自動嘗試重新連線至伺服器"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0b19yZWNvbm5lY3Q.display_name": {
-          "source": "Auto Reconnect",
+          "source": "Auto reconnect",
           "message": "自動重新連線"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0b19yZWNvbm5lY3Q.short_desc": {
@@ -148,7 +148,7 @@
           "message": "OPC UA 連接的訊息安全性模式"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.display_name": {
-          "source": "Message Security Mode",
+          "source": "Message security mode",
           "message": "訊息安全性模式"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.short_desc": {
@@ -172,7 +172,7 @@
           "message": "已棄用的連字號別名 `nodeset2_location`；為宣告式服務元資料相容性而接受"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDItbG9jYXRpb24.display_name": {
-          "source": "OPC UA NodeSet2 Location",
+          "source": "OPC UA NodeSet2 location",
           "message": "OPC UA NodeSet2 位置"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDItbG9jYXRpb24.short_desc": {
@@ -184,7 +184,7 @@
           "message": "包含 OPC UA `NodeSet2` XML 文件的 `FileLocationHandler` 位置"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDJfbG9jYXRpb24.display_name": {
-          "source": "OPC UA NodeSet2 Location",
+          "source": "OPC UA NodeSet2 location",
           "message": "OPC UA NodeSet2 位置"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDJfbG9jYXRpb24.short_desc": {
@@ -196,8 +196,8 @@
           "message": "用於 schema 驅動 API 管理的通用 OPC UA schema 快照雜湊。提供此選項時，提供者可在不連接遠端 OPC UA 伺服器的情況下公開 API 管理端點。雜湊必須符合模組的 schema 快照合約，並包含 `namespaces` 和 `endpoints` 金鑰"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1h.display_name": {
-          "source": "OPC UA Schema",
-          "message": "OPC UA Schema"
+          "source": "OPC UA schema",
+          "message": "OPC UA schema"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1h.short_desc": {
           "source": "Schema snapshot for API management",
@@ -208,8 +208,8 @@
           "message": "已棄用的連字號別名，用於 `schema_location`；為保持宣告式服務元資料相容性而接受"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hLWxvY2F0aW9u.display_name": {
-          "source": "OPC UA Schema Location",
-          "message": "OPC UA Schema Location"
+          "source": "OPC UA schema location",
+          "message": "OPC UA schema location"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hLWxvY2F0aW9u.short_desc": {
           "source": "Schema snapshot or NodeSet2 location",
@@ -220,8 +220,8 @@
           "message": "包含用於 schema 驅動 API 管理的 `NodeSet2` XML 文件的 `FileLocationHandler` 位置。\n\n**沙盒注意事項**：沙盒嵌入器應將此選項限制為 `resource://` 服務資源"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hX2xvY2F0aW9u.display_name": {
-          "source": "OPC UA Schema Location",
-          "message": "OPC UA Schema Location"
+          "source": "OPC UA schema location",
+          "message": "OPC UA schema location"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hX2xvY2F0aW9u.short_desc": {
           "source": "Schema snapshot or NodeSet2 location",
@@ -280,7 +280,7 @@
           "message": "OPC UA 連線的安全性原則"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.display_name": {
-          "source": "Security Policy",
+          "source": "Security policy",
           "message": "安全性原則"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.short_desc": {
@@ -292,7 +292,7 @@
           "message": "會話逾時時間（毫秒）；若在此期間內未檢測到活動，伺服器將關閉會話"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2Vzc2lvbl90aW1lb3V0.display_name": {
-          "source": "Session Timeout",
+          "source": "Session timeout",
           "message": "工作階段逾時"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2Vzc2lvbl90aW1lb3V0.short_desc": {
@@ -304,7 +304,7 @@
           "message": "包含客戶端憑證與私密金鑰的客戶端金鑰庫檔案路徑，用於相互 TLS 驗證"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
-          "source": "SSL Keystore Location",
+          "source": "SSL keystore location",
           "message": "SSL 金鑰儲存位置"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.short_desc": {
@@ -316,7 +316,7 @@
           "message": "客戶端金鑰庫檔案的密碼"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.display_name": {
-          "source": "SSL Keystore Password",
+          "source": "SSL keystore password",
           "message": "SSL 金鑰庫密碼"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.short_desc": {
@@ -352,7 +352,7 @@
           "message": "客戶端金鑰庫的類型（例如，`PKCS12`，`JKS`）"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.display_name": {
-          "source": "SSL Keystore Type",
+          "source": "SSL keystore type",
           "message": "SSL 金鑰庫類型"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.short_desc": {
@@ -364,7 +364,7 @@
           "message": "包含用於驗證伺服器憑證之受信任 CA 憑證的信任庫檔案路徑"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
-          "source": "SSL Truststore Location",
+          "source": "SSL truststore location",
           "message": "SSL 信任存放區位置"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.short_desc": {
@@ -376,7 +376,7 @@
           "message": "信任庫檔案的密碼"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.display_name": {
-          "source": "SSL Truststore Password",
+          "source": "SSL truststore password",
           "message": "SSL 信任存放區密碼"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.short_desc": {
@@ -412,7 +412,7 @@
           "message": "信任庫的類型（例如，`PKCS12`，`JKS`）"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.display_name": {
-          "source": "SSL Truststore Type",
+          "source": "SSL truststore type",
           "message": "SSL 信任存放區類型"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
@@ -436,7 +436,7 @@
           "message": "OPC UA 服務請求的逾時時間（毫秒）"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cmVxdWVzdF90aW1lb3V0.display_name": {
-          "source": "Request Timeout",
+          "source": "Request timeout",
           "message": "請求逾時"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cmVxdWVzdF90aW1lb3V0.short_desc": {

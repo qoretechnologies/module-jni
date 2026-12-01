@@ -24,6 +24,7 @@
 #include "QoreJdbcConnection.h"
 #include "QoreJdbcStatement.h"
 #include "QoreJdbcDriver.h"
+#include "QoreJdbcUrlPolicy.h"
 #include "LocalReference.h"
 #include "Globals.h"
 #include "QoreToJava.h"
@@ -31,6 +32,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -326,17 +328,52 @@ bool QoreJdbcSecretMasker::maskText(QoreString& text) const {
 QoreJdbcConnection::QoreJdbcConnection(Datasource* ds, std::shared_ptr<QoreJdbcSecretMasker> masker,
         ExceptionSink* xsink) : ds(ds), masker(std::move(masker)) {
     assert(this->masker);
-    assert(pgm);
+    assert(pgm.get());
     // the secrets of the connection are masked in the text of the Java exceptions raised while it is opened by the
     // helper of the caller, jdbc_open(), which shares the masker (qore#7344)
     // before the options are processed: the classpath option loads jars and instantiates the JDBC drivers in them
     if (checkSandbox(xsink)) {
         return;
     }
+    // the Program is used while the connection is opened, from before its jni data is looked up, so that its teardown
+    // waits for the connection to be opened; a Program whose teardown has marked its state deleted (ex: a connection
+    // opened in the context of a deleted Program) is not used (qore#7665)
+    QoreJdbcProgramUse use;
     try {
-        jpc = JniExternalProgramData::getCreateJniProgramData(pgm);
+        if (!Jvm::isForkedChild()) {
+            pgm_state = QoreJdbcProgramState::get(pgm.get());
+        }
+        if (!useProgram(use)) {
+            xsink->raiseException("JDBC-CONNECTION-ERROR", "the Program that opens the jdbc connection has been "
+                "deleted; the connection cannot be opened");
+            return;
+        }
+    } catch (std::exception& e) {
+        // no C++ exception may reach libqore, which calls the driver
+        xsink->raiseException("JDBC-CONNECTION-ERROR", "error taking the Program of the jdbc connection: %s",
+            e.what());
+        if (pgm_state) {
+            // best effort: if the state cannot be discarded, its registry entry stays until the process ends
+            try {
+                use.reset();
+                QoreJdbcProgramState::discardUnused(pgm.get(), pgm_state);
+            } catch (std::exception& e) {
+                xsink->raiseException("JDBC-CONNECTION-ERROR", "error releasing the Program of the jdbc connection: "
+                    "%s", e.what());
+            }
+        }
+        return;
+    }
+    try {
+        jpc = JniExternalProgramData::getCreateJniProgramData(pgm.get());
     } catch (jni::Exception& e) {
         e.convert(xsink);
+        // the state of a Program that has no jni data, which would unregister it, is not kept; the use is released
+        // first
+        use.reset();
+        if (pgm_state) {
+            QoreJdbcProgramState::discardUnused(pgm.get(), pgm_state);
+        }
         return;
     }
     assert(jpc);
@@ -391,6 +428,176 @@ QoreJdbcConnection::QoreJdbcConnection(Datasource* ds, std::shared_ptr<QoreJdbcS
 
 QoreJdbcConnection::~QoreJdbcConnection() {
     assert(!connection);
+}
+
+bool QoreJdbcConnection::useProgram(QoreJdbcProgramUse& use) const {
+    QoreProgram* p = pgm.get();
+    assert(p);
+    // the dependency reference keeps the Program allocated, so its address names no other Program: a thread that runs
+    // in it keeps its data, as its teardown destroys the data only once no other thread is in it (its own destructors
+    // run in the thread that deletes it, before the data is destroyed).  A thread can also have the Program as its
+    // current Program without having entered it (counted as one of its threads): while a Program is parsed, for
+    // metadata lookups, and with QoreProgramContextHelper; the teardown does not wait for such a thread.  None of
+    // them makes a jdbc operation, and code that runs in the Program, which a jdbc operation is called from, has
+    // entered it, so such a thread does not reach this shortcut in practice
+    if (p == ::getProgram()) {
+        return true;
+    }
+    // Java cannot be used in a child process created with fork(), and a thread of the parent can have held the
+    // state's lock when the process was created: the operation fails in Java, as it did before; no state is taken in
+    // the child
+    if (Jvm::isForkedChild()) {
+        return true;
+    }
+    assert(pgm_state);
+    // the cleanup callback of the Program's teardown marks the state deleted and waits for the uses held by other
+    // threads before the data is destroyed
+    return use.acquire(pgm_state);
+}
+
+namespace {
+//! the states of the Programs that opened jdbc connections, by Program id; created on first use and never destroyed,
+//! as the cleanup callback of a Program deleted during the process's static destruction can use it
+struct QoreJdbcProgramStateRegistry {
+    std::mutex lock;
+    std::map<qore_program_id_t, std::shared_ptr<QoreJdbcProgramState>> map;
+};
+
+QoreJdbcProgramStateRegistry& jdbc_program_states() {
+    static QoreJdbcProgramStateRegistry& reg = *new QoreJdbcProgramStateRegistry;
+    return reg;
+}
+}  // namespace
+
+std::shared_ptr<QoreJdbcProgramState> QoreJdbcProgramState::get(QoreProgram* pgm) {
+    QoreJdbcProgramStateRegistry& reg = jdbc_program_states();
+    std::lock_guard<std::mutex> guard(reg.lock);
+    std::shared_ptr<QoreJdbcProgramState>& entry = reg.map[pgm->getProgramId()];
+    if (!entry) {
+        entry = std::make_shared<QoreJdbcProgramState>();
+    }
+    return entry;
+}
+
+void QoreJdbcProgramState::programDeleted(QoreProgram* pgm) {
+    // in a child process created with fork(), no thread uses Java, and a thread of the parent can have held a lock
+    if (Jvm::isForkedChild()) {
+        return;
+    }
+    std::shared_ptr<QoreJdbcProgramState> state;
+    {
+        QoreJdbcProgramStateRegistry& reg = jdbc_program_states();
+        std::lock_guard<std::mutex> guard(reg.lock);
+        auto i = reg.map.find(pgm->getProgramId());
+        if (i != reg.map.end()) {
+            state = i->second;
+        } else if (JniExternalProgramData::hasProgramData(pgm)) {
+            // the state stays registered, deleted, until the Program's jni data is destroyed, so that a connection
+            // that the Program opens later is refused to other threads
+            state = std::make_shared<QoreJdbcProgramState>();
+            reg.map[pgm->getProgramId()] = state;
+        }
+        // a Program without jni data and without a state has no connection; if it gets jni data later (its own
+        // destructors run code in it), the destruction of the data marks the state (see programDataDestroyed())
+    }
+    if (state) {
+        state->markDeleted();
+    }
+}
+
+void QoreJdbcProgramState::programDataDestroyed(const QoreProgram* pgm) noexcept {
+    if (Jvm::isForkedChild()) {
+        return;
+    }
+    // called from a destructor: no exception may leave it (no memory is allocated here; a lock error is reported)
+    jni_teardown_step("marking the jdbc connections of a Program deleted", [pgm] () {
+        programDataDestroyedIntern(pgm);
+    });
+}
+
+void QoreJdbcProgramState::programDataDestroyedIntern(const QoreProgram* pgm) {
+    QoreJdbcProgramStateRegistry& reg = jdbc_program_states();
+    qore_program_id_t id = pgm->getProgramId();
+    std::shared_ptr<QoreJdbcProgramState> state;
+    {
+        std::lock_guard<std::mutex> guard(reg.lock);
+        auto i = reg.map.find(id);
+        if (i == reg.map.end()) {
+            return;
+        }
+        state = i->second;
+    }
+    // the state of a connection opened after the cleanup callback (by the Program's own destructors) is marked here,
+    // before the data is destroyed; a state that the callback marked is already deleted.  The state stays registered
+    // while the uses are waited for, so that a connection opened meanwhile gets the deleted state
+    state->markDeleted();
+    std::lock_guard<std::mutex> guard(reg.lock);
+    reg.map.erase(id);
+}
+
+void QoreJdbcProgramState::discardUnused(const QoreProgram* pgm, std::shared_ptr<QoreJdbcProgramState>& state) {
+    QoreJdbcProgramStateRegistry& reg = jdbc_program_states();
+    std::lock_guard<std::mutex> guard(reg.lock);
+    auto i = reg.map.find(pgm->getProgramId());
+    // released first: the state is discarded only if no other connection holds it and the Program has no jni data
+    state.reset();
+    if (i != reg.map.end() && i->second.use_count() == 1 && !JniExternalProgramData::hasProgramData(pgm)) {
+        reg.map.erase(i);
+    }
+}
+
+bool QoreJdbcProgramState::acquire() {
+    std::lock_guard<std::mutex> guard(m);
+    if (deleted) {
+        return false;
+    }
+    ++users[q_gettid()];
+    return true;
+}
+
+void QoreJdbcProgramState::release() {
+    // a use held by the thread that created a child process with fork() is not released in the child: a thread of
+    // the parent can have held the lock then, and no thread of the child waits for the use
+    if (Jvm::isForkedChild()) {
+        return;
+    }
+    std::lock_guard<std::mutex> guard(m);
+    auto i = users.find(q_gettid());
+    assert(i != users.end());
+    if (!--i->second) {
+        users.erase(i);
+        if (deleted) {
+            cv.notify_all();
+        }
+    }
+}
+
+void QoreJdbcProgramState::markDeleted() {
+    int tid = q_gettid();
+    std::unique_lock<std::mutex> guard(m);
+    deleted = true;
+    // an operation of another thread that uses the Program completes before its data is destroyed; an operation of
+    // this thread that deletes the Program (ex: by releasing its last reference) is not waited for, as that would
+    // never end
+    auto done = [this, tid] () { return users.empty() || (users.size() == 1 && users.count(tid)); };
+#ifdef DEBUG
+    // a test can wait until the teardown has marked the state, and see whether it blocks for the operations of other
+    // threads (see dbg_jni_jdbc_deleted_wait()): the wait is reported when this thread is about to block in it, with
+    // the state's lock held, so it cannot have ended before an operation that it waits for has released its use
+    bool reported = false;
+    while (!done()) {
+        if (!reported) {
+            reported = true;
+            dbg_jni_jdbc_deleted_wait_entered(true);
+        }
+        cv.wait(guard);
+    }
+    if (!reported) {
+        dbg_jni_jdbc_deleted_wait_entered(false);
+    }
+#else
+    cv.wait(guard, done);
+#endif
 }
 
 int QoreJdbcConnection::reconnect(Env& env, ExceptionSink* xsink) {
@@ -490,10 +697,19 @@ static bool jdbc_chooser_refused(bool trusted, const QoreSandboxManager* mgr) {
 #endif
 }
 
-int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
+int QoreJdbcConnection::checkChoosers(bool& restricted, ExceptionSink* xsink) {
     // the url option and the database name choose the destination of the connection and carry the driver properties
     // that make a JDBC driver instantiate classes, so they are judged by the code that set them, as the classpath
-    // option is: trusted code that opens a datasource that sandboxed code configured is otherwise refused nothing
+    // option is: trusted code that opens a datasource that sandboxed code configured is otherwise refused nothing.
+    //
+    // The parse options of the same code limit the connection to the allow-listed drivers and URLs (qore#7867): code
+    // restricted from the filesystem, the network, external processes, uncontrolled APIs or embedded logic cannot
+    // choose a driver that can reach them for it (an embedded database's files, code that its SQL defines).  The code
+    // that opens the connection is not judged by them: a connection that trusted code chose is a capability that it
+    // can lend to restricted code, which can also open it (a DatasourcePool grows on the thread that needs a
+    // connection)
+    restricted = false;
+    const QoreParseOptions restricting_options(JDBC_RESTRICTING_OPTIONS);
 #ifdef _QORE_HAS_DATASOURCE_CONNECT_CHOOSERS
     // the code that chose the connection (qore#6142): the creators of the datasource, the setters of the connection
     // values in use (also the database name), and the setter of the url option
@@ -504,6 +720,10 @@ int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
     if (!db.empty() && ds->addOptionChooser(JDBC_OPT_URL, choosers, xsink) < 0) {
         return -1;
     }
+    // a missing record is never a permission: a datasource always has a creator
+    if (!choosers.size()) {
+        restricted = true;
+    }
     for (size_t i = 0, e = choosers.size(); i < e; ++i) {
         ReferenceHolder<QoreSandboxManager> mgr(choosers.getPolicyManagerRef(i), xsink);
         if (jdbc_chooser_refused(choosers.allowsUncontrolledApis(i), *mgr)) {
@@ -512,6 +732,20 @@ int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
                 "set its database name, connection values or '%s' option)", JDBC_OPT_URL);
             return -1;
         }
+        if (!restricted) {
+            QoreModuleCommandRestrictions r;
+            // a missing record is not a permission
+            restricted = !choosers.getRestrictions(i, r) || r.hasAny(restricting_options);
+        }
+#ifdef _QORE_HAS_DATASOURCE_CHOOSER_CALLER_DOMAINS
+        // the domains of the code that the chooser acted for (qore#7910): library module code has no parse options
+        // of its own, so a datasource that a library module creates or configures from a value that restricted code
+        // gives is judged by the restricted code
+        if (!restricted) {
+            QoreParseOptions dom;
+            restricted = !choosers.getCallerDomainRestrictions(i, dom) || dom.hasAny(restricting_options);
+        }
+#endif
     }
 #elif defined(_QORE_HAS_DATASOURCE_OPTION_RESTRICTIONS) && defined(QORE_JNI_HAS_COMMAND_CONTEXT)
     // the setter of the url option (qore#5741); the database name has no recorded setter with this Qore library, so
@@ -541,8 +775,16 @@ int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
                     JDBC_OPT_URL);
                 return -1;
             }
+            restricted = setter.hasAny(restricting_options);
         }
     }
+    // this Qore library records no other code that chose the connection: it is judged by the code that opens it
+    if (!restricted) {
+        restricted = QoreModuleCommandRestrictions::getCallerRestrictions().hasAny(restricting_options);
+    }
+#else
+    // this Qore library records no code that chose the connection: it is judged by the code that opens it
+    restricted = QoreReflectionCaller().getParseOptions().hasAny(restricting_options);
 #endif
     return 0;
 }
@@ -550,7 +792,8 @@ int QoreJdbcConnection::checkChoosers(ExceptionSink* xsink) {
 int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
     assert(!connection);
     // also for a reconnect, which can be made for other code than the code that opened the connection
-    if (checkSandbox(xsink) || checkChoosers(xsink)) {
+    bool restricted;
+    if (checkSandbox(xsink) || checkChoosers(restricted, xsink)) {
         return -1;
     }
 
@@ -562,7 +805,29 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
         return -1;
     }
     // the url option is in UTF-8, and the database name in the datasource's encoding (see ds_string())
-    std::string url = !str.rfind("jdbc:", 0) ? str : "jdbc:" + str;
+    std::string url;
+    // the drivers that may serve a connection that restricted code chose and its properties (qore#7867); no driver
+    // classes if not restricted
+    QoreJdbcRestrictedUrl allowed;
+    const std::vector<std::string>& driver_classes = allowed.driver_classes;
+    // no C++ exception may reach libqore, which calls the driver (ex: std::bad_alloc)
+    try {
+        url = !str.rfind("jdbc:", 0) ? str : "jdbc:" + str;
+        if (restricted) {
+            std::string error;
+            if (!qore_jdbc_check_restricted_url(url, allowed, error)) {
+                xsink->raiseException("JNI-SANDBOX-ERROR", "the jdbc driver cannot connect for code that chose the "
+                    "connection and is restricted from the filesystem, the network, external processes, uncontrolled "
+                    "APIs or embedded logic, except with an allow-listed client/server driver and URL: %s",
+                    error.c_str());
+                return -1;
+            }
+            assert(!driver_classes.empty());
+        }
+    } catch (std::exception& e) {
+        xsink->raiseException("JDBC-CONNECTION-ERROR", "error building the JDBC URL: %s", e.what());
+        return -1;
+    }
 
     // the URL is masked in the text of the Java exceptions of the connection also after the url option changes
     // (qore#7344)
@@ -585,6 +850,11 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
                 set_prop(env, props, "password", ds, str);
             }
         }
+        // the properties that turn off the features of an allowed driver that reach local files or the credentials
+        // of the host (qore#7867)
+        for (const auto& i : allowed.properties) {
+            set_prop(env, props, i.first.c_str(), ds, i.second);
+        }
 
         // use the dynamic API to ensure that the DriverManager.getConnection() call is made in the right context
         LocalReference<jstring> jurl = db.empty()
@@ -594,8 +864,23 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
         jargs[0].l = jurl;
         jargs[1].l = props;
 
-        connection = env.callStaticObjectMethod(jpc->getDynamicApi(), jpc->getGetConnectionMethodId(), &jargs[0])
-            .makeGlobal();
+        if (driver_classes.empty()) {
+            connection = env.callStaticObjectMethod(jpc->getDynamicApi(), jpc->getGetConnectionMethodId(),
+                &jargs[0]).makeGlobal();
+        } else {
+            // the connection is made with the driver that DriverManager selects for the URL, which must be one of
+            // the expected classes, so that no other driver on the classpath that accepts the URL serves it
+            LocalReference<jobjectArray> jclasses = env.newObjectArray(static_cast<jsize>(driver_classes.size()),
+                Globals::classString);
+            for (size_t i = 0, e = driver_classes.size(); i < e; ++i) {
+                LocalReference<jstring> name = env.newString(driver_classes[i].c_str());
+                env.setObjectArrayElement(jclasses, static_cast<jsize>(i), name);
+            }
+            jargs.resize(3);
+            jargs[2].l = jclasses;
+            connection = env.callStaticObjectMethod(jpc->getDynamicApi(),
+                jpc->getGetRestrictedConnectionMethodId(), &jargs[0]).makeGlobal();
+        }
 
         printd(5, "QoreJdbcConnection::connect() got connection: %p\n", (jobject)connection);
 
@@ -756,10 +1041,10 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
                 ReferenceHolder<QoreSandboxManager> setter_policy(ds->getOptionPolicyManagerRef(opt), xsink);
                 checked = ::jni_check_classpath_policy(*setter_policy, env, jcp);
             } else {
-                checked = ::jni_check_classpath_sandbox("jdbc classpath option", pgm, env, jcp, false);
+                checked = ::jni_check_classpath_sandbox("jdbc classpath option", pgm.get(), env, jcp, false);
             }
 #else
-            checked = ::jni_check_classpath_sandbox("jdbc classpath option", pgm, env, jcp, false);
+            checked = ::jni_check_classpath_sandbox("jdbc classpath option", pgm.get(), env, jcp, false);
 #endif
             // the classpath of the connection is already this value: nothing to add
             if (classpath == arg.c_str()) {

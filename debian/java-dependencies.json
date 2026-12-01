@@ -64,6 +64,25 @@
         "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.2/angus-activation-2.0.2.jar"
       }
     },
+    "angus-activation-2.0.3.jar": {
+      "coordinate": "org.eclipse.angus:angus-activation:2.0.3",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "EDL 1.0",
+          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/angus-activation-2.0.3.jar"
+      ],
+      "sha256": "a6bd35c538cf90fff941ad6258c40c08fca0b5c9c3f536c657114f27ce0527a7",
+      "upstream": {
+        "sha256": "a6bd35c538cf90fff941ad6258c40c08fca0b5c9c3f536c657114f27ce0527a7",
+        "size": 26729,
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.3/angus-activation-2.0.3.jar"
+      }
+    },
     "angus-mail-2.0.3.jar": {
       "coordinate": "org.eclipse.angus:angus-mail:2.0.3",
       "licenses": [
@@ -112,6 +131,28 @@
         "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.0/avro-1.12.0.jar"
       }
     },
+    "bcjmail-jdk18on-1.87.jar": {
+      "coordinate": "org.bouncycastle:bcjmail-jdk18on:1.87",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Bouncy Castle Licence",
+          "url": "https://www.bouncycastle.org/licence.html"
+        }
+      ],
+      "notice_siblings": [
+        "bcprov-jdk18on-1.87.jar"
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/bcjmail-jdk18on-1.87.jar"
+      ],
+      "sha256": "051e36c28b9659c7dfd80b13405d2ae61b3e729ee739d9f5fda66ae661ab185f",
+      "upstream": {
+        "sha256": "051e36c28b9659c7dfd80b13405d2ae61b3e729ee739d9f5fda66ae661ab185f",
+        "size": 96116,
+        "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcjmail-jdk18on/1.87/bcjmail-jdk18on-1.87.jar"
+      }
+    },
     "bcpkix-jdk18on-1.84.jar": {
       "coordinate": "org.bouncycastle:bcpkix-jdk18on:1.84",
       "licenses": [
@@ -132,6 +173,28 @@
         "sha256": "c87f16ed9e5ec61bc94151e9f3646ac44e50cd448121ce84367fa4b7ec7ec1bb",
         "size": 1165716,
         "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.84/bcpkix-jdk18on-1.84.jar"
+      }
+    },
+    "bcpkix-jdk18on-1.87.jar": {
+      "coordinate": "org.bouncycastle:bcpkix-jdk18on:1.87",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Bouncy Castle Licence",
+          "url": "https://www.bouncycastle.org/licence.html"
+        }
+      ],
+      "notice_siblings": [
+        "bcprov-jdk18on-1.87.jar"
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/bcpkix-jdk18on-1.87.jar"
+      ],
+      "sha256": "a44be2660d72ed88673372b8cc2d53a25a5aaf27122fb803ed93f07147536aa1",
+      "upstream": {
+        "sha256": "a44be2660d72ed88673372b8cc2d53a25a5aaf27122fb803ed93f07147536aa1",
+        "size": 1381169,
+        "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.87/bcpkix-jdk18on-1.87.jar"
       }
     },
     "bcprov-jdk18on-1.83.jar": {
@@ -172,6 +235,25 @@
         "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.84/bcprov-jdk18on-1.84.jar"
       }
     },
+    "bcprov-jdk18on-1.87.jar": {
+      "coordinate": "org.bouncycastle:bcprov-jdk18on:1.87",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Bouncy Castle Licence",
+          "url": "https://www.bouncycastle.org/licence.html"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/bcprov-jdk18on-1.87.jar"
+      ],
+      "sha256": "12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa",
+      "upstream": {
+        "sha256": "12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa",
+        "size": 7337657,
+        "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.87/bcprov-jdk18on-1.87.jar"
+      }
+    },
     "bcutil-jdk18on-1.84.jar": {
       "coordinate": "org.bouncycastle:bcutil-jdk18on:1.84",
       "licenses": [
@@ -192,6 +274,28 @@
         "sha256": "b374e16963421fb9cfb01cc20d7ad8fd2f8b8188e3eef0ec0a8965e245f7619a",
         "size": 707499,
         "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.84/bcutil-jdk18on-1.84.jar"
+      }
+    },
+    "bcutil-jdk18on-1.87.jar": {
+      "coordinate": "org.bouncycastle:bcutil-jdk18on:1.87",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Bouncy Castle Licence",
+          "url": "https://www.bouncycastle.org/licence.html"
+        }
+      ],
+      "notice_siblings": [
+        "bcprov-jdk18on-1.87.jar"
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/bcutil-jdk18on-1.87.jar"
+      ],
+      "sha256": "af46dd381553fdc466cd0c18f8bf2144c7dbcb7337eee3e16cab15e96613ddf0",
+      "upstream": {
+        "sha256": "af46dd381553fdc466cd0c18f8bf2144c7dbcb7337eee3e16cab15e96613ddf0",
+        "size": 804361,
+        "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.87/bcutil-jdk18on-1.87.jar"
       }
     },
     "byte-buddy-1.18.10.jar": {
@@ -1197,8 +1301,7 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/commons-codec-1.17.1.jar",
-        "qlib/TikaDataProvider/jar/commons-codec-1.17.1.jar"
+        "qlib/CamelDataProvider/jar/commons-codec-1.17.1.jar"
       ],
       "sha256": "f9f6cb103f2ddc3c99a9d80ada2ae7bf0685111fd6bffccb72033d1da4e6ff23",
       "upstream": {
@@ -1225,6 +1328,25 @@
         "sha256": "5c3881e4f556855e9c532927ee0c9dfde94cc66760d5805c031a59887070af5f",
         "size": 374716,
         "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.19.0/commons-codec-1.19.0.jar"
+      }
+    },
+    "commons-codec-1.23.0.jar": {
+      "coordinate": "commons-codec:commons-codec:1.23.0",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/commons-codec-1.23.0.jar"
+      ],
+      "sha256": "47504a3ce71d73a1b0af07675546b8d8c5af87f82ef12b6381f9eb3c17dd5a5b",
+      "upstream": {
+        "sha256": "47504a3ce71d73a1b0af07675546b8d8c5af87f82ef12b6381f9eb3c17dd5a5b",
+        "size": 440773,
+        "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.23.0/commons-codec-1.23.0.jar"
       }
     },
     "commons-collections-3.2.2.jar": {
@@ -1362,8 +1484,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.10.0/commons-csv-1.10.0.jar"
       }
     },
-    "commons-csv-1.12.0.jar": {
-      "coordinate": "org.apache.commons:commons-csv:1.12.0",
+    "commons-csv-1.14.1.jar": {
+      "coordinate": "org.apache.commons:commons-csv:1.14.1",
       "licenses": [
         {
           "distribution": "repo",
@@ -1372,13 +1494,13 @@
         }
       ],
       "paths": [
-        "qlib/TikaDataProvider/jar/commons-csv-1.12.0.jar"
+        "qlib/TikaDataProvider/jar/commons-csv-1.14.1.jar"
       ],
-      "sha256": "e11a33d65e5f2e92769c0b13c548e0c2da01e37c1581417ea3fd7d5d9474fee6",
+      "sha256": "32be0e1e76673092f5d12cb790bd2acb6c2ab04c4ea6efc69ea5ee17911c24fe",
       "upstream": {
-        "sha256": "e11a33d65e5f2e92769c0b13c548e0c2da01e37c1581417ea3fd7d5d9474fee6",
-        "size": 56591,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.12.0/commons-csv-1.12.0.jar"
+        "sha256": "32be0e1e76673092f5d12cb790bd2acb6c2ab04c4ea6efc69ea5ee17911c24fe",
+        "size": 60964,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.14.1/commons-csv-1.14.1.jar"
       }
     },
     "commons-digester-2.1.jar": {
@@ -1420,25 +1542,6 @@
         "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.16.1/commons-io-2.16.1.jar"
       }
     },
-    "commons-io-2.17.0.jar": {
-      "coordinate": "commons-io:commons-io:2.17.0",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "Apache-2.0",
-          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ],
-      "paths": [
-        "qlib/TikaDataProvider/jar/commons-io-2.17.0.jar"
-      ],
-      "sha256": "4aa4ca48f3dfd30b78220b7881d8cb93eac4093ec94361b6befa9487998a550b",
-      "upstream": {
-        "sha256": "4aa4ca48f3dfd30b78220b7881d8cb93eac4093ec94361b6befa9487998a550b",
-        "size": 515978,
-        "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.17.0/commons-io-2.17.0.jar"
-      }
-    },
     "commons-io-2.20.0.jar": {
       "coordinate": "commons-io:commons-io:2.20.0",
       "licenses": [
@@ -1457,6 +1560,25 @@
         "sha256": "df90bba0fe3cb586b7f164e78fe8f8f4da3f2dd5c27fa645f888100ccc25dd72",
         "size": 563971,
         "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.20.0/commons-io-2.20.0.jar"
+      }
+    },
+    "commons-io-2.22.0.jar": {
+      "coordinate": "commons-io:commons-io:2.22.0",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/commons-io-2.22.0.jar"
+      ],
+      "sha256": "2b9a7b1f726fb86216dbd2c8321eabe0221dbd5b1be81c18e1cb53811b104758",
+      "upstream": {
+        "sha256": "2b9a7b1f726fb86216dbd2c8321eabe0221dbd5b1be81c18e1cb53811b104758",
+        "size": 609182,
+        "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.22.0/commons-io-2.22.0.jar"
       }
     },
     "commons-lang3-3.10.jar": {
@@ -1591,6 +1713,25 @@
         "sha256": "6d7a744e4027649fbb50895df9497d109f98c766a637062fe8d2eabbb3140ba4",
         "size": 73737,
         "url": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.3.5/commons-logging-1.3.5.jar"
+      }
+    },
+    "commons-logging-1.4.0.jar": {
+      "coordinate": "commons-logging:commons-logging:1.4.0",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/commons-logging-1.4.0.jar"
+      ],
+      "sha256": "d175dbd751dd782a63bde28c7a039520e971f25e84b79c19b8435edc3603e0dc",
+      "upstream": {
+        "sha256": "d175dbd751dd782a63bde28c7a039520e971f25e84b79c19b8435edc3603e0dc",
+        "size": 75828,
+        "url": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.4.0/commons-logging-1.4.0.jar"
       }
     },
     "commons-math3-3.6.1.jar": {
@@ -1743,6 +1884,25 @@
         "url": "https://repo.maven.apache.org/maven2/org/flywaydb/flyway-database-postgresql/10.20.0/flyway-database-postgresql-10.20.0.jar"
       }
     },
+    "fontbox-3.0.8.jar": {
+      "coordinate": "org.apache.pdfbox:fontbox:3.0.8",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/fontbox-3.0.8.jar"
+      ],
+      "sha256": "a1915c24e3edbe0ecec93896dfbf6d41427810b663ade97bd4e8bae86ec3fdab",
+      "upstream": {
+        "sha256": "a1915c24e3edbe0ecec93896dfbf6d41427810b663ade97bd4e8bae86ec3fdab",
+        "size": 1647000,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/fontbox/3.0.8/fontbox-3.0.8.jar"
+      }
+    },
     "freemarker-2.3.32.jar": {
       "coordinate": "org.freemarker:freemarker:2.3.32",
       "licenses": [
@@ -1791,7 +1951,8 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/istack-commons-runtime-4.1.2.jar"
+        "qlib/CamelDataProvider/jar/istack-commons-runtime-4.1.2.jar",
+        "qlib/TikaDataProvider/jar/istack-commons-runtime-4.1.2.jar"
       ],
       "sha256": "7fd6792361f4dd00f8c56af4a20cecc0066deea4a8f3dec38348af23fc2296ee",
       "upstream": {
@@ -2090,6 +2251,25 @@
         "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.3/jakarta.activation-api-2.1.3.jar"
       }
     },
+    "jakarta.activation-api-2.1.4.jar": {
+      "coordinate": "jakarta.activation:jakarta.activation-api:2.1.4",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "EDL 1.0",
+          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/jakarta.activation-api-2.1.4.jar"
+      ],
+      "sha256": "c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004",
+      "upstream": {
+        "sha256": "c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004",
+        "size": 67380,
+        "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.jar"
+      }
+    },
     "jakarta.jms-api-3.1.0.jar": {
       "coordinate": "jakarta.jms:jakarta.jms-api:3.1.0",
       "licenses": [
@@ -2162,6 +2342,25 @@
         "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.2/jakarta.xml.bind-api-4.0.2.jar"
       }
     },
+    "jakarta.xml.bind-api-4.0.5.jar": {
+      "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api:4.0.5",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Eclipse Distribution License - v 1.0",
+          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/jakarta.xml.bind-api-4.0.5.jar"
+      ],
+      "sha256": "5e489b6c874c4119e003ff1403db523ee3a8959ec499f3de29e77245efccf216",
+      "upstream": {
+        "sha256": "5e489b6c874c4119e003ff1403db523ee3a8959ec499f3de29e77245efccf216",
+        "size": 131219,
+        "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.5/jakarta.xml.bind-api-4.0.5.jar"
+      }
+    },
     "jasperreports-6.21.3.jar": {
       "coordinate": "net.sf.jasperreports:jasperreports:6.21.3",
       "licenses": [
@@ -2219,6 +2418,25 @@
         "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.5/jaxb-core-4.0.5.jar"
       }
     },
+    "jaxb-core-4.0.9.jar": {
+      "coordinate": "org.glassfish.jaxb:jaxb-core:4.0.9",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Eclipse Distribution License - v 1.0",
+          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/jaxb-core-4.0.9.jar"
+      ],
+      "sha256": "6b014df25d22c8446cc2df0a378c5b2137747f197a731d99eb24c756b26f7e8d",
+      "upstream": {
+        "sha256": "6b014df25d22c8446cc2df0a378c5b2137747f197a731d99eb24c756b26f7e8d",
+        "size": 139417,
+        "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.9/jaxb-core-4.0.9.jar"
+      }
+    },
     "jaxb-runtime-4.0.5.jar": {
       "coordinate": "org.glassfish.jaxb:jaxb-runtime:4.0.5",
       "licenses": [
@@ -2238,6 +2456,25 @@
         "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.5/jaxb-runtime-4.0.5.jar"
       }
     },
+    "jaxb-runtime-4.0.9.jar": {
+      "coordinate": "org.glassfish.jaxb:jaxb-runtime:4.0.9",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Eclipse Distribution License - v 1.0",
+          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/jaxb-runtime-4.0.9.jar"
+      ],
+      "sha256": "93e09b7316b6af68d6e2083e4c297daf28e8957f45d725077af812c0b12c39ab",
+      "upstream": {
+        "sha256": "93e09b7316b6af68d6e2083e4c297daf28e8957f45d725077af812c0b12c39ab",
+        "size": 922445,
+        "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.9/jaxb-runtime-4.0.9.jar"
+      }
+    },
     "jcommon-1.0.23.jar": {
       "coordinate": "org.jfree:jcommon:1.0.23",
       "licenses": [
@@ -2255,6 +2492,25 @@
         "sha256": "1e670402809484c71ec74d55b40022a4c4939c7911bd39ee5a0cfb3aaf56397c",
         "size": 330246,
         "url": "https://repo.maven.apache.org/maven2/org/jfree/jcommon/1.0.23/jcommon-1.0.23.jar"
+      }
+    },
+    "jempbox-1.8.17.jar": {
+      "coordinate": "org.apache.pdfbox:jempbox:1.8.17",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/jempbox-1.8.17.jar"
+      ],
+      "sha256": "ded9c81038dd1bbcba18f07e1028d70c9ceaf0b48ac56cea8ab6ec2c255fc1b3",
+      "upstream": {
+        "sha256": "ded9c81038dd1bbcba18f07e1028d70c9ceaf0b48ac56cea8ab6ec2c255fc1b3",
+        "size": 51818,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/jempbox/1.8.17/jempbox-1.8.17.jar"
       }
     },
     "jena-base-4.10.0.jar": {
@@ -2368,8 +2624,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.16.1/jsoup-1.16.1.jar"
       }
     },
-    "jsoup-1.18.1.jar": {
-      "coordinate": "org.jsoup:jsoup:1.18.1",
+    "jsoup-1.24.1.jar": {
+      "coordinate": "org.jsoup:jsoup:1.24.1",
       "licenses": [
         {
           "distribution": "repo",
@@ -2378,13 +2634,13 @@
         }
       ],
       "paths": [
-        "qlib/TikaDataProvider/jar/jsoup-1.18.1.jar"
+        "qlib/TikaDataProvider/jar/jsoup-1.24.1.jar"
       ],
-      "sha256": "3bb5b0ec02998abe45a51f37d7ce67c3068b4ccd4ab63c965929ec5074d64e91",
+      "sha256": "fabbb4aaf7fb5340aed0613826ecd110427999d765d8e0367cedde2950d7097c",
       "upstream": {
-        "sha256": "3bb5b0ec02998abe45a51f37d7ce67c3068b4ccd4ab63c965929ec5074d64e91",
-        "size": 452949,
-        "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.18.1/jsoup-1.18.1.jar"
+        "sha256": "fabbb4aaf7fb5340aed0613826ecd110427999d765d8e0367cedde2950d7097c",
+        "size": 594871,
+        "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.24.1/jsoup-1.24.1.jar"
       }
     },
     "jspecify-1.0.0.jar": {
@@ -2405,8 +2661,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar"
       }
     },
-    "juniversalchardet-2.5.0.jar": {
-      "coordinate": "com.github.albfernandez:juniversalchardet:2.5.0",
+    "juniversalchardet-2.5.2.jar": {
+      "coordinate": "com.github.albfernandez:juniversalchardet:2.5.2",
       "licenses": [
         {
           "name": "Mozilla Public License Version 1.1",
@@ -2422,13 +2678,13 @@
         }
       ],
       "paths": [
-        "qlib/TikaDataProvider/jar/juniversalchardet-2.5.0.jar"
+        "qlib/TikaDataProvider/jar/juniversalchardet-2.5.2.jar"
       ],
-      "sha256": "ceb271653ed99e15ffe52e4aedecdef8918434f19a4378a67f7ebe0ea8439058",
+      "sha256": "d744fe24d37748d99443146e99c668bfbe13bb305387ec65f3c398788679db5b",
       "upstream": {
-        "sha256": "ceb271653ed99e15ffe52e4aedecdef8918434f19a4378a67f7ebe0ea8439058",
-        "size": 245229,
-        "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.0/juniversalchardet-2.5.0.jar"
+        "sha256": "d744fe24d37748d99443146e99c668bfbe13bb305387ec65f3c398788679db5b",
+        "size": 245421,
+        "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2.jar"
       }
     },
     "kafka-clients-3.9.0.jar": {
@@ -2840,6 +3096,82 @@
         "url": "https://repo.eclipse.org/content/repositories/paho-snapshots/org/eclipse/paho/org.eclipse.paho.mqttv5.common/1.2.5-SNAPSHOT/org.eclipse.paho.mqttv5.common-1.2.5-20200713.194952-3.jar"
       }
     },
+    "pdfbox-3.0.8.jar": {
+      "coordinate": "org.apache.pdfbox:pdfbox:3.0.8",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/pdfbox-3.0.8.jar"
+      ],
+      "sha256": "97647cfbde61ebcfc06b4cf8c9b0ffcaaee073396eceb4a7f6836a9b9128903c",
+      "upstream": {
+        "sha256": "97647cfbde61ebcfc06b4cf8c9b0ffcaaee073396eceb4a7f6836a9b9128903c",
+        "size": 2070583,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox/3.0.8/pdfbox-3.0.8.jar"
+      }
+    },
+    "pdfbox-io-3.0.8.jar": {
+      "coordinate": "org.apache.pdfbox:pdfbox-io:3.0.8",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/pdfbox-io-3.0.8.jar"
+      ],
+      "sha256": "36a0e04001010b4c764857817412b96339930b19755e728959805cc0352061b2",
+      "upstream": {
+        "sha256": "36a0e04001010b4c764857817412b96339930b19755e728959805cc0352061b2",
+        "size": 51906,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-io/3.0.8/pdfbox-io-3.0.8.jar"
+      }
+    },
+    "pdfbox-tools-3.0.8.jar": {
+      "coordinate": "org.apache.pdfbox:pdfbox-tools:3.0.8",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/pdfbox-tools-3.0.8.jar"
+      ],
+      "sha256": "73091ece9b8a15bc7f946c224aaec2f7b3104b4c24f1978122ddd452ddc0a578",
+      "upstream": {
+        "sha256": "73091ece9b8a15bc7f946c224aaec2f7b3104b4c24f1978122ddd452ddc0a578",
+        "size": 104939,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-tools/3.0.8/pdfbox-tools-3.0.8.jar"
+      }
+    },
+    "picocli-4.7.7.jar": {
+      "coordinate": "info.picocli:picocli:4.7.7",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "The Apache Software License, version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/picocli-4.7.7.jar"
+      ],
+      "sha256": "f86e30fffd10d2b13b8caa8d4b237a7ee61f2ffccf5b1941de718b765d235bf8",
+      "upstream": {
+        "sha256": "f86e30fffd10d2b13b8caa8d4b237a7ee61f2ffccf5b1941de718b765d235bf8",
+        "size": 417640,
+        "url": "https://repo.maven.apache.org/maven2/info/picocli/picocli/4.7.7/picocli-4.7.7.jar"
+      }
+    },
     "poi-5.5.0.jar": {
       "coordinate": "org.apache.poi:poi:5.5.0",
       "licenses": [
@@ -3006,8 +3338,7 @@
       "paths": [
         "qlib/CamelDataProvider/jar/slf4j-api-2.0.16.jar",
         "qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar",
-        "qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar",
-        "qlib/TikaDataProvider/jar/slf4j-api-2.0.16.jar"
+        "qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar"
       ],
       "sha256": "a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a",
       "upstream": {
@@ -3033,6 +3364,25 @@
         "sha256": "44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55",
         "size": 69982,
         "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.jar"
+      }
+    },
+    "slf4j-api-2.0.20.jar": {
+      "coordinate": "org.slf4j:slf4j-api:2.0.20",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "MIT",
+          "url": "https://opensource.org/license/mit"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/slf4j-api-2.0.20.jar"
+      ],
+      "sha256": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439",
+      "upstream": {
+        "sha256": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439",
+        "size": 70255,
+        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar"
       }
     },
     "slf4j-nop-1.7.30.jar": {
@@ -3104,8 +3454,7 @@
       "paths": [
         "qlib/CamelDataProvider/jar/slf4j-nop-2.0.16.jar",
         "qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar",
-        "qlib/KafkaDataProvider/jar/slf4j-nop-2.0.16.jar",
-        "qlib/TikaDataProvider/jar/slf4j-nop-2.0.16.jar"
+        "qlib/KafkaDataProvider/jar/slf4j-nop-2.0.16.jar"
       ],
       "sha256": "deca6c04ed35515a0a911fa44c0e836bee92c0c59d2e8fa9bab8ffbc464a9ba7",
       "upstream": {
@@ -3131,6 +3480,25 @@
         "sha256": "40e6be27d583d884183ca466cd20203112691f2a075a650e9e8d5c2e51aa5f49",
         "size": 4982,
         "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/slf4j-nop-2.0.18.jar"
+      }
+    },
+    "slf4j-nop-2.0.20.jar": {
+      "coordinate": "org.slf4j:slf4j-nop:2.0.20",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "MIT",
+          "url": "https://opensource.org/license/mit"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/slf4j-nop-2.0.20.jar"
+      ],
+      "sha256": "6522080396fb339e99bae40d329a06d18d3190dc864020ac4ca943519d0fd85b",
+      "upstream": {
+        "sha256": "6522080396fb339e99bae40d329a06d18d3190dc864020ac4ca943519d0fd85b",
+        "size": 4966,
+        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.20/slf4j-nop-2.0.20.jar"
       }
     },
     "snakeyaml-2.2.jar": {
@@ -3228,8 +3596,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/threeten/threeten-extra/1.8.0/threeten-extra-1.8.0.jar"
       }
     },
-    "tika-core-3.0.0.jar": {
-      "coordinate": "org.apache.tika:tika-core:3.0.0",
+    "tika-core-3.4.0.jar": {
+      "coordinate": "org.apache.tika:tika-core:3.4.0",
       "licenses": [
         {
           "distribution": "repo",
@@ -3238,17 +3606,17 @@
         }
       ],
       "paths": [
-        "qlib/TikaDataProvider/jar/tika-core-3.0.0.jar"
+        "qlib/TikaDataProvider/jar/tika-core-3.4.0.jar"
       ],
-      "sha256": "e2d0b0b3f83ccb805251c7276346927b622ed36b24a5d56bff13bd9a2e73009e",
+      "sha256": "d0cb8d0706c9f02c13fcd0998c1d69ed3d98592ecc76b487b0eb813bf03bde5b",
       "upstream": {
-        "sha256": "e2d0b0b3f83ccb805251c7276346927b622ed36b24a5d56bff13bd9a2e73009e",
-        "size": 776637,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-core/3.0.0/tika-core-3.0.0.jar"
+        "sha256": "d0cb8d0706c9f02c13fcd0998c1d69ed3d98592ecc76b487b0eb813bf03bde5b",
+        "size": 811458,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-core/3.4.0/tika-core-3.4.0.jar"
       }
     },
-    "tika-parser-html-module-3.0.0.jar": {
-      "coordinate": "org.apache.tika:tika-parser-html-module:3.0.0",
+    "tika-parser-html-module-3.4.0.jar": {
+      "coordinate": "org.apache.tika:tika-parser-html-module:3.4.0",
       "licenses": [
         {
           "distribution": "repo",
@@ -3257,17 +3625,17 @@
         }
       ],
       "paths": [
-        "qlib/TikaDataProvider/jar/tika-parser-html-module-3.0.0.jar"
+        "qlib/TikaDataProvider/jar/tika-parser-html-module-3.4.0.jar"
       ],
-      "sha256": "27f6903c541e2244c1672673f6eb52d55cb1c3f4e2bbfc921b891f935d803114",
+      "sha256": "93cea18fbf28fca20e77e371e482ad1d2e569358ea74401d60124de0a06c5abb",
       "upstream": {
-        "sha256": "27f6903c541e2244c1672673f6eb52d55cb1c3f4e2bbfc921b891f935d803114",
-        "size": 54483,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-html-module/3.0.0/tika-parser-html-module-3.0.0.jar"
+        "sha256": "93cea18fbf28fca20e77e371e482ad1d2e569358ea74401d60124de0a06c5abb",
+        "size": 56477,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-html-module/3.4.0/tika-parser-html-module-3.4.0.jar"
       }
     },
-    "tika-parser-text-module-3.0.0.jar": {
-      "coordinate": "org.apache.tika:tika-parser-text-module:3.0.0",
+    "tika-parser-pdf-module-3.4.0.jar": {
+      "coordinate": "org.apache.tika:tika-parser-pdf-module:3.4.0",
       "licenses": [
         {
           "distribution": "repo",
@@ -3276,17 +3644,17 @@
         }
       ],
       "paths": [
-        "qlib/TikaDataProvider/jar/tika-parser-text-module-3.0.0.jar"
+        "qlib/TikaDataProvider/jar/tika-parser-pdf-module-3.4.0.jar"
       ],
-      "sha256": "b63511c460679ada613fe2d9513c89a930620b3bf95a448775047f95195e3be1",
+      "sha256": "18e42577a75c261180e076ee4f86a8c19485ea5d2495f321bc15b9dc2314c7c3",
       "upstream": {
-        "sha256": "b63511c460679ada613fe2d9513c89a930620b3bf95a448775047f95195e3be1",
-        "size": 128450,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-text-module/3.0.0/tika-parser-text-module-3.0.0.jar"
+        "sha256": "18e42577a75c261180e076ee4f86a8c19485ea5d2495f321bc15b9dc2314c7c3",
+        "size": 149428,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-pdf-module/3.4.0/tika-parser-pdf-module-3.4.0.jar"
       }
     },
-    "tika-parser-xml-module-3.0.0.jar": {
-      "coordinate": "org.apache.tika:tika-parser-xml-module:3.0.0",
+    "tika-parser-text-module-3.4.0.jar": {
+      "coordinate": "org.apache.tika:tika-parser-text-module:3.4.0",
       "licenses": [
         {
           "distribution": "repo",
@@ -3295,13 +3663,51 @@
         }
       ],
       "paths": [
-        "qlib/TikaDataProvider/jar/tika-parser-xml-module-3.0.0.jar"
+        "qlib/TikaDataProvider/jar/tika-parser-text-module-3.4.0.jar"
       ],
-      "sha256": "9c5c877500d79eec48037fb38c850ce0020faaf9160da3299f60e67c04b1c8a5",
+      "sha256": "04421772288155c5cb0bc29a745c55b770041b292b214c0d66f2d50ef01e3adb",
       "upstream": {
-        "sha256": "9c5c877500d79eec48037fb38c850ce0020faaf9160da3299f60e67c04b1c8a5",
-        "size": 36326,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xml-module/3.0.0/tika-parser-xml-module-3.0.0.jar"
+        "sha256": "04421772288155c5cb0bc29a745c55b770041b292b214c0d66f2d50ef01e3adb",
+        "size": 128919,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-text-module/3.4.0/tika-parser-text-module-3.4.0.jar"
+      }
+    },
+    "tika-parser-xml-module-3.4.0.jar": {
+      "coordinate": "org.apache.tika:tika-parser-xml-module:3.4.0",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/tika-parser-xml-module-3.4.0.jar"
+      ],
+      "sha256": "ac6b68645dbf75bde42bf4cc68417df77ed405f2517680fb8eb64b5b9cdad807",
+      "upstream": {
+        "sha256": "ac6b68645dbf75bde42bf4cc68417df77ed405f2517680fb8eb64b5b9cdad807",
+        "size": 36483,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xml-module/3.4.0/tika-parser-xml-module-3.4.0.jar"
+      }
+    },
+    "tika-parser-xmp-commons-3.4.0.jar": {
+      "coordinate": "org.apache.tika:tika-parser-xmp-commons:3.4.0",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/tika-parser-xmp-commons-3.4.0.jar"
+      ],
+      "sha256": "a05d8fcd79baad53edf4fc2eb5ea3a6d26bfb77bb1ca4c7d244ce5f005fcf95d",
+      "upstream": {
+        "sha256": "a05d8fcd79baad53edf4fc2eb5ea3a6d26bfb77bb1ca4c7d244ce5f005fcf95d",
+        "size": 16906,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xmp-commons/3.4.0/tika-parser-xmp-commons-3.4.0.jar"
       }
     },
     "txw2-4.0.5.jar": {
@@ -3321,6 +3727,25 @@
         "sha256": "917355bc451481f30d043b24d123110517966af34383901773882810dca480e5",
         "size": 73266,
         "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.5/txw2-4.0.5.jar"
+      }
+    },
+    "txw2-4.0.9.jar": {
+      "coordinate": "org.glassfish.jaxb:txw2:4.0.9",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Eclipse Distribution License - v 1.0",
+          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/txw2-4.0.9.jar"
+      ],
+      "sha256": "d6343e5945d87266ca4e8974a0a2a876e1bd147a00fb65ed3f2e1a3a00f3a82a",
+      "upstream": {
+        "sha256": "d6343e5945d87266ca4e8974a0a2a876e1bd147a00fb65ed3f2e1a3a00f3a82a",
+        "size": 73276,
+        "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.9/txw2-4.0.9.jar"
       }
     },
     "vinnie-2.0.2.jar": {
@@ -3397,6 +3822,25 @@
         "sha256": "6cc69da3b4d35b83c5e477cd4daba204e44109833e34af2b9a8a2c8788289917",
         "size": 2211661,
         "url": "https://repo.maven.apache.org/maven2/org/apache/xmlbeans/xmlbeans/5.3.0/xmlbeans-5.3.0.jar"
+      }
+    },
+    "xmpbox-3.0.8.jar": {
+      "coordinate": "org.apache.pdfbox:xmpbox:3.0.8",
+      "licenses": [
+        {
+          "distribution": "repo",
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "paths": [
+        "qlib/TikaDataProvider/jar/xmpbox-3.0.8.jar"
+      ],
+      "sha256": "f044d2e316e57714a0adf272ad8abf4a863b8978fd17dc5b86dcfa8135469b10",
+      "upstream": {
+        "sha256": "f044d2e316e57714a0adf272ad8abf4a863b8978fd17dc5b86dcfa8135469b10",
+        "size": 141438,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/xmpbox/3.0.8/xmpbox-3.0.8.jar"
       }
     },
     "zstd-jni-1.5.6-9.jar": {
@@ -3490,6 +3934,11 @@
       "size": 3990,
       "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.2/angus-activation-2.0.2.pom"
     },
+    "poms/angus-activation-2.0.3.pom": {
+      "sha256": "35c9e16209b2721261354e8aea971626648ad9d4201d221bd96901d900372da0",
+      "size": 3990,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.3/angus-activation-2.0.3.pom"
+    },
     "poms/angus-mail-2.0.3.pom": {
       "sha256": "dbf3a31ca61225a6a91b2832d5c131a187a037ec0761adb19e08362e36a7ad8b",
       "size": 8005,
@@ -3500,10 +3949,20 @@
       "size": 8257,
       "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.0/avro-1.12.0.pom"
     },
+    "poms/bcjmail-jdk18on-1.87.pom": {
+      "sha256": "78b8e5ef704f0c961cf1284f99201780005d19ee539e4fb58afd63b9d0b3d9c2",
+      "size": 1376,
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcjmail-jdk18on/1.87/bcjmail-jdk18on-1.87.pom"
+    },
     "poms/bcpkix-jdk18on-1.84.pom": {
       "sha256": "c1281ed5eaf8f3e405557e7a5205cb6f3cdf753f84de9b1a815c75ebdeb9992a",
       "size": 1522,
       "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.84/bcpkix-jdk18on-1.84.pom"
+    },
+    "poms/bcpkix-jdk18on-1.87.pom": {
+      "sha256": "885903ce260189835347570ee4074d94d8fe5b37a28d27125d74809d6550bc7e",
+      "size": 1522,
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.87/bcpkix-jdk18on-1.87.pom"
     },
     "poms/bcprov-jdk18on-1.83.pom": {
       "sha256": "c87cf06f5aac4656380f1d441b2459fbe066ec812b29469bd0b3fcb8bb20574a",
@@ -3515,10 +3974,20 @@
       "size": 1160,
       "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.84/bcprov-jdk18on-1.84.pom"
     },
+    "poms/bcprov-jdk18on-1.87.pom": {
+      "sha256": "5f47acac9808ce09227323c51fb0d2301b1a985bfb8fb8eefdfd3c0dd9825a0c",
+      "size": 1160,
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.87/bcprov-jdk18on-1.87.pom"
+    },
     "poms/bcutil-jdk18on-1.84.pom": {
       "sha256": "0b0cb81a65ee1737d51286350a9e56489336b8f9908198febd0494243eea2978",
       "size": 1344,
       "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.84/bcutil-jdk18on-1.84.pom"
+    },
+    "poms/bcutil-jdk18on-1.87.pom": {
+      "sha256": "0216c10db1dba65ba7c0296b5fccdf500a1658857a4922d71fa467d9e3bfe534",
+      "size": 1344,
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.87/bcutil-jdk18on-1.87.pom"
     },
     "poms/byte-buddy-1.18.10.pom": {
       "sha256": "231c83b488c965be565a74fa0f8dd2bc70cff7cb847cc97ddd56b2a700a0cf62",
@@ -3790,6 +4259,11 @@
       "size": 18008,
       "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.19.0/commons-codec-1.19.0.pom"
     },
+    "poms/commons-codec-1.23.0.pom": {
+      "sha256": "8c234370108606fee866044f5795124d941708ff4e70bfe7208e6b3d4d304031",
+      "size": 19038,
+      "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.23.0/commons-codec-1.23.0.pom"
+    },
     "poms/commons-collections-3.2.2.pom": {
       "sha256": "d5d81fcc288c0d8c711c302007cada4aa9a226ed1a112d4baa64cb1d6322170b",
       "size": 12403,
@@ -3825,10 +4299,10 @@
       "size": 20282,
       "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.10.0/commons-csv-1.10.0.pom"
     },
-    "poms/commons-csv-1.12.0.pom": {
-      "sha256": "2326a8760ac8b8d832d90cccf74c12442b304bdcbe8e665a7f7c90a0a4f9e689",
-      "size": 20417,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.12.0/commons-csv-1.12.0.pom"
+    "poms/commons-csv-1.14.1.pom": {
+      "sha256": "95df735302c0ab92cec05a2b51e2270758e15f0a64186de65662eb148ebd97fd",
+      "size": 21910,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.14.1/commons-csv-1.14.1.pom"
     },
     "poms/commons-digester-2.1.pom": {
       "sha256": "15a59c0e757c6c07c3d1b689d735c8e3a9ec5695d6ceb6a941d4062ab22901b7",
@@ -3840,15 +4314,15 @@
       "size": 19623,
       "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.16.1/commons-io-2.16.1.pom"
     },
-    "poms/commons-io-2.17.0.pom": {
-      "sha256": "484a939fff5310b8cb5c6b9029c2dcf155d3f93b8b8d6285f3f56bb2ba09fc49",
-      "size": 20031,
-      "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.17.0/commons-io-2.17.0.pom"
-    },
     "poms/commons-io-2.20.0.pom": {
       "sha256": "bdbdf81072c190ee9a8b181a5c58f5bd917a750fb13a256debbf53f5dbd33a2a",
       "size": 20477,
       "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.20.0/commons-io-2.20.0.pom"
+    },
+    "poms/commons-io-2.22.0.pom": {
+      "sha256": "6425cec0ea760035efa77277de85f89fa6dbed147ab3dd95b8d2cbc55340accf",
+      "size": 20275,
+      "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.22.0/commons-io-2.22.0.pom"
     },
     "poms/commons-lang3-3.10.pom": {
       "sha256": "005b5a3a88736bd2584f69cc59467e67c106e6a4b7a2dbd1ba2251267e96011d",
@@ -3884,6 +4358,11 @@
       "sha256": "ccf4a30346f5027b9496abd56290ac26d159abf2be64df1265611dc9400b9d68",
       "size": 32210,
       "url": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.3.5/commons-logging-1.3.5.pom"
+    },
+    "poms/commons-logging-1.4.0.pom": {
+      "sha256": "92d9c735808eda632a214c7f2c1640266cfc7269c3a63fd2346e15c988aeb11e",
+      "size": 32668,
+      "url": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.4.0/commons-logging-1.4.0.pom"
     },
     "poms/commons-math3-3.6.1.pom": {
       "sha256": "fad72336ea7d7dd06da103144e3740db508fa4b17d9c54d7847737edc24a7e60",
@@ -3924,6 +4403,11 @@
       "sha256": "36e3b70105fee9f1f71cb9931a46df58ae8c8c63196ee43120e046b970d7d55f",
       "size": 2732,
       "url": "https://repo.maven.apache.org/maven2/org/flywaydb/flyway-database-postgresql/10.20.0/flyway-database-postgresql-10.20.0.pom"
+    },
+    "poms/fontbox-3.0.8.pom": {
+      "sha256": "17805de8dae9e80519661dd1c0a623d699590f212ceccdb1dc9852733f1ae96f",
+      "size": 9969,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/fontbox/3.0.8/fontbox-3.0.8.pom"
     },
     "poms/freemarker-2.3.32.pom": {
       "sha256": "07a07e2eaf0976022b540567c7df622712b9a0393a6c5f6d20e6ff1579222a01",
@@ -4015,6 +4499,11 @@
       "size": 18513,
       "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.3/jakarta.activation-api-2.1.3.pom"
     },
+    "poms/jakarta.activation-api-2.1.4.pom": {
+      "sha256": "7577970dc09f1131a4a42769e1771ed062f08d22f40da3041ff3e16d5b2fdea8",
+      "size": 18513,
+      "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.pom"
+    },
     "poms/jakarta.jms-api-3.1.0.pom": {
       "sha256": "d4bc30a01938be425d26afcfd382dc704725e5cee27800d8d6a28e76568fd853",
       "size": 9690,
@@ -4029,6 +4518,11 @@
       "sha256": "ab7273e26a54824b3b7333d4956e6ecd26de13a5eb3d90ee63023193a92d72be",
       "size": 12720,
       "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.2/jakarta.xml.bind-api-4.0.2.pom"
+    },
+    "poms/jakarta.xml.bind-api-4.0.5.pom": {
+      "sha256": "596f65494651b79eb589b2f579a5686fabcd5cbb68f2c928c1cf360341d68c16",
+      "size": 12720,
+      "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.5/jakarta.xml.bind-api-4.0.5.pom"
     },
     "poms/jasperreports-6.21.3.pom": {
       "sha256": "df1efb8acd88c37e1cd6dfffd33885ab4850e25e41affad156263301d9c571ed",
@@ -4045,15 +4539,30 @@
       "size": 3735,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.5/jaxb-core-4.0.5.pom"
     },
+    "poms/jaxb-core-4.0.9.pom": {
+      "sha256": "f900cce43c065ae8f801323c1ad85bfda56fc2a8ea6808c7054b106920b992c4",
+      "size": 3817,
+      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.9/jaxb-core-4.0.9.pom"
+    },
     "poms/jaxb-runtime-4.0.5.pom": {
       "sha256": "77c4fa06e2d9c953762c2e63517377a1ae2859b181b2c133759cb5a682a88ca0",
       "size": 10834,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.5/jaxb-runtime-4.0.5.pom"
     },
+    "poms/jaxb-runtime-4.0.9.pom": {
+      "sha256": "d6581ad23495b573bbe3b253774b23735c00557a1a0004a3ab7b23f0556a66f4",
+      "size": 10916,
+      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.9/jaxb-runtime-4.0.9.pom"
+    },
     "poms/jcommon-1.0.23.pom": {
       "sha256": "9d0518d409d33dbf07aa3dfddf27ec7a0c6e44a1e0b6c9923df87ca1f7c13cbf",
       "size": 8524,
       "url": "https://repo.maven.apache.org/maven2/org/jfree/jcommon/1.0.23/jcommon-1.0.23.pom"
+    },
+    "poms/jempbox-1.8.17.pom": {
+      "sha256": "9792b2df5625f0dc29cfb7626657586f227352778acfda1f688b4b8fc13150f8",
+      "size": 1973,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/jempbox/1.8.17/jempbox-1.8.17.pom"
     },
     "poms/jena-base-4.10.0.pom": {
       "sha256": "5282b58fb7a45a614f3cbf0079f89982261e0b710749c77a41e4d735dec8adce",
@@ -4085,20 +4594,20 @@
       "size": 13457,
       "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.16.1/jsoup-1.16.1.pom"
     },
-    "poms/jsoup-1.18.1.pom": {
-      "sha256": "c4de3a84fbb5eef4bd2298d6de981c6cd9722879505c8373e1b67f11d1caf27d",
-      "size": 16277,
-      "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.18.1/jsoup-1.18.1.pom"
+    "poms/jsoup-1.24.1.pom": {
+      "sha256": "387f01e1aae255a30fecae1b8377ec58a9e3bdc60008bfe934137101a4c95225",
+      "size": 24275,
+      "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.24.1/jsoup-1.24.1.pom"
     },
     "poms/jspecify-1.0.0.pom": {
       "sha256": "cdab929a3b95211f43d2090c5e2d0dfe8465960e378bc32b35841dab324433a6",
       "size": 1511,
       "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.pom"
     },
-    "poms/juniversalchardet-2.5.0.pom": {
-      "sha256": "90df5ed604a5caff81967f186fa5aa0e984eaa55ca85932b31d046e11e6a6a7b",
-      "size": 9101,
-      "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.0/juniversalchardet-2.5.0.pom"
+    "poms/juniversalchardet-2.5.2.pom": {
+      "sha256": "fc902760c2b6e9b72ef184917374cec123318ca1d4f60ea5f11773eb6e870191",
+      "size": 9117,
+      "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2.pom"
     },
     "poms/kafka-clients-3.9.0.pom": {
       "sha256": "915523703c2ed5620262274de9e2022a6fe9c6bbc3eee2322e072dce86c59058",
@@ -4250,6 +4759,26 @@
       "size": 2364,
       "url": "https://repo.eclipse.org/content/repositories/paho-snapshots/org/eclipse/paho/org.eclipse.paho.mqttv5.common/1.2.5-SNAPSHOT/org.eclipse.paho.mqttv5.common-1.2.5-20200713.194952-3.pom"
     },
+    "poms/pdfbox-3.0.8.pom": {
+      "sha256": "1acfce718edc900dff75b17afd44272b022a4f0e914adbe76531df56862403dd",
+      "size": 59250,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox/3.0.8/pdfbox-3.0.8.pom"
+    },
+    "poms/pdfbox-io-3.0.8.pom": {
+      "sha256": "cad8e929af82493947713b03a44d08c1c9b7839aa8935ec69793da59b06b04f7",
+      "size": 3256,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-io/3.0.8/pdfbox-io-3.0.8.pom"
+    },
+    "poms/pdfbox-tools-3.0.8.pom": {
+      "sha256": "a34824301e2d2cede93eba2cf69cdde1cef7813481c6260b7ed10495f3734720",
+      "size": 4893,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-tools/3.0.8/pdfbox-tools-3.0.8.pom"
+    },
+    "poms/picocli-4.7.7.pom": {
+      "sha256": "1b18d363134df66631d2b9f7475068d734225ba389cdf9082a1bd8bda90d57d3",
+      "size": 1376,
+      "url": "https://repo.maven.apache.org/maven2/info/picocli/picocli/4.7.7/picocli-4.7.7.pom"
+    },
     "poms/poi-5.5.0.pom": {
       "sha256": "a0e5518110b4fb97cd72645797a27dff95b488aee667bb063bdb5e6d5449a0b1",
       "size": 3801,
@@ -4300,6 +4829,11 @@
       "size": 2826,
       "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.pom"
     },
+    "poms/slf4j-api-2.0.20.pom": {
+      "sha256": "2e625c3f553cddd49f8554cea9926cbf70673b3d6833464f0c5a02f4d9130594",
+      "size": 2826,
+      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.pom"
+    },
     "poms/slf4j-nop-1.7.30.pom": {
       "sha256": "a8f035c5fbc4f2e5c7b623b7af4cc1f1e37c235002aa37189ba64ebe280e3d66",
       "size": 790,
@@ -4324,6 +4858,11 @@
       "sha256": "bbc4116e093dac21bba7acc44e372d288bf2309b9bf0313f3c92d346cde40e79",
       "size": 1294,
       "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/slf4j-nop-2.0.18.pom"
+    },
+    "poms/slf4j-nop-2.0.20.pom": {
+      "sha256": "3cee6394352190ba1cdde7bf3704532434d5563d5343e4f3016c977acd0162ee",
+      "size": 1294,
+      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.20/slf4j-nop-2.0.20.pom"
     },
     "poms/snakeyaml-2.2.pom": {
       "sha256": "e982eadc788c69cf2e4de50a9f632b182c31dba50612830d348fc4b4ba8dd7d6",
@@ -4350,30 +4889,45 @@
       "size": 37399,
       "url": "https://repo.maven.apache.org/maven2/org/threeten/threeten-extra/1.8.0/threeten-extra-1.8.0.pom"
     },
-    "poms/tika-core-3.0.0.pom": {
-      "sha256": "0515223cce0a6a7a5f56245b90d6dc1b152a581b36a98a3a96acbbf6b98d5f1d",
-      "size": 9951,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-core/3.0.0/tika-core-3.0.0.pom"
+    "poms/tika-core-3.4.0.pom": {
+      "sha256": "f6677e84a9a032479d41cd3c3e463a814d2ed401864f82738c71b02281d9a356",
+      "size": 10081,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-core/3.4.0/tika-core-3.4.0.pom"
     },
-    "poms/tika-parser-html-module-3.0.0.pom": {
-      "sha256": "ecac9ab06f4a828d020d267949f5b16f66a29ef280dae8f9f52ff93d4d81d9d2",
-      "size": 2558,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-html-module/3.0.0/tika-parser-html-module-3.0.0.pom"
+    "poms/tika-parser-html-module-3.4.0.pom": {
+      "sha256": "6382792b5a815e073dc6878b5ac9f5c4b90a9222f35f1d03f55dd25e17f34274",
+      "size": 2889,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-html-module/3.4.0/tika-parser-html-module-3.4.0.pom"
     },
-    "poms/tika-parser-text-module-3.0.0.pom": {
-      "sha256": "0fef1c499a423632f7dfdd0cebb3dd89b0ea0a2187b540ba715e6f87376585cd",
+    "poms/tika-parser-pdf-module-3.4.0.pom": {
+      "sha256": "a46c4629bee2133ef95bf9f966515ecf77f0b05673bc2fc46ad33ae46208bf73",
+      "size": 4558,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-pdf-module/3.4.0/tika-parser-pdf-module-3.4.0.pom"
+    },
+    "poms/tika-parser-text-module-3.4.0.pom": {
+      "sha256": "c47f49e7696e4b492571b3e71d195e6154682a3410485522372d3d4e76b594bc",
       "size": 2969,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-text-module/3.0.0/tika-parser-text-module-3.0.0.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-text-module/3.4.0/tika-parser-text-module-3.4.0.pom"
     },
-    "poms/tika-parser-xml-module-3.0.0.pom": {
-      "sha256": "5cb41fc3b07c3f7b0bec15c998cb966f1947fb0980f4be4ae1f3fa6487d00a53",
-      "size": 2159,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xml-module/3.0.0/tika-parser-xml-module-3.0.0.pom"
+    "poms/tika-parser-xml-module-3.4.0.pom": {
+      "sha256": "3b76feb4d5a8a98fec72a3ee0d4841a9bb57c770c79c4cf9ea959fc0483363b5",
+      "size": 2490,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xml-module/3.4.0/tika-parser-xml-module-3.4.0.pom"
+    },
+    "poms/tika-parser-xmp-commons-3.4.0.pom": {
+      "sha256": "51f974fbe965dafc6f00a141ffa8f46c3f9336d6130eeb4b2d824d43d083e34f",
+      "size": 2649,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xmp-commons/3.4.0/tika-parser-xmp-commons-3.4.0.pom"
     },
     "poms/txw2-4.0.5.pom": {
       "sha256": "6b6833756032e1839a40146815a598ec8b0583a2effbd45ddf5d54301f4acbab",
       "size": 1782,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.5/txw2-4.0.5.pom"
+    },
+    "poms/txw2-4.0.9.pom": {
+      "sha256": "b0f46b869ef5acf9577506ee031f22b00a1f37849c2c71b8a02248f12be7e456",
+      "size": 1864,
+      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.9/txw2-4.0.9.pom"
     },
     "poms/vinnie-2.0.2.pom": {
       "sha256": "6a91a2139a3cae8126c509cf65d136d49c35cb032b581ac1a56cb6a649cc0245",
@@ -4395,6 +4949,11 @@
       "size": 4762,
       "url": "https://repo.maven.apache.org/maven2/org/apache/xmlbeans/xmlbeans/5.3.0/xmlbeans-5.3.0.pom"
     },
+    "poms/xmpbox-3.0.8.pom": {
+      "sha256": "293d112c87b6683c5600c1f2d13990604fddb5a44f7fe00430d074649fbb7768",
+      "size": 3617,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/xmpbox/3.0.8/xmpbox-3.0.8.pom"
+    },
     "poms/zstd-jni-1.5.6-9.pom": {
       "sha256": "ca5e89701baaa4d2a868c273a8c97fa1054687b296ad188f18d22c9cc9632d98",
       "size": 2005,
@@ -4415,6 +4974,11 @@
       "size": 21863,
       "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.2/angus-activation-2.0.2-sources.jar"
     },
+    "sources/angus-activation-2.0.3-sources.jar": {
+      "sha256": "14f863e0d6536e104263ac35f759fa3098bf7c617b66add58a7b8a24e0d58cee",
+      "size": 21966,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.3/angus-activation-2.0.3-sources.jar"
+    },
     "sources/angus-mail-2.0.3-sources.jar": {
       "sha256": "5874736dbc5adbc79b8750cfd76a6e79818fae6f1d098fa7cd52914293b7fcce",
       "size": 487943,
@@ -4425,10 +4989,20 @@
       "size": 408830,
       "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.0/avro-1.12.0-sources.jar"
     },
+    "sources/bcjmail-jdk18on-1.87-sources.jar": {
+      "sha256": "aa4274270c71ef533e1dfd2df86871649040a77a368bb75739fdb3df3aee1a28",
+      "size": 63621,
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcjmail-jdk18on/1.87/bcjmail-jdk18on-1.87-sources.jar"
+    },
     "sources/bcpkix-jdk18on-1.84-sources.jar": {
       "sha256": "fe00c12243c28ead30ad6c7742be40ff005ab29f493c350b83b637fe4a9b5597",
       "size": 754709,
       "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.84/bcpkix-jdk18on-1.84-sources.jar"
+    },
+    "sources/bcpkix-jdk18on-1.87-sources.jar": {
+      "sha256": "7fc110673a24b6b43565d723bc42f5b03a31049555493158e8a308b632a69477",
+      "size": 1015855,
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.87/bcpkix-jdk18on-1.87-sources.jar"
     },
     "sources/bcprov-jdk18on-1.83-sources.jar": {
       "sha256": "0c335c8d599b92e264f4591087ca104615de0339bbba46ecc3a51af032de0b16",
@@ -4440,10 +5014,20 @@
       "size": 4882296,
       "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.84/bcprov-jdk18on-1.84-sources.jar"
     },
+    "sources/bcprov-jdk18on-1.87-sources.jar": {
+      "sha256": "80f01e81d834fef90f50d1c63d5f5cb9b0fc9d5a71b6e8b105e47c88349a15db",
+      "size": 5117823,
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.87/bcprov-jdk18on-1.87-sources.jar"
+    },
     "sources/bcutil-jdk18on-1.84-sources.jar": {
       "sha256": "192b719273dc33e8fd6edc3b30b126760b6740cf2e1ac3cc7cf845c7ffec9f2b",
       "size": 515956,
       "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.84/bcutil-jdk18on-1.84-sources.jar"
+    },
+    "sources/bcutil-jdk18on-1.87-sources.jar": {
+      "sha256": "764043f9d808b5504abef712b252cd0edb27439a84a1372ffbca5cea6adfb563",
+      "size": 615461,
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.87/bcutil-jdk18on-1.87-sources.jar"
     },
     "sources/byte-buddy-1.18.10-sources.jar": {
       "sha256": "d40bbc426b8e79a026b4e570e6f57b0a8659b122864c874cfa309121066f1fb1",
@@ -4715,6 +5299,11 @@
       "size": 375253,
       "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.19.0/commons-codec-1.19.0-sources.jar"
     },
+    "sources/commons-codec-1.23.0-sources.jar": {
+      "sha256": "7d54a06a0b7b24cf5e91eff068f0b5fd16fcbdeee1e8db49475468d842a54704",
+      "size": 434432,
+      "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.23.0/commons-codec-1.23.0-sources.jar"
+    },
     "sources/commons-collections-3.2.2-sources.jar": {
       "sha256": "a5b5ee16a02edadf7fe637f250217c19878bc6134f15eb55635c48996f6fed1d",
       "size": 646075,
@@ -4750,10 +5339,10 @@
       "size": 56526,
       "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.10.0/commons-csv-1.10.0-sources.jar"
     },
-    "sources/commons-csv-1.12.0-sources.jar": {
-      "sha256": "f6c3bdc5c21e31ea1009f6da051386978a91c860679f44ad705bbec9643c8f6f",
-      "size": 57417,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.12.0/commons-csv-1.12.0-sources.jar"
+    "sources/commons-csv-1.14.1-sources.jar": {
+      "sha256": "94fced5dae260c2d094e22f056bc8f8dcc6d526da3b8c1fc26a27678aac37727",
+      "size": 60516,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-csv/1.14.1/commons-csv-1.14.1-sources.jar"
     },
     "sources/commons-digester-2.1-sources.jar": {
       "sha256": "9fe93e1710b3c97183c78504a865f65b5ec8c8428831f991fa06d43ace476b61",
@@ -4765,15 +5354,15 @@
       "size": 527696,
       "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.16.1/commons-io-2.16.1-sources.jar"
     },
-    "sources/commons-io-2.17.0-sources.jar": {
-      "sha256": "7063020faaa2b0841cf4d197fc5041c388f7bd539eed2ee182f78b595cb463eb",
-      "size": 537981,
-      "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.17.0/commons-io-2.17.0-sources.jar"
-    },
     "sources/commons-io-2.20.0-sources.jar": {
       "sha256": "7a87277538cce40da6389a7163a4d9458bc7a9c39937a329881b91d144be8e0d",
       "size": 566085,
       "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.20.0/commons-io-2.20.0-sources.jar"
+    },
+    "sources/commons-io-2.22.0-sources.jar": {
+      "sha256": "de5acfae5fa2735276df7facf46cdb0347374208ea47db246b554fae59277fb5",
+      "size": 610277,
+      "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.22.0/commons-io-2.22.0-sources.jar"
     },
     "sources/commons-lang3-3.10-sources.jar": {
       "sha256": "8809a59cd44660215183ea1de710bcaf0bec2e8d858ca7c72b3017a5063f3dac",
@@ -4809,6 +5398,11 @@
       "sha256": "496332597187dd32e41cfd1d87e5991a3d77b51bae2cc0bbe9e51496ae54ce5c",
       "size": 83288,
       "url": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.3.5/commons-logging-1.3.5-sources.jar"
+    },
+    "sources/commons-logging-1.4.0-sources.jar": {
+      "sha256": "28104e5057a11c6e9cda72e973d767b3a0185e65363fede91bc848bc6a309634",
+      "size": 85970,
+      "url": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.4.0/commons-logging-1.4.0-sources.jar"
     },
     "sources/commons-math3-3.6.1-sources.jar": {
       "sha256": "e2ff85a3c360d56c51a7021614a194f3fbaf224054642ac535016f118322934d",
@@ -4849,6 +5443,11 @@
       "sha256": "0cfac82041c6423adc027ec873c95378ad2780e69fb5c7d104e70c4dc808ca34",
       "size": 35619,
       "url": "https://repo.maven.apache.org/maven2/org/flywaydb/flyway-database-postgresql/10.20.0/flyway-database-postgresql-10.20.0-sources.jar"
+    },
+    "sources/fontbox-3.0.8-sources.jar": {
+      "sha256": "ccb9a570f102b776974dd3ab5a5dd96972c90e2dd30cd3e9ecc59d854f1dc1b0",
+      "size": 1570814,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/fontbox/3.0.8/fontbox-3.0.8-sources.jar"
     },
     "sources/freemarker-2.3.32-sources.jar": {
       "sha256": "92a08eb7374e2533b260d700cccc50ba573bd63cbfed6b2bfad527c74ac3e708",
@@ -4940,6 +5539,11 @@
       "size": 59454,
       "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.3/jakarta.activation-api-2.1.3-sources.jar"
     },
+    "sources/jakarta.activation-api-2.1.4-sources.jar": {
+      "sha256": "2aa5a3ba55059b778a3b467269404d7ac3b9485ed4a23ad26d2e63aa769ec35f",
+      "size": 59891,
+      "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4-sources.jar"
+    },
     "sources/jakarta.jms-api-3.1.0-sources.jar": {
       "sha256": "644eed8bf8b0d9b0ac9c4a669b7c814d66840bebc2c9faffae786b3afa1af695",
       "size": 183100,
@@ -4954,6 +5558,11 @@
       "sha256": "184305ed5a6591daca02bfd326fc3cd76262f67348147dcaf1b4bd61135a981a",
       "size": 197985,
       "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.2/jakarta.xml.bind-api-4.0.2-sources.jar"
+    },
+    "sources/jakarta.xml.bind-api-4.0.5-sources.jar": {
+      "sha256": "5bcf811e6719582ab2be21c84bc48f963ba377dfe1dae5ecb2673c1efa00e422",
+      "size": 198115,
+      "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.5/jakarta.xml.bind-api-4.0.5-sources.jar"
     },
     "sources/jasperreports-6.21.3-sources.jar": {
       "sha256": "6c058a60230c815e9ba7780bd1b66f44aab2cfbfaa366c563790b6adc766ef2a",
@@ -4975,10 +5584,20 @@
       "size": 132329,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.5/jaxb-core-4.0.5-sources.jar"
     },
+    "sources/jaxb-core-4.0.9-sources.jar": {
+      "sha256": "98de96578beff3387efb4a37a9b2258e8b6a858380c5fc4023332116e5dcb26a",
+      "size": 133052,
+      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.9/jaxb-core-4.0.9-sources.jar"
+    },
     "sources/jaxb-runtime-4.0.5-sources.jar": {
       "sha256": "35321a7ebed062e226b4cf27edb8bc0f77c6e70c1c548b693c973b14a360f1da",
       "size": 651409,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.5/jaxb-runtime-4.0.5-sources.jar"
+    },
+    "sources/jaxb-runtime-4.0.9-sources.jar": {
+      "sha256": "621fd9e5e2be1daffb424a40eaccacba048f7ede1e8230f9e13388970236d580",
+      "size": 653993,
+      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.9/jaxb-runtime-4.0.9-sources.jar"
     },
     "sources/jcommon-1.0.23-sources.jar": {
       "sha256": "a67f6ada52818ec27c4a361a380573c2172632d0fce14b9094f67769383db5c3",
@@ -4989,6 +5608,11 @@
       "sha256": "5d0c779d9154a7919d87386024ebdfa9ebce87b0f15585e386f40e6f89c7f833",
       "size": 450662,
       "url": "https://codeload.github.com/jfree/jcommon/tar.gz/1ea10aa82e30e0d60f57e1c562281a3ac7dd5cdd"
+    },
+    "sources/jempbox-1.8.17-sources.jar": {
+      "sha256": "2375484504159c580dc82abf8d7e599deeb8352981d5931b416acfa69859fbfa",
+      "size": 56621,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/jempbox/1.8.17/jempbox-1.8.17-sources.jar"
     },
     "sources/jena-base-4.10.0-sources.jar": {
       "sha256": "1476efd6cf6dcccbc9cc41fe53a29384db367828503ce62d1c4b58d9d7e8dbb1",
@@ -5025,20 +5649,20 @@
       "size": 236626,
       "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.16.1/jsoup-1.16.1-sources.jar"
     },
-    "sources/jsoup-1.18.1-sources.jar": {
-      "sha256": "e145c1a259fe76a3570ea2d2e8e779367f4e5eb1ca86295990a5dfabe87e4d0e",
-      "size": 234172,
-      "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.18.1/jsoup-1.18.1-sources.jar"
+    "sources/jsoup-1.24.1-sources.jar": {
+      "sha256": "c3fb396a945371e62dd3749e18e8cf235532353d5c98ff67681914a36a61e92e",
+      "size": 313223,
+      "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.24.1/jsoup-1.24.1-sources.jar"
     },
     "sources/jspecify-1.0.0-sources.jar": {
       "sha256": "adf0898191d55937fb3192ba971826f4f294292c4a960740f3c27310e7b70296",
       "size": 11996,
       "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0-sources.jar"
     },
-    "sources/juniversalchardet-2.5.0-sources.jar": {
-      "sha256": "d7a88c2b8b420b5d3e4b90f6896196a6767db5ede18bd6f500a0b44357669857",
-      "size": 235860,
-      "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.0/juniversalchardet-2.5.0-sources.jar"
+    "sources/juniversalchardet-2.5.2-sources.jar": {
+      "sha256": "0534aaea89a9cf01e4b136811d332b9eef5d565e666e7f62d47343409b3cbf5a",
+      "size": 235883,
+      "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2-sources.jar"
     },
     "sources/kafka-clients-3.9.0-sources.jar": {
       "sha256": "bf86f75fb73bed71bda9fcb7d83b4f87047473f71d2d776862e996acdbe43e0b",
@@ -5195,6 +5819,26 @@
       "size": 660766,
       "url": "https://codeload.github.com/eclipse-paho/paho.mqtt.java/tar.gz/570ed6eeaba81b0865821fed6de0d36142fedfde"
     },
+    "sources/pdfbox-3.0.8-sources.jar": {
+      "sha256": "eaed642d27599c78229857e4ab571805979f828f5ec8c695e3135ca933766132",
+      "size": 1855792,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox/3.0.8/pdfbox-3.0.8-sources.jar"
+    },
+    "sources/pdfbox-io-3.0.8-sources.jar": {
+      "sha256": "c0ce16d1ea7b2e68607741e43b2ea14a2e9193eb7a2b344853c4c64b397fb250",
+      "size": 49627,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-io/3.0.8/pdfbox-io-3.0.8-sources.jar"
+    },
+    "sources/pdfbox-tools-3.0.8-sources.jar": {
+      "sha256": "07f1409e47dd5a3e267244c1605c7f8e57cff0d62f296c70035641bb0e3092f4",
+      "size": 72718,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-tools/3.0.8/pdfbox-tools-3.0.8-sources.jar"
+    },
+    "sources/picocli-4.7.7-sources.jar": {
+      "sha256": "87916611c616588b20d987868f96e622de6ed447e4b1ff5b662ebd947773e9a6",
+      "size": 492153,
+      "url": "https://repo.maven.apache.org/maven2/info/picocli/picocli/4.7.7/picocli-4.7.7-sources.jar"
+    },
     "sources/poi-5.5.0-sources.jar": {
       "sha256": "88841c5114ee2052dd4b9656b72697e34f8ad2bd604910badc68a578c8f7c6d4",
       "size": 2517017,
@@ -5245,6 +5889,11 @@
       "size": 77045,
       "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18-sources.jar"
     },
+    "sources/slf4j-api-2.0.20-sources.jar": {
+      "sha256": "565e509928d095e20c5d93ca5e3a528e98fc7410c3ca4e84b05ccfadf21b40ba",
+      "size": 77456,
+      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20-sources.jar"
+    },
     "sources/slf4j-nop-1.7.30-sources.jar": {
       "sha256": "7512b30fe03418babadecf11cab4f49d8b76cb3bf968f1bccc4f1843b4828c77",
       "size": 5759,
@@ -5269,6 +5918,11 @@
       "sha256": "4e58703f602ff6eead128fba75364d67eea70f4ac685f5f919d368e7d9b89b73",
       "size": 3681,
       "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/slf4j-nop-2.0.18-sources.jar"
+    },
+    "sources/slf4j-nop-2.0.20-sources.jar": {
+      "sha256": "eac77201f8af17867f3463923efad1f18d638804835a06534766e4b44cb23ee0",
+      "size": 3667,
+      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.20/slf4j-nop-2.0.20-sources.jar"
     },
     "sources/snakeyaml-2.2-sources.jar": {
       "sha256": "8f7cf911cf63db55fd980a926d155bd846317737351a2f48ef1c1088c414538a",
@@ -5300,30 +5954,45 @@
       "size": 324588,
       "url": "https://repo.maven.apache.org/maven2/org/threeten/threeten-extra/1.8.0/threeten-extra-1.8.0-sources.jar"
     },
-    "sources/tika-core-3.0.0-sources.jar": {
-      "sha256": "ada7936aaa4b1dccbd8725c7ed84f721f5a449f51473c486e0cafcfb376e179d",
-      "size": 661753,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-core/3.0.0/tika-core-3.0.0-sources.jar"
+    "sources/tika-core-3.4.0-sources.jar": {
+      "sha256": "ccfdb141f4cad9bd241f54a1d850f72ca0e98e93cb4c2776676d54ddbf4f5c8e",
+      "size": 689448,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-core/3.4.0/tika-core-3.4.0-sources.jar"
     },
-    "sources/tika-parser-html-module-3.0.0-sources.jar": {
-      "sha256": "3e69b8005b82a7a6cb22f9ce2fa3eb6081f1a615e9464df63fa9764dbabe9974",
-      "size": 42668,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-html-module/3.0.0/tika-parser-html-module-3.0.0-sources.jar"
+    "sources/tika-parser-html-module-3.4.0-sources.jar": {
+      "sha256": "3926c0dca0b64e2252229cb80b98f8162f3753ef1bbfb9a6b953558c471c8930",
+      "size": 44162,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-html-module/3.4.0/tika-parser-html-module-3.4.0-sources.jar"
     },
-    "sources/tika-parser-text-module-3.0.0-sources.jar": {
-      "sha256": "3b439bf8b47f38ee8cc5185a91d8141b2888934c0fc254a244387c8a82f1a579",
-      "size": 70816,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-text-module/3.0.0/tika-parser-text-module-3.0.0-sources.jar"
+    "sources/tika-parser-pdf-module-3.4.0-sources.jar": {
+      "sha256": "97793328435f2f46c3fbc655acbc2b52abf029ace8bd6d3edc3914af61daeff4",
+      "size": 96321,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-pdf-module/3.4.0/tika-parser-pdf-module-3.4.0-sources.jar"
     },
-    "sources/tika-parser-xml-module-3.0.0-sources.jar": {
-      "sha256": "8c31884f1a93e5e2a0f2eae53395853115a35ec1d698f3fa1f3e60db3ae9876a",
-      "size": 30335,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xml-module/3.0.0/tika-parser-xml-module-3.0.0-sources.jar"
+    "sources/tika-parser-text-module-3.4.0-sources.jar": {
+      "sha256": "2ccb80accd946aa14f409f6f375f8dd618df86d34f72065697f9bd87c4ab43f1",
+      "size": 70976,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-text-module/3.4.0/tika-parser-text-module-3.4.0-sources.jar"
+    },
+    "sources/tika-parser-xml-module-3.4.0-sources.jar": {
+      "sha256": "f2c9a4c76e0e5c6293ce7ed5923286859036b3762997d16a30ec7b9541d3d3b7",
+      "size": 30547,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xml-module/3.4.0/tika-parser-xml-module-3.4.0-sources.jar"
+    },
+    "sources/tika-parser-xmp-commons-3.4.0-sources.jar": {
+      "sha256": "59696858720afe7d138d049766799172a1c9db17410c53960edea2fd70b57049",
+      "size": 14896,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xmp-commons/3.4.0/tika-parser-xmp-commons-3.4.0-sources.jar"
     },
     "sources/txw2-4.0.5-sources.jar": {
       "sha256": "4d540d93406288d5d54d3b889b12b013514fcf0e3c9ce365d3dae07aceb32036",
       "size": 69809,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.5/txw2-4.0.5-sources.jar"
+    },
+    "sources/txw2-4.0.9-sources.jar": {
+      "sha256": "70a166df787e28e794d100c04608b49dec47b85edae0372c1e5fb4b1083e3998",
+      "size": 69818,
+      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.9/txw2-4.0.9-sources.jar"
     },
     "sources/vinnie-2.0.2-sources.jar": {
       "sha256": "f3e79c6380cf5e545f7223190c8bd3b23c6add24a950db09875eb858730c37ef",
@@ -5349,6 +6018,11 @@
       "sha256": "2f874ef122023114633ca093352188aebef849218c04b3fc8e46c2107709dbc4",
       "size": 1601154,
       "url": "https://repo.maven.apache.org/maven2/org/apache/xmlbeans/xmlbeans/5.3.0/xmlbeans-5.3.0-sources.jar"
+    },
+    "sources/xmpbox-3.0.8-sources.jar": {
+      "sha256": "ba2e17ed3071d3bb52321ef29cbd9982b94914740710594306fbae536583e680",
+      "size": 127529,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/pdfbox/xmpbox/3.0.8/xmpbox-3.0.8-sources.jar"
     },
     "sources/zstd-jni-1.5.6-9-sources.jar": {
       "sha256": "45b9059f2637e71235272bb4ba14134a79945811d0f36f181da4b4ce1c4ad15a",

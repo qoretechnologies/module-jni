@@ -5,7 +5,7 @@
 
     Qore Programming Language JNI Module
 
-    Copyright (C) 2016 - 2022 Qore Technologies, s.r.o.
+    Copyright (C) 2016 - 2026 Qore Technologies, s.r.o.
 
     This library is free software; you can redistribute it and/or
     modify it under the terms of the GNU Lesser General Public
@@ -55,14 +55,16 @@ public:
     DLLLOCAL virtual ~JniQoreClass() {
     }
 
+    //! Returns the class object of a copy of the class imported into another Program
+    /** libqore gives the class object the copy of the private data after this call: the class object has no private
+        data here, so its flags cannot be set on it; the copy of the private data has the flags of the class
+        (public member declarations, member gate access, the language and the relaxed matching of abstract variants)
+        (qore#7984)
+    */
     DLLLOCAL virtual QoreClass* copyImport() {
         JniQoreClass* rv = new JniQoreClass;
         rv->jname = jname;
         rv->bin_name = bin_name;
-        rv->setPublicMemberFlag();
-        rv->setGateAccessFlag();
-        rv->setLanguage("Java");
-        rv->setRelaxedAbstractMatch();
         return rv;
     }
 

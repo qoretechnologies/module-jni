@@ -25,7 +25,13 @@
 #! contains all public definitions in the JakartaJmsDataProvider module
 public namespace JakartaJmsDataProvider {
 #! JMS producer data provider for sending messages and request-reply
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold their parent provider, with its
+    broker connection; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JmsProducerDataProvider inherits JmsDataProviderBase {
     public {
@@ -46,13 +52,17 @@ public class JmsProducerDataProvider inherits JmsDataProviderBase {
         const MESSAGE_JMS_SEND = "message";
     }
 
-    private {
+    private:internal {
         #! The parent JMS data provider
-        JmsDataProvider parent_provider;
+        /** It gives the host's broker connection and session pool, so subclasses, which restricted code can declare,
+            cannot read it (qore#7944)
+        */
+        transient JmsDataProvider parent_provider;
     }
 
     #! Creates the object from a parent JmsDataProvider
-    constructor(JmsDataProvider parent) : JmsDataProviderBase(parent.getConnectionOptions()) {
+    constructor(JmsDataProvider parent)
+            : JmsDataProviderBase(JmsDataProviderBase::getOptionsOf(parent, Priv::Token)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         parent_provider = parent;
@@ -77,7 +87,9 @@ public class JmsProducerDataProvider inherits JmsDataProviderBase {
         # cancellation point before blocking JNI operations
         sleep(0);
 
-        JmsSessionPool pool = parent_provider.getSessionPool();
+        hash<auto> copts = getOptionsIntern(Priv::Token);
+
+        JmsSessionPool pool = JmsDataProvider::getSessionPoolOf(parent_provider, Priv::Token);
         Session session = pool.acquire(copts.connection_timeout_ms ?? 5000);
         on_exit pool.release(session);
 
@@ -167,10 +179,12 @@ public class JmsProducerDataProvider inherits JmsDataProviderBase {
         # cancellation point before blocking JNI operations
         sleep(0);
 
+        hash<auto> copts = getOptionsIntern(Priv::Token);
+
         try {
             switch (message_id) {
                 case MESSAGE_JMS_SEND: {
-                    JmsSessionPool pool = parent_provider.getSessionPool();
+                    JmsSessionPool pool = JmsDataProvider::getSessionPoolOf(parent_provider, Priv::Token);
                     Session session = pool.acquire(copts.connection_timeout_ms ?? 5000);
                     on_exit pool.release(session);
 

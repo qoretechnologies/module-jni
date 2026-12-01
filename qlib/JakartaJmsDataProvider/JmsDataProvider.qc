@@ -25,7 +25,19 @@
 #! contains all public definitions in the JakartaJmsDataProvider module
 public namespace JakartaJmsDataProvider {
 #! Root data provider for JMS messaging functionality
-/**
+/** getConnectionOptions(), getJmsConnection(), getConnectionFactory() and getSessionPool() are \c final and refuse the
+    credentials and the broker connection authenticated with them (\c PERMISSION-DENIED) to code restricted from the
+    \c NETWORK or \c FILESYSTEM functional domain, also to the code that the provider was lent to, and to sandboxed
+    code; the members that hold them are \c private:internal.
+
+    Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the broker connection, the
+    connection factory and the session pool, authenticated with the credentials of their creator; the members that hold
+    them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class JmsDataProvider inherits JmsDataProviderBase {
     public {
@@ -183,26 +195,55 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         };
     }
 
-    private {
+    private:internal {
+        # private:internal: the factory, the connection and the session pool give the host's broker connection,
+        # authenticated with its credentials, so subclasses, which restricted code can declare, cannot read them; the
+        # module's classes use the token-gated accessors (qore#7944)
+
         #! The JMS ConnectionFactory
-        ConnectionFactory factory;
+        transient ConnectionFactory factory;
 
         #! The JMS Connection
-        Connection jms_conn;
+        transient Connection jms_conn;
 
         #! The session pool
-        JmsSessionPool session_pool;
+        transient JmsSessionPool session_pool;
     }
 
     #! Creates the object from constructor options
     constructor(*hash<auto> options) : JmsDataProviderBase(options ?? {}) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
-        hash<auto> validated_opts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options);
-        copts = validated_opts;
+        init(options, False);
+    }
+
+    #! Creates the object from the options of a connection's creator (qore#7811)
+    /** The connection is confined to the members and options that its creator gave it for code that it was lent to
+    */
+    constructor(*hash<auto> options, Priv::CreatorOptions token) : JmsDataProviderBase(options ?? {}) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
+        DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        init(options, True);
+    }
+
+    #! Creates the object from the options
+    /** @param options the options of the calling code, or of a connection's creator
+        @param creator_options if the options are those of a connection's creator
+    */
+    private:internal init(*hash<auto> options, bool creator_options) {
+        # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
+        # (qore#7811)
+        # not a virtual call: the options can be those of a connection's creator, with its password, which an
+        # override of checkOptions() in a subclass would receive (qore#7944)
+        hash<auto> copts = AbstractDataProvider::checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options);
+        setOptionsIntern(copts, Priv::Token);
 
         # create connection factory
-        factory = JmsDataProviderBase::createConnectionFactory(copts);
+        factory = creator_options
+            ? JmsDataProviderBase::createConnectionFactory(copts, Priv::Token)
+            : JmsDataProviderBase::createConnectionFactory(copts);
 
         # create JMS connection
         jms_conn = JmsDataProviderBase::createJmsConnection(factory, copts);
@@ -233,23 +274,108 @@ public class JmsDataProvider inherits JmsDataProviderBase {
     }
 
     #! Returns the JMS Connection
-    Connection getJmsConnection() {
+    /** The connection to the broker is authenticated with the credentials of the provider's creator.
+
+        @return the JMS Connection
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
+    */
+    final Connection getJmsConnection() {
+        Priv::check_host_secrets("connection");
         return jms_conn;
     }
 
     #! Returns the JMS ConnectionFactory
-    ConnectionFactory getConnectionFactory() {
+    /** @return the JMS ConnectionFactory, which is configured for the broker of the provider's creator
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
+    */
+    final ConnectionFactory getConnectionFactory() {
+        Priv::check_host_secrets("connection factory");
         return factory;
     }
 
     #! Returns the session pool
-    JmsSessionPool getSessionPool() {
+    /** The sessions are created with the connection to the broker, authenticated with the credentials of the
+        provider's creator.
+
+        @return the session pool
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
+    */
+    final JmsSessionPool getSessionPool() {
+        Priv::check_host_secrets("session pool");
         return session_pool;
     }
 
-    #! Returns connection options
-    hash<auto> getConnectionOptions() {
-        return copts;
+    #! Returns the connection options
+    /** The options are the ones that the provider's creator gave it, with the credentials (\c username and
+        \c password).
+
+        @return the connection options
+
+        @throw PERMISSION-DENIED the calling code, or the code that the provider was lent to, is restricted from the
+        \c NETWORK or \c FILESYSTEM functional domain (see
+        @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"), or is sandboxed (see
+        @ref Qore::SandboxManager::callerMayReceiveHostSecrets() "SandboxManager::callerMayReceiveHostSecrets()")
+
+        @par Example:
+        @code{.py}
+hash<auto> opts = provider.getConnectionOptions();
+        @endcode
+
+        @note since qore#7944 this method is \c final and refuses restricted and sandboxed code; a sandbox that
+        trusts the code with uncontrolled APIs can read the internals of objects with the reflection module, so it is
+        not a credential boundary (see the class documentation)
+    */
+    final hash<auto> getConnectionOptions() {
+        Priv::check_host_secrets("connection options");
+        return getOptionsIntern(Priv::Token);
+    }
+
+    #! Returns the session pool of a data provider for the module's child providers (qore#7944)
+    /** Only the module's own token is accepted (Priv::check_token()).
+
+        No method of the object given is called: the type check of the parameter also accepts an object of a class
+        that other code declares with the name and signature of this class, whose methods would receive the token;
+        such an object has no member of this class, so reading the member fails
+    */
+    static JmsSessionPool getSessionPoolOf(JmsDataProvider provider, Priv::CreatorOptions token) {
+        Priv::check_token(token);
+        return provider.session_pool;
+    }
+
+    #! Returns the connection factory of a data provider for the module's child providers (qore#7944)
+    /** Only the module's own token is accepted (Priv::check_token()).
+
+        No method of the object given is called: the type check of the parameter also accepts an object of a class
+        that other code declares with the name and signature of this class, whose methods would receive the token;
+        such an object has no member of this class, so reading the member fails
+    */
+    static ConnectionFactory getConnectionFactoryOf(JmsDataProvider provider, Priv::CreatorOptions token) {
+        Priv::check_token(token);
+        return provider.factory;
     }
 
     #! Returns data provider static info

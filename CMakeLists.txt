@@ -369,15 +369,17 @@ set(QORE_AOT_QMOD_DIR ${CMAKE_BINARY_DIR}/qlib-qmod)
 
 # ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/qore-dataprovider-excel.jar
 set(EXCEL_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-excel.jar)
-set(EXCEL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar)
+set(EXCEL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar)
 set(EXCEL_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(EXCEL_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/)
 set(EXCEL_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelIterator.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelGridReader.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelWriter.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelTemplate.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelTestHelper.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/SheetSource.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/MergedCellSheetSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/WorkbookSheetSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/XlsxSheetSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/excel/ExcelFile.java
@@ -410,12 +412,14 @@ install(FILES ${EXCEL_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/ExcelDataProvide
 
 # Word data provider jar
 set(WORD_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-word.jar)
-set(WORD_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar)
+set(WORD_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/commons-compress-1.28.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/commons-io-2.20.0.jar)
 set(WORD_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(WORD_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/)
 set(WORD_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordIterator.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordWriter.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordTemplate.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordTemplatePackage.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/word/WordTestHelper.java
 )
 
@@ -859,7 +863,9 @@ install(FILES ${FLYWAY_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/FlywayDataProvi
 
 # Apache Tika data provider jar
 set(TIKA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-tika.jar)
-set(TIKA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-codec-1.17.1.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-csv-1.12.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/commons-io-2.17.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/jsoup-1.18.1.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/juniversalchardet-2.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/slf4j-api-2.0.16.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-core-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-html-module-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-text-module-3.0.0.jar:${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/tika-parser-xml-module-3.0.0.jar)
+file(GLOB TIKA_DEPENDENCIES "${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/*.jar")
+list(REMOVE_ITEM TIKA_DEPENDENCIES "${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/qore-dataprovider-tika.jar")
+list(JOIN TIKA_DEPENDENCIES ":" TIKA_CLASSPATH)
 set(TIKA_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(TIKA_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/tika/)
 set(TIKA_SOURCES
@@ -875,7 +881,7 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar/
-    DEPENDS ${module_name} ${TIKA_SOURCES} ${QORE_STREAM_SOURCES}
+    DEPENDS ${module_name} ${TIKA_SOURCES} ${QORE_STREAM_SOURCES} ${TIKA_DEPENDENCIES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -1278,11 +1284,16 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/ObjectHolder.java
     test/java/src/org/qore/jni/test/JdbcTransactionDriver.java
     test/java/src/org/qore/jni/test/JdbcConnectionDriver.java
+    test/java/src/org/qore/jni/test/JdbcRestrictedUrlDriver.java
     test/java/src/org/qore/jni/test/Callbacks.java
     test/java/src/org/qore/jni/test/ClassPtrProbe.java
     test/java/src/org/qore/jni/test/ClasspathUrlProbe.java
     test/java/src/org/qore/jni/test/GovernedProgramProbe.java
     test/java/src/org/qore/jni/test/HostObjectProbe.java
+    test/java/src/org/qore/jni/test/SuppliedClosureProbe.java
+    test/java/src/org/qore/jni/test/SuppliedFunction.java
+    test/java/src/org/qore/jni/test/SuppliedTask.java
+    test/java/src/org/qore/jni/test/LibraryFieldHolder.java
     test/java/src/org/qore/jni/test/NativeHandleProbe.java
     test/java/src/org/qore/jni/test/SandboxIo.java
     test/java/src/org/qore/jni/test/CrossProgramCalls.java
@@ -1334,6 +1345,50 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/ClosureTest2.java
     test/java/src/org/qore/jni/test/ClosureTest3.java
     test/java/src/org/qore/jni/test/StaticFields.java
+    test/java/src/org/qore/jni/test/FailedParentBase.java
+    test/java/src/org/qore/jni/test/FailedParentChild.java
+    test/java/src/org/qore/jni/test/CycleBase.java
+    test/java/src/org/qore/jni/test/CycleChild.java
+    test/java/src/org/qore/jni/test/CycleOther.java
+    test/java/src/org/qore/jni/test/CycleMap.java
+    test/java/src/org/qore/jni/test/NestedParentBase.java
+    test/java/src/org/qore/jni/test/NestedParentMid.java
+    test/java/src/org/qore/jni/test/NestedParentLeaf.java
+    test/java/src/org/qore/jni/test/NestedParentSibling.java
+    test/java/src/org/qore/jni/test/IncompleteSuper.java
+    test/java/src/org/qore/jni/test/IncompleteBroken.java
+    test/java/src/org/qore/jni/test/IncompleteChild.java
+    test/java/src/org/qore/jni/test/BrokenConstant.java
+    test/java/src/org/qore/jni/test/SelfRefClass.java
+    test/java/src/org/qore/jni/test/MutualA.java
+    test/java/src/org/qore/jni/test/MutualB.java
+    test/java/src/org/qore/jni/test/CrossZ.java
+    test/java/src/org/qore/jni/test/CrossC.java
+    test/java/src/org/qore/jni/test/CrossA.java
+    test/java/src/org/qore/jni/test/HandoffX.java
+    test/java/src/org/qore/jni/test/HandoffY.java
+    test/java/src/org/qore/jni/test/HandedS.java
+    test/java/src/org/qore/jni/test/HandedB.java
+    test/java/src/org/qore/jni/test/HandedA.java
+    test/java/src/org/qore/jni/test/DefaultMethodBase.java
+    test/java/src/org/qore/jni/test/DefaultMethodDefault.java
+    test/java/src/org/qore/jni/test/DefaultMethodAbstract.java
+    test/java/src/org/qore/jni/test/DefaultMethodConcrete.java
+    test/java/src/org/qore/jni/test/DefaultMethodOverride.java
+    test/java/src/org/qore/jni/test/DefaultMethodDirect.java
+    test/java/src/org/qore/jni/test/GenericDefaultBase.java
+    test/java/src/org/qore/jni/test/GenericDefaultImpl.java
+    test/java/src/org/qore/jni/test/GenericDefaultAbstract.java
+    test/java/src/org/qore/jni/test/GenericDefaultConcrete.java
+    test/java/src/org/qore/jni/test/DiamondA.java
+    test/java/src/org/qore/jni/test/DiamondJ1.java
+    test/java/src/org/qore/jni/test/DiamondJ2.java
+    test/java/src/org/qore/jni/test/DiamondK.java
+    test/java/src/org/qore/jni/test/DiamondS.java
+    test/java/src/org/qore/jni/test/Diamond.java
+    test/java/src/org/qore/jni/test/DiamondMulti.java
+    test/java/src/org/qore/jni/test/DiamondSub.java
+    test/java/src/org/qore/jni/test/DiamondOver.java
     test/java/src/org/qore/jni/test/StaticMethods.java
     test/java/src/org/qore/jni/test/ValueTypeMapping.java
     test/java/src/org/qore/jni/test/StringFactory.java
@@ -1351,6 +1406,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/GlobalContextTeardownFixture.java
     test/java/src/org/qore/jni/test/JvmSignals.java
     test/java/src/org/qore/jni/test/NativeExceptionProbe.java
+    test/java/src/org/qore/jni/test/ProcessEndGateProbe.java
     test/java/src/org/qore/jni/test/ReleasedHandleCalls.java
     test/java/src/org/qore/jni/test/ShutdownWindowProbe.java
     test/java/src/org/qore/jni/test/Utf8Boundary.java
@@ -1400,6 +1456,40 @@ add_custom_target(jni-classpath-manifest-jars ALL
 )
 add_dependencies(jni-classpath-manifest-jars ${CPMAN_JARS})
 
+# the jars of the provider path tests (test/jni-provider-path-restricted.qtest): on no classpath, they are given to
+# the classpath options of the JDBC and JMS data providers; each has one class of its own, generated from
+# test/java/provpath/PathMarker.java.in, so that each test case uses a jar that no other case loads; they are copied
+# to test/jni-provider-path-jars
+set(PROVPATH_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-path-jars)
+set(PROVPATH_JARS)
+foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent JdbcLibrary JmsLibrary JdbcDatabase)
+    set(PROVPATH_CLASS ${_provpath_name}Marker)
+    set(_provpath_src ${CMAKE_CURRENT_BINARY_DIR}/provpath-src/${_provpath_name}/org/qore/jni/test/provpath)
+    configure_file(test/java/provpath/PathMarker.java.in ${_provpath_src}/${PROVPATH_CLASS}.java @ONLY)
+    string(TOLOWER ${_provpath_name} _provpath_lower)
+    add_jar(jni-provider-path-${_provpath_lower} ${_provpath_src}/${PROVPATH_CLASS}.java
+        OUTPUT_DIR ${PROVPATH_JAR_DIR})
+    list(APPEND PROVPATH_JARS jni-provider-path-${_provpath_lower})
+endforeach()
+add_custom_target(jni-provider-path-jars ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROVPATH_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-provider-path-jars
+)
+add_dependencies(jni-provider-path-jars ${PROVPATH_JARS})
+
+# the jar of the provider credentials tests (test/jni-provider-credentials-restricted.qtest): a JMS connection
+# factory and a JDBC driver that need no broker or database, given to the classpath options of the JMS and JDBC data
+# providers; it is on no classpath, and it is copied to test/jni-provider-credentials-jars
+set(PROVCRED_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-credentials-jars)
+add_jar(jni-provider-credentials
+    test/java/provcred/StubConnectionFactory.java
+    test/java/provcred/StubDriver.java
+    INCLUDE_JARS ${CMAKE_CURRENT_SOURCE_DIR}/qlib/JakartaJmsDataProvider/jar/jakarta.jms-api-3.1.0.jar
+    OUTPUT_DIR ${PROVCRED_JAR_DIR})
+add_custom_target(jni-provider-credentials-jars ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROVCRED_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-provider-credentials-jars
+)
+add_dependencies(jni-provider-credentials-jars jni-provider-credentials)
+
 set(QPP_SRC
     src/ql_jni.qpp
     src/QC_JavaArray.qpp
@@ -1430,6 +1520,7 @@ set(CPP_SRC
     src/JniQoreClass.cpp
     src/QoreJdbcDriver.cpp
     src/QoreJdbcConnection.cpp
+    src/QoreJdbcUrlPolicy.cpp
     src/QoreJdbcStatement.cpp
     src/QoreJdbcPreparedStatement.cpp
 )

@@ -319,6 +319,14 @@ string sub get_context(object c) {
         map tp.loadModule($1), Modules;
         tp.parse(TrustedKinitCode, "jni-class-options-kinit-trusted");
         assertEq(Default, tp.callFunction("default_value"), "the allowed value is the connection's default");
+        # the administrator allows the other command: sandboxed code is refused it all the same (qore#5743)
+        {
+            Program ap(PO_NEW_STYLE);
+            ap.loadModule("KafkaDataProvider");
+            ap.parse(sprintf("KafkaDataProvider::KafkaDataProviderBase::allowCommand(%y, %y);", Opt, Other),
+                "jni-class-options-kinit-admin");
+            ap.run();
+        }
 
         checkOption("the check", Opt, kafkaCheck(Opt, Other));
         checkAllowed("the check: default", kafkaCheck(Opt, Default));
