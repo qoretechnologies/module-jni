@@ -1,0 +1,82 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires FsUtil
+
+%exec-class JniKotlinCompileExitTest
+
+#! issue #7172: a Kotlin compile in progress when the process exits does not leave its temporary directory
+/** The child process starts a compile that is held after it created its temporary directory (its sources are a map
+    whose iteration waits forever), and exits with the compile in progress, without closing the compiler.  The JVM's
+    exit removes the directory.  The child's JVM has a temporary directory of its own, so the test sees only its own
+    directories.
+*/
+class JniKotlinCompileExitTest inherits QUnit::Test {
+    private {
+        *list<string> kotlin_jars;
+    }
+
+    constructor() : QUnit::Test("Kotlin compile in progress at exit", "1.0", \ARGV) {
+        kotlin_jars = getKotlinJars();
+        addTestCase("compile in progress at exit", \exitTest());
+        set_return_value(main());
+    }
+
+    private exitTest() {
+        if (!kotlin_jars) {
+            if (ENV.CI) {
+                throw "KOTLIN-MISSING", "the Kotlin compiler is required in CI";
+            }
+            testSkip("Kotlin compiler JAR not available");
+        }
+        TmpDir tmp("jni-kotlin-compile-exit-");
+        string cmd = sprintf("QORE_JNI_JVM_ARGS=%s %s -b %s %s %s 2>&1",
+            shellQuote("-Djava.io.tmpdir=" + tmp.path), shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + "/jni-kotlin-compile-exit-child.q"), shellQuote(kotlin_jars[0]),
+            shellQuote(kotlin_jars[1]));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        *list<*string> m = out =~ x/^dir: (.*)$/m;
+        assertTrue(exists m, "the child reports the directory of the compile: " + out);
+        if (!m) {
+            return;
+        }
+        string dir = m[0];
+        # the compile's directory is in the child's temporary directory, so this checks the right place
+        assertEq(tmp.path, dirname(dir));
+        assertFalse(is_dir(dir), "the directory of the compile is removed at exit: " + dir);
+        assertEq((), glob(tmp.path + "/qore-kotlin-*") ?? ());
+    }
+
+    #! returns the Kotlin compiler and standard library JARs, if available
+    private static *list<string> getKotlinJars() {
+        list<string> homes = ();
+        if (ENV.KOTLIN_HOME) {
+            push homes, ENV.KOTLIN_HOME;
+        }
+        homes += ("/usr/share/qore/java/kotlin", "/opt/kotlin", "/opt/kotlinc", "/snap/kotlin/current",
+            "/usr/share/kotlin", "/usr/lib/kotlin", "/usr/local/kotlin", "/opt/local/share/java/kotlin");
+        if (ENV.HOME) {
+            push homes, ENV.HOME + "/.sdkman/candidates/kotlin/current";
+        }
+        homes += map dirname(dirname($1)), glob("/snap/kotlin/*/lib/kotlin-compiler.jar") ?? ();
+        foreach string home in (homes) {
+            string compiler = home + "/lib/kotlin-compiler.jar";
+            string stdlib = home + "/lib/kotlin-stdlib.jar";
+            if (is_file(compiler) && is_file(stdlib)) {
+                return (compiler, stdlib);
+            }
+        }
+    }
+
+    #! returns a string as one word of a shell command
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}
