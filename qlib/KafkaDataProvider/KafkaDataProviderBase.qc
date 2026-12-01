@@ -83,6 +83,23 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "sasl.kerberos.kinit.cmd": "QORE_KAFKA_KINIT_COMMANDS",
         };
 
+        #! The environment variable that lists the classes that an administrator allows for the options that name
+        #! classes; see checkAllowedClasses()
+        /** The value is a colon-separated list of \c "<option>=<class>" entries (ex:
+            \c "sasl.login.class=com.example.Login:interceptor.classes=com.example.Interceptor"); it is read from the
+            environment that the process started with when the module is loaded (see allowClass()); if code
+            restricted from external information loads the module first, it is not read
+
+            @since KafkaDataProvider 2.1
+        */
+        const AllowedClassesEnvVar = "QORE_KAFKA_ALLOWED_CLASSES";
+
+        #! A Java binary class name: ASCII identifiers separated by \c "."
+        const ClassNameRegex = "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*$";
+
+        #! A Kafka client option name
+        const OptionNameRegex = "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$";
+
         #! The serializer and deserializer options; see checkClassOptions()
         const SerdeOptions = (
             "key.serializer",
@@ -131,6 +148,15 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         #! Why the environment allowed less than an administrator may expect, for each option, for its refusal
         static hash<string, string> env_notes = KafkaDataProviderBase::getEnvNotes();
+
+        #! The classes that an administrator allows for each option that names classes besides Kafka's own defaults
+        /** Set from the environment that the process started with when the module is initialized, and extended by
+            allowClass(); never set from connection or data provider options (qore#5742)
+        */
+        static hash<string, hash<string, bool>> allowed_classes = KafkaDataProviderBase::getEnvAllowedClasses();
+
+        #! Why the environment allowed fewer classes than an administrator may expect, for the refusal
+        static *string class_env_note = KafkaDataProviderBase::getClassEnvNote();
     }
 
     private:internal {
@@ -342,8 +368,11 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         So restricted code can use the classes that the host chose for a connection or a parent provider that it lent
         to it, but cannot choose classes itself: it is refused a value that it gives in its own options, a changed
         option of a lent connection, and the options of a connection that it created, copied and changed, or
-        deserialized.  Trusted code is not restricted.  The options that name a command are then checked with
-        checkCommandOptions().
+        deserialized.
+
+        Each such option is then checked with checkAllowedClasses(), which refuses a class that an administrator did
+        not allow to every caller, trusted code included (qore#5742).  The options that name a command are then
+        checked with checkCommandOptions().
 
         @param opts the final client options
         @param src the connection that the options were taken from, if any; the module's data providers give the
@@ -355,8 +384,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or a
         command (see checkCommandOptions())
         @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and an
-        option names a class that is not built in and is not the choice of a creator that may load classes; see also
-        checkCommandOptions()
+        option names a class that is not built in and is not the choice of a creator that may load classes; an
+        option names a class that is neither built in nor allowed by an administrator (see checkAllowedClasses());
+        see also checkCommandOptions()
 
         @since KafkaDataProvider 2.1
     */
@@ -364,31 +394,257 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             bool creator_may_load_classes = False) {
         foreach hash<auto> i in (opts.pairIterator()) {
             *string what;
-            # the value of a class option is the hash of its built-in classes, which can be empty
-            if (ClassOptions.hasKey(i.key)) {
-                if (!i.value.val() || (i.value.typeCode() == NT_STRING && ClassOptions{i.key}{i.value})) {
-                    continue;
-                }
-            } else if (SerdeOptionSet{i.key}) {
-                if (!i.value.val() || (i.value.typeCode() == NT_STRING && BuiltinSerdeClasses{i.value})) {
-                    continue;
-                }
-            } else if (i.key == "sasl.jaas.config") {
-                if (!i.value.val() || (i.value.typeCode() == NT_STRING
-                    && KafkaDataProviderBase::isBuiltinJaasConfig(i.value))) {
-                    continue;
-                }
-            } else if (KnownClientOptions{i.key} || CommandOptions.hasKey(i.key)) {
+            if (!KafkaDataProviderBase::namesClass(i.key, i.value, \what)) {
                 continue;
-            } else {
-                what = "is not an option of the connection or of the data provider, and the Kafka client can load "
-                    "classes that such an option names";
             }
             bool creator_set = KafkaConnection::isCreatorClassValue(src, i.key, i.value)
                 || (creator_may_load_classes && creator_opts.hasKey(i.key) && creator_opts{i.key} === i.value);
             Jni::org::qore::jni::check_class_option("kafka", i.key, what, creator_set);
+            # the administrator's allowlist, for every caller (qore#5742)
+            KafkaDataProviderBase::checkAllowedClass(i.key, i.value);
         }
         KafkaDataProviderBase::checkCommandOptions(opts);
+    }
+
+    #! Refuses the client options that name a class that is neither built in nor allowed by an administrator
+    /** The Kafka client loads and instantiates the classes that these options name (see checkClientOptions()):
+        - the options that name a class (@ref ClassOptions), unless they name the built-in default
+        - a serializer or deserializer that is not one of Kafka's own (@ref BuiltinSerdeClasses)
+        - \c sasl.jaas.config, unless it is a single entry for one of Kafka's own login modules
+          (@ref BuiltinLoginModules); otherwise its login module class is checked
+        - any option that is neither an option of the connection nor of the data providers (ex:
+          \c interceptor.classes): each class of a list of classes (a list of strings, or a string with
+          comma-separated names, as the Kafka client reads it) is checked; a value that is a number or a boolean
+          names no class; other values are refused
+
+        A class that is not built in is refused to every caller, trusted code included, unless an administrator allowed
+        it for the option outside of the connection and data provider options: in the @ref AllowedClassesEnvVar
+        environment variable (\c QORE_KAFKA_ALLOWED_CLASSES) when the process started, or with allowClass().  The
+        value must name an allowed class exactly.  Connection options can come from less trusted sources (ex:
+        connection settings that users edit), so the classes that they may name are the administrator's choice.
+
+        Called by the connection's constructors and by checkClientOptions(), before the Kafka client is created;
+        checkClientOptions() first makes the checks of the sandbox and of the parse options of the calling code.
+
+        @param opts the client options
+
+        @throw PERMISSION-DENIED an option names a class that is neither built in nor allowed by an administrator
+
+        @since KafkaDataProvider 2.1
+    */
+    static checkAllowedClasses(*hash<auto> opts) {
+        foreach hash<auto> i in (opts.pairIterator()) {
+            *string what;
+            if (KafkaDataProviderBase::namesClass(i.key, i.value, \what)) {
+                KafkaDataProviderBase::checkAllowedClass(i.key, i.value);
+            }
+        }
+    }
+
+    #! Allows a class for an option that names classes to every caller that may use classes (qore#5742)
+    /** An administrator's configuration that is kept outside of the connection and data provider options: after this
+        call, checkAllowedClasses() accepts \a class_name as a class of \a opt, as it accepts the entries of the
+        @ref AllowedClassesEnvVar environment variable.  The other checks of checkClientOptions() still apply, so
+        code that may not load classes is still refused a class that it chose.  An allowed class cannot be disallowed
+        again.
+
+        Only code that may load arbitrary code itself may call it: code that any sandbox governs, or that is
+        restricted from the \c EXTERNAL_PROCESS, \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain (also
+        the code that a lent object was lent to; see \c SandboxManager::isLentToRestricted()), is refused.  The
+        host's own code that such code calls answers for itself, so a host must not offer it to such code.
+
+        @param opt the option: a key of @ref ClassOptions, a serializer or deserializer option, \c sasl.jaas.config
+        (for its login module class) or a client option that is neither an option of the connection nor of the data
+        providers (ex: \c interceptor.classes)
+        @param class_name the binary name of the class (ex: \c "com.example.LoginHandler"): ASCII Java identifiers
+        separated by \c "."
+
+        @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
+        \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
+        @throw KAFKA-OPTION-ERROR \a opt is not an option that names classes, or \a class_name is not a valid class
+        name
+
+        @par Example:
+        @code{.py}
+# in the host's unrestricted startup code
+KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.example.LoginHandler");
+        @endcode
+
+        @since KafkaDataProvider 2.1
+    */
+    static allowClass(string opt, string class_name) {
+        if (SandboxManager::isSandboxed()
+            || SandboxManager::isLentToRestricted(DOM_EXTERNAL_PROCESS | DOM_PROCESS_CONTROL | DOM_UNCONTROLLED_API)) {
+            throw "PERMISSION-DENIED", sprintf("the calling code may not allow a class for the kafka option %y: only "
+                "code that no sandbox governs and that is not restricted from the EXTERNAL_PROCESS, PROCESS_CONTROL "
+                "or UNCONTROLLED_API functional domain may do so", opt);
+        }
+        if (!KafkaDataProviderBase::isClassOption(opt)) {
+            throw "KAFKA-OPTION-ERROR", sprintf("%y is not a kafka option that names classes", opt);
+        }
+        if (!regex(class_name, ClassNameRegex)) {
+            throw "KAFKA-OPTION-ERROR", sprintf("the class for the kafka option %y must be a Java binary class name "
+                "(ASCII identifiers separated by \".\"); got %y", opt, class_name);
+        }
+        allowed_classes{opt}{class_name} = True;
+    }
+
+    #! Returns @ref True if the option's value makes the Kafka client load a class that is not built in
+    /** @param key the option
+        @param value the value
+        @param what set to the description of the option for the error of the check, for an option that is not an
+        option of the connection or of the data providers
+    */
+    private:internal static bool namesClass(string key, auto value, reference<*string> what) {
+        # the value of a class option is the hash of its built-in classes, which can be empty
+        if (ClassOptions.hasKey(key)) {
+            return value.val() && !(value.typeCode() == NT_STRING && ClassOptions{key}{value});
+        }
+        if (SerdeOptionSet{key}) {
+            return value.val() && !(value.typeCode() == NT_STRING && BuiltinSerdeClasses{value});
+        }
+        if (key == "sasl.jaas.config") {
+            return value.val() && !(value.typeCode() == NT_STRING
+                && KafkaDataProviderBase::isBuiltinJaasConfig(value));
+        }
+        if (KnownClientOptions{key} || CommandOptions.hasKey(key)) {
+            return False;
+        }
+        what = "is not an option of the connection or of the data provider, and the Kafka client can load "
+            "classes that such an option names";
+        return True;
+    }
+
+    #! Returns @ref True if the option can name classes: a class, serializer or JAAS option, or an unknown option
+    private:internal static bool isClassOption(string key) {
+        return ClassOptions.hasKey(key) || SerdeOptionSet{key} || key == "sasl.jaas.config"
+            || (!KnownClientOptions{key} && !CommandOptions.hasKey(key) && regex(key, OptionNameRegex));
+    }
+
+    #! Returns the classes that the value of the option names, or @ref nothing if it cannot be checked
+    /** @param key an option for which namesClass() returned @ref True
+        @param value its value
+    */
+    private:internal static *list<string> getClassNames(string key, auto value) {
+        if (ClassOptions.hasKey(key) || SerdeOptionSet{key}) {
+            # the Kafka client trims the name of a class; an exact match with an allowed name is required
+            return value.typeCode() == NT_STRING ? (value,) : NOTHING;
+        }
+        if (key == "sasl.jaas.config") {
+            if (value.typeCode() != NT_STRING) {
+                return;
+            }
+            *list<*string> m = regex_extract(value, JaasEntryRegex);
+            return m ? (m[0],) : NOTHING;
+        }
+        switch (value.typeCode()) {
+            # a number or a boolean names no class
+            case NT_NOTHING:
+            case NT_NULL:
+            case NT_INT:
+            case NT_FLOAT:
+            case NT_NUMBER:
+            case NT_BOOLEAN:
+                return ();
+            case NT_STRING: {
+                # as the Kafka client reads a list of classes: trimmed, separated by commas with any whitespace
+                string str = trim(value);
+                list<string> rv = ();
+                if (!str.empty()) {
+                    foreach string name in (str.split(",")) {
+                        rv += trim(name);
+                    }
+                }
+                return rv;
+            }
+            case NT_LIST: {
+                list<string> rv = ();
+                foreach auto v in (value) {
+                    if (v.typeCode() != NT_STRING) {
+                        return;
+                    }
+                    rv += v;
+                }
+                return rv;
+            }
+        }
+    }
+
+    #! Refuses the value of an option that names classes unless each class is allowed for the option
+    private:internal static checkAllowedClass(string key, auto value) {
+        *list<string> names = KafkaDataProviderBase::getClassNames(key, value);
+        if (exists names) {
+            bool ok = True;
+            foreach string name in (names) {
+                if (!allowed_classes{key}{name}) {
+                    ok = False;
+                    break;
+                }
+            }
+            if (ok) {
+                return;
+            }
+        }
+        throw "PERMISSION-DENIED", sprintf("the kafka option %y may only name Kafka's own default classes or classes "
+            "that an administrator allowed for it, as the Kafka client loads and instantiates them; an administrator "
+            "allows a class by listing \"<option>=<class>\" in the %s environment variable (colon-separated) before "
+            "the process starts, or with KafkaDataProviderBase::allowClass() from unrestricted code%s", key,
+            AllowedClassesEnvVar,
+            # the note is derived from the environment: not for code restricted from external information
+            class_env_note && !SandboxManager::isLentToRestricted(DOM_EXTERNAL_INFO) ? "; " + class_env_note : "");
+    }
+
+    #! Returns the classes allowed in the environment that the process started with
+    /** The \c ENV hash of the module's %Program is the copy of the environment that %Qore made when it started, so a
+        change of the environment made later (ex: with \c setenv()) does not allow a class; invalid entries are
+        ignored
+    */
+    private:internal static hash<string, hash<string, bool>> getEnvAllowedClasses() {
+        hash<string, hash<string, bool>> rv = {};
+        auto val = ENV{AllowedClassesEnvVar};
+        if (val.typeCode() != NT_STRING) {
+            return rv;
+        }
+        foreach string entry in (val.split(":")) {
+            *list<*string> m = (entry =~ x/^([^=]+)=(.*)$/);
+            if (m && KafkaDataProviderBase::isClassOption(m[0]) && regex(m[1], ClassNameRegex)) {
+                rv{m[0]}{m[1]} = True;
+            }
+        }
+        return rv;
+    }
+
+    #! Returns why the environment variable allowed fewer classes than an administrator may expect, if it did
+    /** The module's %Program has an empty \c ENV hash if the code that loaded the module first was restricted from
+        external information; the variable is then not read at all, which fails closed, and the refusal says so, as
+        it does for invalid entries, which are ignored (their values are not given)
+    */
+    private:internal static *string getClassEnvNote() {
+        if (!ENV) {
+            return sprintf("the %s environment variable could not be read, as the environment was empty or withheld "
+                "when the module was loaded (ex: the module was first loaded by code restricted from external "
+                "information); load the module from unrestricted code first, or use allowClass()",
+                AllowedClassesEnvVar);
+        }
+        auto val = ENV{AllowedClassesEnvVar};
+        if (val.typeCode() != NT_STRING) {
+            return;
+        }
+        int invalid = 0;
+        foreach string entry in (val.split(":")) {
+            if (!entry.val()) {
+                continue;
+            }
+            *list<*string> m = (entry =~ x/^([^=]+)=(.*)$/);
+            if (!m || !KafkaDataProviderBase::isClassOption(m[0]) || !regex(m[1], ClassNameRegex)) {
+                ++invalid;
+            }
+        }
+        if (invalid) {
+            return sprintf("%d entr%s of the %s environment variable %s ignored, as an entry must be "
+                "\"<option>=<class>\" with an option that names classes and a Java binary class name", invalid, invalid == 1 ? "y" : "ies",
+                AllowedClassesEnvVar, invalid == 1 ? "was" : "were");
+        }
     }
 
     #! Refuses the client options that make the Kafka client run a command other than an allowed one (qore#5743)

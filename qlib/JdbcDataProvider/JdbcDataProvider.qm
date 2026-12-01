@@ -210,6 +210,10 @@ module JdbcDataProvider {
 
     @section jdbcdataprovider_v1_0 JdbcDataProvider Module Version 1.0
     - initial release
+    - with the opt-in strict provider allowlist of the jni module, the \c driver_class and \c classpath options accept
+      only the classes and classpath entries that an administrator allowed, from every caller (see
+      \c Jni::org::qore::jni::enable_provider_allowlist();
+      <a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
     - <b>Behavior change</b>: code restricted from the \c DATABASE or \c FILESYSTEM functional domain cannot create a
       JdbcDataProvider from options, as it cannot create a JdbcConnection: the options (the URL, for example of a file
       database, and the \c classpath of the driver, which names local files that Java loads as code) name what it uses
@@ -340,15 +344,23 @@ sub prepareJdbcDriver(hash<auto> copts, *JdbcConnection src) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "url", "sets JDBC driver properties, which can name "
             "Java classes for the driver to load", JdbcConnection::isCreatorClassUrlValue(src, copts.url));
     }
+    # the classpath entries as they are added
+    list<string> paths = ();
     if (copts.classpath) {
-        list<string> paths = copts.classpath.split(",");
-        foreach string path in (paths) {
+        foreach string path in (copts.classpath.split(",")) {
             path = trim(path);
             if (path.val()) {
-                Program::issueModuleCmd("jni", "add-classpath " + path);
+                paths += path;
             }
         }
     }
+    # the administrator's strict provider allowlist, if it is enabled, for every caller, trusted code included:
+    # before anything is added or loaded (qore#5742)
+    map Jni::org::qore::jni::check_provider_classpath("jdbc-dp", "classpath", $1), paths;
+    if (copts.driver_class) {
+        Jni::org::qore::jni::check_provider_class("jdbc-dp", "driver_class", copts.driver_class);
+    }
+    map Program::issueModuleCmd("jni", "add-classpath " + $1), paths;
 
     if (copts.driver_class) {
         load_class(copts.driver_class).getConstructor().newInstance();

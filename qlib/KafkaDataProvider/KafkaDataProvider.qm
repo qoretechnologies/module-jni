@@ -181,6 +181,11 @@ module KafkaDataProvider {
       changed or deserialized connection) are checked as class options; see
       KafkaDataProviderBase::checkClientOptions()
       (<a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
+    - <b>Behavior change</b>: a client option that names a class other than Kafka's own defaults is refused to every
+      caller, trusted code included, unless an administrator allowed the class for the option in the
+      \c QORE_KAFKA_ALLOWED_CLASSES environment variable or with KafkaDataProviderBase::allowClass(); see
+      KafkaDataProviderBase::checkAllowedClasses()
+      (<a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
     - \c KafkaConsumerDataProvider reports \c supports_refusal_redelivery in its provider info, as a record that an
       observer refuses is delivered again (see @ref kafkaconsumerdataprovider_delivery); the module requires
       \c DataProvider 3.13

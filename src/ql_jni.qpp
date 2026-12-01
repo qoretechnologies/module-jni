@@ -38,6 +38,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <set>
+#include <string>
 
 #ifdef _Q_WINDOWS
 #include <winsock2.h>
@@ -93,6 +97,290 @@ static bool jni_check_tcp_bind_ipv6(QoreSandboxManager* sm, const char* address,
         return false;
     }
     return jni_check_tcp_bind_address(sm, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr), xsink);
+}
+
+// the strict provider allowlist (qore#5742): an administrator's list of the Java classes and classpath entries that
+// the JDBC and Jakarta JMS data providers and the classpath option of the jdbc driver may use; see
+// allow_provider_class()
+namespace {
+// The environment variable that lists the allowed classes
+constexpr const char* JNI_PROVIDER_CLASSES_ENV = "QORE_JNI_PROVIDER_ALLOWED_CLASSES";
+// The environment variable that lists the allowed classpath entries
+constexpr const char* JNI_PROVIDER_CLASSPATHS_ENV = "QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS";
+
+// The process-wide strict provider allowlist; strict mode, once on, cannot be turned off, and entries cannot be
+// removed
+class JniProviderAllowlist {
+public:
+    // guards all the members
+    std::mutex m;
+    // true if strict mode is on
+    bool strict = false;
+    // true once the environment was read
+    bool env_read = false;
+    // the number of invalid entries of each environment variable, which were ignored
+    unsigned ignored_classes = 0;
+    unsigned ignored_classpaths = 0;
+    // the allowed classes, in the binary name form (\c "a.b.C")
+    std::set<std::string> classes;
+    // the allowed classpath entries: absolute paths in normal form
+    std::set<std::string> classpaths;
+};
+
+JniProviderAllowlist jni_provider_allowlist;
+}
+
+// Returns true if the character can start a Java identifier (ASCII only; other names are refused)
+static bool jni_is_ident_start(unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$';
+}
+
+// Returns true if the character can be part of a Java identifier (ASCII only; other names are refused)
+static bool jni_is_ident_part(unsigned char c) {
+    return jni_is_ident_start(c) || (c >= '0' && c <= '9');
+}
+
+// Returns the class name in binary name form (\c "a.b.C") if it is a valid class name, otherwise an empty string
+/* A valid name is a sequence of ASCII Java identifiers separated by \c '.', or by \c '/' (the internal form, which
+    \c load_class() also accepts for the same class); anything else (whitespace, array or descriptor forms, empty
+    identifiers) is invalid, so that a name either matches an allowed class exactly or is refused
+*/
+static std::string jni_provider_class_name(const char* name, size_t len) {
+    std::string rv;
+    bool start = true;
+    for (size_t i = 0; i < len; ++i) {
+        unsigned char c = static_cast<unsigned char>(name[i]);
+        if (c == '.' || c == '/') {
+            if (start) {
+                return std::string();
+            }
+            rv += '.';
+            start = true;
+            continue;
+        }
+        if (start ? !jni_is_ident_start(c) : !jni_is_ident_part(c)) {
+            return std::string();
+        }
+        rv += static_cast<char>(c);
+        start = false;
+    }
+    return start ? std::string() : rv;
+}
+
+// Returns true if the path is absolute and in normal form, with no character that a classpath treats specially
+/* No empty, \c "." or \c ".." components, no \c ':' or \c ';' (classpath separators), no \c '$' (environment
+    variable substitution) and no control characters; a \c '*' only as the whole last component, and only if
+    @p wildcard is true (a classpath wildcard, which selects the files of its directory)
+*/
+static bool jni_provider_path_valid(const std::string& path, bool wildcard) {
+    if (path.size() < 2 || path[0] != '/') {
+        return false;
+    }
+    size_t start = 1;
+    while (true) {
+        size_t end = path.find('/', start);
+        bool last = end == std::string::npos;
+        std::string comp = path.substr(start, last ? std::string::npos : end - start);
+        if (comp.empty() || comp == "." || comp == "..") {
+            return false;
+        }
+        for (unsigned char c : comp) {
+            if (c < 0x20 || c == 0x7f || c == ':' || c == ';' || c == '$') {
+                return false;
+            }
+            if (c == '*' && !(wildcard && last && comp == "*")) {
+                return false;
+            }
+        }
+        if (last) {
+            return true;
+        }
+        start = end + 1;
+    }
+}
+
+// Returns true if the classpath entry is an allowed path or below one; the lock must be held
+static bool jni_provider_classpath_entry_allowed(std::string entry) {
+    // a directory can be given with a trailing '/'
+    if (entry.size() > 1 && entry.back() == '/') {
+        entry.pop_back();
+    }
+    if (!jni_provider_path_valid(entry, true)) {
+        return false;
+    }
+    for (const std::string& allowed : jni_provider_allowlist.classpaths) {
+        if (entry == allowed || (entry.size() > allowed.size() && !entry.compare(0, allowed.size(), allowed)
+            && entry[allowed.size()] == '/')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Returns a note on ignored entries of an environment variable for a refusal, if the caller may read it
+static std::string jni_provider_env_note(unsigned ignored, const char* var) {
+    if (!ignored) {
+        return std::string();
+    }
+    // the note is derived from the environment: not for code restricted from external information
+#if defined(QORE_HAVE_CALLER_AMBIENT_PREDICATES)
+    if (!qore_caller_may_read_external_info()) {
+        return std::string();
+    }
+#else
+    return std::string();
+#endif
+    QoreString note;
+    note.sprintf("; %u entr%s of the %s environment variable %s ignored, as %s invalid", ignored,
+        ignored == 1 ? "y" : "ies", var, ignored == 1 ? "was" : "were", ignored == 1 ? "it is" : "they are");
+    return std::string(note.c_str(), note.size());
+}
+
+void jni::jni_provider_allowlist_init() {
+    std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
+    if (jni_provider_allowlist.env_read) {
+        return;
+    }
+    jni_provider_allowlist.env_read = true;
+    // read when the module is initialized, as the module's other environment variables (ex: QORE_JNI_JVM_ARGS); a
+    // variable that is defined, also if it is empty, turns strict mode on
+    QoreString val;
+    if (!SystemEnvironment::get(JNI_PROVIDER_CLASSES_ENV, val)) {
+        jni_provider_allowlist.strict = true;
+        std::string str(val.c_str(), val.size());
+        size_t start = 0;
+        while (start <= str.size()) {
+            size_t end = str.find(':', start);
+            std::string entry = str.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (!entry.empty()) {
+                std::string name = jni_provider_class_name(entry.c_str(), entry.size());
+                if (name.empty()) {
+                    ++jni_provider_allowlist.ignored_classes;
+                } else {
+                    jni_provider_allowlist.classes.insert(name);
+                }
+            }
+            if (end == std::string::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    }
+    val.clear();
+    if (!SystemEnvironment::get(JNI_PROVIDER_CLASSPATHS_ENV, val)) {
+        jni_provider_allowlist.strict = true;
+        std::string str(val.c_str(), val.size());
+        size_t start = 0;
+        while (start <= str.size()) {
+            size_t end = str.find(':', start);
+            std::string entry = str.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (!entry.empty()) {
+                if (jni_provider_path_valid(entry, false)) {
+                    jni_provider_allowlist.classpaths.insert(entry);
+                } else {
+                    ++jni_provider_allowlist.ignored_classpaths;
+                }
+            }
+            if (end == std::string::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    }
+}
+
+int jni::jni_provider_check_classpath(const char* provider, const char* option, const char* cp, size_t len,
+        ExceptionSink* xsink) {
+    std::string note;
+    {
+        std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
+        if (!jni_provider_allowlist.strict) {
+            return 0;
+        }
+        bool allowed = true;
+        // a '$' would be substituted from the environment when the classpath is added, so the value that is checked
+        // would not be the value that is used
+        if (memchr(cp, '$', len)) {
+            allowed = false;
+        } else {
+            // the entries are separated by ':' or ';', as QoreURLClassLoader splits them; it leaves out empty entries
+            size_t start = 0;
+            while (start < len) {
+                size_t end = start;
+                while (end < len && cp[end] != ':' && cp[end] != ';') {
+                    ++end;
+                }
+                if (end > start && !jni_provider_classpath_entry_allowed(std::string(cp + start, end - start))) {
+                    allowed = false;
+                    break;
+                }
+                start = end + 1;
+            }
+        }
+        if (allowed) {
+            return 0;
+        }
+        note = jni_provider_env_note(jni_provider_allowlist.ignored_classpaths, JNI_PROVIDER_CLASSPATHS_ENV);
+    }
+    xsink->raiseException("PERMISSION-DENIED", "%s option '%s' adds a classpath entry that the administrator did not "
+        "allow, and the strict provider allowlist is enabled: each entry must be an absolute path without empty, "
+        "'.' or '..' components, '$' or control characters, at or below a path listed in the %s environment variable "
+        "(colon-separated) when the jni module was loaded, or allowed with Jni::org::qore::jni::"
+        "allow_provider_classpath() by unrestricted code%s", provider, option, JNI_PROVIDER_CLASSPATHS_ENV,
+        note.c_str());
+    return -1;
+}
+
+// Raises an exception if the class is not allowed and the strict provider allowlist is enabled (qore#5742)
+static int jni_provider_check_class(const char* provider, const char* option, const char* name, size_t len,
+        ExceptionSink* xsink) {
+    std::string note;
+    {
+        std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
+        if (!jni_provider_allowlist.strict) {
+            return 0;
+        }
+        std::string cname = jni_provider_class_name(name, len);
+        if (!cname.empty() && jni_provider_allowlist.classes.find(cname) != jni_provider_allowlist.classes.end()) {
+            return 0;
+        }
+        note = jni_provider_env_note(jni_provider_allowlist.ignored_classes, JNI_PROVIDER_CLASSES_ENV);
+    }
+    xsink->raiseException("PERMISSION-DENIED", "%s option '%s' names a Java class that the administrator did not "
+        "allow, and the strict provider allowlist is enabled; an administrator allows a class by listing its name in "
+        "the %s environment variable (colon-separated) when the jni module is loaded, or with Jni::org::qore::jni::"
+        "allow_provider_class() from unrestricted code%s", provider, option, JNI_PROVIDER_CLASSES_ENV, note.c_str());
+    return -1;
+}
+
+// Raises an exception if the calling code may not change the strict provider allowlist (qore#5742)
+/* Only code that may load arbitrary code itself may: code that any sandbox governs, or that is restricted from the
+    \c EXTERNAL_PROCESS, \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain (also the code that a lent
+    object was lent to), is refused
+*/
+static int jni_provider_check_setter(const char* what, ExceptionSink* xsink) {
+    bool refused;
+    {
+        QoreSandboxManagerHelper governing(QoreSandboxManagerHelper::All);
+        refused = static_cast<bool>(governing);
+    }
+    if (!refused) {
+#if defined(QORE_HAVE_CALLER_AMBIENT_PREDICATES)
+        refused = qore_caller_lent_to_restricts_domain(QDOM_EXTERNAL_PROCESS | QDOM_PROCESS | QDOM_UNCONTROLLED_API);
+#elif defined(QORE_HAVE_CALLER_RESTRICTS_DOMAIN)
+        refused = qore_caller_restricts_domain(QDOM_EXTERNAL_PROCESS | QDOM_PROCESS | QDOM_UNCONTROLLED_API);
+#else
+        // without a caller restriction API, the calling code cannot be judged: fails closed
+        refused = true;
+#endif
+    }
+    if (refused) {
+        xsink->raiseException("PERMISSION-DENIED", "the calling code may not change the strict provider allowlist "
+            "(%s): only code that no sandbox governs and that is not restricted from the EXTERNAL_PROCESS, "
+            "PROCESS_CONTROL or UNCONTROLLED_API functional domain may do so", what);
+        return -1;
+    }
+    return 0;
 }
 
 /** @defgroup JNI functions.
@@ -271,6 +559,178 @@ nothing check_class_option(string provider, string option, *string what, bool cr
             "UNCONTROLLED_API functional domain cannot choose; it may use only the value that the creator of a "
             "connection that the host created and lent to it set", provider->c_str(), option->c_str(), desc);
     }
+    return QoreValue();
+}
+
+//! Returns @ref True if the strict provider allowlist is enabled (qore#5742)
+/** In strict mode, the JDBC and Jakarta JMS data providers and the \c classpath option of the \c jdbc driver accept
+    only the Java classes and classpath entries that an administrator allowed, from every caller, trusted code
+    included; see allow_provider_class(), allow_provider_classpath() and enable_provider_allowlist().  Strict mode is
+    off by default, and once on, it cannot be turned off.
+
+    @return @ref True if the strict provider allowlist is enabled
+
+    @since jni 3.0
+ */
+bool provider_allowlist_enabled() {
+    std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
+    return jni_provider_allowlist.strict;
+}
+
+//! Enables the strict provider allowlist for the rest of the life of the process (qore#5742)
+/** An opt-in administrator's control for hosts whose connection and data provider options can come from less trusted
+    sources (ex: connection settings that users edit): once enabled, every caller, trusted code included, may use
+    only these values that an administrator allowed outside of the options:
+    - the JDBC data provider's \c driver_class and the Jakarta JMS data provider's \c connection_factory_class: a
+      class allowed with allow_provider_class() or listed in the \c QORE_JNI_PROVIDER_ALLOWED_CLASSES environment
+      variable
+    - the JDBC data provider's \c classpath, the Jakarta JMS data provider's \c provider_classpath and the
+      \c classpath option of the \c jdbc driver: entries at or below a path allowed with allow_provider_classpath()
+      or listed in the \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS environment variable
+
+    Strict mode is also enabled when either environment variable is defined (also if it is empty) when the module is
+    loaded, and by allow_provider_class() and allow_provider_classpath().  It cannot be disabled again.
+
+    Only code that may load arbitrary code itself may call it: code that any sandbox governs, or that is restricted
+    from the \c EXTERNAL_PROCESS, \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain (also the code that a
+    lent object was lent to; see \c SandboxManager::isLentToRestricted()), is refused.  The host's own code that such
+    code calls answers for itself, so a host must not offer it to such code.
+
+    @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
+    \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
+
+    @par Example:
+    @code{.py}
+# in the host's unrestricted startup code
+Jni::org::qore::jni::enable_provider_allowlist();
+    @endcode
+
+    @since jni 3.0
+ */
+nothing enable_provider_allowlist() {
+    if (jni_provider_check_setter("enable it", xsink)) {
+        return QoreValue();
+    }
+    std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
+    jni_provider_allowlist.strict = true;
+    return QoreValue();
+}
+
+//! Allows a Java class in the strict provider allowlist, and enables strict mode (qore#5742)
+/** After this call, the class is accepted as the value of a JDBC data provider's \c driver_class or of a Jakarta JMS
+    data provider's \c connection_factory_class in strict mode (see enable_provider_allowlist()), which this call
+    enables.  An allowed class cannot be disallowed again.  The value of an option must name the class exactly; the
+    internal form with \c '/' separators names the same class.
+
+    Only code that may load arbitrary code itself may call it (see enable_provider_allowlist()).
+
+    @param class_name the binary name of the class (ex: \c "org.postgresql.Driver"): ASCII Java identifiers separated
+    by \c '.' (or \c '/')
+
+    @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
+    \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
+    @throw JNI-ALLOWLIST-ERROR \a class_name is not a valid class name
+
+    @par Example:
+    @code{.py}
+# in the host's unrestricted startup code
+Jni::org::qore::jni::allow_provider_class("org.postgresql.Driver");
+    @endcode
+
+    @since jni 3.0
+ */
+nothing allow_provider_class(string class_name) [flags=NAMED_ARGS] {
+    if (jni_provider_check_setter("allow a class", xsink)) {
+        return QoreValue();
+    }
+    std::string name = jni_provider_class_name(class_name->c_str(), class_name->size());
+    if (name.empty()) {
+        xsink->raiseException("JNI-ALLOWLIST-ERROR", "a provider class must be named by ASCII Java identifiers "
+            "separated by '.' or '/'");
+        return QoreValue();
+    }
+    std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
+    jni_provider_allowlist.classes.insert(name);
+    jni_provider_allowlist.strict = true;
+    return QoreValue();
+}
+
+//! Allows a classpath path in the strict provider allowlist, and enables strict mode (qore#5742)
+/** After this call, a classpath entry that is the path or lies below it (a file or wildcard in a directory) is
+    accepted in a JDBC data provider's \c classpath, a Jakarta JMS data provider's \c provider_classpath and the
+    \c classpath option of the \c jdbc driver in strict mode (see enable_provider_allowlist()), which this call enables.
+    An allowed path cannot be disallowed again.
+
+    The path and everything below it must be controlled by the administrator: Java loads the jars and classes found
+    there (also through symbolic links and the \c Class-Path attributes of the manifests of the jars found there).
+
+    Only code that may load arbitrary code itself may call it (see enable_provider_allowlist()).
+
+    @param path an absolute path in normal form: it must start with \c "/" and contain no empty, \c "." or \c ".."
+    path components, no \c ":", \c ";", \c "$" or \c "*" and no control characters, and must not be \c "/"
+
+    @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
+    \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
+    @throw JNI-ALLOWLIST-ERROR \a path is not a valid absolute path
+
+    @par Example:
+    @code{.py}
+# in the host's unrestricted startup code
+Jni::org::qore::jni::allow_provider_classpath("/opt/jdbc-drivers");
+    @endcode
+
+    @since jni 3.0
+ */
+nothing allow_provider_classpath(string path) [flags=NAMED_ARGS] {
+    if (jni_provider_check_setter("allow a classpath", xsink)) {
+        return QoreValue();
+    }
+    std::string str(path->c_str(), path->size());
+    if (!jni_provider_path_valid(str, false)) {
+        xsink->raiseException("JNI-ALLOWLIST-ERROR", "a provider classpath must be an absolute path without empty, "
+            "'.' or '..' components, ':', ';', '$', '*' or control characters, and must not be \"/\"");
+        return QoreValue();
+    }
+    std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
+    jni_provider_allowlist.classpaths.insert(str);
+    jni_provider_allowlist.strict = true;
+    return QoreValue();
+}
+
+//! Refuses a Java class that the strict provider allowlist does not allow, if it is enabled (qore#5742)
+/** Data provider modules call this with the final value of an option that names a class that they load, after
+    check_class_option(); it does nothing unless strict mode is enabled (see enable_provider_allowlist()), and then
+    refuses a class that an administrator did not allow, to every caller
+
+    @param provider the data provider or connection that uses the option, for the error
+    @param option the name of the option, for the error
+    @param class_name the class name that will be loaded
+
+    @throw PERMISSION-DENIED strict mode is enabled, and the class is not allowed
+
+    @since jni 3.0
+ */
+nothing check_provider_class(string provider, string option, string class_name) [flags=NAMED_ARGS] {
+    jni_provider_check_class(provider->c_str(), option->c_str(), class_name->c_str(), class_name->size(), xsink);
+    return QoreValue();
+}
+
+//! Refuses a classpath that the strict provider allowlist does not allow, if it is enabled (qore#5742)
+/** Data provider modules call this with each classpath value exactly as they then add it with the \c add-classpath
+    module command, after check_class_option(); it does nothing unless strict mode is enabled (see
+    enable_provider_allowlist()), and then refuses the value unless it has no \c '$' and each of its entries
+    (separated by \c ':' or \c ';') is an absolute path in normal form at or below an allowed path, to every caller
+
+    @param provider the data provider or connection that uses the option, for the error
+    @param option the name of the option, for the error
+    @param classpath the classpath that will be added
+
+    @throw PERMISSION-DENIED strict mode is enabled, and an entry is not allowed
+
+    @since jni 3.0
+ */
+nothing check_provider_classpath(string provider, string option, string classpath) [flags=NAMED_ARGS] {
+    jni_provider_check_classpath(provider->c_str(), option->c_str(), classpath->c_str(), classpath->size(), xsink);
     return QoreValue();
 }
 

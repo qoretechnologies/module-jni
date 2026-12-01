@@ -449,6 +449,28 @@ static inline int jni_check_classpath(const char* cp, size_t len, const char* er
     return q_check_no_nul(cp, len, "classpath", "classpaths", err, xsink);
 }
 
+//! Reads the strict provider allowlist from the environment when the module is initialized (qore#5742)
+/** \c QORE_JNI_PROVIDER_ALLOWED_CLASSES and \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS: colon-separated lists of class
+    names and absolute paths; either variable, when it is defined, also empty, enables strict mode (see
+    \c Jni::org::qore::jni::enable_provider_allowlist()); invalid entries are ignored.  Only the first call reads
+    them.
+*/
+DLLLOCAL void jni_provider_allowlist_init();
+
+//! Raises an exception if strict provider allowlist mode is on and the classpath has an entry that is not allowed
+/** See \c Jni::org::qore::jni::check_provider_classpath() (qore#5742)
+
+    @param provider the provider, driver or connection that uses the option, for the error
+    @param option the name of the option, for the error
+    @param cp the classpath as it is given, before environment variable substitution (a \c '$' is refused)
+    @param len the length of the classpath in bytes
+    @param xsink the exception is raised here if the classpath is not allowed
+
+    @return 0 if the classpath is allowed or strict mode is off, -1 if it is refused and the exception was raised
+*/
+DLLLOCAL int jni_provider_check_classpath(const char* provider, const char* option, const char* cp, size_t len,
+        ExceptionSink* xsink);
+
 //! Throws XsinkException if a classpath has a NUL character (qore#6771); see jni_check_classpath()
 static inline void jni_check_classpath(const QoreString& cp, const char* err) {
     if (jni_has_nul(cp.c_str(), cp.size())) {

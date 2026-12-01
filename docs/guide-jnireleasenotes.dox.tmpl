@@ -25,6 +25,15 @@
       providers are checked as class options; \c Jni::org::qore::jni::check_class_option() has a \c creator_set
       parameter (see "Options that load Java code" in @ref jni_use_java_in_qoreguide; qore#5742).
 
+    - <b>Behavior change</b>: a Kafka client option that names a class other than Kafka's own defaults is refused to
+      every caller, trusted code included, unless an administrator allowed the class (\c QORE_KAFKA_ALLOWED_CLASSES,
+      \c KafkaDataProviderBase::allowClass(); see @ref jni_kafka_classes; qore#5742).
+
+    - new opt-in strict provider allowlist: when an administrator enables it (\c QORE_JNI_PROVIDER_ALLOWED_CLASSES,
+      \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS, \c Jni::org::qore::jni::enable_provider_allowlist() and the related
+      functions), the JDBC and Jakarta JMS providers and the \c classpath option of the \c jdbc driver accept only the
+      allowed classes and classpath entries, from every caller (see @ref jni_provider_allowlist; qore#5742).
+
     - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
       each other in their method signatures, imported by two threads at the same time) could wait for each other
       forever; a thread whose wait for the creation of a class by another thread would close such a cycle of waits now

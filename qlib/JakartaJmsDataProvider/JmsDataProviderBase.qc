@@ -190,16 +190,26 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
                 JmsConnection::isCreatorClassUrlValue(src, copts.url));
         }
 
-        # load provider JARs at runtime if specified
+        # the provider classpath entries as they are added
+        list<string> paths = ();
         if (copts.provider_classpath) {
-            list<string> paths = copts.provider_classpath.split(",");
-            foreach string path in (paths) {
+            foreach string path in (copts.provider_classpath.split(",")) {
                 path = trim(path);
                 if (path.val()) {
-                    Program::issueModuleCmd("jni", "add-classpath " + path);
+                    paths += path;
                 }
             }
         }
+        # the administrator's strict provider allowlist, if it is enabled, for every caller, trusted code included:
+        # before anything is added or loaded (qore#5742)
+        map Jni::org::qore::jni::check_provider_classpath("jakarta-jms", "provider_classpath", $1), paths;
+        if (exists copts.connection_factory_class) {
+            Jni::org::qore::jni::check_provider_class("jakarta-jms", "connection_factory_class",
+                copts.connection_factory_class);
+        }
+
+        # load provider JARs at runtime if specified
+        map Program::issueModuleCmd("jni", "add-classpath " + $1), paths;
 
         # load the connection factory class
         lang::Class factory_cls = load_class(copts.connection_factory_class);

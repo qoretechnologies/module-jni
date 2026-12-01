@@ -443,6 +443,10 @@ module JakartaJmsDataProvider {
 
     @section JakartaJmsDataProvider_v1_0 JakartaJmsDataProvider Module Version 1.0
     - initial release
+    - with the opt-in strict provider allowlist of the jni module, the \c connection_factory_class and
+      \c provider_classpath options accept only the classes and classpath entries that an administrator allowed, from
+      every caller (see \c Jni::org::qore::jni::enable_provider_allowlist();
+      <a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
     - \c JmsPollingDataProvider reports \c supports_refusal_redelivery in its provider info, as a message that an
       observer refuses is rolled back and redelivered by the broker, up to the broker's redelivery limit; the module
       requires \c DataProvider 3.13
