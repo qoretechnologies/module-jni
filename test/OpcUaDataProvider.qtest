@@ -819,6 +819,9 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
     connectionSchemeTest() {
         hash<auto> conn_opts = OpcUaConnection::ConnectionScheme.options;
 
+        assertEq("Application name", conn_opts.application_name.display_name);
+        assertEq("SSL keystore location", conn_opts{"ssl.keystore.location"}.display_name);
+
         # verify subscription options are excluded from connection scheme
         assertFalse(conn_opts.hasKey("monitored_nodes"),
             "monitored_nodes should be excluded from ConnectionScheme");

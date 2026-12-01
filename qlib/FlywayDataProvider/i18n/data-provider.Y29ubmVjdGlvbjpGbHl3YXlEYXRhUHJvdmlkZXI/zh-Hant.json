@@ -16,7 +16,7 @@
           "message": "包含 SQL 迁移檔案的檔案系統路徑清單。\n\n若未指定前置詞，路徑會自動加上 `filesystem:`"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.display_name": {
-          "source": "Migration Locations",
+          "source": "Migration locations",
           "message": "遷移位置"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Flyway 結構描述歷史記錄資料表的名稱；預設為 `flyway_schema_history`"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.display_name": {
-          "source": "History Table",
+          "source": "History table",
           "message": "歷史記錄資料表"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.short_desc": {

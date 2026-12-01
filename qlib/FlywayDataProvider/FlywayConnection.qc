@@ -67,7 +67,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
                     "required": True,
                 },
                 "locations": <ConnectionOptionInfo>{
-                    "display_name": "Migration Locations",
+                    "display_name": "Migration locations",
                     "short_desc": "Filesystem paths to SQL migration directories",
                     "type": "list",
                     "desc": "A list of filesystem paths to directories containing SQL migration "
@@ -81,7 +81,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
                     "desc": "An optional list of database schema names to manage with Flyway",
                 },
                 "table": <ConnectionOptionInfo>{
-                    "display_name": "History Table",
+                    "display_name": "History table",
                     "short_desc": "The name of the Flyway schema history table",
                     "type": "string",
                     "desc": "The name of the Flyway schema history table; default is "
