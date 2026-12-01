@@ -4098,7 +4098,7 @@ static JNINativeMethod javaClassBuilderNativeMethods[] = {
 // (created via NewGlobalRef) so the classloader stays alive even after its owning
 // JniExternalProgramData is destroyed — this prevents dangling-pointer crashes in the
 // JVM's Dictionary::find / findLoadedClass0.
-static std::unordered_map<std::string, jobject> canonical_loader_cache;
+static ForkAbandonedContainer<std::unordered_map<std::string, jobject>> canonical_loader_cache;
 static QoreThreadLock canonical_loader_cache_lock;
 
 // Helper: cache a loader, creating an independent global ref to keep it alive.

@@ -880,6 +880,9 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
     - every use of Java, including a Java object created in the parent, raises a \c JNI-FORK-ERROR exception
     - the deletion of a %Qore object or Program that uses Java, and the module's cleanup when the child exits or
       ends its script, neither call Java nor wait for the threads of the JVM
+    - the class maps and the compilation cache of a Program are not destroyed when the Program is deleted, as a
+      thread of the parent can have been changing them when the child was created and never finished the change:
+      their memory is released with the child process
     - %Qore code that Java called and that called \c fork() must end the child with \c exit(): the child cannot
       return to the Java code that called it
 
