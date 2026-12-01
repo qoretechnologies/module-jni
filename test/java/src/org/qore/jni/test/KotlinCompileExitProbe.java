@@ -18,28 +18,37 @@ import java.util.concurrent.TimeUnit;
     ending, so the process exits while the compile is in progress, with no timing.
 */
 public class KotlinCompileExitProbe {
-    //! the sources of a compile: the iteration that writes the files waits forever
+    //! the sources of a compile: the iteration that writes the files waits until it is released, or forever
     private static class HeldSources extends HashMap<String, String> {
         private static final long serialVersionUID = 1L;
         private final CountDownLatch entered;
+        private final CountDownLatch release;
 
-        HeldSources(CountDownLatch entered) {
+        HeldSources(CountDownLatch entered, CountDownLatch release) {
             this.entered = entered;
+            this.release = release;
         }
 
         @Override
         public Set<Map.Entry<String, String>> entrySet() {
             entered.countDown();
-            // held until the process ends
             while (true) {
                 try {
-                    Thread.sleep(Long.MAX_VALUE);
+                    release.await();
+                    return super.entrySet();
                 } catch (InterruptedException e) {
                     // held all the same
                 }
             }
         }
     }
+
+    //! the release of the last held compile
+    private static CountDownLatch lastRelease;
+    //! the thread of the last held compile
+    private static Thread lastThread;
+    //! the outcome of the last held compile once it ended
+    private static volatile String lastOutcome = "running";
 
     //! Starts a compile with \a compiler in a daemon thread and returns its temporary directory once it exists
     /** @param compiler a QoreKotlinCompiler (given as an object, so that this class does not need the compiler jar)
@@ -48,16 +57,23 @@ public class KotlinCompileExitProbe {
     */
     public static String startHeldCompile(Object compiler) throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
-        HeldSources sources = new HeldSources(entered);
+        CountDownLatch release = new CountDownLatch(1);
+        HeldSources sources = new HeldSources(entered, release);
         sources.put("heldprobe.Held", "package heldprobe\nclass Held\n");
         Method compile = compiler.getClass().getMethod("compile", Map.class, Map.class);
+        lastOutcome = "running";
         Thread t = new Thread(() -> {
             try {
                 compile.invoke(compiler, sources, null);
+                lastOutcome = "compiled";
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                lastOutcome = "failed: " + e.getCause();
             } catch (Throwable e) {
-                // the compile never returns
+                lastOutcome = "failed: " + e;
             }
         }, "kotlin-compile-exit-probe");
+        lastRelease = release;
+        lastThread = t;
         t.setDaemon(true);
         t.start();
         if (!entered.await(60, TimeUnit.SECONDS)) {
@@ -71,5 +87,43 @@ public class KotlinCompileExitProbe {
             throw new IllegalStateException("the compile has no temporary directory");
         }
         return dir.toString();
+    }
+
+    //! Runs the module's removal of the temporary directories at the JVM's exit, then lets the held compile go on
+    /** @return the outcome of the compile, which must not write its directory again
+    */
+    public static String sweepAndResume() throws Exception {
+        Class<?> c = Class.forName("org.qore.jni.QoreTempDirs");
+        Method m = c.getDeclaredMethod("removeAtExit");
+        m.setAccessible(true);
+        m.invoke(null);
+        lastRelease.countDown();
+        lastThread.join(60000);
+        return lastOutcome;
+    }
+
+    //! Returns the shutdown hooks that remove temporary directories: "<count> <context loader null> <no inherited
+    //! thread locals>" (needs --add-opens java.base/java.lang=ALL-UNNAMED)
+    public static String cleanupHooks() throws Exception {
+        Class<?> c = Class.forName("java.lang.ApplicationShutdownHooks");
+        Field f = c.getDeclaredField("hooks");
+        f.setAccessible(true);
+        Map<?, ?> hooks = (Map<?, ?>)f.get(null);
+        Field itl = Thread.class.getDeclaredField("inheritableThreadLocals");
+        itl.setAccessible(true);
+        int count = 0;
+        boolean noLoader = true;
+        boolean noLocals = true;
+        synchronized (c) {
+            for (Object o : hooks.keySet()) {
+                Thread t = (Thread)o;
+                if (t.getName().equals("qore-temp-dirs-cleanup") || t.getName().equals("qore-kotlin-temp-cleanup")) {
+                    ++count;
+                    noLoader &= t.getContextClassLoader() == null;
+                    noLocals &= itl.get(t) == null;
+                }
+            }
+        }
+        return count + " " + noLoader + " " + noLocals;
     }
 }

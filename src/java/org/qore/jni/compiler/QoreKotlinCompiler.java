@@ -38,6 +38,7 @@ import org.jetbrains.kotlin.config.Services;
 
 import org.qore.jni.QoreCompilerClasspath;
 import org.qore.jni.QoreSandbox;
+import org.qore.jni.QoreTempDirs;
 import org.qore.jni.QoreURLClassLoader;
 
 /**
@@ -55,16 +56,6 @@ public class QoreKotlinCompiler implements AutoCloseable {
     private final List<String> additionalBaseClasses = new ArrayList<>();
     private Path tempDir;
     private volatile boolean closed = false;
-
-    //! the temporary directories of the compiles in progress, which the JVM's exit removes (qore#7172)
-    /** A compile removes its directory when it ends; a process that exits during a compile, whether or not the
-        compiler is closed, removes it with the hook that the first compile registers.  A process killed with SIGKILL
-        leaves it.
-    */
-    private static final java.util.Set<Path> liveTempDirs = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    //! true once the hook that removes liveTempDirs at the JVM's exit is registered (or cannot be)
-    private static final java.util.concurrent.atomic.AtomicBoolean exitHookRegistered =
-        new java.util.concurrent.atomic.AtomicBoolean();
 
     /**
      * Construct a new instance which delegates to a new Qore classloader.
@@ -132,16 +123,21 @@ public class QoreKotlinCompiler implements AutoCloseable {
 
         try {
             // Create temporary directories for source and output
-            tempDir = Files.createTempDirectory("qore-kotlin-", privateAttributes("rwx------"));
-            // removed at the JVM's exit if the process exits before the compile ends (qore#7172)
-            registerLiveTempDir(tempDir);
+            // registered with the module, which removes it at the JVM's exit if the process exits before the
+            // compile ends; every change of the directory is made through QoreTempDirs.write(), so that none is made
+            // after that removal (qore#7172)
+            tempDir = QoreTempDirs.createDirectory("qore-kotlin-", privateAttributes("rwx------"));
+            final Path root = tempDir;
             Path sourceDir = tempDir.resolve("src");
             // one file: the names of the classes, which the source determines, are never paths of the filesystem; it
             // is created here, as a new file that is not a link, for the compiler to write
-            Path outputJar = Files.createFile(tempDir.resolve("output.jar"), privateAttributes("rw-------"));
+            Path outputJar = QoreTempDirs.write(root, () -> Files.createFile(root.resolve("output.jar"),
+                privateAttributes("rw-------")));
             Path stubsDir = tempDir.resolve("stubs");
-            Files.createDirectories(sourceDir);
-            Files.createDirectories(stubsDir);
+            QoreTempDirs.write(root, () -> {
+                Files.createDirectories(sourceDir);
+                return Files.createDirectories(stubsDir);
+            });
 
             // Write source files
             List<String> sourceFiles = new ArrayList<>();
@@ -151,9 +147,11 @@ public class QoreKotlinCompiler implements AutoCloseable {
 
                 // Convert class name to path (com.foo.Bar -> com/foo/Bar.kt)
                 Path sourceFile = containedPath(sourceDir, className, ".kt");
-                Files.createDirectories(sourceFile.getParent());
-                Files.writeString(sourceFile, source, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                QoreTempDirs.write(root, () -> {
+                    Files.createDirectories(sourceFile.getParent());
+                    return Files.writeString(sourceFile, source, StandardOpenOption.CREATE,
+                        StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                });
                 sourceFiles.add(sourceFile.toString());
             }
 
@@ -522,13 +520,16 @@ public class QoreKotlinCompiler implements AutoCloseable {
         return file;
     }
 
-    //! Writes a class file for a class name in \a dir; a symbolic link is not followed
-    private static void writeClassFile(Path dir, String name, byte[] bytecode)
+    //! Writes a class file for a class name in \a dir, below the compile's directory; a symbolic link is not followed
+    private void writeClassFile(Path dir, String name, byte[] bytecode)
             throws IOException, QoreKotlinCompilerException {
         Path file = containedPath(dir, name, ".class");
-        Files.createDirectories(file.getParent());
-        Files.write(file, bytecode, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-            StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+        // through the module, so that it is not written after the directory's removal at the JVM's exit (qore#7172)
+        QoreTempDirs.write(tempDir, () -> {
+            Files.createDirectories(file.getParent());
+            return Files.write(file, bytecode, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
+                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+        });
     }
 
     /**
@@ -711,53 +712,8 @@ public class QoreKotlinCompiler implements AutoCloseable {
         if (tempDir != null) {
             Path dir = tempDir;
             tempDir = null;
-            deleteTree(dir);
-            liveTempDirs.remove(dir);
-        }
-    }
-
-    //! Adds the temporary directory of a compile to those that the JVM's exit removes (qore#7172)
-    private static void registerLiveTempDir(Path dir) {
-        liveTempDirs.add(dir);
-        if (exitHookRegistered.compareAndSet(false, true)) {
-            try {
-                Runtime.getRuntime().addShutdownHook(new Thread(QoreKotlinCompiler::removeLiveTempDirs,
-                    "qore-kotlin-temp-cleanup"));
-            } catch (IllegalStateException | SecurityException e) {
-                // the JVM is exiting already, or no hook can be registered: the compile removes its directory as
-                // before when it ends
-            }
-        }
-    }
-
-    //! Removes the temporary directories of the compiles in progress when the JVM exits (qore#7172)
-    /** A compile that is still running then loses its files; the process is ending.
-    */
-    private static void removeLiveTempDirs() {
-        for (Path dir : liveTempDirs) {
-            deleteTree(dir);
-            liveTempDirs.remove(dir);
-        }
-    }
-
-    //! Deletes what it can of a file or directory, without following links; never throws, so that an error of the
-    //! compilation is not replaced, and a file that cannot be deleted does not stop the others from being deleted
-    private static void deleteTree(Path path) {
-        try {
-            if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-                try (java.nio.file.DirectoryStream<Path> entries = Files.newDirectoryStream(path)) {
-                    for (Path entry : entries) {
-                        deleteTree(entry);
-                    }
-                }
-            }
-        } catch (IOException | RuntimeException | Error e) {
-            // the directory is still tried below
-        }
-        try {
-            Files.deleteIfExists(path);
-        } catch (IOException | RuntimeException | Error e) {
-            // nothing more can be done for this path
+            // removed and deregistered (qore#7172)
+            QoreTempDirs.release(dir);
         }
     }
 

@@ -12,8 +12,10 @@
 
 #! issue #7172: a Kotlin compile in progress when the process exits does not leave its temporary directory
 /** The child process starts a compile that is held after it created its temporary directory (its sources are a map
-    whose iteration waits forever), and exits with the compile in progress, without closing the compiler.  The JVM's
-    exit removes the directory.  The child's JVM has a temporary directory of its own, so the test sees only its own
+    whose iteration waits), and exits with the compile in progress, without closing the compiler.  The JVM's exit
+    removes the directory.  A compile that goes on after that removal cannot write its directory again, and the
+    compiles of several Programs that each load the compiler JAR register one hook, which keeps none of their class
+    loaders reachable (no context class loader and no inherited thread-local values).  The child's JVM has a temporary directory of its own, so the test sees only its own
     directories.
 */
 class JniKotlinCompileExitTest inherits QUnit::Test {
@@ -24,24 +26,49 @@ class JniKotlinCompileExitTest inherits QUnit::Test {
     constructor() : QUnit::Test("Kotlin compile in progress at exit", "1.0", \ARGV) {
         kotlin_jars = getKotlinJars();
         addTestCase("compile in progress at exit", \exitTest());
+        addTestCase("compile resumed after the removal at exit", \sweepTest());
+        addTestCase("one cleanup hook that keeps no Program reachable", \hooksTest());
         set_return_value(main());
     }
 
-    private exitTest() {
+    #! runs the child in \a mode with a temporary directory of its own and returns its output
+    private string runChild(string mode, string tmp, *string jvm_args) {
         if (!kotlin_jars) {
             if (ENV.CI) {
                 throw "KOTLIN-MISSING", "the Kotlin compiler is required in CI";
             }
             testSkip("Kotlin compiler JAR not available");
         }
-        TmpDir tmp("jni-kotlin-compile-exit-");
-        string cmd = sprintf("QORE_JNI_JVM_ARGS=%s %s -b %s %s %s 2>&1",
-            shellQuote("-Djava.io.tmpdir=" + tmp.path), shellQuote(QORE_ARGV[0]),
-            shellQuote(get_script_dir() + "/jni-kotlin-compile-exit-child.q"), shellQuote(kotlin_jars[0]),
+        string cmd = sprintf("QORE_JNI_JVM_ARGS=%s %s -b %s %s %s %s 2>&1",
+            shellQuote("-Djava.io.tmpdir=" + tmp + (jvm_args ? " " + jvm_args : "")), shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + "/jni-kotlin-compile-exit-child.q"), mode, shellQuote(kotlin_jars[0]),
             shellQuote(kotlin_jars[1]));
         int rc;
         string out = backquote(cmd, \rc);
         assertEq(0, rc, out);
+        return out;
+    }
+
+    #! a compile that goes on after the removal at the JVM's exit fails and writes nothing more: its next write is
+    #! refused, or the lookup of its removed directory fails first
+    private sweepTest() {
+        TmpDir tmp("jni-kotlin-compile-exit-");
+        string out = runChild("sweep", tmp.path);
+        assertRegex("^outcome: failed: ", (out =~ x/^(outcome: .*)$/m)[0] ?? "", out);
+        assertEq("exists: False", (out =~ x/^(exists: .*)$/m)[0] ?? "", out);
+        assertEq((), glob(tmp.path + "/qore-kotlin-*") ?? ());
+    }
+
+    #! compiles in two Programs that each load the compiler register one hook, which keeps nothing of them
+    private hooksTest() {
+        TmpDir tmp("jni-kotlin-compile-exit-");
+        string out = runChild("hooks", tmp.path, "--add-opens=java.base/java.lang=ALL-UNNAMED");
+        assertEq("hooks: 1 true true", (out =~ x/^(hooks: .*)$/m)[0] ?? "", out);
+    }
+
+    private exitTest() {
+        TmpDir tmp("jni-kotlin-compile-exit-");
+        string out = runChild("exit", tmp.path);
         *list<*string> m = out =~ x/^dir: (.*)$/m;
         assertTrue(exists m, "the child reports the directory of the compile: " + out);
         if (!m) {
