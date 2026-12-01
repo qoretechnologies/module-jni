@@ -1637,7 +1637,7 @@ struct JniClassCreateWait {
     when the creation that it waits for ends, before the waiting thread runs again, so that the graph never shows a wait
     whose creation has ended.  Guarded by QoreJniClassMap::m.
 */
-std::map<int, JniClassCreateWait> jni_class_create_waits_for;
+ForkAbandonedContainer<std::map<int, JniClassCreateWait>> jni_class_create_waits_for;
 
 //! The serial of the last class creation; guarded by QoreJniClassMap::m (qore#8135)
 uint64_t jni_class_create_serial = 0;
@@ -2872,7 +2872,7 @@ void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgr
 // guards relaxed_class_types; a strict leaf taken only around the set operation
 static QoreThreadLock relaxed_class_type_lock;
 // Java classes whose load failure has already been reported by reportClassLoadRelaxation()
-static std::set<std::string> relaxed_class_types;
+static ForkAbandonedContainer<std::set<std::string>> relaxed_class_types;
 
 //! Reports a signature type relaxed to "auto" because the Java class could not be loaded
 /** Reported once per Java class for the life of the process: a missing optional JAR can be
