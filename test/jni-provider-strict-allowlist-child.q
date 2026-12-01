@@ -225,6 +225,28 @@ switch (mode) {
         break;
     }
 
+    # the setters with values in another encoding: they are allowed as they are checked, in the default encoding
+    case "setter-encoding": {
+        string cdir = dirname(dir) + "/café";
+        out("allow-class:utf16", tp.callFunction("allow_class", convert_encoding(cls, "UTF-16LE")));
+        out("allow-classpath:utf7", tp.callFunction("allow_classpath", convert_encoding(cdir, "UTF-7")));
+        # invalid values stay invalid after the conversion
+        out("allow-class:utf16-invalid", tp.callFunction("allow_class", convert_encoding("com..x", "UTF-16LE")));
+        out("allow-classpath:utf7-invalid", tp.callFunction("allow_classpath", convert_encoding(cdir + "/../x",
+            "UTF-7")));
+        out("enabled", tp.callFunction("enabled"));
+        out("class:allowed:check", tp.callFunction("check_class", cls));
+        out("class:allowed-utf16:check", tp.callFunction("check_class", convert_encoding(cls, "UTF-16LE")));
+        out("class:other:check", tp.callFunction("check_class", cls + "Other"));
+        out("class:invalid:check", tp.callFunction("check_class", "com..x"));
+        out("cp:allowed:check", tp.callFunction("check_classpath", cdir + "/x.jar"));
+        out("cp:allowed-utf7:check", tp.callFunction("check_classpath", convert_encoding(cdir + "/x.jar", "UTF-7")));
+        # the bytes of the value in the other encoding are not a path that is allowed
+        out("cp:encoded:check", tp.callFunction("check_classpath", dirname(dir) + "/caf+AOk-/x.jar"));
+        out("cp:parent:check", tp.callFunction("check_classpath", dirname(dir) + "/x"));
+        break;
+    }
+
     # strict mode without an allowlist
     case "enable": {
         out("enabled-before", tp.callFunction("enabled"));

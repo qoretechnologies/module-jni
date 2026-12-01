@@ -685,7 +685,8 @@ nothing enable_provider_allowlist() {
     Only code that may load arbitrary code itself may call it (see enable_provider_allowlist()).
 
     @param class_name the binary name of the class (ex: \c "org.postgresql.Driver"): ASCII Java identifiers separated
-    by \c '.' (or \c '/')
+    by \c '.' (or \c '/'); it is converted to the default character encoding first, as check_provider_class() converts
+    the names that it checks
 
     @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
     \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
@@ -703,7 +704,12 @@ nothing allow_provider_class(string class_name) [flags=NAMED_ARGS] {
     if (jni_provider_check_setter("allow a class", xsink)) {
         return QoreValue();
     }
-    std::string name = jni_provider_class_name(class_name->c_str(), class_name->size());
+    // the name as it is checked: in the default encoding (see check_provider_class())
+    TempEncodingHelper cname(class_name, QCS_DEFAULT, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    std::string name = jni_provider_class_name(cname->c_str(), cname->size());
     if (name.empty()) {
         xsink->raiseException("JNI-ALLOWLIST-ERROR", "a provider class must be named by ASCII Java identifiers "
             "separated by '.' or '/'");
@@ -728,7 +734,8 @@ nothing allow_provider_class(string class_name) [flags=NAMED_ARGS] {
 
     @param path an absolute path in normal form: it must start with \c "/" and contain no empty, \c "." or \c ".."
     path components, no \c ":", \c ";", \c "$", \c "*" or backslash and no control characters, and must not be
-    \c "/"
+    \c "/"; it is converted to the default character encoding first, as check_provider_classpath() converts the
+    classpaths that it checks
 
     @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
     \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
@@ -746,7 +753,12 @@ nothing allow_provider_classpath(string path) [flags=NAMED_ARGS] {
     if (jni_provider_check_setter("allow a classpath", xsink)) {
         return QoreValue();
     }
-    std::string str(path->c_str(), path->size());
+    // the path as it is checked: in the default encoding, the encoding of file names (see check_provider_classpath())
+    TempEncodingHelper cpath(path, QCS_DEFAULT, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    std::string str(cpath->c_str(), cpath->size());
     if (!jni_provider_path_valid(str, false)) {
         xsink->raiseException("JNI-ALLOWLIST-ERROR", "a provider classpath must be an absolute path without empty, "
             "'.' or '..' components, ':', ';', '$', '*', backslash or control characters, and must not be \"/\"");

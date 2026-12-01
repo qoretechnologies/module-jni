@@ -51,6 +51,7 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         addTestCase("strict mode from the setters", \setterTest());
         addTestCase("strict mode without an allowlist", \enableTest());
         addTestCase("the setters with invalid arguments", \setterInvalidTest());
+        addTestCase("the setters with values in another encoding", \setterEncodingTest());
         addTestCase("the setters are refused to restricted code", \setterRestrictedTest());
         addTestCase("restricted code in strict mode", \restrictedTest());
         set_return_value(main());
@@ -234,6 +235,27 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         res = runChild("setter", {ClassesVar: "com.example.qoretest.X"});
         assertEq("True", res."enabled-before", "on from the environment");
         assertValues(res, True, True, True, "environment and setters");
+    }
+
+    setterEncodingTest() {
+        hash<string, string> res = runChild("setter-encoding");
+        assertEq("ok", res."allow-class:utf16", "allow_provider_class() with a UTF-16LE string");
+        assertEq("ok", res."allow-classpath:utf7", "allow_provider_classpath() with a UTF-7 string");
+        # invalid values are still refused after the conversion
+        assertRegex("^JNI-ALLOWLIST-ERROR: a provider class", res."allow-class:utf16-invalid" ?? "",
+            "an invalid UTF-16LE class name");
+        assertRegex("^JNI-ALLOWLIST-ERROR: a provider classpath", res."allow-classpath:utf7-invalid" ?? "",
+            "an invalid UTF-7 path");
+        assertEq("True", res.enabled, "enabled");
+        # the class and the path are allowed as they are checked, in the default encoding
+        assertEq("ok", res."class:allowed:check", "the allowed class");
+        assertEq("ok", res."class:allowed-utf16:check", "the allowed class in UTF-16LE");
+        assertClassRefused(res."class:other:check", "another class");
+        assertClassRefused(res."class:invalid:check", "an invalid class");
+        assertEq("ok", res."cp:allowed:check", "the allowed path");
+        assertEq("ok", res."cp:allowed-utf7:check", "the allowed path in UTF-7");
+        assertClasspathRefused(res."cp:encoded:check", "the bytes of the path in UTF-7");
+        assertClasspathRefused(res."cp:parent:check", "the parent directory");
     }
 
     enableTest() {
