@@ -161,13 +161,24 @@ if (mode == "setenv") {
     # a change of the environment after the start does not allow a command
     setenv("QORE_KAFKA_KINIT_COMMANDS", cmds[0]);
 }
+if (mode == "withheld") {
+    # the module is loaded first by code restricted from external information, which has no environment: its
+    # dependencies are loaded by trusted code, so that only the module is loaded by the restricted code
+    map load_module($1), ("jni", "Util", "Logger", "DataProvider", "ConnectionProvider", "AsyncApi",
+        "FileLocationHandler");
+    Program rp(PO_NEW_STYLE | PO_NO_EXTERNAL_INFO);
+    rp.parse("string sub load() { load_module(\"KafkaDataProvider\"); return \"ok\"; }",
+        "jni-kafka-kinit-allowlist-withheld");
+    out("restricted-load", rp.callFunction("load"));
+}
 load_module("KafkaDataProvider");
 Program tp = get_program(0);
 
 switch (mode) {
     # the trusted code's commands with what the environment allowed, if anything: "<label>:<path>" for each command
     case "paths":
-    case "setenv": {
+    case "setenv":
+    case "withheld": {
         out_paths(tp, "default", "/usr/bin/kinit");
         foreach string cmd in (cmds) {
             out_paths(tp, cmd, cmd);

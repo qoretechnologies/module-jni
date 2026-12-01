@@ -74,7 +74,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         #! The environment variable for each option of @ref CommandOptions that lists the other commands that an
         #! administrator allows; see checkCommandOptions()
         /** The value is a colon-separated list of absolute paths; it is read from the environment that the process
-            started with (see allowCommand())
+            started with when the module is loaded (see allowCommand()); if code restricted from external
+            information loads the module first, it is not read
 
             @since KafkaDataProvider 2.1
         */
@@ -118,6 +119,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             allowCommand(); never set from connection or data provider options (qore#5743)
         */
         static hash<string, hash<string, bool>> allowed_commands = KafkaDataProviderBase::getEnvAllowedCommands();
+
+        #! Why the environment allowed less than an administrator may expect, for each option, for its refusal
+        static hash<string, string> env_notes = KafkaDataProviderBase::getEnvNotes();
     }
 
     private:internal {
@@ -371,8 +375,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
                     "command that an administrator allowed, as the Kafka client runs it outside of the process "
                     "controls of Qore; an administrator allows a command by listing its absolute path in the %s "
                     "environment variable (colon-separated) before the process starts, or with "
-                    "KafkaDataProviderBase::allowCommand() from unrestricted code", i.key,
-                    (map sprintf("%y", $1), keys i.value).join(", "), CommandOptionEnvVars{i.key});
+                    "KafkaDataProviderBase::allowCommand() from unrestricted code%s", i.key,
+                    (map sprintf("%y", $1), keys i.value).join(", "), CommandOptionEnvVars{i.key},
+                    env_notes{i.key} ? "; " + env_notes{i.key} : "");
             }
         }
     }
@@ -445,6 +450,39 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
                 if (KafkaDataProviderBase::isValidCommandPath(path)) {
                     rv{i.key}{path} = True;
                 }
+            }
+        }
+        return rv;
+    }
+
+    #! Returns, for each option, why its environment variable allowed less than an administrator may expect
+    /** The module's %Program has an empty \c ENV hash if the code that loaded the module first was restricted from
+        external information; the variable is then not read at all, which fails closed, and the refusal says so, as
+        it does for invalid entries, which are ignored (their values are not given)
+    */
+    private:internal static hash<string, string> getEnvNotes() {
+        hash<string, string> rv = {};
+        if (!ENV) {
+            map rv{$1.key} = sprintf("the %s environment variable could not be read, as the module was first loaded "
+                "by code restricted from external information; load the module from unrestricted code first, or use "
+                "allowCommand()", $1.value), CommandOptionEnvVars.pairIterator();
+            return rv;
+        }
+        foreach hash<auto> i in (CommandOptionEnvVars.pairIterator()) {
+            auto val = ENV{i.value};
+            if (val.typeCode() != NT_STRING) {
+                continue;
+            }
+            int invalid = 0;
+            foreach string path in (val.split(":")) {
+                if (path.val() && !KafkaDataProviderBase::isValidCommandPath(path)) {
+                    ++invalid;
+                }
+            }
+            if (invalid) {
+                rv{i.key} = sprintf("%d entr%s of the %s environment variable %s ignored, as an entry must be an "
+                    "absolute path without empty, \".\" or \"..\" components, whitespace, control characters or \":\"",
+                    invalid, invalid == 1 ? "y" : "ies", i.value, invalid == 1 ? "was" : "were");
             }
         }
         return rv;

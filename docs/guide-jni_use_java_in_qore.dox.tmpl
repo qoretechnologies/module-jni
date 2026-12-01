@@ -808,7 +808,11 @@ public class Fetcher {
     in either of these ways:
     - the \c QORE_KAFKA_KINIT_COMMANDS environment variable: a colon-separated list of absolute paths, read from the
       environment that the process started with (the \c ENV copy that %Qore makes at startup), so a change of the
-      environment made later, for example with \c setenv(), allows nothing; invalid entries are ignored
+      environment made later, for example with \c setenv(), allows nothing; invalid entries are ignored.  It is read
+      when the module is loaded; if code restricted from external information (\c PO_NO_EXTERNAL_INFO) loads the
+      module first, the module has no environment and the variable is not read, so a host that uses it loads the
+      module from unrestricted code at startup.  The refusal says when entries were ignored or the variable could
+      not be read
     - \c KafkaDataProviderBase::allowCommand(), for example in the host's startup code; it is refused with
       \c PERMISSION-DENIED to code that any sandbox governs and to code restricted from the \c EXTERNAL_PROCESS,
       \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain, also inside a method of an object that the host
@@ -825,7 +829,8 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
     An allowed command is an absolute path without empty, \c "." or \c ".." components, whitespace, control
     characters or \c ":", and the option's value must be the same string exactly: the Kafka client runs the path that
     it is given, so a path is not resolved or canonicalized to match.  Allowed commands are process-wide and cannot be
-    removed.  An allowed command is still refused to sandboxed code and to code restricted from the
+    removed.  Whoever can replace the file of an allowed path, or a directory on it, chooses the command, so list
+    only paths that only the administrator can change.  An allowed command is still refused to sandboxed code and to code restricted from the
     \c EXTERNAL_PROCESS functional domain, as described above.
 
     The rule applies to the connection's constructors and to the producer and consumer data providers, which check

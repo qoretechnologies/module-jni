@@ -36,6 +36,7 @@ class JniKafkaKinitAllowlistTest inherits QUnit::Test {
         addTestCase("a command that is not allowed is refused to trusted code", \notAllowedTest());
         addTestCase("a command allowed by the environment", \envTest());
         addTestCase("invalid entries of the environment variable are ignored", \envInvalidTest());
+        addTestCase("the environment of a module loaded first by restricted code", \withheldTest());
         addTestCase("a change of the environment after the start does not allow a command", \setenvTest());
         addTestCase("values that are not exactly an allowed command", \variantTest());
         addTestCase("a command allowed with allowCommand()", \setterTest());
@@ -127,7 +128,24 @@ class JniKafkaKinitAllowlistTest inherits QUnit::Test {
         assertPaths(res, Cmd, True, "valid entry");
         foreach string cmd in (invalid) {
             assertPaths(res, cmd, False, "invalid entry");
+            # the refusal says that entries were ignored, without their values
+            assertRegex(sprintf("; %d entries of the %s environment variable were ignored", invalid.size(), EnvVar),
+                res{cmd + ":check"} ?? "", "invalid entry: noted");
         }
+        # no note without invalid entries
+        res = runChild("paths", (Other,), Cmd);
+        assertNotAllowed(res{Other + ":check"}, "valid entries only");
+        assertFalse((res{Other + ":check"} ?? "") =~ /ignored|could not be read/, "valid entries only: no note");
+    }
+
+    withheldTest() {
+        hash<string, string> res = runChild("withheld", (Cmd,), Cmd);
+        assertEq("ok", res."restricted-load", "loaded by restricted code");
+        # the variable was not read: fails closed, and the refusal says why
+        assertPaths(res, Cmd, False, "environment withheld");
+        assertRegex("; the " + EnvVar + " environment variable could not be read, as the module was first loaded by "
+            "code restricted from external information", res{Cmd + ":check"} ?? "", "environment withheld: noted");
+        assertPaths(res, "default", True, "environment withheld");
     }
 
     setenvTest() {
