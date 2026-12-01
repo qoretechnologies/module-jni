@@ -1,0 +1,222 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# Failures during the module's initialization (qore#7985):
+# - a Java exception that failed the initialization was converted to a Qore exception with its Java object, which
+#   created the Qore class of the exception with the class map whose initialization had just failed: the process
+#   crashed (SIGSEGV in QoreClass::addBuiltinVirtualBaseClass()); it is now raised as text
+# - a class build that fails while the classes of the initialization are built, also after its partial class was
+#   given to another class, leaves the module usable (the class is published with the other classes of the
+#   initialization, and saved in the compilation cache once published, qore#8111), or fails the initialization
+#   cleanly
+#
+# The failures are made with the QORE_JNI_DBG_FAIL_POINT environment variable ("<point>" or "<point>:<skip>"), which
+# a debug build of the module has; the cases are skipped otherwise.  Each case runs test/jni-startup-failure-child.q
+# in a child process, as the process ended before the fix.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+
+%exec-class JniStartupFailureTest
+
+public class JniStartupFailureTest inherits QUnit::Test {
+    private {
+        #! the reason the cases are skipped, if the module is not a debug build
+        *string skip_reason;
+    }
+
+    constructor() : QUnit::Test("JNI startup failures", "1.0") {
+        # only a debug build has the fail points; the check is made in a Program, so that this script parses with a
+        # release build of the module too
+        try {
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            p.parse("%requires jni\nnothing sub fail_point(*string point) { "
+                "Jni::org::qore::jni::dbg_jni_fail_point(point); }", "dbg");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "PARSE-EXCEPTION" || ex.desc !~ /dbg_jni_/) {
+                rethrow;
+            }
+            skip_reason = ex.desc;
+        }
+
+        addTestCase("regression: a Java exception that fails the initialization is raised as text (qore#7985)",
+            \javaExceptionTest());
+        addTestCase("regression: class builds that fail during the initialization (qore#7985)",
+            \startupBuildFailuresTest());
+        addTestCase("a skip count makes a later class build of the initialization fail", \skipCountTest());
+        addTestCase("regression: another thread cannot create a class while the module is initialized (qore#7985)",
+            \otherThreadTest());
+        addTestCase("regression: no class is created once the initialization has failed (qore#7985)",
+            \failedOtherThreadTest());
+        addTestCase("regression: another thread cannot use the classes between their publication and the end of the "
+            "initialization (qore#7985)", \publishedWindowTest());
+        addTestCase("negative: an invalid skip count in QORE_JNI_DBG_FAIL_POINT", \badSkipCountTest());
+        set_return_value(main());
+    }
+
+    javaExceptionTest() {
+        checkDebug();
+        # listing the constructors of the first class that the initialization builds fails with a Java exception
+        hash<auto> res = runChild("class-constructors");
+        checkChildEnded(res, "class-constructors");
+        assertRegex("exception: .*MODULE-INIT-ERROR.*java\\.lang\\.RuntimeException: DBG-JNI-FAIL-POINT: "
+            "class-constructors", res.out, "the Java exception is the error of the initialization");
+        assertFalse(res.out =~ /result: loaded/, "the module is not loaded");
+    }
+
+    startupBuildFailuresTest() {
+        checkDebug();
+        # each run makes a later class build of the initialization fail once its members are added; some of these
+        # builds fail after their partial class was given to another class (ex: a subclass made for the type of a
+        # member), which publishes the partial class with the other classes of the initialization
+        int loaded_with_failure = 0;
+        int init_failed = 0;
+        for (int skip = 0; skip <= 96; skip += 3) {
+            string point = sprintf("class-populate:%d", skip);
+            hash<auto> res = runChild(point);
+            checkChildEnded(res, point);
+            if (res.out =~ /result: loaded: 1\n/) {
+                if (res.out =~ /could not be loaded \(JNI-ERROR: DBG-JNI-FAIL-POINT: class-populate\)/) {
+                    ++loaded_with_failure;
+                }
+            } else {
+                assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: class-populate", res.out,
+                    point + ": the module is loaded and usable, or its initialization fails with the error");
+                ++init_failed;
+            }
+        }
+        assertGt(0, loaded_with_failure, "a class build failed during the initialization, which left the module "
+            "usable");
+        assertGt(0, init_failed, "a class build failed the initialization");
+    }
+
+    skipCountTest() {
+        checkDebug();
+        # the first class whose members are added fails the initialization
+        hash<auto> res = runChild("class-populate:0");
+        checkChildEnded(res, "class-populate:0");
+        assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: class-populate", res.out,
+            "skip 0: the first class fails the initialization");
+        # with a skip count, a class built during the initialization fails, and the module is usable
+        res = runChild("class-populate:1");
+        checkChildEnded(res, "class-populate:1");
+        assertRegex("result: loaded: 1\n", res.out, "skip 1: the module is loaded and usable");
+        assertRegex("could not be loaded \\(JNI-ERROR: DBG-JNI-FAIL-POINT: class-populate\\)", res.out,
+            "skip 1: a class built during the initialization failed");
+    }
+
+    otherThreadTest() {
+        checkDebug();
+        # another thread looks up classes while the classes of the initialization are not published: a class that is
+        # not in the class map, a class that is (java.lang.Object), and the latter with load_class(); each lookup is
+        # refused at once; it does not wait for the initialization, which joins it (it hung before the fix)
+        hash<auto> res = runChild("", "QORE_JNI_DBG_STARTUP_OTHER_THREAD=1");
+        checkChildEnded(res, "other thread");
+        checkRefused(res.out, " while the jni module is initialized by another thread", "other thread");
+        assertRegex("result: loaded: 1\n", res.out, "the module is loaded and usable");
+    }
+
+    failedOtherThreadTest() {
+        checkDebug();
+        # another thread looks up classes once the initialization has failed, before its rollback destroys the class
+        # map: also a class that is in the class map, and after a failure once the classes are published
+        # (init-tail); each lookup is refused
+        foreach string point in ("class-constructors", "class-populate", "init-tail") {
+            hash<auto> res = runChild(point, "QORE_JNI_DBG_STARTUP_OTHER_THREAD=failed");
+            checkChildEnded(res, point + ": other thread after the failure");
+            checkRefused(res.out, ": the initialization of the jni module failed", point);
+            assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: " + point, res.out, point);
+        }
+    }
+
+    publishedWindowTest() {
+        checkDebug();
+        # the classes are published before the initialization ends, which can still fail and destroy them: another
+        # thread that looks up classes in between is refused, when the initialization then succeeds (the module is
+        # then usable) and when it fails afterwards (init-tail; the lookups after the failure are refused too: see
+        # failedOtherThreadTest())
+        hash<auto> res = runChild("", "QORE_JNI_DBG_STARTUP_OTHER_THREAD=published");
+        checkChildEnded(res, "published");
+        checkRefused(res.out, " while the jni module is initialized by another thread", "published");
+        assertRegex("result: loaded: 1\n", res.out, "published: the module is loaded and usable");
+
+        res = runChild("init-tail", "QORE_JNI_DBG_STARTUP_OTHER_THREAD=published");
+        checkChildEnded(res, "published, init-tail");
+        checkRefused(res.out, " while the jni module is initialized by another thread", "published, init-tail");
+        assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: init-tail", res.out,
+            "published, init-tail: the initialization fails");
+    }
+
+    #! checks that the three lookups of the other thread were refused with the given reason
+    private checkRefused(string out, string reason, string label) {
+        foreach hash<auto> i in ({"label": "missing", "cls": "java/util/ArrayList"},
+                {"label": "present", "cls": "java/lang/Object"}, {"label": "load", "cls": "java/lang/Object"}) {
+            assertRegex("jni-dbg: startup other thread: " + i.label + ": refused: cannot use Java class '" + i.cls
+                + "'" + quoteRegex(reason), out, label + ": " + i.label);
+        }
+    }
+
+    badSkipCountTest() {
+        checkDebug();
+        foreach string count in ("x", "", "-1", "1x", "1234567890") {
+            string point = "class-populate:" + count;
+            hash<auto> res = runChild(point);
+            checkChildEnded(res, point);
+            assertRegex("MODULE-INIT-ERROR.*QORE_JNI_DBG_FAIL_POINT: invalid skip count '"
+                + quoteRegex(count) + "' in '" + quoteRegex(point) + "'", res.out, point);
+        }
+        # the point is checked as without a skip count
+        hash<auto> res = runChild("no-such-point:1");
+        checkChildEnded(res, "no-such-point:1");
+        assertRegex("MODULE-INIT-ERROR.*QORE_JNI_DBG_FAIL_POINT: unknown fail point 'no-such-point'", res.out);
+    }
+
+    #! runs the child with the fail point in QORE_JNI_DBG_FAIL_POINT (none if empty) and the given environment
+    #! setting, and returns its exit status and its output
+    private hash<auto> runChild(string fail_point, string env = "") {
+        # the variables that make the JVM print a notice on startup, or that set the JVM's arguments, are removed; the
+        # child is ended if it does not end (a thread that waits for the initialization hung it before qore#7985)
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "-u QORE_JNI_JVM_ARGS -u QORE_JNI_DBG_STARTUP_OTHER_THREAD %s %s timeout 300 %s -b --enable-debug %s 2>&1",
+            fail_point ? "QORE_JNI_DBG_FAIL_POINT=" + shellQuote(fail_point) : "", env, shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-startup-failure-child.q"));
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", fail_point, rc, out);
+        }
+        return {"rc": rc, "out": out};
+    }
+
+    #! checks that the child ran to its end, with no crash, assertion or unhandled exception
+    private checkChildEnded(hash<auto> res, string label) {
+        assertEq(0, res.rc, label + ": exit status: " + res.out);
+        assertRegex("(^|\n)end\n", res.out, label + ": the child ran to its end");
+        assertFalse(res.out =~ /Assertion/, label + ": an assertion failed: " + res.out);
+        assertFalse(res.out =~ /A fatal error has been detected/, label + ": the JVM crashed: " + res.out);
+        assertFalse(res.out =~ /unhandled QORE System exception/, label + ": an unhandled exception was printed: "
+            + res.out);
+    }
+
+    #! skips the test case if the module is not a debug build
+    private checkDebug() {
+        if (skip_reason) {
+            testSkip("the jni module is not a debug build: %s", skip_reason);
+        }
+    }
+
+    #! returns the string quoted for a regular expression
+    private static string quoteRegex(string str) {
+        return regex_subst(str, "([\\\\^$.|?*+()\\[\\]{}])", "\\\\$1", RE_Global);
+    }
+
+    #! quotes an argument for the shell
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}

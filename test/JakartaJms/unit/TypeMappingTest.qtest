@@ -33,6 +33,7 @@
 
 public class TypeMappingTest inherits QUnit::Test {
     constructor() : Test("TypeMappingTest", "1.0", \ARGV) {
+        addTestCase("refusal redelivery in the polling provider info", \refusalRedeliveryInfoTest());
         addTestCase("event data type fields", \eventDataTypeFieldsTest());
         addTestCase("message data type fields", \messageDataTypeFieldsTest());
         addTestCase("response data type fields", \responseDataTypeFieldsTest());
@@ -41,6 +42,12 @@ public class TypeMappingTest inherits QUnit::Test {
         addTestCase("negative: null required param to selector", \negativeNullSelectorTest());
 
         set_return_value(main());
+    }
+
+    #! the polling provider reports that a refused message is delivered again (qore#7559)
+    refusalRedeliveryInfoTest() {
+        assertTrue(JmsPollingDataProvider::ProviderInfo.supports_refusal_redelivery);
+        assertTrue(JmsPollingDataProvider::ProviderInfo.supports_observable);
     }
 
     eventDataTypeFieldsTest() {

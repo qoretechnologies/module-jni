@@ -77,6 +77,7 @@ public class ConnectionOptionsTest inherits QUnit::Test {
 
     connectionSchemeTest() {
         hash<ConnectionSchemeInfo> scheme = JmsConnection::ConnectionScheme;
+        assertEq("Session mode", scheme.options.session_mode.display_name);
         assertEq("JMS Connection", scheme.display_name, "scheme display name");
         assertEq(True, scheme.schemes.hasKey("jms"), "jms scheme registered");
         assertEq(True, scheme.options.hasKey("connection_factory_class"), "connection_factory_class option exists");

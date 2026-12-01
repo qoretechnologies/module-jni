@@ -28,18 +28,23 @@ public namespace JakartaJmsDataProvider {
 /** Provides lazy creation of sessions up to a configurable maximum, with blocking acquire and release.
 */
 public class JmsSessionPool {
-    private {
-        #! The JMS Connection used to create sessions
-        Connection jms_conn;
+    private:internal {
+        # private:internal: the connection and its sessions are authenticated with the credentials of the provider's
+        # creator, so subclasses, which restricted code can declare, cannot read them (qore#7944)
 
+        #! The JMS Connection used to create sessions
+        transient Connection jms_conn;
+
+        #! Available sessions
+        transient list<Session> available = ();
+    }
+
+    private {
         #! Session acknowledgment mode
         int ack_mode;
 
         #! Maximum number of sessions
         int max_sessions;
-
-        #! Available sessions
-        list<Session> available = ();
 
         #! Number of sessions currently created (available + checked out)
         int created_count = 0;

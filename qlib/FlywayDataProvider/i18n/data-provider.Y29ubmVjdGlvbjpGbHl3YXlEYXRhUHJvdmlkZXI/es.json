@@ -16,7 +16,7 @@
           "message": "Una lista de rutas de sistema de archivos a directorios que contienen archivos de migración SQL.\n\nLas rutas se prefijan automáticamente con `filesystem:` si no se proporciona prefijo"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.display_name": {
-          "source": "Migration Locations",
+          "source": "Migration locations",
           "message": "Ubicaciones de migración"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.short_desc": {
@@ -52,7 +52,7 @@
           "message": "El nombre de la tabla de historial de esquemas de Flyway; el valor predeterminado es `flyway_schema_history`"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.display_name": {
-          "source": "History Table",
+          "source": "History table",
           "message": "Tabla de historial"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.short_desc": {

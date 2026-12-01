@@ -28,7 +28,14 @@
 #! contains all public definitions in the KafkaDataProvider module
 public namespace KafkaDataProvider {
 #! Message-based data provider for Kafka messages
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the Kafka producer client,
+    authenticated with the credentials of their creator, and its connection; the members that hold them are \c transient
+    (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
     public {
@@ -158,23 +165,55 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         };
     }
 
-    private {
-        QoreKafkaProducer prod;
+    private:internal {
+        #! The producer: QoreKafkaProducer.getProducer() gives the Kafka client, authenticated with the host's
+        #! credentials, so subclasses, which restricted code can declare, cannot read it (qore#7866)
+        transient QoreKafkaProducer prod;
     }
 
     #! Creates the object from constructor options
-    constructor(KafkaConnection conn, *hash<auto> options) : KafkaDataProviderBase(conn) {
+    constructor(KafkaConnection conn, *hash<auto> options)
+            # a static method of the connection proves the connection is genuine and confines it (qore#7944)
+            : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn, options)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
+        init(options, False);
+    }
+
+    #! Creates the object for a KafkaDataProvider with the options of its creator (qore#7811)
+    /** The parent's connection is confined to the members that its creator set for code that it was lent to, and
+        the options are those that the parent's creator gave it
+    */
+    constructor(KafkaConnection conn, *hash<auto> options, Priv::CreatorOptions token)
+            # a static method of the connection proves the connection is genuine (qore#7944)
+            : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn)) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
+        DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        init(options, True);
+    }
+
+    #! Creates the producer from the options
+    /** @param options the options of the calling code, or of the parent's creator
+        @param creator_options if the options are those of the parent's creator
+    */
+    private:internal init(*hash<auto> options, bool creator_options) {
+        # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
+        # (qore#7811)
+        # the AsyncAPI locations of the code that the provider may have been lent to, also those of the data context
+        # of the thread, which any code can set (qore#7811)
+        *hash<auto> ctx = DataProviderDataContextHelper::getHash(){keys ConstructorOptions};
+        KafkaDataProviderBase::checkAsyncApiLocations(creator_options ? ctx : ctx + options);
         @debug {
             LoggerWrapper::debug("KafkaProducerDataProvider::constructor() options: %y", options);
         }
-        *hash<auto> copts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions,
-            DataProviderDataContextHelper::getHash(){keys ConstructorOptions} + options) + conn.getKafkaOptions();
+        *hash<auto> copts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, ctx + options)
+            + getConnectionIntern(Priv::Token).getKafkaOptions();
         # before anything else is done with the options: they can name classes for the client to instantiate
         # (qore#5742)
         KafkaDataProviderBase::checkClassOptions(copts ?? {});
-        configureAsyncApiOptions(copts);
+        KafkaDataProviderBase::configureAsyncApiOptionsIntern(copts, Priv::Token);
         removeAsyncApiOptions(\copts);
         # add default values automatically
         map copts{$1.key} = $1.value.default_value, ConstructorOptions.pairIterator(),

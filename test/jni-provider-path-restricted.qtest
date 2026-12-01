@@ -1,0 +1,1757 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+# the library module of the test
+%prepend-module-path "${SCRIPT_DIR}"
+# the Access test helper creates the databases of the test
+%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/jackcess-4.0.7.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/commons-lang3-3.10.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/commons-logging-1.2.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/qore-dataprovider-access.jar
+%requires jni
+%requires QUnit
+%requires Util
+%requires FsUtil
+%requires DataProvider
+%requires ConnectionProvider
+%requires FileLocationHandler
+%ifdef FLYWAY_TEST_DRIVER_CLASSPATH
+# Flyway's global loader must also see the test database driver.
+%module-cmd(jni) global-add-classpath $JDBC_DB_CLASSPATH
+%endif
+%requires JdbcDataProvider
+%requires JakartaJmsDataProvider
+%requires KafkaDataProvider
+%requires FlywayDataProvider
+%requires AccessDataProvider
+%requires OdsDataProvider
+%requires ExcelDataProvider
+%requires WordDataProvider
+%requires MqttDataProvider
+%requires BusyLightDataProvider
+%requires OpcUaDataProvider
+%requires CamelDataProvider
+%module-cmd(jni) import org.qore.dataprovider.access.AccessTestHelper
+%module-cmd(jni) import java.lang.System
+
+%exec-class JniProviderPathRestrictedTest
+
+#! A location handler that uses neither the file system nor the network for its caller: it reads one file
+class ProviderPathTestLocation inherits AbstractFileLocationHandler {
+    private {
+        string path;
+    }
+
+    constructor(string path) {
+        self.path = path;
+    }
+
+    private binary getBinaryFileImpl(string scheme, string location, *hash<auto> opts) {
+        return ReadOnlyFile::readBinaryFile(path);
+    }
+    private InputStream getBinaryStreamImpl(string scheme, string location, *hash<auto> opts) {
+        return new BinaryInputStream(getBinaryFileImpl(scheme, location, opts));
+    }
+    private string getTextFileImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "text";
+    }
+    private StreamReader getStreamReaderImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "text stream";
+    }
+    private OutputStreamWrapper getOutputStreamImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "write";
+    }
+    private writeFileImpl(string scheme, string location, data contents, *hash<auto> opts) {
+        throw "UNSUPPORTED", "write";
+    }
+    private AbstractPollOperation getIoPollerForLocationImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "poll";
+    }
+    private hash<string, hash<FileHandlerOptionInfo>> getReadOptionsImpl() {
+        return {};
+    }
+    private hash<string, hash<FileHandlerOptionInfo>> getWriteOptionsImpl() {
+        return {};
+    }
+}
+
+#! Provider options and request fields that name local paths are refused to code restricted from the file system
+/** The data provider modules run with their own %Program's parse options, so a calling %Program's restriction of
+    the \c FILESYSTEM domain is checked by the modules themselves (qore#7811):
+    - an option that names a path when a data provider is created from options (JMS \c provider_classpath, MQTT
+      keystore and truststore, Access \c path): SandboxManager::isCallerRestricted(DOM_FILESYSTEM); the JDBC and
+      Flyway data providers are not created from options by code restricted from the domains of their connections
+    - the data providers of lent connections (JDBC, JMS, Flyway, Kafka, MQTT, BusyLight, OPC UA, Camel) are created
+      from the members and options that the connection's creator gave it (ConnectionProvider's
+      getLentDataProviderSource()), so a restricted borrower can give them no options and change no members, also
+      when it creates them itself from the connection or with library code
+    - a request location of the file system (the ODS and Excel \c list-worksheets and \c profile actions, the Word
+      template actions, OPC UA importNodeSet2(), the Kafka AsyncAPI locations, a Camel producer's endpoint):
+      SandboxManager::isLentToRestricted(DOM_FILESYSTEM), so that a
+      provider that the host lent to restricted code does not read or write the locations that the restricted code
+      names
+
+    Each test case can run alone: the files and Programs are created in the constructor, and each case that loads a
+    classpath jar uses a jar of its own, whose class can only be loaded through that case's option.
+*/
+class JniProviderPathRestrictedTest inherits QUnit::Test {
+    public {
+        #! a fake secret that host providers hold, to check that a forged token does not receive it
+        const HostSecret = "host-secret-7944";
+
+        #! the modules that the restricted Programs use
+        const Modules = ("jni", "DataProvider", "ConnectionProvider", "FileLocationHandler", "JdbcDataProvider",
+            "JakartaJmsDataProvider", "KafkaDataProvider", "FlywayDataProvider", "AccessDataProvider",
+            "OdsDataProvider", "ExcelDataProvider", "WordDataProvider", "MqttDataProvider", "BusyLightDataProvider",
+            "OpcUaDataProvider", "CamelDataProvider", "ProviderPathLibrary");
+
+        #! the modules that have a copy of check_request_location()
+        const RequestLocationModules = ("OdsDataProvider", "ExcelDataProvider", "WordDataProvider",
+            "OpcUaDataProvider", "KafkaDataProvider");
+
+        #! True if Qore refuses sandboxed code the non-public methods of the objects that its sandbox did not create
+        /** At tenant isolation, the default, Qore refuses the code of a class that sandboxed code declares the
+            non-public methods of an object that its sandbox did not create (\c SANDBOX-OBJECT-ACCESS-ERROR), before
+            the module checks the token (qore#7102).  These owner rules came with the same Qore change (AOT3) as the
+            parse define \c QORE_HAVE_SANDBOX_OBJECT_OWNER_CHECK, which Qore has no narrower feature flag for; code
+            restricted by parse options is not governed by them
+        */
+%ifdef QORE_HAVE_SANDBOX_OBJECT_OWNER_CHECK
+        const OwnerRules = True;
+%else
+        const OwnerRules = False;
+%endif
+
+        #! the parse options of the restricted Programs
+        const Restrictions = (
+            {"label": "PO_NO_FILESYSTEM", "opts": PO_NO_FILESYSTEM},
+            {"label": "PO_NO_FILESYSTEM|PO_NO_UNCONTROLLED_APIS",
+                "opts": PO_NO_FILESYSTEM | PO_NO_UNCONTROLLED_APIS},
+        );
+
+        #! the name of the worksheet of the spreadsheets of the test
+        const Sheet = "ProviderPathSheet";
+        #! the worksheets of the spreadsheets of the test
+        const SheetList = {"worksheets": ({"name": Sheet, "index": 0, "hidden": False},)};
+        #! the tables of the Access database with several tables
+        const MultiTables = ("Departments", "Employees", "Projects");
+        #! the names of the users of the Access test database
+        const AccessNames = ("Alice Smith", "Bob Johnson", "Carol Williams");
+
+        #! the schema of the Flyway migration
+        const FlywaySchema = "qore_provider_path_test";
+
+        #! a Flyway configured with the locations: Flyway is configured if the database's driver is on its classpath
+        #! and otherwise reports that it has none
+        const FlywayConfigured = "^(ok: \"(created|connected)\"|JNI-ERROR: org.flywaydb.core.api.FlywayException: "
+            "No database found)";
+
+        #! the error of an AsyncAPI validator location that was read: the spreadsheet is no AsyncAPI document
+        const KafkaValidatorRead = "^(INVALID-ENCODING|JSON-PARSE-ERROR|YAML-PARSER-ERROR|ASYNCAPI)";
+
+        #! an AsyncAPI document with the channel "messages"
+        const AsyncApiSource = "asyncapi: 3.0.0
+info:
+  title: provider path test
+  version: 1.0.0
+channels:
+  messages:
+    address: qore.test
+    messages:
+      message:
+        $ref: '#/components/messages/TestMessage'
+operations:
+  sendMessage:
+    action: send
+    channel:
+      $ref: '#/channels/messages'
+    messages:
+      - $ref: '#/channels/messages/messages/message'
+components:
+  messages:
+    TestMessage:
+      payload:
+        type: object
+";
+
+        #! the scheme of a location that uses no functional domain of the caller
+        const TestScheme = "provpathtest";
+
+        #! the refusal of a JDBC or Flyway data provider that restricted code creates itself
+        const CreatorRefused = "^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot "
+            "create a (jdbc-dp|flyway) data provider itself";
+
+        #! the refusal of a lent connection's data provider options or changed members by ConnectionProvider
+        const LentRefused = "^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the "
+            "FILESYSTEM functional domain and may (not give a connection that unrestricted code created and lent to "
+            "it the data provider option|use a connection that unrestricted code created and lent to it only with "
+            "the target that its creator gave it)";
+
+        #! the refusal of a lent connection's runtime options by ConnectionProvider
+        const RuntimeRefused = "^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the "
+            "FILESYSTEM functional domain and may not give .* the runtime option";
+
+        #! the code of the restricted Programs; each function returns "ok: <value>" or "<err>: <desc>"
+        const RestrictedCode = "
+string sub res(code c) {
+    try {
+        return sprintf(\"ok: %y\", c());
+    } catch (hash<ExceptionInfo> ex) {
+        return sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+}
+
+string sub jdbc(string jar, string cls) {
+    return res(sub () { new JdbcDataProvider({\"url\": \"jdbc:qore-provider-path-none://x\", \"user\": \"u\",
+        \"password\": \"p\", \"classpath\": jar, \"driver_class\": cls}); });
+}
+
+string sub jdbc_file_url() {
+    return res(sub () { new JdbcDataProvider({\"url\": \"jdbc:sqlite:/nonexistent/provider-path.db\",
+        \"user\": \"u\", \"password\": \"p\"}); });
+}
+
+string sub jdbc_from_conn(object conn) {
+    return res(sub () { new JdbcDataProvider(conn); return \"created\"; });
+}
+
+string sub jdbc_conn(string jar, string cls) {
+    return res(sub () { JdbcConnection c(\"c\", \"c\", \"jdbc:qore-provider-path-none://x\", {},
+        {\"user\": \"u\", \"password\": \"p\", \"classpath\": jar, \"driver_class\": cls}); return c.get(); });
+}
+
+string sub jms(string jar, string cls) {
+    return res(sub () { return JmsDataProviderBase::createConnectionFactory({\"provider_classpath\": jar,
+        \"connection_factory_class\": cls, \"url\": \"x\"}); });
+}
+
+string sub flyway(string dir) {
+    return res(sub () { new FlywayDataProvider({\"url\": \"jdbc:postgresql://127.0.0.1:1/x\", \"user\": \"u\",
+        \"password\": \"p\", \"locations\": (dir,)}); return \"created\"; });
+}
+
+string sub flyway_from_conn(object conn) {
+    return res(sub () { new FlywayDataProvider(conn); return \"created\"; });
+}
+
+string sub access_opts(string path) {
+    return res(sub () { AccessTableReadDataProvider dp({\"path\": path, \"table_name\": \"Users\"});
+        return (map $1.name, dp.searchRecords()); });
+}
+
+string sub access_table(string path) {
+    return res(sub () { AccessTableReadDataProvider dp(path, \"n\", \"Users\");
+        return (map $1.name, dp.searchRecords()); });
+}
+
+string sub access_read(string path) {
+    return res(sub () { AccessReadDataProvider dp({\"path\": path, \"table_name\": \"Users\"});
+        return (map $1.name, dp.searchRecords()); });
+}
+
+string sub access_read_path(string path) {
+    return res(sub () { AccessReadDataProvider dp(path, {\"table_name\": \"Users\"});
+        return (map $1.name, dp.searchRecords()); });
+}
+
+string sub access_data(binary data) {
+    return res(sub () { AccessReadDataProvider dp({\"data\": data});
+        return (map $1.name, dp.getChildProviderEx(\"Users\").searchRecords()); });
+}
+
+string sub access_table_data(binary data, string table) {
+    return res(sub () { AccessTableReadDataProvider dp({\"data\": data, \"table_name\": table});
+        return (map $1.name, dp.searchRecords()); });
+}
+
+string sub access_tables(binary data) {
+    return res(sub () { AccessReadDataProvider dp({\"data\": data}); return dp.getChildProviderNames(); });
+}
+
+string sub tables_of(object o) {
+    return res(sub () { return o.getChildProviderNames(); });
+}
+
+AccessReadDataProvider sub access_keep(binary data) {
+    AccessReadDataProvider dp({\"data\": data});
+    dp.getChildProviderNames();
+    return dp;
+}
+
+string sub ods_list(string path) {
+    return res(sub () { OdsListWorksheetsDataProvider l(); return l.doRequest({\"path\": path}); });
+}
+
+string sub excel_list(string path) {
+    return res(sub () { ExcelListWorksheetsDataProvider l(); return l.doRequest({\"path\": path}); });
+}
+
+string sub request(object o, hash<auto> req) {
+    return res(sub () { return o.doRequest(req); });
+}
+
+string sub import_nodeset2(object o, string location) {
+    return res(sub () { return o.importNodeSet2(location).source; });
+}
+
+string sub child_search(object o, string child) {
+    return res(sub () { return (map $1.name, o.getChildProviderEx(child).searchRecords()); });
+}
+
+string sub get_dp(object conn, hash<auto> opts) {
+    return res(sub () { conn.getDataProvider(opts); return \"created\"; });
+}
+
+string sub conn_get(object conn, *hash<auto> rtopts) {
+    return res(sub () { conn.get(True, rtopts); return \"connected\"; });
+}
+
+string sub kafka_producer_member(object conn, string member, string key, auto value) {
+    return res(sub () { hash<auto> h = conn{member} ?? {}; h{key} = value; conn{member} = h;
+        new KafkaProducerDataProvider(conn); return \"created\"; });
+}
+
+string sub kafka_asyncapi(object o, hash<auto> opts) {
+    return res(sub () { o.configureAsyncApiOptions(opts); return \"configured\"; });
+}
+
+string sub mqtt_conn(string keystore) {
+    return res(sub () { new MqttConnection(\"c\", \"c\", \"mqtt://127.0.0.1:1\", {},
+        {\"ssl.keystore.location\": keystore}); return \"created\"; });
+}
+
+string sub mqtt_dp(string keystore) {
+    return res(sub () { new MqttDataProvider({\"url\": \"tcp://127.0.0.1:1\",
+        \"ssl.keystore.location\": keystore}); return \"created\"; });
+}
+
+string sub mqtt_client(string keystore) {
+    return res(sub () { MqttDataProvider::getClient({\"url\": \"tcp://127.0.0.1:1\", \"client_id\": \"c\",
+        \"connect_timeout\": 1, \"keep_alive_interval\": 1, \"clean_start\": True,
+        \"ssl.keystore.location\": keystore}); return \"created\"; });
+}
+
+string sub child(object o, string name) {
+    return res(sub () { o.getChildProviderEx(name); return \"created\"; });
+}
+
+string sub ctx_child(object o, string name, hash<auto> ctx) {
+    return res(sub () { DataProviderDataContextHelper h(ctx); o.getChildProviderEx(name); return \"created\"; });
+}
+
+#! the serialized data of an Access data provider with the given class and members
+hash<SerializationInfo> sub access_data(string cls, hash<auto> members) {
+    hash<SerializationInfo> h = Serializable::serializeToData(new AccessReadDataProvider({\"data\": <00>}));
+    h._index{\"0\"}._class = cls;
+    h._index{\"0\"}._class_data = h._index{\"0\"}._class_data - \"AccessDataProvider::AccessReadDataProvider\"
+        + {cls: members};
+    return h;
+}
+
+string sub deser_open(string path) {
+    return res(sub () {
+        AccessReadDataProvider b = Serializable::deserialize(access_data(\"AccessDataProvider::AccessReadDataProvider\",
+            {\"db_path\": path, \"name\": \"n\", \"table_name\": \"Users\"}));
+        return (map $1.name, b.searchRecords());
+    });
+}
+
+string sub deser_delete(string cls, string path) {
+    return res(sub () {
+        object b = Serializable::deserialize(access_data(cls, {\"temp_path\": path, \"name\": \"n\",
+            \"table_name\": \"Users\"}));
+        delete b;
+        return \"deleted\";
+    });
+}
+
+string sub mqtt_from_conn(object conn, string keystore) {
+    # the class is looked up at run time, as the constructor that takes a connection is new (qore#7811)
+    return res(sub () { object o = Class::forName(\"MqttDataProvider\").newObject(conn,
+        {\"ssl.keystore.location\": keystore}); return \"created\"; });
+}
+
+string sub busylight_from_conn(object conn, string keystore) {
+    return res(sub () { object o = Class::forName(\"BusyLightDataProvider\").newObject(conn,
+        {\"ssl.keystore.location\": keystore}); return \"created\"; });
+}
+
+string sub lib_child_search(object o, string child) {
+    return ProviderPathLibrary::child_search(o, child);
+}
+
+string sub lib_dp(object conn, *hash<auto> opts) {
+    return ProviderPathLibrary::get_data_provider(conn, opts);
+}
+
+string sub member_dp(object conn, string member, string key, auto value) {
+    return res(sub () { hash<auto> h = conn{member} ?? {}; h{key} = value; conn{member} = h;
+        conn.getDataProvider(); return \"created\"; });
+}
+
+string sub kafka_client_config(object o) {
+    return res(sub () { return o.getClientConfig().options; });
+}
+
+string sub kafka_own_client_config(object conn) {
+    return res(sub () { KafkaDataProvider dp(conn); return dp.getClientConfig().options; });
+}
+";
+    }
+
+    private {
+        #! the temporary directory of the test's files; the restricted Programs have no other access to it
+        TmpDir tmp("jni-provider-path-");
+        #! the directory of the test's jars, which are on no classpath
+        string jar_dir;
+        #! the directory of the test
+        string script_dir;
+        #! the directory of the Flyway migration
+        string sql_dir;
+        #! an Access database
+        string accdb;
+        #! an Access database with several tables
+        string multi_accdb;
+        #! an AsyncAPI document
+        string asyncapi;
+        #! the spreadsheets
+        string ods;
+        string xlsx;
+        #! the Word template of the Word template tests
+        string docx;
+        #! the NodeSet2 model of the OPC UA tests
+        string nodeset2;
+        #! the restricted Programs, by label
+        hash<string, Program> restricted;
+        #! the Flyway connection, if a database is configured
+        *hash<auto> flyway_db;
+    }
+
+    constructor() : QUnit::Test("JNI provider paths and restricted callers", "1.0", \ARGV) {
+        script_dir = normalize_dir(getcwd() + "/" + get_script_dir());
+        jar_dir = script_dir + "/jni-provider-path-jars";
+        docx = script_dir + "/word-template/shipment.docx";
+        nodeset2 = script_dir + "/opcua-nodeset2-minimal.xml";
+        sql_dir = tmp.path + "/sql";
+        accdb = tmp.path + "/users.accdb";
+        multi_accdb = tmp.path + "/multi.accdb";
+        asyncapi = tmp.path + "/asyncapi.yaml";
+        ods = tmp.path + "/book.ods";
+        xlsx = tmp.path + "/book.xlsx";
+
+        # the database of the Flyway migration, as for test/FlywayDataProvider.qtest
+        if (ENV.QORE_DB_CONNSTR_JDBC_PGSQL) {
+            hash<auto> ds = parse_datasource(ENV.QORE_DB_CONNSTR_JDBC_PGSQL);
+            string url = ds.options.url ?? ds.db;
+            flyway_db = {
+                "url": url =~ /^jdbc:/ ? url : "jdbc:" + url,
+                "user": ds.user,
+                "password": ds.pass,
+            };
+        }
+        makeFixtures();
+
+        addTestCase("setup", \setupTest());
+        addTestCase("restricted callers are refused creation-time paths", \creationRefusedTest());
+        addTestCase("restricted borrowers of lent providers are refused request locations", \lentRequestRefusedTest());
+        addTestCase("restricted borrowers of lent connections are refused options and member changes",
+            \lentConnectionRefusedTest());
+        addTestCase("restricted borrowers of lent connections are refused options that name no path",
+            \lentConnectionOptionsTest());
+        addTestCase("borrowers restricted from the database use lent database connections",
+            \databaseRestrictedTest());
+        addTestCase("library code creates the data providers of the host's connections for restricted callers",
+            \libraryTest());
+        addTestCase("subclasses of restricted code cannot reach the paths of a creator's options",
+            \subclassTest());
+        addTestCase("the connection and creator's options of a Kafka data provider are refused to restricted code",
+            \kafkaClientConfigTest());
+        addTestCase("a subclass cannot read the client or connection options of an MQTT or OPC UA data provider",
+            \clientMemberTest());
+        addTestCase("a forged module token is refused by the token-gated code of every module",
+            \forgedModuleTokenTest());
+        addTestCase("deserialized Access data providers take no path of restricted code", \deserializationTest());
+        addTestCase("restricted callers keep what does not name a path", \restrictedAllowedTest());
+        addTestCase("the temporary file of an Access database given as data by restricted code",
+            \restrictedAccessTempFileTest());
+        addTestCase("sandbox policy refuses the classpath and request files", \sandboxTest());
+        addTestCase("unrestricted callers use every path option and request location", \unrestrictedTest());
+        addTestCase("lent providers and connections keep the host's paths", \lentHostPathTest());
+        addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
+        addTestCase("flyway migration from a directory location", \flywayMigrateTest());
+        set_return_value(main());
+    }
+
+    setupTest() {
+        map assertTrue(is_file(jarOf($1)), "the jar is built: " + jarOf($1)), ("Refused", "JdbcUnrestricted",
+            "JmsUnrestricted", "JdbcLent", "JmsLent", "JdbcLibrary", "JmsLibrary", "JdbcDatabase");
+        assertTrue(is_file(docx), "the Word template fixture exists");
+        assertTrue(is_file(nodeset2), "the NodeSet2 fixture exists");
+        assertTrue(is_file(accdb) && is_file(ods) && is_file(xlsx), "the databases and spreadsheets are created");
+        assertEq(Restrictions.size(), restricted.size(), "the restricted Programs are created");
+    }
+
+    #! Creates the files and Programs of the test, so that each test case can run alone
+    private makeFixtures() {
+        mkdir(sql_dir);
+        File f();
+        f.open2(sql_dir + "/V1__provider_path.sql", O_CREAT | O_WRONLY | O_TRUNC);
+        f.write("create table provider_path_marker (id int);\n");
+        f.close();
+        AccessTestHelper::createSimpleAccdb(accdb);
+        AccessTestHelper::createMultiTableAccdb(multi_accdb);
+        f = new File();
+        f.open2(asyncapi, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(AsyncApiSource);
+        f.close();
+        {
+            OdsWriteDataProvider w(ods, {"worksheet": Sheet});
+            w.createRecord({"name": "row"});
+            w.commit();
+        }
+        {
+            ExcelWriteDataProvider w(xlsx, {"worksheet": Sheet});
+            w.createRecord({"name": "row"});
+            w.commit();
+        }
+        FileLocationHandler::registerHandler(TestScheme, new ProviderPathTestLocation(ods));
+        foreach hash<auto> r in (Restrictions) {
+            restricted{r.label} = getProgram(r.opts);
+        }
+    }
+
+    creationRefusedTest() {
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": ";
+            # JDBC and Flyway data providers are not created by code restricted from their connections' domains, as
+            # their connections are not (qore#7811)
+            assertRegex(CreatorRefused, p.callFunction("jdbc", jarOf("Refused"), classOf("Refused")),
+                l + "jdbc classpath");
+            assertRegex(CreatorRefused, p.callFunction("jdbc_file_url"), l + "jdbc file database url");
+            assertRegex(CreatorRefused, p.callFunction("flyway", sql_dir), l + "flyway location without prefix");
+            assertRegex(CreatorRefused, p.callFunction("flyway", " filesystem:" + sql_dir),
+                l + "flyway filesystem: location after a space");
+            # ConnectionProvider refuses the connection itself to code restricted from the file system
+            assertRegex("^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot create "
+                "connection", p.callFunction("jdbc_conn", jarOf("Refused"), classOf("Refused")),
+                l + "jdbc connection classpath");
+            assertDenied(p.callFunction("jms", jarOf("Refused"), classOf("Refused")), "provider_classpath",
+                l + "jms provider_classpath");
+            assertDenied(p.callFunction("access_opts", accdb), "path", l + "access table path option");
+            assertDenied(p.callFunction("access_table", accdb), "path", l + "access table path argument");
+            assertDenied(p.callFunction("access_read", accdb), "path", l + "access read path option");
+            assertDenied(p.callFunction("access_read_path", accdb), "path", l + "access read path argument");
+            # MQTT keystore and truststore options, which the Java client reads
+            assertRegex("^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot create "
+                "connection", p.callFunction("mqtt_conn", ods), l + "mqtt connection keystore");
+            assertRegex("^PERMISSION-DENIED: the calling code may not use the mqtt option",
+                p.callFunction("mqtt_dp", ods), l + "mqtt data provider keystore");
+            assertRegex("^PERMISSION-DENIED: the calling code may not use the mqtt option",
+                p.callFunction("mqtt_client", ods), l + "mqtt client keystore");
+            # already refused by FileLocationHandler to a direct caller
+            assertDenied(p.callFunction("ods_list", ods), "file", l + "ods list-worksheets path");
+            assertDenied(p.callFunction("excel_list", xlsx), "file", l + "excel list-worksheets path");
+        }
+        assertEq(0, markerCount("Refused"), "the jar's class did not run for a restricted caller");
+    }
+
+    lentRequestRefusedTest() {
+        # the providers are created by trusted code and given to the restricted code
+        hash<string, object> lent = getLentRequestProviders();
+        string out = tmp.path + "/refused.docx";
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": lent ";
+            # each module's copy of the check
+            assertDenied(p.callFunction("request", lent."ods list-worksheets", {"path": ods}), "path",
+                l + "ods list-worksheets");
+            assertDenied(p.callFunction("request", lent."ods list-worksheets", {"path": "file://" + ods}), "path",
+                l + "ods list-worksheets file://");
+            assertDenied(p.callFunction("request", lent."ods profile", {"path": ods}), "path", l + "ods profile");
+            assertDenied(p.callFunction("request", lent."excel list-worksheets", {"path": xlsx}), "path",
+                l + "excel list-worksheets");
+            assertDenied(p.callFunction("request", lent."excel list-worksheets", {"path": "file://" + xlsx}), "path",
+                l + "excel list-worksheets file://");
+            assertDenied(p.callFunction("request", lent."excel profile", {"path": xlsx}), "path",
+                l + "excel profile");
+            assertDenied(p.callFunction("request", lent."word inspect-template", {"template_path": docx}),
+                "template_path", l + "word inspect-template");
+            assertDenied(p.callFunction("request", lent."word fill-template", {"template_data":
+                ReadOnlyFile::readBinaryFile(docx), "path": out, "mappings": {"customer": "c", "lines": ()}}),
+                "path", l + "word fill-template output");
+            assertFalse(is_file(out), l + "word fill-template: the output file was not written");
+            assertDenied(p.callFunction("request", lent."word fill-template", {"template_path": docx,
+                "mappings": {"customer": "c", "lines": ()}}), "template_path", l + "word fill-template template");
+            assertDenied(p.callFunction("import_nodeset2", lent."opcua", nodeset2), "location",
+                l + "opcua importNodeSet2");
+            # the options of a conn location are given to the handler of the connection, which is not judged here
+            assertDenied(p.callFunction("request", lent."ods list-worksheets",
+                {"path": "conn://provider-path-none/x{ssl_cert_path=" + ods + "}"}), "path",
+                l + "ods list-worksheets conn:// location with options");
+            # options that name local files that another scheme's handler reads
+            assertDenied(p.callFunction("request", lent."excel list-worksheets",
+                {"path": "rest://127.0.0.1:1/x{swagger=" + ods + "}"}), "path",
+                l + "excel list-worksheets rest:// location with a swagger file option");
+            # any options in the location string, which only the location's handler can judge
+            assertDenied(p.callFunction("request", lent."word inspect-template",
+                {"template_path": TestScheme + "://x{opt=1}"}), "template_path",
+                l + "word inspect-template location with options");
+            # a scheme that has no handler when it is checked could have one when the location is used
+            assertDenied(p.callFunction("request", lent."ods profile", {"path": "provpathnone://x"}), "path",
+                l + "ods profile location of an unknown scheme");
+            assertDenied(p.callFunction("import_nodeset2", lent."opcua", "provpathnone://x"), "location",
+                l + "opcua importNodeSet2 location of an unknown scheme");
+        }
+    }
+
+    lentConnectionRefusedTest() {
+        int refused = markerCount("Refused");
+        foreach hash<auto> r in (Restrictions) {
+            # new connections for each Program, as a borrower can change their members
+            JdbcConnection jdbc("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p"});
+            JmsConnection jms("c", "c", "jms://x", {}, {"connection_factory_class": classOf("Refused")});
+            FlywayConnection fw("c", "c", "flyway://127.0.0.1:1/x", {}, {"user": "u", "password": "p"});
+            KafkaConnection kafka("c", "c", "kafka://127.0.0.1:1");
+            MqttConnection mqtt("c", "c", "mqtt://127.0.0.1:1");
+            BusyLightConnection busylight("c", "c", "mqtt://127.0.0.1:1");
+            OpcUaConnection opcua("c", "c", "opcua://127.0.0.1:1");
+            CamelConnection camel("c", "c", "camel://x");
+            Program p = restricted{r.label};
+            string l = r.label + ": lent ";
+            # data provider options that name local files
+            assertRegex(LentRefused, p.callFunction("get_dp", jdbc, {"classpath": jarOf("Refused"),
+                "driver_class": classOf("Refused")}), l + "jdbc classpath");
+            assertRegex(LentRefused, p.callFunction("get_dp", jms, {"provider_classpath": jarOf("Refused")}),
+                l + "jms provider_classpath");
+            assertRegex(LentRefused, p.callFunction("get_dp", fw, {"locations": (sql_dir,)}), l + "flyway locations");
+            assertRegex(LentRefused, p.callFunction("get_dp", kafka, {"validator": ods, "asyncapi_channel": "x"}),
+                l + "kafka validator");
+            assertRegex(LentRefused, p.callFunction("get_dp", mqtt, {"validator": ods, "asyncapi_channel": "x"}),
+                l + "mqtt validator");
+            assertRegex(LentRefused, p.callFunction("get_dp", mqtt, {"ssl.keystore.location": ods}),
+                l + "mqtt keystore");
+            assertRegex(LentRefused, p.callFunction("get_dp", busylight, {"validator": ods,
+                "asyncapi_channel": "x"}), l + "busylight validator");
+            assertRegex(LentRefused, p.callFunction("get_dp", busylight, {"ssl.keystore.location": ods}),
+                l + "busylight keystore");
+            assertRegex(LentRefused, p.callFunction("mqtt_from_conn", mqtt, ods),
+                l + "new MqttDataProvider(conn) with a keystore");
+            assertRegex(LentRefused, p.callFunction("busylight_from_conn", busylight, ods),
+                l + "new BusyLightDataProvider(conn) with a keystore");
+            assertRegex(LentRefused, p.callFunction("get_dp", opcua, {"schema_location": nodeset2}),
+                l + "opcua schema_location");
+            assertRegex(LentRefused, p.callFunction("get_dp", opcua, {"nodeset2_location": nodeset2}),
+                l + "opcua nodeset2_location");
+            assertRegex(LentRefused, p.callFunction("get_dp", camel, {"endpoint": "file:" + tmp.path}),
+                l + "camel endpoint");
+            # runtime options are refused by ConnectionProvider (getLentTargetSource())
+            assertRegex("^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the FILESYSTEM "
+                "functional domain and may not give .* the runtime option",
+                p.callFunction("conn_get", jdbc, {"classpath": jarOf("Refused")}), l + "jdbc runtime options");
+            # data providers that the borrower creates itself from a lent connection take the creator's options
+            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+                p.callFunction("jdbc_from_conn", jdbc), l + "new JdbcDataProvider(conn)");
+            assertRegex(FlywayConfigured, p.callFunction("flyway_from_conn", fw), l + "new FlywayDataProvider(conn)");
+            assertRegex(LentRefused, p.callFunction("kafka_producer_member", new KafkaConnection("c", "c",
+                "kafka://127.0.0.1:1"), "opts", "ssl.truststore.location", ods),
+                l + "new KafkaProducerDataProvider(conn) with a changed truststore member");
+            # runtime options of the MQTT and OPC UA connections, whose options name local files
+            assertRegex("^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the FILESYSTEM "
+                "functional domain and may not give .* the runtime option",
+                p.callFunction("conn_get", mqtt, {"ssl.keystore.location": ods}), l + "mqtt runtime options");
+            assertRegex("^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the FILESYSTEM "
+                "functional domain and may not give .* the runtime option",
+                p.callFunction("conn_get", opcua, {"ssl.keystore.location": ods}), l + "opcua runtime options");
+            assertRegex(LentRefused, p.callFunction("member_dp", new BusyLightConnection("c", "c",
+                "mqtt://127.0.0.1:1"), "orig_opts", "ssl.keystore.location", ods),
+                l + "busylight changed keystore member");
+            # a lent Kafka provider's AsyncAPI locations
+            KafkaDataProvider kafka_dp(kafka);
+            assertDenied(p.callFunction("kafka_asyncapi", kafka_dp, {"validator": ods, "asyncapi_channel": "x"}),
+                "validator", l + "kafka provider validator location");
+            assertDenied(p.callFunction("kafka_asyncapi", kafka_dp, {"asyncapi": ods, "asyncapi_channel": "x"}),
+                "asyncapi", l + "kafka provider asyncapi location");
+            # the data context of the thread, which the borrower sets, for the children of a lent Kafka provider
+            assertDenied(p.callFunction("ctx_child", kafka_dp, "producer", {"asyncapi": ods,
+                "asyncapi_channel": "x"}), "asyncapi", l + "kafka producer asyncapi location of the data context");
+            assertDenied(p.callFunction("ctx_child", kafka_dp, "consumer", {"validator": ods,
+                "asyncapi_channel": "x"}), "validator", l + "kafka consumer validator location of the data context");
+            # a lent Camel producer's endpoint of a component that can access local files
+            CamelDataProvider camel_dp();
+            assertRegex("^PERMISSION-DENIED: the calling code may not use a camel producer endpoint other than",
+                p.callFunction("request", camel_dp.getChildProviderEx("producer"), {"endpoint": "file:" + tmp.path,
+                    "body": "x"}), l + "camel producer file endpoint");
+            # members that the borrower changes (on connections of their own, as the change is kept)
+            assertRegex(LentRefused, p.callFunction("member_dp", new JdbcConnection("c", "c",
+                "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p"}), "opts", "classpath",
+                jarOf("Refused")), l + "jdbc changed classpath member");
+            assertRegex(LentRefused, p.callFunction("member_dp", new JmsConnection("c", "c", "jms://x", {},
+                {"connection_factory_class": classOf("Refused")}), "orig_opts", "provider_classpath",
+                jarOf("Refused")), l + "jms changed provider_classpath member");
+            assertRegex(LentRefused, p.callFunction("member_dp", new FlywayConnection("c", "c",
+                "flyway://127.0.0.1:1/x", {}, {"user": "u", "password": "p"}), "opts", "locations", (sql_dir,)),
+                l + "flyway changed locations member");
+            assertRegex(LentRefused, p.callFunction("member_dp", new KafkaConnection("c", "c",
+                "kafka://127.0.0.1:1"), "opts", "ssl.truststore.location", ods),
+                l + "kafka changed truststore member");
+            assertRegex(LentRefused, p.callFunction("member_dp", new MqttConnection("c", "c",
+                "mqtt://127.0.0.1:1"), "orig_opts", "ssl.keystore.location", ods),
+                l + "mqtt changed keystore member");
+            assertRegex(LentRefused, p.callFunction("member_dp", new OpcUaConnection("c", "c",
+                "opcua://127.0.0.1:1"), "orig_opts", "ssl.keystore.location", ods),
+                l + "opcua changed keystore member");
+        }
+        assertEq(refused, markerCount("Refused"), "the jar's class did not run for a restricted borrower");
+    }
+
+    #! The options of lent connections' data providers that name no path are refused too (behavior change)
+    /** ConnectionProvider's getLentDataProviderSource() allows a restricted borrower only the options that cannot
+        change the data provider's target (LentRuntimeOptions)
+    */
+    lentConnectionOptionsTest() {
+        JmsConnection jms("c", "c", "jms://x", {}, {"connection_factory_class": classOf("Refused")});
+        KafkaConnection kafka("c", "c", "kafka://127.0.0.1:1");
+        FlywayConnection fw("c", "c", "flyway://127.0.0.1:1/x", {}, {"user": "u", "password": "p"});
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": lent ";
+            foreach hash<auto> opt in ({"destination": "queue://q"}, {"message_selector": "a = 1"},
+                    {"client_id": "client"}, {"session_mode": "AUTO_ACKNOWLEDGE"}) {
+                assertRegex(LentRefused, p.callFunction("get_dp", jms, opt), sprintf("%sjms %y", l, keys opt));
+            }
+            assertRegex(LentRefused, p.callFunction("get_dp", kafka, {"topics": ("t",)}), l + "kafka topics");
+            assertRegex(LentRefused, p.callFunction("get_dp", fw, {"schemas": ("s",)}), l + "flyway schemas");
+            assertRegex(LentRefused, p.callFunction("get_dp", fw, {"table": "t"}), l + "flyway table");
+            # without options, the data providers are created from the connections' own options
+            assertEq("ok: \"created\"", p.callFunction("get_dp", kafka, {}), l + "kafka without options");
+            assertRegex(FlywayConfigured, p.callFunction("get_dp", fw, {}), l + "flyway without options");
+        }
+    }
+
+    #! Code restricted from the DATABASE domain only cannot create the JDBC and Flyway data providers itself, but
+    #! uses those of lent connections
+    databaseRestrictedTest() {
+        Program p = getProgram(PO_NO_DATABASE);
+        JdbcConnection jdbc("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p",
+            "classpath": jarOf("JdbcDatabase"), "driver_class": classOf("JdbcDatabase")});
+        FlywayConnection fw("c", "c", "flyway://127.0.0.1:1/x", {},
+            {"user": "u", "password": "p", "locations": (sql_dir,)});
+        assertRegex("^PERMISSION-DENIED: code restricted from the DATABASE functional domain cannot create a jdbc-dp "
+            "data provider itself", p.callFunction("jdbc_file_url"), "jdbc from options");
+        assertRegex("^PERMISSION-DENIED: code restricted from the DATABASE functional domain cannot create a flyway "
+            "data provider itself", p.callFunction("flyway", sql_dir), "flyway from options");
+        assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("get_dp", jdbc, {}),
+            "lent jdbc connection data provider");
+        assertEq(1, markerCount("JdbcDatabase"), "the host's jar's class ran");
+        assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("jdbc_from_conn", jdbc),
+            "new JdbcDataProvider(lent conn)");
+        assertRegex(FlywayConfigured, p.callFunction("get_dp", fw, {}), "lent flyway connection data provider");
+        assertRegex(FlywayConfigured, p.callFunction("flyway_from_conn", fw), "new FlywayDataProvider(lent conn)");
+    }
+
+    #! Library code that creates the data provider of a host's connection for a restricted caller
+    /** Library code that acts on an object lends nothing (as DataProvider's symbol checks do), so the data provider
+        is created from the connection's creator's members and with no options of the caller
+    */
+    libraryTest() {
+        JdbcConnection jdbc("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p",
+            "classpath": jarOf("JdbcLibrary"), "driver_class": classOf("JdbcLibrary")});
+        FlywayConnection fw("c", "c", "flyway://127.0.0.1:1/x", {},
+            {"user": "u", "password": "p", "locations": (sql_dir,)});
+        KafkaConnection kafka("c", "c", "kafka://127.0.0.1:1");
+        MqttConnection mqtt("c", "c", "mqtt://127.0.0.1:1", {}, {"ssl.keystore.location": ods});
+        BusyLightConnection busylight("c", "c", "bltcp://127.0.0.1:1", {}, {"ssl.keystore.location": ods});
+        AccessReadDataProvider access(accdb);
+        JmsConnection jms("c", "c", "jms://x", {},
+            {"provider_classpath": jarOf("JmsLibrary"), "connection_factory_class": classOf("JmsLibrary")});
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": library: ";
+            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("lib_dp", jdbc),
+                l + "jdbc connection data provider with the host's classpath");
+            assertRegex("^(ok|JNI-ERROR: org.flywaydb.core.api.FlywayException: No database found)",
+                p.callFunction("lib_dp", fw), l + "flyway connection data provider with the host's locations");
+            assertEq("ok", p.callFunction("lib_dp", kafka), l + "kafka connection data provider");
+            assertEq("ok", p.callFunction("lib_dp", mqtt), l + "mqtt connection data provider with the host's "
+                "keystore");
+            # the host's classpath is added and the connection factory class loaded, which has no URL setter
+            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("lib_dp", jms), l + "jms connection data provider with the host's classpath");
+            assertEq("ok", p.callFunction("lib_dp", busylight), l + "busylight connection data provider with the "
+                "host's keystore");
+            assertEq(sprintf("ok: %y", AccessNames), p.callFunction("lib_child_search", access, "Users"),
+                l + "access provider's child with the host's path");
+            assertRegex(LentRefused, p.callFunction("lib_dp", jdbc, {"classpath": jarOf("Refused")}),
+                l + "jdbc connection data provider with the caller's classpath");
+            assertRegex(LentRefused, p.callFunction("lib_dp", fw, {"locations": (sql_dir,)}),
+                l + "flyway connection data provider with the caller's locations");
+        }
+        assertEq(1, markerCount("JdbcLibrary"), "jdbc: the host's jar's class ran");
+        assertEq(1, markerCount("JmsLibrary"), "jms: the host's jar's class ran");
+    }
+
+    #! Code restricted from the file system can declare subclasses of the modules' classes, whose methods can call
+    #! the private methods of the classes; the variants that take a creator's options are not reachable that way
+    subclassTest() {
+        # private:internal methods and members, and a token of the module's own code, are not reachable
+        # code -> the access error that it must give
+        hash<string, hash<auto>> parse_refused = {
+            "jms createConnectionFactoryIntern()": {
+                "code": "class X inherits JmsDataProviderBase {
+    static auto f(hash<auto> h) { return JmsDataProviderBase::createConnectionFactoryIntern(h, False); }
+}",
+                "error": "^PARSE-EXCEPTION: cannot resolve call "
+                    "'JmsDataProviderBase::createConnectionFactoryIntern\\(\\)'",
+            },
+            "jms init()": {
+                "code": "class X inherits JmsDataProvider {
+    constructor() : JmsDataProvider({}) {}
+    g() { init({}, True); }
+}",
+                "error": "^PARSE-EXCEPTION: function 'init\\(\\)' cannot be found",
+            },
+            "mqtt getClientIntern()": {
+                "code": "class X inherits AbstractMqttDataProvider {
+    static auto f(hash<auto> h) { return AbstractMqttDataProvider::getClientIntern(h); }
+}",
+                "error": "^PARSE-EXCEPTION: cannot resolve call 'AbstractMqttDataProvider::getClientIntern\\(\\)'",
+            },
+            "kafka opts": {
+                "code": "class X inherits KafkaDataProvider {
+    static f(KafkaDataProvider o) { o.opts = {}; }
+}",
+                "error": "^PARSE-EXCEPTION: illegal access to private member 'opts'",
+            },
+            # the creator's options are read only with getClientConfig(), which refuses restricted code
+            "kafka opts read": {
+                "code": "class X inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) { return o.opts; }
+}",
+                "error": "^PARSE-EXCEPTION: illegal access to private member 'opts'",
+            },
+            # an override that would receive the token of the module's own code
+            "kafka configureAsyncApiOptionsIntern() override": {
+                "code": "class X inherits KafkaProducerDataProvider {
+    constructor(KafkaConnection c) : KafkaProducerDataProvider(c) {}
+    private configureAsyncApiOptionsIntern(hash<auto> opts, object token) {}
+}",
+                "error": "^PARSE-EXCEPTION: .*final.*configureAsyncApiOptionsIntern",
+            },
+            "access db_path": {
+                "code": "class X inherits AccessReadDataProvider {
+    constructor() : AccessReadDataProvider({\"data\": <00>}) {}
+    static f(AccessReadDataProvider o) { o.db_path = \"x\"; }
+}",
+                "error": "^PARSE-EXCEPTION: illegal access to private member 'db_path'",
+            },
+            "access db_data": {
+                "code": "class X inherits AccessReadDataProvider {
+    constructor() : AccessReadDataProvider({\"data\": <00>}) {}
+    static f(AccessReadDataProvider o) { o.db_data = <00>; }
+}",
+                "error": "^PARSE-EXCEPTION: illegal access to private member 'db_data'",
+            },
+            "word write path": {
+                "code": "class X inherits WordWriteDataProvider {
+    static f(WordWriteDataProvider o) { o.path = \"x\"; }
+}",
+                "error": "^PARSE-EXCEPTION: illegal access to private member 'path'",
+            },
+            "camel ctx": {
+                "code": "class X inherits CamelProducerDataProvider {
+    static auto f(CamelProducerDataProvider o) { return o.ctx; }
+}",
+                "error": "^PARSE-EXCEPTION: illegal access to private member 'ctx'",
+            },
+        };
+        foreach hash<auto> r in (Restrictions) {
+            foreach hash<auto> i in (parse_refused.pairIterator()) {
+                string rv = parseIn(r.opts, i.value.code);
+                assertRegex(i.value.error, rv, sprintf("%s: subclass: %s: %s", r.label, i.key, rv));
+            }
+            # a subclass's override of a method that gives the database path is not called by the module's code
+            Program ap = getProgram(r.opts, NOTHING, "class XAccess inherits AccessReadDataProvider {
+    private { string target; }
+    constructor(binary data, string target) : AccessReadDataProvider({\"data\": data}) { self.target = target; }
+    private string getDbPath() { return target; }
+}
+string sub access_override(binary data, string target) {
+    return res(sub () { XAccess x(data, target); return x.getChildProviderNames(); });
+}
+");
+            string rv = ap.callFunction("access_override", ReadOnlyFile::readBinaryFile(multi_accdb), accdb);
+            assertEq(sprintf("ok: %y", MultiTables), rv, r.label + ": subclass: access getDbPath() override");
+            # a subclass's static method calls the connection's private getImpl() on a lent connection
+            Program p = getProgram(r.opts, NOTHING, "class XMqtt inherits MqttConnection {
+    static string f(MqttConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
+class XJms inherits JmsConnection {
+    static string f(JmsConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
+string sub mqtt_get_impl(object c, hash<auto> h) { return XMqtt::f(c, h); }
+string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
+");
+            string l = r.label + ": subclass: lent ";
+            assertRegex(RuntimeRefused, p.callFunction("mqtt_get_impl", new MqttConnection("c", "c",
+                "mqtt://127.0.0.1:1"), {"ssl.keystore.location": ods}), l + "mqtt getImpl() runtime options");
+            assertRegex(RuntimeRefused, p.callFunction("jms_get_impl", new JmsConnection("c", "c", "jms://x", {},
+                {"connection_factory_class": classOf("Refused")}), {"provider_classpath": jarOf("Refused")}),
+                l + "jms getImpl() runtime options");
+        }
+        assertEq(0, markerCount("Refused"), "the jar's class did not run for a subclass");
+    }
+
+    #! KafkaDataProvider::getClientConfig() gives trusted code the provider's connection and creator's options, and
+    #! refuses them to restricted code, also to a borrower that the host lent the provider to (qore#7811)
+    kafkaClientConfigTest() {
+        # trusted code: a provider made from options; the connection options are not part of the creator's options
+        hash<auto> opts = {"acks": "all", "key.serializer": "org.apache.kafka.common.serialization.StringSerializer"};
+        KafkaDataProvider dp({"server": "127.0.0.1:1", "bootstrap.servers": ("127.0.0.1:2",)} + opts);
+        hash<auto> config = dp.getClientConfig();
+        assertEq(("connection", "options"), keys config);
+        assertEq("KafkaConnection", config.connection.className());
+        assertEq("127.0.0.1:1", config.connection.url);
+        assertEq(opts, config.options);
+        # a client of the same cluster can be made with them
+        KafkaProducerDataProvider producer(config.connection, config.options);
+        assertEq("producer", producer.getName());
+
+        # trusted code: a provider made from a connection takes that connection
+        KafkaConnection kafka("c", "c", "kafka://127.0.0.1:1");
+        KafkaDataProvider conn_dp(kafka, {"acks": "1"});
+        config = conn_dp.getClientConfig();
+        assertTrue(config.connection == kafka, "the provider's connection is the creator's");
+        assertEq({"acks": "1"}, config.options);
+        # no options given
+        assertEq(NOTHING, new KafkaDataProvider(kafka).getClientConfig().options);
+
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": ";
+            # a restricted borrower of a lent provider is refused the host's connection and options
+            string rv = p.callFunction("kafka_client_config", dp);
+            assertRegex("^PERMISSION-DENIED: the calling code may not read the connection and options of a kafka "
+                "data provider, as it is restricted from the NETWORK or FILESYSTEM functional domain", rv,
+                l + "lent provider: " + rv);
+            rv = p.callFunction("kafka_client_config", conn_dp);
+            assertRegex("^PERMISSION-DENIED: the calling code may not read", rv,
+                l + "lent provider of a connection: " + rv);
+            # restricted code is refused also for a provider that it made itself from a lent connection
+            rv = p.callFunction("kafka_own_client_config", kafka);
+            assertRegex("^PERMISSION-DENIED: the calling code may not read", rv, l + "own provider: " + rv);
+            # a restricted subclass is refused the method as well
+            Program sp = getProgram(r.opts, NOTHING, "class XKafka inherits KafkaDataProvider {
+    static string f(KafkaDataProvider o) {
+        try { o.getClientConfig(); return \"read\"; } catch (hash<ExceptionInfo> ex) { return ex.err; }
+    }
+}
+string sub kafka_subclass_config(object o) { return XKafka::f(o); }
+");
+            assertEq("PERMISSION-DENIED", sp.callFunction("kafka_subclass_config", dp), l + "subclass");
+            # nor can a subclass read the connection member itself: it is private:internal (qore#7866)
+            assertRegex("^PARSE-EXCEPTION: .*private member 'conn'", parseIn(r.opts, "class YKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) { return o.conn; }
+}
+"), l + "subclass reading the connection");
+            # and the module's accessor of the connection needs a token that code outside the module cannot name
+            assertRegex("^PARSE-EXCEPTION: ", parseIn(r.opts, "class ZKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) { return o.getConnectionIntern(new Priv::CreatorOptions()); }
+}
+"), l + "subclass calling the module's accessor");
+        }
+        # the host still reads them after the borrowers were refused
+        assertEq(opts, dp.getClientConfig().options);
+        # trusted code cannot read the connection member through a subclass either: it uses getClientConfig()
+        # (qore#7866)
+        assertRegex("^PARSE-EXCEPTION: .*private member 'conn'", parseIn(0, "class TKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) { return o.conn; }
+}
+"), "trusted subclass reading the connection");
+        # the module's own child providers still get the connection (qore#7866)
+        assertEq("KafkaProducerDataProvider", dp.getChildProviderEx("producer").className());
+    }
+
+    #! The clients and connection options of the MQTT, OPC UA and Kafka data providers are private:internal (qore#7866)
+    /** They hold the host's credentials and key store passwords: a subclass, which restricted code can declare,
+        could read them from a provider that the host lent it; the module's own classes use token-gated methods,
+        which a subclass cannot call, as code outside the module cannot name the token (the private:internal helpers
+        of AbstractFunctionalOpcUaDataProvider are refused to a subclass when they are called)
+    */
+    clientMemberTest() {
+        # [the description, the expected error, the source of the subclass]
+        list<list<string>> cases = (
+            ("MQTT client", "private member 'client'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.client; }
+}
+"),
+            # the client member holds the client and the connection options, which the children share (qore#7967)
+            ("MQTT connection options", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.getMqttOptionsIntern(); }
+}
+"),
+            ("MQTT shared client", "private member 'client'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.client.getOptions(); }
+}
+"),
+            # a subclass that read another provider's registration could remove its callback handler (qore#7967)
+            ("MQTT callback registration", "private member 'mqtt_callback'", "class XMqtt
+        inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.mqtt_callback; }
+}
+"),
+            # a subclass that set the subscription of a lent provider's child or copy subscribed the host's connection
+            # to a topic filter of its choosing, with the host's credentials (qore#7979)
+            ("MQTT subscription topic", "(private member|bareword) 'topic'", "class XMqtt
+        inherits AbstractFunctionalMqttDataProvider {
+    constructor(AbstractMqttDataProvider p) : AbstractFunctionalMqttDataProvider(p) { topic = \"#\"; }
+}
+"),
+            ("MQTT subscription QoS", "(private member|bareword) 'qos'", "class XMqtt
+        inherits AbstractFunctionalMqttDataProvider {
+    constructor(AbstractMqttDataProvider p) : AbstractFunctionalMqttDataProvider(p) { qos = 0; }
+}
+"),
+            ("MQTT subscription option", "(private member|bareword) 'retain_handling'", "class XMqtt
+        inherits AbstractFunctionalMqttDataProvider {
+    constructor(AbstractMqttDataProvider p) : AbstractFunctionalMqttDataProvider(p) { retain_handling = 2; }
+}
+"),
+            ("MQTT subscription topic of another provider", "private member 'topic'", "class XMqtt
+        inherits AbstractMqttDataProvider {
+    static f(AbstractMqttDataProvider o) { o.topic = \"#\"; }
+}
+"),
+            ("MQTT subscription setter without the token", "argument 'token'", "class XMqtt
+        inherits AbstractMqttDataProvider {
+    static f(AbstractMqttDataProvider o) { o.setMqttSubscriptionIntern({\"subscription_topic\": \"#\"}); }
+}
+"),
+            ("MQTT subscribe without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static f(AbstractMqttDataProvider o) { o.subscribeMqttIntern(); }
+}
+"),
+            ("MQTT connect without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.connectMqttClientIntern(); }
+}
+"),
+            ("MQTT callback without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { o.setMqttCallbackIntern(sub () {}); }
+}
+"),
+            ("MQTT accessor without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.getMqttClientIntern(); }
+}
+"),
+            ("MQTT accessor with NOTHING", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.getMqttClientIntern(NOTHING); }
+}
+"),
+            ("MQTT token", "cannot resolve namespace 'Priv'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.getMqttClientIntern(new Priv::CreatorOptions()); }
+}
+"),
+            ("OPC UA client", "private member 'client'", "class XOpcUa inherits AbstractOpcUaDataProvider {
+    static auto f(AbstractOpcUaDataProvider o) { return o.client; }
+}
+"),
+            ("OPC UA constructor options", "private member 'copts'", "class XOpcUa inherits AbstractOpcUaDataProvider {
+    static auto f(AbstractOpcUaDataProvider o) { return o.copts; }
+}
+"),
+            ("OPC UA accessor without the token", "argument 'token'", "class XOpcUa inherits AbstractOpcUaDataProvider {
+    static auto f(AbstractOpcUaDataProvider o) { return o.getOpcUaOptionsIntern(); }
+}
+"),
+            ("OPC UA token", "cannot resolve namespace 'Priv'", "class XOpcUa inherits AbstractOpcUaDataProvider {
+    static auto f(AbstractOpcUaDataProvider o) { return o.getOpcUaOptionsIntern(new Priv::ModuleToken()); }
+}
+"),
+            ("OPC UA subscription", "private member 'subscription'", "class XOpcUa inherits AbstractFunctionalOpcUaDataProvider {
+    static auto f(AbstractFunctionalOpcUaDataProvider o) { return o.subscription; }
+}
+"),
+            ("OPC UA monitored item listeners", "private member 'monitored_item_listeners'", "class XOpcUa
+        inherits AbstractFunctionalOpcUaDataProvider {
+    static auto f(AbstractFunctionalOpcUaDataProvider o) { return o.monitored_item_listeners; }
+}
+"),
+            ("Kafka connection accessor without the token", "argument 'token'", "class XKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) { return o.getConnectionIntern(); }
+}
+"),
+            ("Kafka producer", "private member 'prod'", "class XKafka inherits KafkaProducerDataProvider {
+    static auto f(KafkaProducerDataProvider o) { return o.prod; }
+}
+"),
+            ("Kafka consumer", "private member 'cons'", "class XKafka inherits KafkaConsumerDataProvider {
+    static auto f(KafkaConsumerDataProvider o) { return o.cons; }
+}
+"),
+        );
+        # restricted code, and trusted code as well: no subclass reads them
+        list<hash<auto>> restrictions = Restrictions + ({"label": "trusted", "opts": 0},);
+        foreach hash<auto> r in (restrictions) {
+            foreach list<string> c in (cases) {
+                assertRegex("^PARSE-(EXCEPTION|TYPE-ERROR): .*" + c[1], parseIn(r.opts, c[2]), r.label + ": " + c[0]);
+            }
+        }
+
+        # the private:internal helpers of AbstractFunctionalOpcUaDataProvider are refused to a subclass when it calls
+        # them; the provider makes its client only when it connects
+        OpcUaDataProvider opcua({"url": "opc.tcp://127.0.0.1:1"});
+        foreach hash<auto> r in (restrictions) {
+            Program p(PO_NEW_STYLE | r.opts);
+            map p.loadModule($1), Modules;
+            p.parse("class XOpcUa inherits AbstractFunctionalOpcUaDataProvider {
+    static string call(AbstractFunctionalOpcUaDataProvider o, string m) {
+        try {
+            call_object_method(o, m);
+            return \"called\";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+    static string client(AbstractFunctionalOpcUaDataProvider o) {
+        try {
+            o.opcClient();
+            return \"called\";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+}
+string sub call(object o, string m) { return XOpcUa::call(o, m); }
+string sub client(object o) { return XOpcUa::client(o); }
+", "jni-provider-path-opcua-helpers");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("client", opcua), r.label + ": opcClient()");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("call", opcua, "opcOpts"), r.label + ": opcOpts()");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("call", opcua, "opcClient"), r.label
+                + ": opcClient() by name");
+        }
+
+        # the private:internal helpers of AbstractMqttDataProvider, which give the shared client or release the
+        # provider's share of it, are refused to a subclass when it calls them; the provider still has its client
+        # (qore#7967)
+        MqttDataProvider mqtt({"url": "tcp://127.0.0.1:1", "connect_timeout": 1});
+        foreach hash<auto> r in (restrictions) {
+            Program p(PO_NEW_STYLE | r.opts);
+            map p.loadModule($1), Modules;
+            p.parse("class XMqtt inherits AbstractMqttDataProvider {
+    static string call(AbstractMqttDataProvider o, string m) {
+        try {
+            call_object_method(o, m);
+            return \"called\";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+    static string shared(AbstractMqttDataProvider o) {
+        try {
+            o.getSharedClient();
+            return \"called\";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+    static string release(AbstractMqttDataProvider o) {
+        try {
+            o.releaseClient();
+            return \"called\";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+}
+string sub call(object o, string m) { return XMqtt::call(o, m); }
+string sub shared(object o) { return XMqtt::shared(o); }
+string sub release(object o) { return XMqtt::release(o); }
+", "jni-provider-path-mqtt-helpers");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("shared", mqtt), r.label + ": getSharedClient()");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("release", mqtt), r.label + ": releaseClient()");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("call", mqtt, "getSharedClient"), r.label
+                + ": getSharedClient() by name");
+            assertEq("METHOD-DOES-NOT-EXIST", p.callFunction("call", mqtt, "releaseClient"), r.label
+                + ": releaseClient() by name");
+        }
+        assertThrows("SEND-MESSAGE-ERROR", "Unable to connect to server", sub () {
+            mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/7967", "payload": "x"});
+        }, NOTHING, "the MQTT provider keeps its client");
+
+        # the creator's options of an MQTT connection, with its passwords, are checked without a virtual call: an
+        # override of checkOptions() in a subclass does not receive them
+        MqttConnection mconn("c", "c", "mqtt://localhost:1883", {"opts": {"username": "u", "password": "host-secret"}});
+        foreach hash<auto> r in (restrictions) {
+            Program p(PO_NEW_STYLE | r.opts);
+            map p.loadModule($1), Modules;
+            p.parse("our *hash<auto> seen;
+class XMqtt inherits MqttDataProvider {
+    constructor(MqttConnection c) : MqttDataProvider(c) {
+    }
+    *hash<auto> checkOptions(string err, *hash<string, hash<DataProviderOptionInfo>> defaults,
+            *hash<auto> user_options, *string req) {
+        seen = user_options;
+        return MqttDataProvider::checkOptions(err, defaults, user_options, req);
+    }
+}
+string sub probe(object c) {
+    XMqtt x(c);
+    return exists seen ? sprintf(\"override called with %y\", keys seen) : \"not called\";
+}
+", "jni-provider-path-checkoptions");
+            assertEq("not called", p.callFunction("probe", mconn), r.label + ": checkOptions() override");
+        }
+    }
+
+    #! A token class of the restricted code's own, with the name and signature of the module's token class, passes
+    #! the type check of a token parameter, so the module's token-gated code checks the token by identity (qore#7944)
+    /** Before the fix, a subclass that restricted code declares could pass such a token to the \c final \c private
+        accessors that give the host's connection, client or options (KafkaDataProvider::getConnectionIntern(),
+        AbstractMqttDataProvider::getMqttClientIntern()/getMqttOptionsIntern(),
+        AbstractOpcUaDataProvider::getOpcUaOptionsIntern()), or to the constructor of
+        AccessDataProvider::AccessTableReadDataProvider that takes a path without the file-system check; now each is
+        refused with \c PERMISSION-DENIED; with Qore's owner rules (see OwnerRules), sandboxed code is refused the
+        non-public accessors by Qore before, with \c SANDBOX-OBJECT-ACCESS-ERROR
+    */
+    forgedModuleTokenTest() {
+        # host providers that hold a fake secret; none connects when constructed
+        KafkaDataProvider kafka_dp({"server": "127.0.0.1:1", "ssl.keystore.password": HostSecret});
+        MqttDataProvider mqtt_dp({"url": "tcp://127.0.0.1:1", "subscription_topic": "t",
+            "username": "u", "password": HostSecret});
+        OpcUaDataProvider opcua_dp({"url": "opc.tcp://127.0.0.1:1"});
+        KafkaConnection kafka_conn("k", "k", "kafka://127.0.0.1:1", {}, {"ssl.keystore.password": HostSecret});
+
+        # [the label, the host provider to attack, the subclass source with a forged token and an attack() function,
+        # and the non-public method of the provider that the subclass calls, if any]
+        list<hash<auto>> cases = (
+            {
+                "label": "Kafka getConnectionIntern()",
+                "method": "getConnectionIntern",
+                "provider": kafka_dp,
+                "code": "class XKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) { return o.getConnectionIntern(new Priv::CreatorOptions()).opts; }
+}
+auto sub attack(object o) { return XKafka::f(o); }
+",
+            },
+            {
+                "label": "MQTT getMqttClientIntern()",
+                "method": "getMqttClientIntern",
+                "provider": mqtt_dp,
+                "code": "class XMqtt inherits MqttDataProvider {
+    static auto f(MqttDataProvider o) { return o.getMqttClientIntern(new Priv::CreatorOptions()); }
+}
+auto sub attack(object o) { return XMqtt::f(o); }
+",
+            },
+            {
+                "label": "MQTT getMqttOptionsIntern()",
+                "method": "getMqttOptionsIntern",
+                "provider": mqtt_dp,
+                "code": "class XMqtt inherits MqttDataProvider {
+    static auto f(MqttDataProvider o) { return o.getMqttOptionsIntern(new Priv::CreatorOptions()); }
+}
+auto sub attack(object o) { return XMqtt::f(o); }
+",
+            },
+            {
+                "label": "OPC UA getOpcUaOptionsIntern()",
+                "method": "getOpcUaOptionsIntern",
+                "provider": opcua_dp,
+                "code": "class XOpcUa inherits OpcUaDataProvider {
+    static auto f(OpcUaDataProvider o) { return o.getOpcUaOptionsIntern(new Priv::ModuleToken()); }
+}
+auto sub attack(object o) { return XOpcUa::f(o); }
+",
+            },
+            {
+                "label": "OPC UA getOpcUaClientIntern()",
+                "method": "getOpcUaClientIntern",
+                "provider": opcua_dp,
+                "code": "class XOpcUa inherits OpcUaDataProvider {
+    static auto f(OpcUaDataProvider o) { return o.getOpcUaClientIntern(new Priv::ModuleToken()); }
+}
+auto sub attack(object o) { return XOpcUa::f(o); }
+",
+            },
+            {
+                # the static client factory that takes a token skips the file-option check of the calling code; it is
+                # reachable without a subclass
+                "label": "MQTT getClient() with a token",
+                "provider": "tcp://127.0.0.1:1",
+                "code": "auto sub attack(string url) {
+    return AbstractMqttDataProvider::getClient({\"url\": url, \"client_id\": \"x\"}, NOTHING,
+        new Priv::CreatorOptions()).typeCode();
+}
+",
+            },
+            {
+                # the producer constructor that takes a token uses the options of a parent's creator unchecked
+                "label": "Kafka producer constructor with a token",
+                "provider": kafka_conn,
+                "code": "auto sub attack(object c) {
+    return new KafkaProducerDataProvider(c, NOTHING, new Priv::CreatorOptions()).getName();
+}
+",
+            },
+            {
+                "label": "Kafka configureAsyncApiOptionsIntern()",
+                "method": "configureAsyncApiOptionsIntern",
+                "provider": kafka_dp,
+                "code": "class XKafka inherits KafkaDataProvider {
+    static auto f(KafkaDataProvider o) {
+        o.configureAsyncApiOptionsIntern({}, new Priv::CreatorOptions());
+        return \"configured\";
+    }
+}
+auto sub attack(object o) { return XKafka::f(o); }
+",
+            },
+            {
+                # the AccessTableReadDataProvider constructor that takes a path and a token skips the file-system
+                # check of the calling code; a forged token would let restricted code open an arbitrary path
+                "label": "Access path-and-token constructor",
+                "provider": accdb,
+                "code": "auto sub attack(string path) {
+    return new AccessTableReadDataProvider(path, \"n\", \"t\", new Priv::CreatorOptions()).getName();
+}
+",
+            },
+        );
+
+        # the parse option restrictions of the test, also with the network restricted, and a sandbox that denies the
+        # file system and the network (and trusts the code with uncontrolled APIs)
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(False);
+        sm.setNetworkDefaultPolicy(False);
+        foreach string dir in ((ENV.QORE_MODULE_DIR ?? "").split(PathSep)) {
+            if (dir.val()) {
+                sm.addFilesystemAllowedPath(dir, QSEC_READ);
+            }
+        }
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../qlib"), QSEC_READ);
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../build"), QSEC_READ);
+        list<hash<auto>> restrictions = Restrictions + (
+            {"label": "PO_NO_FILESYSTEM|PO_NO_NETWORK|PO_NO_UNCONTROLLED_APIS",
+                "opts": PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_UNCONTROLLED_APIS},
+            {"label": "sandbox", "opts": 0, "sandbox": sm},
+        );
+        foreach hash<auto> r in (restrictions) {
+            foreach hash<auto> c in (cases) {
+                # the restricted code declares a Priv namespace with a token class of its own: both the module's
+                # CreatorOptions and the OPC UA ModuleToken, so the same mechanism is covered for every module
+                string forged = "namespace Priv {\n    class CreatorOptions {}\n    class ModuleToken {}\n}\n";
+                Program p = getProgram(r.opts, r.sandbox, forged + c.code);
+                string rv;
+                try {
+                    rv = sprintf("ok: %y", p.callFunction("attack", c.provider));
+                } catch (hash<ExceptionInfo> ex) {
+                    rv = ex.err + ": " + ex.desc;
+                }
+                # with the owner rules, Qore refuses the sandboxed code's subclass the non-public method of the
+                # host's provider before the module checks the token
+                if (OwnerRules && r.sandbox && c.method) {
+                    assertRegex(sprintf("^SANDBOX-OBJECT-ACCESS-ERROR: the code of class 'X[A-Za-z]+', which sandboxed "
+                        "code declared, cannot call non-public method '%s\\(\\)' of an object of class '%s' that "
+                        "its sandbox did not create$", c.method, c.provider.className()), rv,
+                        sprintf("%s: %s: %s", r.label, c.label, rv));
+                } else {
+                    assertRegex("^PERMISSION-DENIED: the calling code may not use the token-gated code of the",
+                        rv, sprintf("%s: %s: %s", r.label, c.label, rv));
+                }
+                assertEq(-1, rv.find(HostSecret), sprintf("%s: %s: the secret is not received", r.label, c.label));
+            }
+        }
+    }
+
+    #! Parses the code in a new Program with the parse options and the modules; returns the error or "parsed"
+    private static string parseIn(int opts, string code) {
+        Program p(PO_NEW_STYLE | opts);
+        map p.loadModule($1), Modules;
+        try {
+            p.parse(code, "jni-provider-path-subclass");
+            return "parsed";
+        } catch (hash<ExceptionInfo> ex) {
+            return sprintf("%s: %s", ex.err, ex.desc);
+        }
+    }
+
+    #! No constructor runs for a deserialized object: the database path is checked, and the temporary file and
+    #! the iterator are never taken from serialized data (qore#7811)
+    deserializationTest() {
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": deserialized ";
+            assertDenied(p.callFunction("deser_open", accdb), "path", l + "access database path");
+            foreach string cls in ("AccessDataProvider::AccessReadDataProvider",
+                    "AccessDataProvider::AccessTableReadDataProvider") {
+                string victim = tmp.path + "/victim.txt";
+                File f();
+                f.open2(victim, O_CREAT | O_WRONLY | O_TRUNC);
+                f.write("x");
+                f.close();
+                assertEq("ok: \"deleted\"", p.callFunction("deser_delete", cls, victim), l + cls);
+                assertTrue(is_file(victim), l + cls + ": the file named as the temporary file was not deleted");
+            }
+        }
+        # unrestricted code deserializes the data providers that it serialized
+        AccessReadDataProvider by_path(accdb, {"table_name": "Users"});
+        AccessReadDataProvider copy = Serializable::deserialize(Serializable::serialize(by_path));
+        assertEq(AccessNames, (map $1.name, copy.searchRecords()), "unrestricted: a provider with a path");
+        AccessReadDataProvider by_data({"data": ReadOnlyFile::readBinaryFile(accdb), "table_name": "Users"});
+        copy = Serializable::deserialize(Serializable::serialize(by_data));
+        assertEq(AccessNames, (map $1.name, copy.searchRecords()), "unrestricted: a provider with data");
+    }
+
+    restrictedAllowedTest() {
+        binary db = ReadOnlyFile::readBinaryFile(accdb);
+        OdsListWorksheetsDataProvider lister();
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": ";
+            # an Access database given as data is read through a temporary file of the module
+            assertEq(sprintf("ok: %y", AccessNames), p.callFunction("access_data", db), l + "access data");
+            # a location of a handler that uses no domain of the caller, and data in the request
+            assertEq(sprintf("ok: %y", SheetList), p.callFunction("request", lister, {"path": TestScheme + "://x"}),
+                l + "lent ods list-worksheets with another scheme");
+            assertEq(sprintf("ok: %y", SheetList), p.callFunction("request", lister,
+                {"data": ReadOnlyFile::readBinaryFile(ods)}), l + "lent ods list-worksheets with data");
+            # a conn location without options is resolved by its connection's policy: the connection is unknown
+            assertRegex("^LOCATION-ERROR: cannot resolve connection \"provider-path-none\"",
+                p.callFunction("request", lister, {"path": "conn://provider-path-none/x"}),
+                l + "lent ods list-worksheets conn:// location without options");
+        }
+    }
+
+    #! The module writes an Access database given as data by restricted code to a temporary file of its own (qore#6954)
+    /** The file is created through the module's capability, in the temporary directory that the host set for the
+        restricted Program if it set one (observed here with a %Qore library that has Program::setTempDir()), else in
+        the temporary location of the module; its path is not given to the restricted code, and it is removed with the
+        data provider or when the data provider cannot be created
+    */
+    restrictedAccessTempFileTest() {
+        binary db = ReadOnlyFile::readBinaryFile(accdb);
+        code files = list<string> sub (string dir) { Dir d(); d.chdir(dir); return sort(d.listFiles() ?? ()); };
+        foreach hash<auto> r in (Restrictions) {
+            string l = r.label + ": ";
+            # the module's temporary location
+            {
+                Program p = restricted{r.label};
+                assertEq(sprintf("ok: %y", AccessNames), p.callFunction("access_table_data", db, "Users"),
+                    l + "table provider with data");
+                assertEq(sprintf("ok: %y", MultiTables),
+                    p.callFunction("access_tables", ReadOnlyFile::readBinaryFile(multi_accdb)), l + "tables of data");
+                AccessReadDataProvider dp = p.callFunction("access_keep", db);
+                assertEq("access-data", dp.getName(), l + "the provider kept by restricted code");
+                delete dp;
+                # negative: the errors name no temporary file of the module
+                string rv = p.callFunction("access_table_data", <00>, "Users");
+                assertRegex("^JNI-ERROR: ", rv, l + "table provider with invalid data");
+                assertFalse(rv =~ /qore-access-/, l + "the table provider's error names no temporary file: " + rv);
+                rv = p.callFunction("access_tables", <00>);
+                assertRegex("^JNI-ERROR: ", rv, l + "provider with invalid data");
+                assertFalse(rv =~ /qore-access-/, l + "the provider's error names no temporary file: " + rv);
+                rv = p.callFunction("access_table_data", db, "NoSuchTable");
+                assertRegex("^JNI-ERROR: ", rv, l + "table provider with an unknown table");
+                assertFalse(rv =~ /qore-access-/, l + "the unknown table's error names no temporary file: " + rv);
+            }
+
+            # the temporary directory that the host set for the restricted Program
+            TmpDir pgm_dir("jni-provider-path-pgm-tmp-");
+            Program q = getProgram(r.opts);
+            try {
+                call_object_method(q, "setTempDir", pgm_dir.path);
+            } catch (hash<ExceptionInfo> ex) {
+                if (ex.err != "METHOD-DOES-NOT-EXIST") {
+                    rethrow;
+                }
+                # this Qore library cannot set the temporary directory of a Program
+                continue;
+            }
+            assertEq(sprintf("ok: %y", AccessNames), q.callFunction("access_table_data", db, "Users"),
+                l + "table provider with data and the Program's directory");
+            assertEq((), files(pgm_dir.path), l + "the table provider's file is removed with it");
+            {
+                AccessReadDataProvider dp = q.callFunction("access_keep", db);
+                list<string> created = files(pgm_dir.path);
+                assertEq(1, created.size(), l + "one file in the Program's temporary directory");
+                assertRegex("^qore-access-.*\\.accdb$", created[0] ?? "", l + "the name of the file");
+                delete dp;
+            }
+            assertEq((), files(pgm_dir.path), l + "the file is removed with the data provider");
+            assertEq(sprintf("ok: %y", AccessNames), q.callFunction("access_data", db),
+                l + "access data with the Program's directory");
+            assertEq((), files(pgm_dir.path), l + "the files of a provider and its child are removed");
+            # negative: invalid data and an unknown table leave no file
+            assertRegex("^JNI-ERROR: ", q.callFunction("access_table_data", <00>, "Users"),
+                l + "table provider with invalid data and the Program's directory");
+            assertRegex("^JNI-ERROR: ", q.callFunction("access_tables", <00>),
+                l + "provider with invalid data and the Program's directory");
+            assertRegex("^JNI-ERROR: ", q.callFunction("access_table_data", db, "NoSuchTable"),
+                l + "table provider with an unknown table and the Program's directory");
+            assertEq((), files(pgm_dir.path), l + "invalid data and an unknown table leave no file");
+            # negative: the Program's directory is not writable; the error names neither it nor a file (root can
+            # write to it)
+            if (getuid()) {
+                chmod(pgm_dir.path, 0500);
+                on_exit {
+                    chmod(pgm_dir.path, 0700);
+                }
+                string rv = q.callFunction("access_table_data", db, "Users");
+                assertRegex("^ACCESS-TEMP-FILE-ERROR: ", rv, l + "unwritable Program directory");
+                assertFalse(rv.find(pgm_dir.path) >= 0, l + "the error names no directory: " + rv);
+            }
+        }
+    }
+
+    sandboxTest() {
+        # a sandbox that trusts the code with uncontrolled APIs and denies the file system by default
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(False);
+        foreach string dir in ((ENV.QORE_MODULE_DIR ?? "").split(PathSep)) {
+            if (dir.val()) {
+                sm.addFilesystemAllowedPath(dir, QSEC_READ);
+            }
+        }
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../qlib"), QSEC_READ);
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../build"), QSEC_READ);
+        int refused = markerCount("Refused");
+        Program p = getProgram(0, sm);
+        string rv = p.callFunction("jdbc", jarOf("Refused"), classOf("Refused"));
+        assertRegex("^FILESYSTEM-ACCESS-DENIED: .*not allowed by the sandbox filesystem policy", rv,
+            "trusting sandbox: jdbc classpath");
+        rv = p.callFunction("jms", jarOf("Refused"), classOf("Refused"));
+        assertRegex("^FILESYSTEM-ACCESS-DENIED: .*not allowed by the sandbox filesystem policy", rv,
+            "trusting sandbox: jms provider_classpath");
+        rv = p.callFunction("ods_list", ods);
+        assertRegex("^FILESYSTEM-ACCESS-DENIED: .*not permitted by security policy", rv,
+            "trusting sandbox: ods list-worksheets path");
+        assertEq(refused, markerCount("Refused"), "the jar's class did not run under the sandbox");
+
+        # the temporary file of an Access database given as data is created by sandboxed code under the policy of its
+        # sandbox, which denies the temporary location here (qore#6954)
+        # (the provider's table names: a record iterator that sandboxed code gets from a lent provider calls into the
+        # host's Program, which the jni module refuses to code that a sandbox governs)
+        AccessReadDataProvider access({"data": ReadOnlyFile::readBinaryFile(accdb)});
+        assertRegex("^FILESYSTEM-ACCESS-DENIED: ", p.callFunction("tables_of", access),
+            "trusting sandbox: lent access data, temporary location denied");
+        # a sandbox that allows the temporary location
+        sm.addFilesystemAllowedPath(tmp_location(), QSEC_READ | QSEC_WRITE | QSEC_CREATE | QSEC_DELETE);
+        p = getProgram(0, sm);
+        rv = p.callFunction("tables_of", access);
+        assertRegex("^ok: ", rv, "trusting sandbox: lent access data, temporary location allowed");
+        assertTrue(rv =~ /"Users"/, "trusting sandbox: lent access data: the tables: " + rv);
+        rv = p.callFunction("access_tables", ReadOnlyFile::readBinaryFile(accdb));
+        assertRegex("^ok: ", rv, "trusting sandbox: own access data, temporary location allowed");
+        assertTrue(rv =~ /"Users"/, "trusting sandbox: own access data: the tables: " + rv);
+    }
+
+    unrestrictedTest() {
+        Program p = getProgram(0);
+        # the classpath option adds the jar: the driver class is loaded and instantiated, and the URL then has no
+        # driver
+        assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+            p.callFunction("jdbc", jarOf("JdbcUnrestricted"), classOf("JdbcUnrestricted")), "jdbc classpath");
+        assertEq(1, markerCount("JdbcUnrestricted"), "jdbc: the jar's class ran");
+        # the connection factory class is loaded from the jar and instantiated, and has no URL setter
+        assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+            p.callFunction("jms", jarOf("JmsUnrestricted"), classOf("JmsUnrestricted")), "jms provider_classpath");
+        assertEq(1, markerCount("JmsUnrestricted"), "jms: the jar's class ran");
+        # the locations are given to Flyway (the migration itself is tested with a database in flywayMigrateTest())
+        assertRegex(FlywayConfigured, p.callFunction("flyway", sql_dir), "flyway location without prefix");
+        assertRegex(FlywayConfigured, p.callFunction("flyway", "filesystem:" + sql_dir),
+            "flyway filesystem: location");
+        assertRegex(FlywayConfigured, p.callFunction("flyway", " filesystem:" + sql_dir),
+            "flyway filesystem: location after a space");
+        assertRegex(FlywayConfigured, p.callFunction("flyway", "classpath:db/migration"), "flyway classpath: location");
+        assertEq(sprintf("ok: %y", AccessNames), p.callFunction("access_opts", accdb), "access table path option");
+        assertEq(sprintf("ok: %y", AccessNames), p.callFunction("access_table", accdb), "access table path argument");
+        assertEq(sprintf("ok: %y", AccessNames), p.callFunction("access_read", accdb), "access read path option");
+        assertEq(sprintf("ok: %y", AccessNames), p.callFunction("access_read_path", accdb),
+            "access read path argument");
+        assertEq(sprintf("ok: %y", SheetList), p.callFunction("ods_list", ods), "ods list-worksheets path");
+        assertEq(sprintf("ok: %y", SheetList), p.callFunction("excel_list", xlsx), "excel list-worksheets path");
+        # the request actions with paths
+        hash<string, object> prov = getLentRequestProviders();
+        assertRegex("^ok: .*" + Sheet, p.callFunction("request", prov."ods profile", {"path": ods}),
+            "ods profile path");
+        assertRegex("^ok: .*" + Sheet, p.callFunction("request", prov."excel profile", {"path": xlsx}),
+            "excel profile path");
+        assertRegex("^ok: .*customer", p.callFunction("request", prov."word inspect-template",
+            {"template_path": docx}), "word inspect-template path");
+        string out = tmp.path + "/filled.docx";
+        assertRegex("^ok: ", p.callFunction("request", prov."word fill-template", {"template_path": docx,
+            "path": out, "mappings": {"customer": "c", "lines": ()}}), "word fill-template paths");
+        assertTrue(is_file(out) && hstat(out).size > 0, "word fill-template: the output file was written");
+        assertEq("ok: \"imported\"", p.callFunction("import_nodeset2", prov.opcua, nodeset2), "opcua importNodeSet2");
+        # the Kafka validator location is read (the spreadsheet is no AsyncAPI document)
+        KafkaDataProvider kafka_dp(new KafkaConnection("c", "c", "kafka://127.0.0.1:1"));
+        string rv = p.callFunction("kafka_asyncapi", kafka_dp, {"validator": ods, "asyncapi_channel": "x"});
+        assertRegex(KafkaValidatorRead, rv, "kafka provider validator location: read");
+        # MQTT keystore options
+        assertEq("ok: \"created\"", p.callFunction("mqtt_conn", ods), "mqtt connection keystore");
+        assertEq("ok: \"created\"", p.callFunction("mqtt_client", ods), "mqtt client keystore");
+    }
+
+    lentHostPathTest() {
+        # the paths that the host gives the objects it lends are used for the restricted borrower
+        AccessReadDataProvider access(accdb);
+        JdbcConnection jdbc("c", "c", "jdbc:qore-provider-path-none://x", {},
+            {"user": "u", "password": "p", "classpath": jarOf("JdbcLent"), "driver_class": classOf("JdbcLent")});
+        JmsConnection jms("c", "c", "jms://x", {},
+            {"provider_classpath": jarOf("JmsLent"), "connection_factory_class": classOf("JmsLent")});
+        FlywayConnection fw("c", "c", "flyway://127.0.0.1:1/x", {},
+            {"user": "u", "password": "p", "locations": (sql_dir,)});
+        FlywayConnection fw_cp("c", "c", "flyway://127.0.0.1:1/x", {},
+            {"user": "u", "password": "p", "locations": ("classpath:db/migration",)});
+        hash<string, AbstractConnection> network = {
+            "kafka": new KafkaConnection("c", "c", "kafka://127.0.0.1:1"),
+            "mqtt": new MqttConnection("c", "c", "mqtt://127.0.0.1:1"),
+            "opcua": new OpcUaConnection("c", "c", "opcua://127.0.0.1:1"),
+            "camel": new CamelConnection("c", "c", "camel://x"),
+        };
+        OdsProfileDataProvider prof();
+        CamelDataProvider camel_dp();
+        AbstractDataProvider camel_producer = camel_dp.getChildProviderEx("producer");
+        KafkaDataProvider kafka_opts(new KafkaConnection("c", "c", "kafka://127.0.0.1:1"),
+            {"topics": ("provider-path",), "group.id": "provider-path"});
+        KafkaDataProvider kafka_producer_opts(new KafkaConnection("c", "c", "kafka://127.0.0.1:1"), {"acks": "all"});
+        KafkaDataProvider kafka_validator(new KafkaConnection("c", "c", "kafka://127.0.0.1:1"),
+            {"validator": asyncapi, "asyncapi_channel": "messages"});
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": lent ";
+            assertEq(sprintf("ok: %y", AccessNames), p.callFunction("child_search", access, "Users"),
+                l + "access provider with the host's path");
+            # the host's classpath is added and the driver class loaded, and the URL then has no driver
+            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("conn_get", jdbc),
+                l + "jdbc connection with the host's classpath");
+            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("get_dp", jdbc, {}),
+                l + "jdbc connection data provider with the host's classpath");
+            # the host's classpath is added and the connection factory class loaded, which has no URL setter
+            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("conn_get", jms), l + "jms connection with the host's classpath");
+            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath");
+            # the host's locations are given to Flyway
+            assertRegex(FlywayConfigured, p.callFunction("conn_get", fw), l + "flyway connection with the host's "
+                "locations");
+            assertRegex(FlywayConfigured, p.callFunction("get_dp", fw, {}), l + "flyway connection data provider "
+                "with the host's locations");
+            assertRegex(FlywayConfigured, p.callFunction("get_dp", fw_cp, {}), l + "flyway connection data provider "
+                "with the host's classpath: location");
+            # the data providers of the connections of other modules are created from the host's members
+            map assertEq("ok: \"created\"", p.callFunction("get_dp", $1.value, {}),
+                l + $1.key + " connection data provider"), network.pairIterator();
+            # a Kafka provider with the host's options creates its children with them
+            assertEq("ok: \"created\"", p.callFunction("child", kafka_opts, "consumer"),
+                l + "kafka consumer with the host's options");
+            assertEq("ok: \"created\"", p.callFunction("child", kafka_producer_opts, "producer"),
+                l + "kafka producer with the host's options");
+            assertEq("ok: \"created\"", p.callFunction("child", kafka_validator, "producer"),
+                l + "kafka producer with the host's validator file");
+            # a plain endpoint of an in-memory component
+            assertRegex("^ok: ", p.callFunction("request", camel_producer, {"endpoint": "seda:provider-path",
+                "body": "x"}), l + "camel producer in-memory endpoint");
+            # data in the request is not a location
+            string rv = p.callFunction("request", prof, {"data": ReadOnlyFile::readBinaryFile(ods)});
+            assertRegex("^ok: .*" + Sheet, rv, l + "ods profile with data");
+        }
+        # each jar's class ran once, in the loader of its module
+        assertEq(1, markerCount("JdbcLent"), "jdbc: the host's jar's class ran");
+        assertEq(1, markerCount("JmsLent"), "jms: the host's jar's class ran");
+    }
+
+    #! The copies of check_request_location() in the modules are the same
+    /** module-jni has no Qore module that all of the modules that need the check require, so each has a copy; the
+        lent-provider cases above test the behavior of each copy (ODS, Excel, Word and OPC UA)
+    */
+    requestLocationCopiesTest() {
+        hash<string, string> copies;
+        foreach string mod in (RequestLocationModules) {
+            string src = ReadOnlyFile::readTextFile(script_dir + "/../qlib/" + mod + "/" + mod + ".qm");
+            int start = src.find("#! Refuses a request location of the file system");
+            int sub_start = start >= 0 ? src.find("\nsub check_request_location(", start) : -1;
+            int end = sub_start >= 0 ? src.find("\n}\n", sub_start) : -1;
+            assertTrue(start >= 0 && sub_start > start && end > sub_start,
+                mod + ": the module has check_request_location()");
+            copies{mod} = end > 0 ? src.substr(start, end + 3 - start) : "";
+        }
+        string first = copies{RequestLocationModules[0]};
+        map assertEq(first, $1.value, $1.key + ": the copy is the same as " + RequestLocationModules[0] + "'s"),
+            copies.pairIterator();
+    }
+
+    flywayMigrateTest() {
+        if (!flyway_db) {
+            testSkip("no JDBC connection available (QORE_DB_CONNSTR_JDBC_PGSQL not set)");
+        }
+%ifndef FLYWAY_TEST_DRIVER_CLASSPATH
+        testSkip("the database driver is not on Flyway's global classpath (run with -DFLYWAY_TEST_DRIVER_CLASSPATH "
+            "and JDBC_DB_CLASSPATH set to the driver)");
+%endif
+        FlywayDataProvider dp(flyway_db + {"locations": (sql_dir,), "schemas": (FlywaySchema,)});
+        on_exit {
+            dp.getChildProviderEx("clean").doRequest();
+        }
+        auto rv = dp.getChildProviderEx("migrate").doRequest();
+        assertEq("1", rv[0].version, "the migration of the directory location ran");
+        assertEq(sql_dir + "/V1__provider_path.sql", rv[0].filepath, "the migration file of the location");
+    }
+
+    #! Returns providers with request locations, created by this (trusted) code
+    private hash<string, object> getLentRequestProviders() {
+        return {
+            "ods list-worksheets": new OdsListWorksheetsDataProvider(),
+            "ods profile": new OdsProfileDataProvider(),
+            "excel list-worksheets": new ExcelListWorksheetsDataProvider(),
+            "excel profile": new ExcelProfileDataProvider(),
+            "word inspect-template": new WordTemplateFieldsDataProvider(),
+            "word fill-template": new WordFillTemplateDataProvider(),
+            # importNodeSet2() does not connect; a placeholder url satisfies the required option
+            "opcua": new OpcUaDataProvider({"url": "opc.tcp://localhost:14840", "monitored_nodes": ()}),
+        };
+    }
+
+    #! Returns the jar of the given marker
+    private string jarOf(string name) {
+        return jar_dir + "/jni-provider-path-" + name.lwr() + ".jar";
+    }
+
+    #! Returns the class of the given marker
+    private static string classOf(string name) {
+        return "org.qore.jni.test.provpath." + name + "Marker";
+    }
+
+    #! Returns the number of class loaders in which the given marker's class ran its static initializer
+    private static int markerCount(string name) {
+        return (System::getProperty("org.qore.jni.test.provpath." + name + "Marker.loaded") ?? "0").toInt();
+    }
+
+    #! Returns a Program with the restricted code, restricted with the parse options and optionally sandboxed
+    private static Program getProgram(int opts, *SandboxManager sm, *string extra_code) {
+        Program p(PO_NEW_STYLE | opts);
+        if (sm) {
+            p.setSandboxManager(sm);
+        }
+        map p.loadModule($1), Modules;
+        p.parse(RestrictedCode + extra_code, "jni-provider-path-restricted");
+        return p;
+    }
+
+    #! Asserts that the result is the refusal of the option or location to code restricted from the file system
+    private assertDenied(string result, string name, string label) {
+        assertRegex("^PERMISSION-DENIED: the calling code may not use .*" + name + ".*restricted from the "
+            "FILESYSTEM functional domain", result, label);
+    }
+}

@@ -16,7 +16,7 @@
           "message": "JAR-файл драйвера JDBC, каталог або список класpath, який додається до класpath JNI перед відкриттям підключення. Дозволено розділяти комами"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.display_name": {
-          "source": "Driver Classpath",
+          "source": "Driver classpath",
           "message": "Класpath драйвера"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Необов'язковий клас Java JDBC драйвера для ініціалізації перед підключенням, наприклад `org.postgresql.Driver`"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.display_name": {
-          "source": "Driver Class",
+          "source": "Driver class",
           "message": "Клас драйвера"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.short_desc": {

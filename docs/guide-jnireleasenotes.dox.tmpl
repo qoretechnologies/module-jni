@@ -6,6 +6,264 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786),
+      a failure to copy the module's data for a child Program (ex: the thread cannot be attached to the JVM) now
+      fails the creation of the child Program with the module's exception, instead of being reported on \c stderr
+      and creating the child Program without the module's data (qore#6787), and an exception raised when the
+      module's data of a deleted Program is released (ex: in the destructor of an object that only the save object
+      callback of the Program held, see \c set_save_object_callback()) is now raised to the code that deletes the
+      Program (ex: of \c delete, or at the end of the scope of the Program object), instead of being reported as an
+      unhandled exception (qore#6773); with an older %Qore library, the behaviour is unchanged (qore#6917)
+
+    - MQTT, Kafka, Flyway, JDBC, JMS, and OPC UA connection option labels now use sentence case (qore#8120).
+
+    - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
+      each other in their method signatures, imported by two threads at the same time) could wait for each other
+      forever; a thread whose wait for the creation of a class by another thread would close such a cycle of waits now
+      gets a \c JNI-CLASS-CREATION-CYCLE exception instead: its import fails, the other thread completes, and the
+      import can be made again once the other thread's class creation has ended; as for any class creation that fails,
+      a class whose partial class had already been given to another class (ex: to its superclass, through a method
+      returning it) is published as it is, without the members that it did not get, and keeps that state for the life
+      of the process, so that there is one %Qore class for the Java class (qore#7985).  When the class is looked up while
+      code is parsed (through the class handler of the namespace of a wildcard import), the class is not found, the
+      parse raises its error for the class name, and the reason is displayed (qore#8135)
+    - Fixed: when building the %Qore class of a Java class failed, a class built in the meantime that used its
+      partial class (ex: a subclass made for the type of a member) stayed published, referring to the partial class,
+      which was dropped; a later build of the class made a second %Qore class for the same Java class, so that an
+      object of the subclass was not an object of the class (\c RUNTIME-OVERLOAD-ERROR, \c PARSE-TYPE-ERROR)
+      (qore#7985):
+      - <b>Behavior change</b>: a Java class with a final static field whose value cannot be read or converted to
+        %Qore (ex: a map whose entries raise an exception) is now imported; the field is read when it is used, which
+        raises the error of the value then (also each time it is used), instead of the import failing; the field
+        cannot be assigned.  A member of another class whose type is such a class now has that type, with no warning,
+        instead of \c auto, as the class can be imported
+      - an error listing the constructors of a class is raised before a class built in the meantime can use the
+        partial class, as for its methods and fields
+      - a build that fails anyway after a class built in the meantime used its partial class (ex: an interface of the
+        class whose initialization fails, after its superclass used the class for the type of a member) publishes
+        the partial class as the %Qore class of the Java class, with the parent classes and members it has: it stays
+        incomplete for the life of the process, so that there is only one %Qore class for the Java class; the import
+        that failed still gets the original error, and later imports get the incomplete class; such a class built
+        while the module is initialized is published with the other classes of the initialization
+      - Fixed: a Java exception that failed the module's initialization crashed the process (\c SIGSEGV in
+        \c QoreClass::addBuiltinVirtualBaseClass()), as it was converted to a %Qore exception with its Java object,
+        which created the %Qore class of the exception with the classes of the failed initialization; it is now the
+        text of the module's initialization error
+    - Fixed a crash (\c SIGSEGV in \c qore_class_private::runtimeUpdateAbstractAncestors()) when several threads
+      imported the same Java classes into their own Programs at the same time: the abstract methods of a Program's
+      copy of a class were resolved by the threads at once, and the copies share the data of the class; the
+      resolution of the abstract methods of the Java classes is now serialized.  As the resolution of a copy still
+      rebuilds the shared data of the class, a thread that uses or parses code against the class (calls its methods,
+      looks up their variants while parsing, or parses a %Qore subclass of it) while another thread imports the
+      class into a Program can still race with it, until %Qore's resolution of a copy leaves the shared data
+      unchanged (qore#7993)
+    - The %Qore classes created when the module is initialized (\c java.lang.Object, \c java.lang.Class,
+      \c java.time.ZonedDateTime and the other classes the module uses itself, with their parent classes and the
+      classes of their members) are published in their namespaces once all of them have their members, as all other
+      classes are, and their abstract methods are resolved with their members, as for the classes imported later
+      (qore#7702)
+    - Fixed: a Java class that inherits an abstract method through one parent and a default method implementing it
+      through an interface (ex: <tt>class B extends S implements J</tt>, where the abstract class \c S implements
+      \c A, which declares \c m(), and \c J extends \c A with a default \c m()) has the variants of the default
+      methods that it inherits and that implement an abstract declaration, so that a call of the method is not
+      resolved to the abstract declaration, which a lookup in the parent classes in declaration order finds first (a
+      call of \c m() through \c A, also on an object of a %Qore subclass of \c B, failed with
+      \c RUNTIME-OVERLOAD-ERROR); such a class lists these methods with get_method_list(), and each Java subclass has
+      its own copies of the variants of the default methods that it inherits (qore#7702)
+    - get_method_list() reflects the changes above for some JDK classes; the methods are called as before: it no
+      longer lists \c equals() and \c hashCode() for \c java.util.TreeMap, \c ArrayDeque, \c TreeSet,
+      \c LinkedHashMap and \c LinkedHashSet, and lists \c reversed() for \c java.util.ArrayList, \c Vector,
+      \c TreeMap, \c ArrayDeque and \c TreeSet (with JDK 21 or later) (qore#7702)
+    - Fixed: a class loader access check that a Java thread made while the process ended (ex: closing a
+      \c QoreURLClassLoader or clearing its compilation cache) could still use Qore APIs while qore_cleanup() tore
+      the library down, as the module stopped such checks only when it was deleted, late in the teardown; with a
+      %Qore library that has process-end callbacks (\c QORE_HAS_PROCESS_END_CALLBACKS, qore#7191), the module now
+      stops them when qore_cleanup() starts, before anything is torn down: the checks that run end first, and a later
+      one uses no Qore API; when the process ends with \c exit() instead, later checks are stopped without waiting for
+      the ones that run (qore#7173)
+    - Fixed: AccessDataProvider could not read a database given as \c data for code restricted from the
+      \c FILESYSTEM functional domain with a %Qore library whose Util refuses \c tmp_location() to such code
+      (qore#6954): the module writes the data to a temporary file of its own with FsUtil::TmpFile, through a
+      capability that it creates at its initialization with Qore::SandboxManager::createSystemPolicyCall() for such
+      a caller (code that a sandbox governs creates the file itself, under its sandbox's policy); the file is created
+      in the temporary directory that the host set for the caller's Program (Qore::Program::setTempDir()), if any,
+      and exclusively with mode 0600 (it was opened without \c O_EXCL and with the default mode), and its path is
+      never given to the calling code; an AccessReadDataProvider writes the data once instead of once per use (only
+      the last file was removed before), and the file is removed when the data provider is destroyed or cannot be
+      created
+    - Fixed: importing the %Qore class of a Java class into another Program with Qore::Program::importClass() crashed
+      the process; the imported class keeps the flags of the class (the Java language, its public members, member
+      gate access and the relaxed matching of abstract variants) (qore#7984)
+    - <b>Security</b> (qore#7867): code restricted from the filesystem, the network, external processes,
+      uncontrolled APIs or embedded logic by parse options that chooses a \c jdbc connection can only use the
+      allow-listed client/server drivers, URL forms and parameters (see @ref jdbc_restricted_choosers); with a %Qore
+      library that records the functional domains of the code that library code acts for, also when a library
+      module, such as DbDataProvider, creates the datasource from a value that such code gives (qore#7910)
+    - <b>Security</b> (qore#7811): the data provider modules use the options and request fields that name local
+      paths with their own Program's options, so they now refuse them to code that is restricted from the
+      \c FILESYSTEM functional domain (\c PERMISSION-DENIED), as follows; with the \c jni module loaded, such a
+      restriction by parse options is only a boundary together with \c PO_NO_UNCONTROLLED_APIS, as code that may
+      use uncontrolled APIs can import Java classes such as those of \c java.io and \c java.nio itself:
+      - <b>Behavior change</b>, JdbcDataProvider and FlywayDataProvider: code restricted from the \c DATABASE or
+        \c FILESYSTEM domain cannot create the data providers from options (the URL, for example of a file
+        database, the JDBC \c classpath and the Flyway \c locations name what they use), as it cannot create their
+        connections (Qore::SandboxManager::isCallerRestricted())
+      - <b>Behavior change</b>, JakartaJmsDataProvider: the \c provider_classpath option is refused to such
+        calling code, also to the code that a lent object was lent to (Qore::SandboxManager::isLentToRestricted()), as
+        are the MQTT keystore and truststore options and the Access \c path option: a method of a host object that
+        was lent to such code and creates such a data provider with a path of the host gets \c PERMISSION-DENIED,
+        and uses Qore::SandboxManager::callWithSystemPolicy() for it
+      - AccessDataProvider: a deserialized data provider takes no temporary file and no iterator from the serialized
+        data, and a database path of the serialized data is refused to such code
+      - the members of the data providers that hold the paths that they write or open later (the \c path of the
+        write data providers of the Avro, Email, Excel, ICS, ODP, ODT, ODS, VCF, PowerPoint and Word modules, the
+        JasperReports output path, the Access database path) and the methods that give or use them, or that take a
+        creator's options, are private:internal or final, so that a subclass that restricted code declares cannot
+        change them, also of an object that the host lent
+      - <b>Behavior change</b>, MqttDataProvider and BusyLightDataProvider: their connections declare the
+        \c FILESYSTEM domain, and the keystore and truststore options are refused to such calling code
+      - AccessDataProvider: the \c path option is refused to such calling code; a database given as data is
+        unaffected
+      - OdsDataProvider and ExcelDataProvider: request locations of the file system of the \c list-worksheets and
+        \c profile actions are refused also when the host lent the provider to such code
+        (Qore::SandboxManager::isLentToRestricted()), as is a location with options in the location string or of a
+        scheme without a handler
+      - WordDataProvider: the same for the \c template_path and \c path request fields of the
+        \c inspect-template and \c fill-template actions
+      - OpcUaDataProvider: the same for the location of importNodeSet2(); KafkaDataProvider: the same for the
+        \c validator and \c asyncapi locations of KafkaDataProviderBase::configureAsyncApiOptions()
+      - CamelDataProvider: a lent producer refuses an endpoint other than a plain endpoint of an in-memory
+        component
+      - <b>Behavior change</b>, the connections of JdbcDataProvider, JakartaJmsDataProvider, FlywayDataProvider,
+        KafkaDataProvider, MqttDataProvider, BusyLightDataProvider, OpcUaDataProvider and CamelDataProvider: the data
+        providers of a connection that the host lent to such code are created only from the members and options
+        that its creator gave it (\c ConnectionProvider::AbstractConnection::getLentDataProviderSource()), also when
+        such code creates them itself from the connection or with library code: it can give them no options, also
+        none that name no path (such as JMS \c destination, \c message_selector, \c client_id and
+        \c session_mode, Kafka \c topics, Flyway \c schemas and \c table), and change none of the connection's
+        members; the runtime options of lent MQTT, BusyLight and OPC UA connections are confined in the same way
+      - <b>Behavior change</b>, KafkaDataProvider: the creator's options of a KafkaDataProvider are a
+        \c private:internal member, which a subclass cannot read; the new
+        KafkaDataProvider::KafkaDataProvider::getClientConfig() returns the provider's connection and creator's
+        options to trusted code (for example to make a client of the same cluster), and refuses them with
+        \c PERMISSION-DENIED to code that is restricted from the \c NETWORK or \c FILESYSTEM functional domain, or
+        that the provider was lent to and that is restricted from those domains
+      - <b>Behavior change</b>, KafkaDataProvider (qore#7866): the connection of a Kafka data provider
+        (KafkaDataProvider::KafkaDataProviderBase) is a \c private:internal member, which a subclass cannot read: a
+        subclass that restricted code declared could read the connection of a provider that the host lent it, with
+        the host's credentials; code that needs the connection uses
+        KafkaDataProvider::KafkaDataProvider::getClientConfig()
+      - <b>Behavior change</b>, MqttDataProvider and OpcUaDataProvider (qore#7866): the client and connection
+        options of MqttDataProvider::AbstractMqttDataProvider, and the client and constructor options of
+        OpcUaDataProvider::AbstractOpcUaDataProvider, are \c private:internal members, which a subclass cannot read,
+        as they hold the host's credentials and key store passwords; a subclass publishes with the provider's MQTT
+        client with MqttDataProvider::AbstractFunctionalMqttDataProvider::publishIntern().  So are the OPC UA
+        subscription and the Kafka producer and consumer, which give the clients; the MQTT callback handlers are
+        \c private:internal methods, and the creator's options of an MQTT connection are checked without a virtual
+        call, which an override of \c checkOptions() in a subclass received
+      - <b>Behavior change</b>, JakartaJmsDataProvider (qore#7944):
+        JakartaJmsDataProvider::JmsDataProvider::getConnectionOptions(), which returns the creator's connection
+        options with the credentials, and \c getJmsConnection(), \c getConnectionFactory() and \c getSessionPool(),
+        which give the connection to the broker authenticated with them, are \c final and refuse them with
+        \c PERMISSION-DENIED, as KafkaDataProvider::KafkaDataProvider::getClientConfig() does, to code that is
+        restricted from the \c NETWORK or \c FILESYSTEM functional domain, or that the provider was lent to and that
+        is restricted from those domains, and to sandboxed code; the connection options, the factory, the
+        connection, the session pool, the parent provider of the child providers and the listener connection and
+        session of the polling provider are \c private:internal members, which a subclass cannot read, and the
+        creator's options are checked without a virtual call; a borrower still uses the lent provider and its
+        child providers, which use the host's connection.  The module's token-gated code (the accessors of its
+        classes, and the variants that take the options of a connection's creator) accepts only the module's own
+        token object: code outside the module could declare a class with the name and signature of the token's
+        class, which the type checks accept, and call it; and the child providers read the members of their parent
+        provider with static methods of the module's classes and call no method of it, as a parent of a class that
+        other code declares with the name and signature of JakartaJmsDataProvider::JmsDataProvider would receive
+        the token
+      - <b>Behavior change</b>, JdbcDataProvider (qore#7944): JdbcDataProvider::JdbcDataProvider::getConnection(),
+        \c getIntrospector() and \c getExecutor(), which give the open JDBC connection authenticated with the
+        creator's credentials, are \c final and refuse it with \c PERMISSION-DENIED to code that is restricted from
+        the \c DATABASE, \c FILESYSTEM or \c NETWORK functional domain, or that the provider was lent to and that is
+        restricted from those domains, and to sandboxed code; the connection, introspector and executor of the data
+        providers are \c private:internal members, which a subclass cannot read; a borrower still uses the lent
+        provider's child providers
+      - <b>Behavior change</b>, FlywayDataProvider (qore#7944): the Flyway runner of the data providers, whose
+        Flyway configuration holds the creator's database credentials, is a \c private:internal member, which a
+        subclass cannot read
+      - <b>Security</b>, KafkaDataProvider, MqttDataProvider, OpcUaDataProvider and AccessDataProvider (qore#7944):
+        the token-gated methods of these modules (the accessors of the connection, client or options that hold the
+        host's credentials, and the constructor of AccessDataProvider::AccessTableReadDataProvider that takes a
+        path without the file-system check) now accept only the module's own token object, checked by identity:
+        code outside a module could declare a class with the name and signature of the token's class, which the
+        type checks accept, and a subclass could pass such a token to the accessor it reaches to read the host's
+        credentials
+      - <b>Security</b>, JdbcDataProvider, FlywayDataProvider, KafkaDataProvider and MqttDataProvider (also
+        BusyLightDataProvider) (qore#7944): the data providers read the options of a connection object given to them
+        through a static method of the connection class (\c getConfiguredSource()) that calls the base connection's
+        \c final \c private \c getLentDataProviderSource(), which cannot be called on a look-alike object (of a
+        class that other code declares with the name and signature of the module's connection), so it is refused;
+        before, such a look-alike let restricted code make the module use options of its choosing that the creator
+        checks refuse to it: open a database with its own driver jar (JDBC, Flyway), or read key store files and
+        connect to a server of its choosing (Kafka, MQTT); \c getDataProviderSource() and the options methods of
+        these connections are now \c final
+      - <b>Behavior change</b>, KafkaDataProvider, MqttDataProvider (also BusyLightDataProvider), OpcUaDataProvider,
+        JakartaJmsDataProvider, JdbcDataProvider and FlywayDataProvider (qore#7944): the data providers and their
+        child providers cannot be serialized (\c SERIALIZATION-ERROR): serialization gives the members of every
+        class of an object's hierarchy, also \c private:internal ones, and %Qore withholds the non-public members
+        of trusted classes only from code that a restricting sandbox governs, so restricted code that a provider was
+        lent to could read the creator's credentials from the serialized data of a Kafka data provider (its
+        connection and options) and of the \c devices child of an OPC UA data provider (its options); the members
+        that hold credentials or live connection state are \c transient as well.  Before, a Kafka data provider
+        (with the credentials of its connection) and the OPC UA \c devices child could be serialized and
+        deserialized; the others could not, as members that hold Java objects are not serializable.  The live
+        iterators of the AccessDataProvider data providers are \c transient, so an AccessReadDataProvider is also
+        serialized after it was used (its serialization failed on the iterator then); an AccessTableReadDataProvider
+        refuses to be serialized, as it could not be restored without its open database (its serialization always
+        failed on the iterator before)
+      - OpcUaDataProvider: the \c devices child of a data provider that has not connected yet can be created; it
+        raised \c RUNTIME-TYPE-ERROR
+      - MqttDataProvider (also BusyLightDataProvider) (qore#7967): creating the \c devices child of a data provider
+        moved the provider's MQTT client and connection options into the child, so that the provider could not send
+        messages any more (\c RUNTIME-TYPE-ERROR) and a second child could not be created, and restricted code that
+        was lent a provider could disable the host's provider this way; the destructor of a copy of a provider
+        disconnected and deleted the original's client (\c OBJECT-ALREADY-DELETED).  The child providers and the
+        copies of a provider now share its client, one connection with the provider's client ID, which is
+        disconnected once, when the last of them is released, in either order; each of them that started its events
+        receives the connection's messages that match the topic filter, with observers of its own, and one that is
+        released does not take the events of the others with it; the connection is subscribed to the filter once
+        for all of them, so a retained message is delivered normally once (see the exceptions in the module docs:
+        after an automatic reconnect or a late disconnected event); before, a subscribe that each of them repeated
+        made the broker send it again to all of them
+      - <b>Security</b>, MqttDataProvider (also BusyLightDataProvider) (qore#7979): the subscription of a data
+        provider's events (the topic filter, the QoS and the subscription options) is held in \c private:internal
+        members: a subclass that code a provider was lent to declared could set them in a child or copy of the lent
+        provider and subscribe the host's connection to a topic filter of its choosing with the host's credentials
+      - OpcUaDataProvider (qore#7978): the \c devices child and a copy of a connected data provider took the
+        provider's client (a copy also its subscription), and their destructors disconnected and deleted it, so that
+        the provider's session was closed and its data-change events stopped, also when restricted code that was
+        lent the provider created the child; the child providers and copies now make their own clients when they
+        connect, as the provider does
+      - the refusals of qore#7944 (the getters, the \c private:internal and \c transient members and the
+        serialization refusals) protect the creator's credentials from code restricted by parse options and from
+        code that a restricting sandbox governs; a sandbox that trusts the code with uncontrolled APIs lets it read
+        the internals of objects with the reflection module (a rule of %Qore, qore#7737), so it is not a credential
+        boundary
+    - <b>Behavior change</b> (qore#7738): \c org.qore.jni.QoreJavaDynamicApi.lookup(), which returned a lookup
+      object for the class loader of the Program whose copy of the class it was called on, has been removed; nothing
+      in the module used it
+    - <b>Security</b>: when code that a restricting sandbox governs calls a library (the code of a module, which every
+      Program that calls it shares), the following Java state that the library code creates for it belongs to the
+      Program of that code, never to the library's shared Program: a class defined with \c define_class(), the save
+      object callback, the arrays of \c new_array() and \c JavaArray::get(), the %Qore objects that Java code creates
+      with \c QoreJavaApi, and the Program that a Java object used as a closure runs in.  The Java code that the
+      library code runs for such code (its calls, and the class initialization that its field accesses run) reaches
+      only that code's Program, with one exception: a call of a static Java method of a class of a third Program,
+      which library code makes, is judged with the library's Program.  The library's own Java classes, class loader
+      and the objects of its own lookups stay the library's.  When the code that the library code serves is not known,
+      or is not code that the thread runs in, the state is refused.  Library code that another library calls is
+      covered only with a %Qore library that runs function bodies with their own Program's call context (reported as
+      \c function_own_call_program_context in the module's \c info hash); with an older %Qore library, such state
+      belongs to the calling library's Program (qore#7394)
+    - <b>Behavior change</b> (qore#7394): for code that a restricting sandbox governs, Java code that library code
+      runs cannot call into the library's Program by a Program pointer
     - <b>Security</b>: the native object, closure and related references that Java holds are now opaque, validated
       handles.  An unknown or released reference raises a Java exception, a reference can be released only once, and
       a method of a generated class is called only on an object of its class, of a class declared as injected for it,
@@ -163,21 +421,30 @@
       runs in its own Program, as in %Qore; Java code that a sandboxed Program defined (the classes of its class loader)
       reaches only that Program, also when other code calls it, as a host that calls a method of a tenant's Java object,
       and the class loaders of a Program can no longer be changed or created for it by code that cannot reach that
-      Program.  Java objects have no Program of their own: a host must not run Java objects or closures that sandboxed
-      code supplied or could have built (it wraps them in a %Qore closure that it controls, or does not accept them), as
-      their calls into %Qore are made with the host's authority.  These checks are defense in depth: a sandbox that
-      allows uncontrolled APIs, and so Java, is not an isolation boundary against malicious code (qore#7023)
-    - <b>Behavior change</b> (qore#7023): once code that a sandbox governs has called Java in the process, or after
-      the new \c set-java-thread-policy \c strict module command, which trusted code issues to apply the policy
-      before any sandboxed code runs, a Java thread that no %Qore code calls (ex: a thread of a pool or of a listener)
-      can no longer call into %Qore by a Program pointer (\c QoreJavaApi, the class loader of a Program, the Java
-      classes generated for %Qore definitions): its %Qore caller is not known, and sandboxed code can hand work to any
-      such thread.  Code that runs work on Java threads hands Java a callback instead (a %Qore closure, a %Qore object,
-      or an interface implemented with \c QoreInvocationHandler), which runs in its own Program and is not affected.
-      A process with trusted code only is unchanged.  One case needs a %Qore library that reports the Program of
-      the call site of a builtin call: a call of a method of a Java class of another Program made by code that the
-      other Program called directly, as a closure, is otherwise judged with the Program that called that code
-      (qore#7028)
+      Program.  Java objects have no Program of their own, so a Java object or closure that sandboxed code supplied
+      could call into %Qore with the authority of the host code that ran it; once code that a sandbox governs has used
+      Java in the process, a Java object that sandboxed code creates with a %Qore \c new of a Java class, and a Java
+      object used as a %Qore closure of a sandboxed Program, now keep that Program as their origin, which governs the
+      module's calls of them, and a call into %Qore whose origin cannot be determined is refused with
+      \c JNI-SANDBOX-ERROR (qore#7081).  The origin follows the objects that the module creates or hands over, not
+      state that Java code copies between objects.  These checks are defense in depth: a sandbox that allows
+      uncontrolled APIs, and so Java, is not an isolation boundary against malicious code (qore#7023)
+    - <b>Behavior change</b> (qore#7023, qore#7081): once code that a sandbox governs has called Java in the
+      process, or after the new \c set-java-thread-policy \c strict module command, which trusted code issues to
+      apply the policy before any sandboxed code runs, a Java thread that no %Qore code calls (ex: a thread of a pool
+      or of a listener) can no longer call into %Qore by a Program pointer (\c QoreJavaApi, the class loader of a
+      Program, the Java classes generated for %Qore definitions): its %Qore caller is not known, and sandboxed code
+      can hand work to any such thread.  Code that runs work on Java threads hands Java a callback instead (a %Qore
+      closure, a %Qore object, or an interface implemented with \c QoreInvocationHandler), which runs in its own
+      Program and is not affected.  Such a call into %Qore made by a Java object or closure that is made only of the
+      JDK's classes, of adapters or of proxies is also refused with \c JNI-SANDBOX-ERROR, as are a change to or the
+      creation of a Program's class loader that such an object makes, also when trusted code made the object (ex: a
+      call through \c MethodHandle.invokeWithArguments(), or a JDK service loader that creates objects of the
+      generated classes); trusted code makes such calls from the Java code of its own classes (also their lambdas) or
+      from %Qore code, or hands Java a %Qore closure (qore#7081).  A process with trusted code only is unchanged.
+      One case needs a %Qore library that reports the Program of the call site of a builtin call: a call of a method
+      of a Java class of another Program made by code that the other Program called directly, as a closure, is
+      otherwise judged with the Program that called that code (qore#7028)
     - Clearing a Program's compilation cache, which the Java compiler does when it ends, did not take the Program's
       code generation lock, so a class generated at the same time could be stored in the cache as it was cleared and
       stay there; the clear is now serialized with code generation without waiting for its lock: it is made at once,
@@ -224,6 +491,14 @@
       and their \c global-* forms raise it, as does the \c classpath option of the \c jdbc driver when a connection
       is opened, and the module's initialization fails with it for the \c QORE_JNI_CLASSPATH environment variable;
       an entry that does not exist or cannot be used is still left out (qore#6779, see @ref jniimport)
+    - fixed a use-after-free and a crash in the @ref jnijdbc_driverguide "jdbc driver" when the %Program that opened
+      a connection was deleted while its \c Datasource or \c DatasourcePool lived on in another %Program: the
+      connection kept that %Program and its jni data without a reference, so describing a statement's result read the
+      freed jni data, and converting a Java value (ex: a \c java.util.UUID column) used the deleted %Program, whose
+      jni data was gone (an assertion failure in a debug build).  The connection does not keep the %Program from
+      being deleted; an operation of the connection after the %Program has been deleted raises
+      \c JDBC-CONNECTION-ERROR and aborts the connection, and deleting the %Program waits for an operation of another
+      thread that uses it (see @ref jdbc_program_lifetime, qore#7665)
     - fixed a Java exception raised while the \c QORE_JNI_CLASSPATH environment variable was processed when the
       module was loaded, which aborted a debug build in an assertion, as it was converted before the jni data of the
       Program was registered, and which a release build ignored: it is now a module initialization error
@@ -625,7 +900,13 @@
       uncontrolled APIs, whatever the sandbox restricts, as for the \c jdbc driver (see @ref jni_sandbox)
 
     - <b>Security</b>: a Kafka \c sasl.kerberos.kinit.cmd option other than the default, which names a command that
-      the Kafka client runs, is refused with \c JNI-SANDBOX-ERROR to sandboxed code (see @ref jni_sandbox)
+      the Kafka client runs, is refused with \c JNI-SANDBOX-ERROR to sandboxed code, and with \c PERMISSION-DENIED to
+      code restricted from the \c EXTERNAL_PROCESS functional domain (see @ref jni_sandbox)
+
+    - <b>Security</b>, <b>Behavior change</b>: a Kafka \c sasl.kerberos.kinit.cmd option other than the default is
+      now refused with \c PERMISSION-DENIED to all code, trusted code included, unless an administrator allowed the
+      command in the \c QORE_KAFKA_KINIT_COMMANDS environment variable or with
+      \c KafkaDataProviderBase::allowCommand() (see @ref jni_kafka_commands)
 
     - fixed calling Java varargs methods with the variable arguments as separate arguments (ex:
       <tt>m.invoke(NOTHING, a, b)</tt> for \c java.lang.reflect.Method.invoke(), <tt>String::format("%s %s", a,

@@ -28,8 +28,8 @@
           "message": "The JMS client ID; required for durable topic subscriptions"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl9mYWN0b3J5X2NsYXNz.display_name": {
-          "source": "Connection Factory Class",
-          "message": "Connection Factory Class"
+          "source": "Connection factory class",
+          "message": "Connection factory class"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl9mYWN0b3J5X2NsYXNz.short_desc": {
           "source": "Fully-qualified Java class name of the JMS ConnectionFactory",
@@ -40,8 +40,8 @@
           "message": "Fully-qualified Java class name of the JMS ConnectionFactory implementation (e.g. `org.apache.activemq.artemis.jms.client.ActiveMQConnectionFactory`)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl90aW1lb3V0X21z.display_name": {
-          "source": "Connection Timeout (ms)",
-          "message": "Connection Timeout (ms)"
+          "source": "Connection timeout (ms)",
+          "message": "Connection timeout (ms)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl90aW1lb3V0X21z.short_desc": {
           "source": "Connection timeout in milliseconds",
@@ -52,8 +52,8 @@
           "message": "Connection timeout in milliseconds; used for ping/connection test"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.bWF4X3Nlc3Npb25z.display_name": {
-          "source": "Max Sessions",
-          "message": "Max Sessions"
+          "source": "Max sessions",
+          "message": "Max sessions"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.bWF4X3Nlc3Npb25z.short_desc": {
           "source": "Maximum number of pooled JMS sessions",
@@ -76,8 +76,8 @@
           "message": "The password for authentication with the JMS broker; if any"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.cHJvdmlkZXJfY2xhc3NwYXRo.display_name": {
-          "source": "Provider Classpath",
-          "message": "Provider Classpath"
+          "source": "Provider classpath",
+          "message": "Provider classpath"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.cHJvdmlkZXJfY2xhc3NwYXRo.short_desc": {
           "source": "Comma-separated list of JAR files or directories for the JMS provider",
@@ -88,8 +88,8 @@
           "message": "Comma-separated list of JAR files or directories to add to the classpath for the JMS provider (e.g. the Artemis client JARs)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.c2Vzc2lvbl9tb2Rl.display_name": {
-          "source": "Session Mode",
-          "message": "Session Mode"
+          "source": "Session mode",
+          "message": "Session mode"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.c2Vzc2lvbl9tb2Rl.short_desc": {
           "source": "The JMS session acknowledgment mode",

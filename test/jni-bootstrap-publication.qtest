@@ -1,0 +1,105 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The members of the Qore class of a Java class are added before the class is published in its namespace
+# (qore#7702).  The classes created when the module is initialized (java.lang.Object, java.lang.Class,
+# java.lang.reflect.Method, java.lang.ClassLoader, java.lang.Throwable, java.lang.reflect.InvocationHandler,
+# java.time.ZonedDateTime and their parent classes) were published before their members were added.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) import java.lang.Object
+%module-cmd(jni) import java.lang.reflect.Member
+%module-cmd(jni) import java.lang.Throwable
+%module-cmd(jni) import java.lang.ClassLoader
+%module-cmd(jni) import java.time.ZonedDateTime
+%module-cmd(jni) import java.time.ZoneOffset
+%module-cmd(jni) import java.time.temporal.ChronoUnit
+%module-cmd(jni) import java.time.Duration
+
+%exec-class JniBootstrapPublicationTest
+
+class JniBootstrapPublicationTest inherits QUnit::Test {
+    constructor() : Test("jni bootstrap publication test", "1.0", \ARGV) {
+        addTestCase("the classes of the module's initialization are populated before they are published",
+            \bootstrapPublicationTest());
+        addTestCase("the classes of the module's initialization have their members", \bootstrapMembersTest());
+        addTestCase("java.time.ZonedDateTime", \zonedDateTimeTest());
+        addTestCase("a class imported later is not populated after it is published", \publicationCountTest());
+        set_return_value(main());
+    }
+
+    bootstrapPublicationTest() {
+        assertEq(0, getCount(), "no class was populated after it was published");
+    }
+
+    bootstrapMembersTest() {
+        Object o();
+        assertEq(Type::Int, o.hashCode().type());
+        assertTrue(o.equals(o));
+        assertRegex("^java\\.lang\\.Object@", o.toString());
+
+        Jni::java::lang::Class c = o.getClass();
+        assertEq("java.lang.Object", c.getName());
+        assertEq("java.lang.String", load_class("java/lang/String").getName());
+
+        Jni::java::lang::reflect::Method m = c.getMethod("hashCode");
+        assertEq("hashCode", m.getName());
+        # the abstract methods of the interfaces of Method are resolved with its members
+        Member mem = m;
+        assertEq("hashCode", mem.getName());
+        assertEq("java.lang.Object", mem.getDeclaringClass().getName());
+
+        Throwable t("message");
+        assertEq("message", t.getMessage());
+        assertEq(NOTHING, t.getCause());
+
+        ClassLoader cl = ClassLoader::getSystemClassLoader();
+        assertEq("java.lang.Object", cl.loadClass("java.lang.Object").getName());
+
+        # a child Program gets the classes from the template namespace of the module
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.parse("%requires jni
+string sub f() { Jni::java::lang::Throwable t(\"child\"); return t.getMessage() + \":\" + t.getClass().getName(); }",
+            "child");
+        assertEq("child:java.lang.Throwable", p.callFunction("f"));
+    }
+
+    zonedDateTimeTest() {
+        # a ZonedDateTime is converted to a Qore date
+        date z = ZonedDateTime::of(2026, 11, 28, 12, 30, 15, 0, ZoneOffset::UTC);
+        assertEq(2026-11-28T12:30:15Z, z);
+        assertEq(2026-11-28T12:30:15+01:00, ZonedDateTime::parse("2026-11-28T12:30:15+01:00"));
+        # a Qore date is converted to a ZonedDateTime for a Temporal parameter
+        date n = z + 3D;
+        assertEq(3, ChronoUnit::DAYS.between(z, n));
+        assertEq(3, Duration::between(z, n).toDays());
+    }
+
+    publicationCountTest() {
+        int count = getCount();
+        # classes imported after the module's initialization, with their parent classes and member types
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.issueModuleCmd("jni", "import java.util.concurrent.ConcurrentSkipListMap");
+        p.issueModuleCmd("jni", "import java.time.chrono.HijrahDate");
+        assertEq(count, getCount());
+        assertEq(0, count);
+    }
+
+    private int getCount() {
+        try {
+            return call_function("Jni::org::qore::jni::dbg_jni_populated_after_publish");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+            testSkip("the jni module's debug functions require a debug build");
+        }
+    }
+}

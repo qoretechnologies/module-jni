@@ -25,10 +25,30 @@
 #! contains all public definitions in the OpcUaDataProvider module
 public namespace OpcUaDataProvider {
 #! Abstract base data provider for OPC UA data provider classes providing event, message, and API functionality
-/**
+/** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the OPC UA client, the connection
+    options and the OPC UA subscription; the members that hold them are \c transient (qore#7944).
+
+    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
+    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
+    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
+    reflection module, so it is not a credential boundary
 */
 public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvider,
         DataProvider::DelayedObservable {
+    #! Returns the OPC UA client (qore#7866)
+    /** private:internal: a subclass, which restricted code can declare, cannot call it
+    */
+    private:internal *OpcUaClient opcClient() {
+        return getOpcUaClientIntern(Priv::Token);
+    }
+
+    #! Returns the constructor options of the client (qore#7866)
+    /** private:internal: a subclass, which restricted code can declare, cannot call it
+    */
+    private:internal hash<auto> opcOpts() {
+        return getOpcUaOptionsIntern(Priv::Token);
+    }
+
     public {
         #! Provider info
         const ProviderInfo = <DataProviderInfo>{
@@ -41,7 +61,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         #! Constructor options
         const ConstructorOptions = {
             "application_name": <DataProviderOptionInfo>{
-                "display_name": "Application Name",
+                "display_name": "Application name",
                 "short_desc": "The OPC UA client application name",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The application name used to identify this client to the OPC UA server",
@@ -55,7 +75,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": "urn:qore:opcua:client",
             },
             "auth_type": <DataProviderOptionInfo>{
-                "display_name": "Authentication Type",
+                "display_name": "Authentication type",
                 "short_desc": "Authentication method for the OPC UA server",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The authentication method to use when connecting to the OPC UA server",
@@ -82,7 +102,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 ),
             },
             "auto_reconnect": <DataProviderOptionInfo>{
-                "display_name": "Auto Reconnect",
+                "display_name": "Auto reconnect",
                 "short_desc": "Automatically reconnect on connection loss",
                 "type": AbstractDataProviderTypeMap."bool",
                 "desc": "If set to `True`, the client will automatically attempt to reconnect "
@@ -90,7 +110,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": True,
             },
             "connect_timeout": <DataProviderOptionInfo>{
-                "display_name": "Connect Timeout",
+                "display_name": "Connect timeout",
                 "short_desc": "Connection timeout in milliseconds",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The connection timeout to the OPC UA server in milliseconds",
@@ -106,7 +126,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": True,
             },
             "message_security_mode": <DataProviderOptionInfo>{
-                "display_name": "Message Security Mode",
+                "display_name": "Message security mode",
                 "short_desc": "Message security mode for the connection",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The message security mode for the OPC UA connection",
@@ -166,7 +186,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": 10,
             },
             "request_timeout": <DataProviderOptionInfo>{
-                "display_name": "Request Timeout",
+                "display_name": "Request timeout",
                 "short_desc": "Request timeout in milliseconds",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The timeout in milliseconds for OPC UA service requests",
@@ -181,7 +201,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": 500,
             },
             "security_policy": <DataProviderOptionInfo>{
-                "display_name": "Security Policy",
+                "display_name": "Security policy",
                 "short_desc": "Security policy for the OPC UA connection",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The security policy for the OPC UA connection",
@@ -214,7 +234,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 ),
             },
             "session_timeout": <DataProviderOptionInfo>{
-                "display_name": "Session Timeout",
+                "display_name": "Session timeout",
                 "short_desc": "Session timeout in milliseconds",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The session timeout in milliseconds; the server will close the session if no "
@@ -222,7 +242,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": 120000,
             },
             "schema": <DataProviderOptionInfo>{
-                "display_name": "OPC UA Schema",
+                "display_name": "OPC UA schema",
                 "short_desc": "Schema snapshot for API management",
                 "type": AbstractDataProviderTypeMap."hash",
                 "desc": "A generic OPC UA schema snapshot hash used for schema-driven API management. "
@@ -231,7 +251,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                     "contract with `namespaces` and `endpoints` keys",
             },
             "schema_location": <DataProviderOptionInfo>{
-                "display_name": "OPC UA Schema Location",
+                "display_name": "OPC UA schema location",
                 "short_desc": "Schema snapshot or NodeSet2 location",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "A `FileLocationHandler` location containing a `NodeSet2` XML document for "
@@ -241,7 +261,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "example_value": "resource://opcua/nodeset2.xml",
             },
             "schema-location": <DataProviderOptionInfo>{
-                "display_name": "OPC UA Schema Location",
+                "display_name": "OPC UA schema location",
                 "short_desc": "Schema snapshot or NodeSet2 location",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Deprecated hyphenated alias for `schema_location`; accepted for declarative "
@@ -255,14 +275,14 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "desc": "Inline OPC UA `NodeSet2` XML to import into the generic schema snapshot contract",
             },
             "nodeset2_location": <DataProviderOptionInfo>{
-                "display_name": "OPC UA NodeSet2 Location",
+                "display_name": "OPC UA NodeSet2 location",
                 "short_desc": "NodeSet2 XML location",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "A `FileLocationHandler` location containing an OPC UA `NodeSet2` XML document",
                 "example_value": "resource://opcua/nodeset2.xml",
             },
             "nodeset2-location": <DataProviderOptionInfo>{
-                "display_name": "OPC UA NodeSet2 Location",
+                "display_name": "OPC UA NodeSet2 location",
                 "short_desc": "NodeSet2 XML location",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Deprecated hyphenated alias for `nodeset2_location`; accepted for declarative "
@@ -270,21 +290,21 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "example_value": "resource://opcua/nodeset2.xml",
             },
             "ssl.keystore.location": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Location",
+                "display_name": "SSL keystore location",
                 "short_desc": "Path to the client keystore file",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Path to the client keystore file containing the client certificate and private key "
                     "for mutual TLS authentication",
             },
             "ssl.keystore.password": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Password",
+                "display_name": "SSL keystore password",
                 "short_desc": "Password for the client keystore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Password for the client keystore file",
                 "sensitive": True,
             },
             "ssl.keystore.type": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Type",
+                "display_name": "SSL keystore type",
                 "short_desc": "Type of the client keystore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Type of the client keystore (e.g., `PKCS12`, `JKS`)",
@@ -305,21 +325,21 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 ),
             },
             "ssl.truststore.location": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Location",
+                "display_name": "SSL truststore location",
                 "short_desc": "Path to the truststore file",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Path to the truststore file containing trusted CA certificates for verifying "
                     "the server's certificate",
             },
             "ssl.truststore.password": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Password",
+                "display_name": "SSL truststore password",
                 "short_desc": "Password for the truststore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Password for the truststore file",
                 "sensitive": True,
             },
             "ssl.truststore.type": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Type",
+                "display_name": "SSL truststore type",
                 "short_desc": "Type of the truststore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Type of the truststore (e.g., `PKCS12`, `JKS`)",
@@ -534,6 +554,17 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         };
     }
 
+    private:internal {
+        #! OPC UA subscription (prevent GC)
+        /** It gives the client (OpcUaSubscription.getClient()), so subclasses, which restricted code can declare,
+            cannot read it (qore#7866)
+        */
+        transient *OpcUaSubscription subscription;
+
+        #! Per-monitored-item data value listener callbacks (prevent GC), which give the subscription
+        transient list<auto> monitored_item_listeners;
+    }
+
     private {
         #! Monitored node IDs
         list<string> monitored_nodes;
@@ -550,11 +581,6 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         #! Discard oldest flag
         bool discard_oldest;
 
-        #! OPC UA subscription (prevent GC)
-        *OpcUaSubscription subscription;
-
-        #! Per-monitored-item data value listener callbacks (prevent GC)
-        list<auto> monitored_item_listeners;
 
         #! Mutex serializing access to the node metadata cache
         Qore::Thread::Mutex schema_cache_lock();
@@ -585,7 +611,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 options.url);
         }
         hash<auto> checked_opts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options);
-        copts = checked_opts;
+        setOpcUaOptionsIntern(checked_opts, Priv::Token);
         api_schema_snapshot = resolveApiManagementSchema(checked_opts);
         if (!checked_opts.url && !api_schema_snapshot) {
             throw "CONSTRUCTOR-ERROR", "OPC UA data provider requires `url` for client operations or a schema "
@@ -603,6 +629,14 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         stop();
     }
 
+    #! A copy has no subscription of its own until it starts its events
+    /** Before, the copy took the original's subscription, and the copy's destructor deleted it (qore#7978)
+    */
+    copy() {
+        remove subscription;
+        monitored_item_listeners = ();
+    }
+
     #! Called when all observers have been added to the object
     observersReady() {
         start();
@@ -615,10 +649,10 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
 
     #! Disconnects the client and stops generating events
     private stop() {
-        if (client) {
+        if (opcClient()) {
             try {
                 # bounded so a dead server cannot hang stop()/teardown
-                awaitFutureWithDeadline(client.disconnectAsync(), copts.connect_timeout ?? 10000,
+                awaitFutureWithDeadline(opcClient().disconnectAsync(), opcOpts().connect_timeout ?? 10000,
                     sprintf("OPC UA disconnect from %y", url));
                 debug("OPC UA: Disconnected from %y", url);
             } catch () {
@@ -628,22 +662,22 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         delete subscription;
         # clear to an empty list (not NOTHING) so a restart can append listeners again
         monitored_item_listeners = ();
-        delete client;
+        clearOpcUaClientIntern(Priv::Token);
     }
 
     #! Connects, creates subscription, and starts monitoring
     private start() {
         try {
-            client = getClient(copts, logger);
-            awaitFuture(client.connectAsync(), "connect");
+            setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
+            awaitFuture(opcClient().connectAsync(), "connect");
             debug("OPC UA: Connected to %y", url);
 
             # notify connected event
             notifyObservers(EVENT_OPCUA_CONNECTED, {
                 "reconnect": False,
                 "endpoint_url": url,
-                "security_policy": copts.security_policy ?? "None",
-                "security_mode": copts.message_security_mode ?? "None",
+                "security_policy": opcOpts().security_policy ?? "None",
+                "security_mode": opcOpts().message_security_mode ?? "None",
             });
 
             # create subscription if we have monitored nodes
@@ -662,7 +696,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
 
     #! Creates a subscription and adds monitored items (Milo 1.1.x OpcUaSubscription API)
     private createSubscription() {
-        subscription = new OpcUaSubscription(client);
+        subscription = new OpcUaSubscription(opcClient());
         subscription.setPublishingInterval(publishing_interval * 1.0);
         awaitFuture(subscription.createAsync(), "create subscription");
 
@@ -975,7 +1009,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                     ArrayList write_values();
                     write_values.add(new WriteValue(node_id, AttributeId::Value.uid(), NOTHING,
                         data_value));
-                    auto response = awaitFuture(client.writeAsync(write_values), "write value");
+                    auto response = awaitFuture(opcClient().writeAsync(write_values), "write value");
                     auto result = response.getResults()[0];
                     if (result.isBad()) {
                         throw "OPCUA-WRITE-ERROR", sprintf("failed to write value to node %y: "
@@ -1003,7 +1037,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                         ));
                     }
                     auto response = awaitFuture(
-                        client.writeAsync(write_values), "write values");
+                        opcClient().writeAsync(write_values), "write values");
                     auto results = response.getResults();
                     for (int i = 0; i < results.size(); ++i) {
                         if (results[i].isBad()) {
@@ -1044,7 +1078,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     */
     hash<auto> getSchemaSnapshot(*string root_node_id) {
         ensureConnected();
-        return SchemaResolver::resolve(client, root_node_id ?? "ns=0;i=85");
+        return SchemaResolver::resolve(opcClient(), root_node_id ?? "ns=0;i=85");
     }
 
     #! Imports an offline OPC UA NodeSet2 model into a generic schema snapshot
@@ -1054,6 +1088,10 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
 
         @param location a \c FileLocationHandler location (e.g. a path, \c file://..., or \c resource://...)
 
+        @throw PERMISSION-DENIED the host lent the data provider to code that is restricted from the \c FILESYSTEM
+        functional domain, and the location is one of the file system, has options in the location string, or has a
+        scheme without a handler (qore#7811)
+
         @return an imported schema snapshot (\c source is \c "imported"); it carries the namespace table,
         the resolved variable/method endpoints, the \c required_models, and \c missing_dependencies (the
         required model namespaces not present in the imported model's namespace table)
@@ -1062,6 +1100,8 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         the model hierarchy and how method argument properties are folded into method endpoints
     */
     hash<auto> importNodeSet2(string location) {
+        # a location of the code that the provider may have been lent to (qore#7811)
+        Priv::check_request_location("opcua", "location", location);
         string xml = FileLocationHandler::getTextFileFromLocation(location);
         return OpcUaDataProvider::nodeSet2ToAddressSpace(xml);
     }
@@ -1238,7 +1278,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     #! Processes API requests with auto-reconnect on connection failure
     private auto doRequestImpl(auto req, *hash<auto> request_options) {
         ensureConnected();
-        bool auto_reconnect = copts.auto_reconnect ?? True;
+        bool auto_reconnect = opcOpts().auto_reconnect ?? True;
         int attempts = auto_reconnect ? 2 : 1;
         for (int attempt = 0; attempt < attempts; ++attempt) {
             try {
@@ -1299,7 +1339,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         ArrayList read_nodes();
         read_nodes.add(node_id);
         auto values = awaitFuture(
-            client.readValuesAsync(0.0, TimestampsToReturn::Both, read_nodes), "read value");
+            opcClient().readValuesAsync(0.0, TimestampsToReturn::Both, read_nodes), "read value");
         auto data_value = values[0];
 
         auto status = data_value.getStatusCode();
@@ -1343,7 +1383,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         # use server-side pagination via maxReferencesPerNode
         ArrayList browse_descs();
         browse_descs.add(browse_desc);
-        auto response = awaitFuture(client.browseAsync(
+        auto response = awaitFuture(opcClient().browseAsync(
             new ViewDescription(NodeId::NULL_VALUE, DateTime::MIN_VALUE, UInteger::valueOf(0)),
             UInteger::valueOf(max_results),
             browse_descs
@@ -1417,7 +1457,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         # Milo 1.1.x: call() takes a list of requests and returns a CallResponse
         ArrayList call_requests();
         call_requests.add(new CallMethodRequest(object_id, method_id, input_args));
-        auto response = awaitFuture(client.callAsync(call_requests), "call method");
+        auto response = awaitFuture(opcClient().callAsync(call_requests), "call method");
         auto result = response.getResults()[0];
 
         auto status = result.getStatusCode();
@@ -1459,12 +1499,12 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 UInteger::valueOf(0), UInteger::valueOf(63));
             ArrayList bds();
             bds.add(bd);
-            auto resp = awaitFuture(client.browseAsync(new ViewDescription(NodeId::NULL_VALUE, DateTime::MIN_VALUE, UInteger::valueOf(0)),
+            auto resp = awaitFuture(opcClient().browseAsync(new ViewDescription(NodeId::NULL_VALUE, DateTime::MIN_VALUE, UInteger::valueOf(0)),
                 UInteger::valueOf(0), bds), "browse method properties");
             auto refs = resp.getResults()[0].getReferences();
             # browse results return ExpandedNodeIds, which may use the `nsu=` (namespace URI) form that
             # NodeId::parse() cannot parse; resolve them to absolute NodeIds via the namespace table
-            auto namespace_table = client.getNamespaceTable();
+            auto namespace_table = opcClient().getNamespaceTable();
             *string input_id;
             *string output_id;
             if (refs) {
@@ -1497,7 +1537,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         NodeId nid = NodeId::parse(node_id_str);
         ArrayList arg_nodes();
         arg_nodes.add(nid);
-        auto values = awaitFuture(client.readValuesAsync(0.0, TimestampsToReturn::Neither, arg_nodes),
+        auto values = awaitFuture(opcClient().readValuesAsync(0.0, TimestampsToReturn::Neither, arg_nodes),
             "read method arguments");
         auto dv = values[0];
         auto variant = dv.getValue();
@@ -1508,7 +1548,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         if (!arr) {
             return ();
         }
-        auto ctx = client.getStaticEncodingContext();
+        auto ctx = opcClient().getStaticEncodingContext();
         list<hash<auto>> rv = ();
         foreach auto eo in (arr) {
             Argument arg = eo.decode(ctx);
@@ -1539,7 +1579,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             ));
         }
         auto response = awaitFuture(
-            client.readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
+            opcClient().readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
         auto results_list = response.getResults();
 
         list<hash<auto>> results = ();
@@ -1579,7 +1619,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             value_ids.add(new ReadValueId(node_id, AttributeId::Value.uid(), NOTHING,
                 QualifiedName::NULL_VALUE));
             auto value_response = awaitFuture(
-                client.readAsync(0.0, TimestampsToReturn::Both, value_ids), "read");
+                opcClient().readAsync(0.0, TimestampsToReturn::Both, value_ids), "read");
             auto value_results = value_response.getResults();
             auto value_status = value_results[0].getStatusCode();
             return {"node_id": node_id_str, "value": convertValue(value_results[0].getValue())}
@@ -1607,7 +1647,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         }
 
         auto response = awaitFuture(
-            client.readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
+            opcClient().readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
         auto results = response.getResults();
 
         # the overall status is from the Value attribute read
@@ -1701,14 +1741,14 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         hrvids.add(new HistoryReadValueId(node_id, NOTHING, QualifiedName::NULL_VALUE, NOTHING));
 
         auto response = awaitFuture(
-            client.historyReadAsync(details, TimestampsToReturn::Both, False, hrvids),
+            opcClient().historyReadAsync(details, TimestampsToReturn::Both, False, hrvids),
             "read history");
         auto results = response.getResults();
         auto result = results[0];
         auto status = result.getStatusCode();
 
         list<hash<auto>> data_values = ();
-        auto history_data = result.getHistoryData().decode(client.getStaticEncodingContext());
+        auto history_data = result.getHistoryData().decode(opcClient().getStaticEncodingContext());
         if (history_data) {
             auto dv_list = history_data.getDataValues();
             if (dv_list) {
@@ -1776,7 +1816,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             AttributeId::Value.uid(), NOTHING, QualifiedName::NULL_VALUE));
 
         auto response = awaitFuture(
-            client.readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
+            opcClient().readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
         auto results = response.getResults();
 
         auto status = results[0].getStatusCode();
@@ -1826,9 +1866,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             throw "OPCUA-REQUEST-ERROR", "this OPC UA provider was created without a `url`; it is configured "
                 "for schema/API-management use only and cannot perform client operations";
         }
-        if (!client) {
-            client = getClient(copts, logger);
-            awaitFuture(client.connectAsync(), "connect");
+        if (!opcClient()) {
+            setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
+            awaitFuture(opcClient().connectAsync(), "connect");
             debug("OPC UA: Connected to %y", url);
         }
     }
@@ -1843,14 +1883,14 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         clearSchemaCache();
         try {
             # bounded so a dead server cannot hang the reconnect path
-            awaitFutureWithDeadline(client.disconnectAsync(), copts.connect_timeout ?? 10000,
+            awaitFutureWithDeadline(opcClient().disconnectAsync(), opcOpts().connect_timeout ?? 10000,
                 sprintf("OPC UA disconnect from %y", url));
         } catch () {
             # ignore disconnect errors
         }
-        delete client;
-        client = getClient(copts, logger);
-        awaitFuture(client.connectAsync(), "reconnect");
+        clearOpcUaClientIntern(Priv::Token);
+        setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
+        awaitFuture(opcClient().connectAsync(), "reconnect");
         debug("OPC UA: Reconnected to %y", url);
     }
 }

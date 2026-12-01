@@ -16,7 +16,7 @@
           "message": "Lista ścieżek systemu plików do katalogów zawierających pliki migracji SQL.\n\nŚcieżki są automatycznie poprzedzane `filesystem:` jeśli nie podano prefiksu"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.display_name": {
-          "source": "Migration Locations",
+          "source": "Migration locations",
           "message": "Lokalizacje migracji"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Nazwa tabeli historii schematu Flyway; domyślnie `flyway_schema_history`"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.display_name": {
-          "source": "History Table",
+          "source": "History table",
           "message": "Tabela historii"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.short_desc": {

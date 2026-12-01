@@ -1,0 +1,327 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# A class built while the Qore class of one of its parents is being built uses the partial parent class (qore#7985).
+# When the build of the parent then failed, the subclass was published anyway, with the parent class that was not:
+# another build of the parent made a second Qore class for the same Java class, and an object of the subclass was not
+# an object of the parent class.
+#
+# - a final static field whose value cannot be read or converted no longer makes the build fail: the field is read when
+#   it is used, which raises the error then; the parent classes of the fixtures (FailedParentBase, NestedParentBase)
+#   fail to read the value of a field the first time
+# - a build that fails anyway after its partial class was used by another class publishes the partial class as the
+#   Qore class of the Java class, and raises its error: IncompleteChild's superclass uses its partial class, then its
+#   interface IncompleteBroken cannot be built
+#
+# Each test case uses a new Program, with its own class loader, so that the Java classes are loaded again.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%exec-class JniFailedParentDependentsTest
+
+class JniFailedParentDependentsTest inherits QUnit::Test {
+    public {
+        #! the code of the test Programs
+        const Code = "
+bool sub is_base() {
+    Jni::org::qore::jni::test::FailedParentChild c();
+    return c instanceof Jni::org::qore::jni::test::FailedParentBase;
+}
+string sub qore_arg() {
+    auto c = new Jni::org::qore::jni::test::FailedParentChild();
+    return string sub (Jni::org::qore::jni::test::FailedParentBase b) { return b.className(); }(c);
+}
+string sub java_arg() {
+    Jni::org::qore::jni::test::FailedParentChild c();
+    return Jni::org::qore::jni::test::FailedParentBase::name(c);
+}
+int sub child() {
+    Jni::org::qore::jni::test::FailedParentChild c();
+    return c.child();
+}
+auto sub value() {
+    return Jni::org::qore::jni::test::FailedParentBase::VALUE;
+}
+sub assign_value() {
+    Jni::org::qore::jni::test::FailedParentBase::VALUE = {};
+}
+";
+    }
+
+    constructor() : Test("jni failed parent dependents test", "1.0", \ARGV) {
+        addTestCase("the parent is imported first", \parentFirstTest());
+        addTestCase("the subclass is imported first", \childFirstTest());
+        addTestCase("the classes built on several levels", \nestedTest());
+        addTestCase("a final static field whose value cannot be read", \brokenConstantTest());
+        addTestCase("a build that fails after its partial class is used", \incompleteTest());
+        addTestCase("a build that fails once its members are added", \populateFailTest());
+        addTestCase("a class that refers to its own type is built again after its build fails", \selfRefTest());
+        addTestCase("listing the constructors fails before the build", \constructorsFailTest());
+        addTestCase("listing the inherited methods of a class with varargs methods fails",
+            \inheritedMethodsFailTest());
+        set_return_value(main());
+    }
+
+    parentFirstTest() {
+        Program p = getProgram();
+        # the value of FailedParentBase.VALUE cannot be read the first time: the class is built anyway
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentBase");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentChild");
+        checkProgram(p);
+    }
+
+    childFirstTest() {
+        Program p = getProgram();
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentChild");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentBase");
+        checkProgram(p);
+    }
+
+    nestedTest() {
+        Program p = getProgram();
+        # NestedParentLeaf, built two levels below NestedParentBase, uses its partial class, NestedParentMid has a
+        # method returning it, and NestedParentSibling a method returning it too
+        p.issueModuleCmd("jni", "import org.qore.jni.test.NestedParentBase");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.NestedParentMid");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.NestedParentLeaf");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.NestedParentSibling");
+        p.parse("
+bool sub leaf_is_base() {
+    Jni::org::qore::jni::test::NestedParentLeaf l();
+    return l instanceof Jni::org::qore::jni::test::NestedParentBase;
+}
+bool sub sibling_leaf_is_base() {
+    auto l = new Jni::org::qore::jni::test::NestedParentSibling().leaf();
+    return l instanceof Jni::org::qore::jni::test::NestedParentBase;
+}
+int sub mid_leaf_value() {
+    Jni::org::qore::jni::test::NestedParentMid m();
+    return m.leaf().leaf_value();
+}
+string sub arg() {
+    auto l = new Jni::org::qore::jni::test::NestedParentLeaf();
+    return string sub (Jni::org::qore::jni::test::NestedParentBase b) { return b.className(); }(l);
+}
+", "nested");
+        assertTrue(p.callFunction("leaf_is_base"));
+        assertTrue(p.callFunction("sibling_leaf_is_base"));
+        assertEq(4, p.callFunction("mid_leaf_value"));
+        assertEq("NestedParentLeaf", p.callFunction("arg"));
+    }
+
+    brokenConstantTest() {
+        Program p = getProgram();
+        p.issueModuleCmd("jni", "import org.qore.jni.test.BrokenConstant");
+        p.parse("
+auto sub value() {
+    return Jni::org::qore::jni::test::BrokenConstant::VALUE;
+}
+int sub get_number() {
+    return Jni::org::qore::jni::test::BrokenConstant::NUMBER;
+}
+sub assign() {
+    Jni::org::qore::jni::test::BrokenConstant::VALUE = {};
+}
+bool sub instance() {
+    Jni::org::qore::jni::test::BrokenConstant b();
+    return b instanceof Jni::org::qore::jni::test::BrokenConstant;
+}
+", "broken");
+        # the class is created: the other members are as before
+        assertEq(7, p.callFunction("get_number"));
+        assertTrue(p.callFunction("instance"));
+        # reading the field raises the error of its value, each time
+        for (int i = 0; i < 2; ++i) {
+            assertThrows("JNI-ERROR", "java.lang.IllegalStateException: the entries of BrokenMap cannot be read",
+                \p.callFunction(), "value");
+        }
+        # the field cannot be assigned: the assignment reads the field's value first, which fails (when the value
+        # can be read, the assignment is refused as the field is final; see checkProgram())
+        assertThrows("JNI-ERROR", "java.lang.IllegalStateException: the entries of BrokenMap cannot be read",
+            \p.callFunction(), "assign");
+    }
+
+    incompleteTest() {
+        Program p = getProgram();
+        # the import gets the error of the build
+        assertThrows("JNI-ERROR", "ExceptionInInitializerError", \p.issueModuleCmd(),
+            ("jni", "import org.qore.jni.test.IncompleteChild"));
+        # the superclass uses the class, which is published as it is
+        p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteSuper");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteChild");
+        p.parse("
+bool sub is_child() {
+    auto c = Jni::org::qore::jni::test::IncompleteSuper::make();
+    return c instanceof Jni::org::qore::jni::test::IncompleteChild
+        && c instanceof Jni::org::qore::jni::test::IncompleteSuper;
+}
+int sub base_value() {
+    Jni::org::qore::jni::test::IncompleteChild c = Jni::org::qore::jni::test::IncompleteSuper::make();
+    return c.base();
+}
+auto sub child_value() {
+    auto c = Jni::org::qore::jni::test::IncompleteSuper::make();
+    return c.child();
+}
+string sub arg() {
+    return string sub (Jni::org::qore::jni::test::IncompleteChild c) { return c.className(); }(
+        Jni::org::qore::jni::test::IncompleteSuper::make());
+}
+", "incomplete");
+        assertTrue(p.callFunction("is_child"));
+        assertEq(1, p.callFunction("base_value"));
+        assertEq("IncompleteChild", p.callFunction("arg"));
+        # the class stays incomplete: its own methods were not added
+        assertThrows("METHOD-DOES-NOT-EXIST", "IncompleteChild::child", \p.callFunction(), "child_value");
+    }
+
+    populateFailTest() {
+        # the classes are first imported in another Program, so that the classes of the JDK that they use already
+        # exist and are not built on this thread (defensive: the fail point is counted on this thread only)
+        {
+            Program p = getProgram();
+            p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentBase");
+        }
+        Program p = getProgram();
+        try {
+            # the build of FailedParentChild, made for the type of FailedParentBase.VALUE, is skipped; the build of
+            # FailedParentBase fails once its members are added
+            call_function("Jni::org::qore::jni::dbg_jni_fail_point", "class-populate", 1);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+            testSkip("the jni module's debug functions require a debug build");
+        }
+        on_exit call_function("Jni::org::qore::jni::dbg_jni_fail_point");
+        assertThrows("JNI-ERROR", "DBG-JNI-FAIL-POINT: class-populate", \p.issueModuleCmd(),
+            ("jni", "import org.qore.jni.test.FailedParentBase"));
+        call_function("Jni::org::qore::jni::dbg_jni_fail_point");
+        # the class is published as it is, and is the parent class of FailedParentChild
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentBase");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentChild");
+        p.parse(Code, "populate-fail");
+        assertTrue(p.callFunction("is_base"));
+        assertEq("FailedParentChild", p.callFunction("qore_arg"));
+        assertEq("org.qore.jni.test.FailedParentChild", p.callFunction("java_arg"));
+    }
+
+    selfRefTest() {
+        Program p = getProgram();
+        if (!setFailPoint("class-populate")) {
+            return;
+        }
+        on_exit clearFailPoint();
+        # the class uses its own partial class only: it is not kept when its build fails
+        assertThrows("JNI-ERROR", "DBG-JNI-FAIL-POINT: class-populate", \p.issueModuleCmd(),
+            ("jni", "import org.qore.jni.test.SelfRefClass"));
+        clearFailPoint();
+        *string err;
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_get_class_ptr", p, "Jni::org::qore::jni::test::SelfRefClass");
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex.err;
+        }
+        assertEq("DBG-JNI-ERROR", err, "the class whose build failed is not published");
+        # it is built again, with its members
+        p.issueModuleCmd("jni", "import org.qore.jni.test.SelfRefClass");
+        p.parse("int sub v() { Jni::org::qore::jni::test::SelfRefClass c(); return c.self().v(); }", "self-ref");
+        assertEq(6, p.callFunction("v"));
+    }
+
+    constructorsFailTest() {
+        Program p = getProgram();
+        if (!setFailPoint("class-constructors")) {
+            return;
+        }
+        on_exit clearFailPoint();
+        # the error is raised before the parent class FailedParentBase, which uses the class, is built
+        assertThrows("JNI-ERROR", "DBG-JNI-FAIL-POINT: class-constructors", \p.issueModuleCmd(),
+            ("jni", "import org.qore.jni.test.FailedParentChild"));
+        clearFailPoint();
+        foreach string cls in (("FailedParentChild", "FailedParentBase")) {
+            *string err;
+            try {
+                call_function("Jni::org::qore::jni::dbg_jni_get_class_ptr", p, "Jni::org::qore::jni::test::" + cls);
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+            assertEq("DBG-JNI-ERROR", err, cls + " is not created");
+        }
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentChild");
+        p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentBase");
+        checkProgram(p);
+    }
+
+    inheritedMethodsFailTest() {
+        Program p = getProgram();
+        if (!setFailPoint("inherited-methods")) {
+            return;
+        }
+        on_exit clearFailPoint();
+        # VarargsBoth inherits VarargsFixedBase.m(String) and has m(String...): the variants cannot be chosen as Java
+        # chooses the methods, so the build fails
+        assertThrows("JNI-ERROR", "DBG-JNI-FAIL-POINT: inherited-methods", \p.issueModuleCmd(),
+            ("jni", "import org.qore.jni.test.VarargsBoth"));
+        clearFailPoint();
+        # it is built again: the variant of the parent class is called for one argument, as Java calls the method with
+        # fixed parameters
+        p.issueModuleCmd("jni", "import org.qore.jni.test.VarargsBoth");
+        p.parse("
+string sub one() { Jni::org::qore::jni::test::VarargsBoth b(); return b.m(\"a\"); }
+string sub two() { Jni::org::qore::jni::test::VarargsBoth b(); return b.m(\"a\", \"b\"); }
+", "inherited-methods");
+        assertEq("fixedbase(a)", p.callFunction("one"));
+        assertEq("both:String[String:a, String:b]", p.callFunction("two"));
+    }
+
+    #! sets a debug fail point that fails the next time it is reached on this thread; returns False if skipped
+    private bool setFailPoint(string point) {
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_fail_point", point, 0);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+            testSkip("the jni module's debug functions require a debug build");
+            return False;
+        }
+        return True;
+    }
+
+    private clearFailPoint() {
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_fail_point");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+        }
+    }
+
+    private Program getProgram() {
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.issueModuleCmd("jni", "add-classpath " + get_script_dir() + "qore-jni-test.jar");
+        return p;
+    }
+
+    private checkProgram(Program p) {
+        p.parse(Code, "dependents");
+        # the subclass has the parent class that is published
+        assertTrue(p.callFunction("is_base"));
+        assertEq("FailedParentChild", p.callFunction("qore_arg"));
+        assertEq("org.qore.jni.test.FailedParentChild", p.callFunction("java_arg"));
+        assertEq(2, p.callFunction("child"));
+        # the field is read when it is used: its value can be read after the first time
+        assertEq({}, p.callFunction("value"));
+        # it is final
+        assertThrows("JNI-ERROR", "cannot assign a value to Java final static field 'VALUE' of class "
+            "'FailedParentBase'", \p.callFunction(), "assign_value");
+    }
+}

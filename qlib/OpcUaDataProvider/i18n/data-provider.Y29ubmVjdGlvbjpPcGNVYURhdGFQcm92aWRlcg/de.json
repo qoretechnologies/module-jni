@@ -16,7 +16,7 @@
           "message": "Timeout für die Verbindung zum OPC UA-Server in Millisekunden"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.Y29ubmVjdF90aW1lb3V0.display_name": {
-          "source": "Connect Timeout",
+          "source": "Connect timeout",
           "message": "Verbindungs-Timeout"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.Y29ubmVjdF90aW1lb3V0.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Der Anwendungsname, der verwendet wird, um diesen Client dem OPC UA-Server zu identifizieren"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fbmFtZQ.display_name": {
-          "source": "Application Name",
+          "source": "Application name",
           "message": "Anwendungsname"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fbmFtZQ.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Die Authentifizierungsmethode für die Verbindung zum OPC UA-Server"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0aF90eXBl.display_name": {
-          "source": "Authentication Type",
+          "source": "Authentication type",
           "message": "Authentifizierungstyp"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0aF90eXBl.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Wenn auf `True` gesetzt, versucht der Client automatisch, sich erneut mit dem Server zu verbinden, falls die Verbindung verloren geht"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0b19yZWNvbm5lY3Q.display_name": {
-          "source": "Auto Reconnect",
+          "source": "Auto reconnect",
           "message": "Automatische Wiederherstellung"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXV0b19yZWNvbm5lY3Q.short_desc": {
@@ -148,7 +148,7 @@
           "message": "Der Nachrichtensicherheitsmodus für die OPC UA-Verbindung"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.display_name": {
-          "source": "Message Security Mode",
+          "source": "Message security mode",
           "message": "Nachrichtensicherheitsmodus"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.short_desc": {
@@ -172,7 +172,7 @@
           "message": "Veraltetes, mit Bindestrich verbundenes Alias für `nodeset2_location`; für Kompatibilität mit deklarativer Dienstmetadaten akzeptiert"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDItbG9jYXRpb24.display_name": {
-          "source": "OPC UA NodeSet2 Location",
+          "source": "OPC UA NodeSet2 location",
           "message": "OPC UA NodeSet2-Position"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDItbG9jYXRpb24.short_desc": {
@@ -184,7 +184,7 @@
           "message": "Eine `FileLocationHandler`-Position, die eine OPC UA `NodeSet2`-XML-Datei enthält"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDJfbG9jYXRpb24.display_name": {
-          "source": "OPC UA NodeSet2 Location",
+          "source": "OPC UA NodeSet2 location",
           "message": "OPC UA NodeSet2-Position"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bm9kZXNldDJfbG9jYXRpb24.short_desc": {
@@ -196,7 +196,7 @@
           "message": "Ein generischer OPC UA-Schemahash für schemabasierte API-Verwaltung. Wenn diese Option bereitgestellt wird, kann der Anbieter API-Verwaltungsendpunkte bereitstellen, ohne eine Verbindung zu einem entfernten OPC UA-Server herzustellen. Der Hash muss dem Schemahash-Vertrag des Moduls mit den Schlüsseln `namespaces` und `endpoints` entsprechen"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1h.display_name": {
-          "source": "OPC UA Schema",
+          "source": "OPC UA schema",
           "message": "OPC UA-Schema"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1h.short_desc": {
@@ -208,7 +208,7 @@
           "message": "Veraltetes, mit Bindestrich verbundenes Alias für `schema_location`; für Kompatibilität mit deklarativer Dienstmetadaten akzeptiert"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hLWxvY2F0aW9u.display_name": {
-          "source": "OPC UA Schema Location",
+          "source": "OPC UA schema location",
           "message": "OPC UA-Schemaort"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hLWxvY2F0aW9u.short_desc": {
@@ -220,7 +220,7 @@
           "message": "Ein `FileLocationHandler`-Ort, der ein `NodeSet2`-XML-Dokument für schema-basierte API-Verwaltung enthält.\n\n**Sandbox-Hinweis**: Sandbox-Embedder sollten diese Option auf `resource://`-Dienstressourcen beschränken"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hX2xvY2F0aW9u.display_name": {
-          "source": "OPC UA Schema Location",
+          "source": "OPC UA schema location",
           "message": "OPC UA-Schemaort"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2NoZW1hX2xvY2F0aW9u.short_desc": {
@@ -280,7 +280,7 @@
           "message": "Die Sicherheitsrichtlinie für die OPC UA-Verbindung"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.display_name": {
-          "source": "Security Policy",
+          "source": "Security policy",
           "message": "Sicherheitsrichtlinie"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.short_desc": {
@@ -292,7 +292,7 @@
           "message": "Die Sitzungstimeout-Dauer in Millisekunden; der Server schließt die Sitzung, wenn innerhalb dieses Intervalls keine Aktivität erkannt wird"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2Vzc2lvbl90aW1lb3V0.display_name": {
-          "source": "Session Timeout",
+          "source": "Session timeout",
           "message": "Sitzungs-Timeout"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2Vzc2lvbl90aW1lb3V0.short_desc": {
@@ -304,7 +304,7 @@
           "message": "Pfad zur Client-Zertifikat- und Privatschlüssel-Datei für die gegenseitige TLS-Authentifizierung"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
-          "source": "SSL Keystore Location",
+          "source": "SSL keystore location",
           "message": "SSL-Schlüsselbund-Ort"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.short_desc": {
@@ -316,7 +316,7 @@
           "message": "Passwort für die Client-Zertifikatdatei"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.display_name": {
-          "source": "SSL Keystore Password",
+          "source": "SSL keystore password",
           "message": "SSL-Schlüsselbund-Passwort"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnBhc3N3b3Jk.short_desc": {
@@ -352,7 +352,7 @@
           "message": "Typ des Client-Zertifikatspeichers (z. B. `PKCS12`, `JKS`)"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.display_name": {
-          "source": "SSL Keystore Type",
+          "source": "SSL keystore type",
           "message": "SSL-Schlüsselbund-Typ"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLnR5cGU.short_desc": {
@@ -364,7 +364,7 @@
           "message": "Pfad zur Truststore-Datei mit vertrauenswürdigen CA-Zertifikaten zur Überprüfung des Serverzertifikats"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
-          "source": "SSL Truststore Location",
+          "source": "SSL truststore location",
           "message": "SSL-Truststore-Ort"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.short_desc": {
@@ -376,7 +376,7 @@
           "message": "Kennwort für die Truststore-Datei"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.display_name": {
-          "source": "SSL Truststore Password",
+          "source": "SSL truststore password",
           "message": "SSL-Truststore-Passwort"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUucGFzc3dvcmQ.short_desc": {
@@ -412,7 +412,7 @@
           "message": "Typ der Truststore (z. B. `PKCS12`, `JKS`)"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.display_name": {
-          "source": "SSL Truststore Type",
+          "source": "SSL truststore type",
           "message": "SSL-Truststore-Typ"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
@@ -436,7 +436,7 @@
           "message": "Die Zeitüberschreitung in Millisekunden für OPC UA-Dienstanfragen"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cmVxdWVzdF90aW1lb3V0.display_name": {
-          "source": "Request Timeout",
+          "source": "Request timeout",
           "message": "Anfrage-Timeout"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cmVxdWVzdF90aW1lb3V0.short_desc": {

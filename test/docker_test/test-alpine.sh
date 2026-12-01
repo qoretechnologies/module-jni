@@ -39,6 +39,7 @@ mkdir -p ${MODULE_SRC_DIR}/build
 cd ${MODULE_SRC_DIR}/build
 cmake .. -DCMAKE_BUILD_TYPE=debug -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX}
 make -j${MAKE_JOBS}
+python3 "$MODULE_SRC_DIR/test/test_connection_option_labels.py"
 ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$)'
 make install
 
@@ -131,7 +132,7 @@ if [[ "${QORE_DB_CONNSTR}" == pgsql:* ]]; then
         print(sprintf("jdbc:%s/%s@ignored{url=postgresql://%s:%d/%s,classpath=%s}", h.user, h.pass ?? "",
             h.host ?? "localhost", h.port ?? 5432, h.db, ENV.PGJDBC_JAR));')
     # the Flyway tests need the driver on Flyway's global classpath: the test adds JDBC_DB_CLASSPATH to it when
-    # the FLYWAY_TEST_DRIVER_CLASSPATH parse define is set (no other test uses the define)
+    # the FLYWAY_TEST_DRIVER_CLASSPATH parse define is set (only tests that create Flyway data providers use the define)
     export JDBC_DB_CLASSPATH=${PGJDBC_JAR}
     FLYWAY_TEST_ARGS=-DFLYWAY_TEST_DRIVER_CLASSPATH
 fi

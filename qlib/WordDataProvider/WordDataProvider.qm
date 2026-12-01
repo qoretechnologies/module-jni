@@ -50,6 +50,7 @@
 %module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/SparseBitSet-1.3.jar
 
 %module-cmd(jni) import org.qore.dataprovider.word.WordIterator
+%module-cmd(jni) import org.qore.dataprovider.word.WordTemplate
 %module-cmd(jni) import org.qore.dataprovider.word.WordWriter
 
 module WordDataProvider {
@@ -176,6 +177,32 @@ module WordDataProvider {
                 }
             ),
         });
+        DataProviderActionCatalog::registerAction(<DataProviderActionInfo>{
+            "app": WordDataProvider::AppName,
+            "path": "/",
+            "action": "inspect-template",
+            "display_name": "Inspect Word Template",
+            "short_desc": "Inspect Word Template",
+            "desc": "Discover required scalar fields and repeating row mappings in a DOCX template.",
+            "action_code": DPAT_API,
+            "cls": "WordDataProvider::WordTemplateFieldsDataProvider",
+            "output_type": WordTemplateFieldsDataProvider::ResponseType,
+            "options": DataProviderActionCatalog::getActionOptionFromFields(WordTemplateRequestType::SourceFields),
+        });
+        DataProviderActionCatalog::registerAction(<DataProviderActionInfo>{
+            "app": WordDataProvider::AppName,
+            "path": "/",
+            "action": "fill-template",
+            "display_name": "Fill Word Template",
+            "short_desc": "Fill Word Template",
+            "desc": "Fill named text controls and repeating table rows. Returns DOCX bytes and optionally writes a location.",
+            "action_code": DPAT_API,
+            "cls": "WordDataProvider::WordFillTemplateDataProvider",
+            "output_type": GeneratedDataOutputDataType,
+            "options": DataProviderActionCatalog::getActionOptionFromFields(
+                WordTemplateRequestType::FillFields{"mappings",}, {"required": True, "preselected": True}
+            ) + DataProviderActionCatalog::getActionOptionFromFields(WordTemplateRequestType::FillFields - "mappings"),
+        });
     };
     # PROCESS_CONTROL: its init registers data provider factory (process-wide registrations)
     # (a Program restricted like a Qorus interface can load the module only when it declares them; Qore #5803)
@@ -205,6 +232,21 @@ module WordDataProvider {
     @par Sandbox access
     The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.
     Data provider consumers reject sandboxed callers with <tt>APP-SANDBOX-ACCESS-DENIED</tt>.
+
+    @par File system restrictions
+    With the \c jni module loaded, a restriction of the \c FILESYSTEM functional domain by parse options is only a
+    boundary together with \c PO_NO_UNCONTROLLED_APIS: code that may use uncontrolled APIs can import Java classes
+    such as those of \c java.io and \c java.nio itself.
+
+    @par Request locations
+    A request location of the file system, such as the \c template_path and \c path fields of the
+    \c inspect-template and \c fill-template actions, is refused to code that is restricted from the
+    \c FILESYSTEM functional domain (\c PERMISSION-DENIED), also when the provider was created by host code and
+    lent to such code; see @ref Qore::SandboxManager::isLentToRestricted()
+    "SandboxManager::isLentToRestricted()".  Such code that was lent the provider is also refused a location of
+    another scheme with options in the location string, as options can name local files that the location's
+    handler reads,
+    and a location of a scheme without a handler.
 
     @section WordDataProvider_reading Reading Word Documents
 
@@ -315,6 +357,38 @@ module WordDataProvider {
     - \c headers: List of column headers (for table mode)
     - \c title: Optional document title (added as Heading1)
 
+    @section WordDataProvider_templates Filling an approved DOCX template
+
+    Use the Word actions <tt>inspect-template</tt> and <tt>fill-template</tt> with an existing transitional
+    <tt>.docx</tt> file. In Word, set the Tag property of each control to a letter or underscore followed by
+    letters, digits or underscores. A plain-text control occupies a single run in a paragraph. A repeating section
+    in a table contains one repeating-section item with one prototype row. Tag its plain-text columns as well.
+
+    @code{.py}
+    WordTemplateFieldsDataProvider inspector();
+    auto fields = inspector.doRequest({"template_path": letter_location}).fields;
+    WordFillTemplateDataProvider filler();
+    auto result = filler.doRequest({
+        "template_path": letter_location,
+        "mappings": {"customer": "Hill Stores", "lines": ({"item": "Tea", "quantity": 2},)},
+    });
+    binary letter = result.data;
+    @endcode
+
+    Both actions accept exactly one of <tt>template_path</tt> (a readable FileLocationHandler location) and
+    <tt>template_data</tt> (the template bytes). Discovery returns each tag's <tt>type</tt> and
+    <tt>required</tt> flag, plus <tt>fields</tt> for a row section. All tags require mappings. Supply single-line
+    strings, numbers or booleans for scalar values and a list of records for a section. An empty list removes its
+    prototype row. The fill action returns the DOCX in <tt>data</tt> with <tt>record_count</tt> equal to one.
+    Its optional <tt>path</tt> writes the same bytes through FileLocationHandler after validation.
+
+    The rendered text keeps the run style, and rows retain their cell and paragraph formatting. Other package
+    parts, including static headers, footers, images and styles, retain their original contents. Word lays out
+    the result when it opens it, so longer strings or extra rows can change line breaks and pagination.
+    Legacy DOC, macro-enabled files, signed documents, external relationships, Word fields, data-bound controls,
+    and controls in headers or footers are unsupported. The input package may contain up to 4096 parts and occupy
+    up to 64 MiB, both before and after decompression. Both actions use the Word app's sandbox policy.
+
     @section WordDataProvider_styles Paragraph Styles
 
     When writing paragraphs, the following style names are supported:
@@ -338,6 +412,9 @@ module WordDataProvider {
 
     @section WordDataProvider_v1_0 WordDataProvider Module Version 1.0
     - initial release
+    - request locations of the file system are refused to code that is restricted from the \c FILESYSTEM
+      functional domain, also when the provider was lent to it
+      (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
 */
 
 #! contains all public definitions in the WordDataProvider module
@@ -349,4 +426,66 @@ public const AppName = "Word";
 namespace Priv {
 #! Word logo
 const WordLogo = File::readTextFile(get_script_dir() + "/word-logo.svg");
+
+#! Refuses a request location of the file system to code that a provider was lent to and that is restricted from it
+/** FileLocationHandler refuses a location to calling code that is restricted from the functional domains of the
+    location's handler (@ref Qore::SandboxManager::isCallerRestricted() "SandboxManager::isCallerRestricted()"), but
+    inside a method of a provider that the host lent to such code, the code that the provider was lent to does not
+    count for it; a request location is given by that code, so it is checked here with
+    @ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()" before it is used
+    (qore#7811).  The location's handler is resolved as FileLocationHandler resolves it: the scheme (\c file if none
+    is given), and the options in the location string, which can name local files for other schemes.
+
+    The code of this function is the same in each module that has it (see test/jni-provider-path-restricted.qtest).
+
+    @param provider the name of the provider, for the error
+    @param field the name of the request field, for the error
+    @param location the location from the request
+
+    @throw PERMISSION-DENIED the code that the provider was lent to, or the calling code, is restricted from the
+    \c FILESYSTEM functional domain, and the location's handler uses the file system for the caller, the code that
+    the provider was lent to gave options in the location string, or the location's scheme has no handler
+*/
+sub check_request_location(string provider, string field, string location) {
+    if (!SandboxManager::isLentToRestricted(DOM_FILESYSTEM)) {
+        return;
+    }
+    string scheme = (location =~ x/^(\w+):\/\//)[0] ?? "file";
+    *hash<auto> opts;
+    if (*string opt_str = (location =~ x/((?:{).*(?:}))$/)[0]) {
+        try {
+            auto v = parse_to_qore_value(opt_str);
+            if (v.typeCode() == NT_HASH) {
+                opts = v;
+            } else if (v.strp()) {
+                opts = {v: True};
+            }
+        } catch (hash<ExceptionInfo> ex) {
+            # an option string that cannot be parsed is refused by FileLocationHandler when the location is used
+        }
+    }
+    AbstractFileLocationHandler handler;
+    try {
+        handler = FileLocationHandler::getHandler(scheme);
+    } catch (hash<ExceptionInfo> ex) {
+        if (ex.err != "SCHEME-ERROR") {
+            rethrow;
+        }
+        # a scheme without a handler now could have one when FileLocationHandler resolves the location, which would
+        # then not be judged here
+        throw "PERMISSION-DENIED", sprintf("the calling code may not use the %y location in the %s request field "
+            "%y, which has no handler, as it is restricted from the FILESYSTEM functional domain", scheme, provider,
+            field);
+    }
+    # options in the location string can name local files that a handler reads for the caller with FileLocationHandler
+    # (for example the swagger, certificate and key options of other schemes, or the options that the handler of a
+    # conn location gives to the handler of its connection), and FileLocationHandler judges the code that the
+    # provider was lent to as unrestricted, so a location with options is refused to such code; a calling code that
+    # is restricted itself is judged by FileLocationHandler
+    if ((handler.getCallerDomains(scheme, opts) & DOM_FILESYSTEM)
+        || (opts && !SandboxManager::isCallerRestricted(DOM_FILESYSTEM))) {
+        throw "PERMISSION-DENIED", sprintf("the calling code may not use this %y location in the %s request field "
+            "%y, as it is restricted from the FILESYSTEM functional domain", scheme, provider, field);
+    }
+}
 }

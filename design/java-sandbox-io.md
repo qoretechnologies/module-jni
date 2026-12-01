@@ -401,8 +401,9 @@ names the caller while the Java method runs.  The module therefore records the c
 
 | Call from Qore into Java | Recorded caller |
 |--------------------------|-----------------|
-| builtin calls: a Java method of an object, a static Java method, a constructor (`exec_java_method()`, `exec_java_static_method()`, `exec_java_constructor()`), a member read of a Java object (`JniQoreClass::memberGate()`), the module's functions and `JavaArray` methods that run Java code (`load_class()`, `invoke()`, `invoke_nonvirtual()`, `implement_interface()`, `new_array()`, `define_class()`, `get_byte_code()`, `kotlin_eval()`, `JavaArray::get()`/`set()`/`toString()`/`deepToString()`/`getClass()`) | `callSite()`: the Program that libqore records in the frame of the builtin call, which it pushes before it calls the module (read by pushing a stack location for a moment, `JniCallSiteProbe`); libqore enters the Program of a Java class of another Program for a call of its methods, and makes the object's Program the Program context of the call, so neither names the caller then |
-| member accessors of Java fields (`jni_field_get()`/`jni_field_set()`, `jni_static_field_get()`/`jni_static_field_set()`), a Java object called as a Qore callable (`QoreJniFunctionalInterface::execValue()`, before the Program that created the callable is entered) | `current()`: the current Program, which these calls do not change |
+| builtin calls: a Java method of an object, a static Java method, a constructor (`exec_java_method()`, `exec_java_static_method()`, `exec_java_constructor()`), a member read of a Java object (`JniQoreClass::memberGate()`), the module's functions and `JavaArray` methods that run Java code (`load_class()`, `invoke()`, `invoke_nonvirtual()`, `implement_interface()`, `new_array()`, `define_class()`, `get_byte_code()`, `kotlin_eval()`, `JavaArray::get()`/`set()`/`toString()`/`deepToString()`/`getClass()`) | `callSite()` (for library code, resolved as below, qore#7394): the Program that libqore records in the frame of the builtin call, which it pushes before it calls the module (read by pushing a stack location for a moment, `JniCallSiteProbe`); libqore enters the Program of a Java class of another Program for a call of its methods, and makes the object's Program the Program context of the call, so neither names the caller then |
+| member accessors of Java fields (`jni_field_get()`/`jni_field_set()`, `jni_static_field_get()`/`jni_static_field_set()`) | `current()`: the current Program, which these calls do not change (for library code, resolved as below, qore#7394) |
+| a Java object called as a Qore callable (`QoreJniFunctionalInterface::execValue()`, before the Program that created the callable is entered) | the callable's owner: the record that `jni_java_caller_owner()` gave it when it was created (below) |
 
 `callSite()` has one limit (qore#7028): for code that another Program called directly (ex: a host calling a tenant's
 closure), libqore records in the frame of a call that enters another Program the Program context of the call, which is
@@ -412,6 +413,64 @@ Qore library that reports the Program of the call site of the innermost builtin 
 (`_QORE_HAS_BUILTIN_CALL_SITE_PROGRAM`, `qore_get_builtin_call_site_program()`), `callSite()` uses it, and the module
 hash reports `get_module_hash().jni.info.builtin_call_site_program`; `test/jni-sandbox-host-object.qtest` skips its
 qore#7028 case without it.
+
+### Library code (qore#7394)
+
+The code of a library (a module's Program, which the code of every Program that calls it shares) runs with its own
+Program as the Program context of the calls that it makes and in the frames of its builtin calls: libqore does so for
+every function, closure and method body, in every execution mode (qore#7394), as it always did for a library's static
+methods.  For code that a restricting sandbox governs, the module therefore resolves the Program of the calling code
+through libqore's call chain (`jni_calling_code_program()`, `src/QoreJniClassMap.cpp`): when that Program is the current
+one and the caller Program of the chain (`qore_get_caller_program()`, which passes over module Programs) is another, it
+is the Program of the code that the library code serves, if the thread runs in that Program (it has entered it, so the
+Program cannot be deleted while the module uses it).  A caller that the chain names for work that was handed to the
+thread (a thread or a task that the library code started), which the thread does not hold, is not known; so is a
+caller that the thread reached only by switching its current Program without entering it.
+
+Only a Program that is the current one is resolved, as only the current Program can be told to be a module's: the
+caller walk starts from it.  A library's Program is current whenever its code runs, and also when a call enters it for
+an object or a class of the library (a method of a library object, a static method of a library class, a Java class
+that the library imported), so it is resolved then.  A Program that a call has entered for an object or a class of a
+Program that is not a module's (a host's or a tenant's object, or a Java class of such a Program) is current, but is no
+library's and is its own caller, so it stays as it is; a Program that is not current (the Program that the frame of a
+builtin call names, after the call entered another Program; one that the module set for a callback) is not resolved.
+Code that no restricting sandbox governs keeps the Program that libqore names.  It applies to:
+
+- the Java state that the module creates or places for the calling code (`jni_calling_code_program_for_state()`):
+  the jni data and class loader created for it (`jni_get_create_context()`, `jni_get_create_call_context()`, so
+  `define_class()`), `set_save_object_callback()`, the arrays of `new_array()` and `JavaArray::get()`, the Program of
+  a Java object used as a Qore closure (`QoreJniFunctionalInterface`), and the objects that
+  `QoreJavaApi.newObjectSave()` creates, which it also creates with that Program as the Program context, so that
+  Java's calls into Qore that the creation makes are judged with it; when the caller is not known, the state is
+  refused (fail closed) instead of being placed in the library's Program;
+- the Program of the calling code that Java's calls into Qore are judged with: `callSite()` and `current()` (the
+  record of the member accesses of Java fields, which can initialize a class and so run its Java code, and the owner
+  of a Java closure read from a field; a record that reaches no Program when the caller is not known), the rule
+  without a record of `jni_governed_caller_reaches()`, and the fallback of `jni_java_api_fallback_program()`; an
+  unknown caller reaches no Program;
+- the lookup of the jni data of the Program context of the call in `jni_get_context()` (after the current Program's).
+
+Not resolved:
+
+- the jni data of the current Program itself (the library's own classes and class loader, which `jni_get_context()`
+  looks up first) is the library's, as before: library code loads and uses its own Java classes, and the objects of
+  its lookups (`load_class()`, `get_class_loader()`, `implement_interface()`) stay the library's;
+- the Program of a JDBC connection (`QoreJdbcConnection`) stays the Program context of the code that opens it: the
+  connection belongs to its datasource, which can outlive that code and serve other code, and the jdbc driver refuses
+  code whose sandbox restricts network or filesystem access before it connects;
+- the Program that `callSite()` resolves is the current one only: a call of a static Java method of a class of another
+  Program that library code makes has entered that Program, so the library's Program is recorded, as libqore names it.
+
+With a Qore library that does not run every function body with its own Program's call context (without
+`_QORE_HAS_FUNCTION_OWN_CALL_PROGRAM_CONTEXT`, which the module hash reports as
+`get_module_hash().jni.info.function_own_call_program_context`), library code that another library calls has the
+calling library's Program as the Program context of the call, which is not the current Program, so it is not resolved;
+the test skips that case without it.
+
+`test/jni-library-caller-program.qtest` has two sandboxed Programs reach these through the functions and the static
+methods of a library module, through a second library that calls it, and through the fields of Java classes of the
+library; a closure that the library keeps stays the Program's that obtained it, also when another Program calls it;
+trusted code keeps the Program that libqore names.
 
 A module command records the Program that it is issued in (`jni_module_parse_cmd()`, after the issuer checks): it
 acts for that Program, also when trusted code issues it into a Program that a sandbox governs (qore#7041).
@@ -473,8 +532,10 @@ The record names the Qore code that called Java, not the Java code that runs: a 
 sandboxed Program defined (a method of a tenant's object, also through a wrapper of the host for it; a tenant's listener
 that Java code of the host calls; `toString()` of a tenant's object; a static method or the static initializer of a
 tenant's class), and that code then runs with the host's record.  So every check of `jni_governed_caller_reaches()`
-also walks the Java stack (`jni_stack_allows()`, `QoreJavaApi.getStackProgramPtrs()`, a `StackWalker` with class
-references), and refuses the call if a frame's class is attributed to a sandboxed Program other than the target
+also walks the Java stack (`jni_stack_verdict()`, `QoreJavaApi.getStackProgramPtrs()`, a `StackWalker` with class
+references that also shows the frames of hidden classes, ex: lambdas, which are defined by the class loader of the
+class that defines them), and refuses the call if a frame's class is attributed to a sandboxed Program other than the
+target
 (`jni_program_ptr_sandboxed()`: a Program whose own sandbox restricts; with a Qore library that has
 `qore_program_get_creator_sandbox()` (`_QORE_HAS_PROGRAM_CREATOR_SANDBOX`), also a Program one of whose creator's
 managers restricts, by the same rule: the governing one, which walks out to a sandboxed caller through a policy barrier
@@ -522,16 +583,123 @@ no sandbox governs the thread: a tenant's Java closure that it obtained through 
 host's Program.  Once the latch is set, a recorded Program that is sandboxed reaches only itself, also on a thread that
 no sandbox governs.
 
-### What the module cannot attribute: Java objects that sandboxed code supplies
+### Java objects that sandboxed code supplies (qore#7081)
 
-A Java object has no Program: when host code runs a Java object or closure that sandboxed code supplied or could have
-built (a listener or `Runnable` in a host data structure, `toString()`, a closure that host Java code forwards), its
-calls into Qore are governed by the host.  If it is made of classes of a sandboxed Program, the attribution of the
-stack refuses them; if it is made only of classes of the JDK or of trusted class loaders (ex: a `MethodHandleProxies`
-or `Proxy` instance over `QoreJavaApi.callFunction()`), nothing on the stack names the tenant.  So a host must not run
-Java objects or closures that sandboxed code supplied or could have built; it wraps them in a Qore closure that it
-controls, or does not accept them.  A generic Java closure that host Java code passes on to a callback of the
-sandboxed Program gets the host as its owner, as the code that called that Java code; the same rule applies.
+A Java object has no Program of its own, and host code can run a Java object or closure that sandboxed code supplied
+or could have built (a listener in a host data structure, a closure that host Java code forwards, an object returned
+to the host).  The record names the host then, and two rules keep such an object from getting the host's authority.
+
+**The origin of an object** (`QoreJavaApi.setOrigin()`/`getOrigin()`, `jni_origin_record()`, `jni_origin_get()`,
+`src/QoreJniClassMap.cpp`): once sandboxed code has used Java in the process, the module records the sandboxed
+Program as the origin of
+
+- a Java object that code that a restricting sandbox governs creates with a Qore `new` of a Java class
+  (`exec_java_constructor()`), also when the object belongs to another Program (an object of a class that another
+  Program's class loader defined belongs to that Program); an object that Java code creates, by reflection or with
+  Java's own `new`, has no origin;
+- a Java object used as a Qore closure (`QoreClosureMarker`) whose Qore object belongs to a sandboxed Program, when
+  any code hands it to Java (`QoreToJava`, `jni_origin_record_handed_over()`).
+
+The module uses the origin where it makes the call itself.  A call of a Java method of an object with an origin
+(`exec_java_method()`) records the origin instead of the calling code when trusted code makes it; for code that a
+restricting sandbox governs, an origin other than its own Program reaches no Program, so that an object never gives one
+sandboxed Program another one's reach.  A Java object used as a Qore closure with an origin gets it as its owner when
+trusted code obtains the closure (`QoreJniFunctionalInterface`); when code that a restricting sandbox governs
+obtains it, the closure keeps that code's record if the origin is that code's Program, and otherwise reaches no
+Program.  In both cases where the owner is the origin's Program (trusted code obtained the closure, or the origin's
+own Program did), the owner is marked as the origin (`owner_is_origin`): when code that a restricting sandbox governs
+and that is not the origin's Program calls the closure, wherever it got the closure from, the call reaches no Program
+(decided in `execValue()` before any Program is entered).  A Java closure with no origin that the host obtained
+itself keeps its owner, the host, as a callback of the host.  So the Java code of such an object reaches only its
+origin's Program, in the module's calls of the object's methods and of the closure.  Only
+these objects are recorded: an object that a host shares with sandboxed code is handed back to the host, and recording
+the objects that sandboxed code merely obtained or handed over would let it make the host's own objects reach only the
+sandboxed Program.
+
+The origin is the Program's ID (plus one), in a map of `QoreJavaApi` keyed by the identity of the object with weak
+references, which keeps neither the object nor the Program alive; the entries of collected objects are removed as
+the map grows (amortized).  The Program is looked up by its ID among the Programs with jni data when the origin is
+used, and held for the call; a Program that has been deleted is not found, and the origin then reaches no Program.  An
+origin once recorded is kept: an object that another Program supplies too, or whose supplier was not known, reaches
+no Program.  Nothing is recorded or looked up before sandboxed code has used Java (`jni_origins_recorded()`).
+
+**A call whose origin cannot be determined** (`QoreJavaApi.callOrigin()`, `JniReach::UnknownOrigin`): an object made
+only of the JDK's classes, of adapters or of proxies does the same whatever code made it, and nothing on the stack
+names the code that made it.  Once sandboxed code has used Java in the process (the stack is walked only then), the
+stack walk also finds the code that made the call: below the native method of the call from Java into Qore, it passes
+over the frames of the call's entry points (the module's classes, the generated bindings) and of the JDK's reflection,
+method handle and class loading machinery, which run no code of their own choice, and the module's own dispatch of a
+Java call for Qore code.  The first other frame made the call:
+
+- the native method of a call from Qore into Java (the module calling Java for Qore code), or no frame: Qore code,
+  which the record names;
+- a class of a Program's class loader, or a trusted class loader's class other than the JDK's (ex: the module's
+  library classes): known code, judged as before.  A hidden class counts as the code of the class that defines it only
+  as its lambda (in its nest, defined by its class loader in its module);
+- a class of the JDK (a named module of the boot or platform class loader, or a lambda of one): the origin is not
+  known; a named module of another class loader (ex: an application's module) is the code of its class loader;
+- an adapter or a proxy, whatever its class loader: a proxy class, any other hidden class, or a class of a dynamic
+  module, of no layer (the JDK defines adapters in such modules, with the class loader of the interface that they
+  implement, which can be a Program's): the origin is not known.
+
+A call whose origin is not known is refused with `JNI-SANDBOX-ERROR` ("a Java object or closure whose origin cannot be
+determined cannot call into Qore once sandboxed code has used Java; use a Qore closure controlled by the calling
+Program").
+
+`getStackProgramPtrs()` adds `-2` for such a call, and `-3` if the first frame that is not passed over is an adapter
+or a proxy when the frames of the JDK's own code are passed over too (its code is the JDK's, whatever code called
+it).  Each entry point requires an origin (`JniOriginRule`), and `jni_stack_verdict()` returns
+`JniReach::UnknownOrigin` when it is not met, unless Java code of a sandboxed Program other than the target is on the
+stack too (`JniReach::NotGoverned`, `JNI-ERROR`):
+
+- `JniOriginRule::Calls`, for the calls that run Qore code by a name or a binding that Java gives (`QoreJavaApi`
+  calls, the generated constructors, static methods and functions; `JniJavaProgramRef`,
+  `jni_check_governed_caller_reaches()`): refused for `-2`;
+- `JniOriginRule::ClassLoading`, for class generation and listing (`generateByteCode0()`, `getClassesInNamespace0()`,
+  `getInternalClassesForPackage0()`) and the constants of the generated classes, which their static initializers read
+  (`jni_check_governed_caller_reaches_for_class_loading()`): the JDK's class loading and initialization code mediates
+  them for any code (the JVM resolving a class, `Class.forName()`, reflection, a service loader, `javac`), so they are
+  refused for `-3`: an adapter or a proxy that makes the call is refused, and the JDK's code that loads classes for
+  known code is not;
+- `JniOriginRule::None`, for the operations on a class loader that run no Qore code, closing it and asking whether a
+  Program is reachable (`jni_class_loader_reachable()`, `jni_check_class_loader_reach()`): the JDK's code (ex:
+  `javac`) closes the class loaders that it is given.
+
+Callbacks (a Qore closure, a Qore object, an interface implemented with a `QoreInvocationHandler`) run in their own
+Program, so a host hands a callback to Java or to sandboxed code as a Qore closure that it controls; that does not
+change.  A process with trusted code only is unchanged.
+
+The map reads without a lock: each bucket (by identity hash) is an array of entries that is replaced, never changed,
+under the per-key atomicity of a `ConcurrentHashMap`.  Once an origin has been recorded, each call of a Java method of
+an object by the module makes one JNI call to look the object up (`getOrigin()`), and a hit looks the Program up among
+the Programs with jni data, under the registry's lock; a process in which no sandboxed code uses Java makes none.
+
+What cannot be tracked: provenance follows the objects that the module creates or hands over, and is used where the
+module calls them, not the state that Java code moves between objects or the Java code that runs them:
+
+- Java code that sandboxed code runs can copy its choices into an object that other code made (ex: the arguments
+  that a trusted class's object passes to Qore), and Java code of a trusted class that calls into Qore with values
+  that its caller chose acts for whoever runs it;
+- an object that Java code (not a constructor that the module calls) creates for sandboxed code, such as one that a
+  factory method or reflection creates, has no origin, nor does one that sandboxed code merely obtains or hands over;
+- the origin governs the module's calls of the object's methods and of the closure; Java code that runs the object
+  (ex: a method of the JDK, or Java code of the host that invokes a method handle that sandboxed code supplied) and the
+  module's other conversions that run Java code of the object (ex: iterating a `List`) run with the record of the
+  calling code;
+- Java code that a sandboxed Program runs has the JVM's rights (see "The limit of these checks" below).  The
+  per-Program dispatch class (`QoreJavaDynamicApi`) has no method that returns a lookup object for its class loader
+  (qore#7738).  Its generic dispatch (`invokeMethod()`, which runs the Java calls of Qore code) still invokes
+  whatever method it is given, and a caller-sensitive method of the JDK acts for the copy of the dispatch class that
+  invokes it, so the module does not prevent Java code from obtaining a privileged lookup object for another
+  Program's class loader through it.  Refusing such targets in the dispatch is not done: they can be reached
+  indirectly (ex: through another reflective invoker or a method handle given as the target), and the classes of the
+  module and of the Programs are in unnamed modules, which are open to reflection by any code, so a list of refused
+  targets would not be complete.  The JDK's own reflection and class definition facilities also remain outside the
+  module's control: with them, Java code can change the module's own Java state (ex: by reflection on the classes of
+  unnamed modules), or define classes that the stack walk attributes to another Program or to trusted code.
+
+A host therefore still runs no Java code for sandboxed code with values that sandboxed code chose, and wraps what it
+accepts from sandboxed code in a Qore closure that it controls.
 
 What changes for trusted code: in a process in which code that a sandbox governs has called Java, or after
 `set-java-thread-policy strict`, a Java thread that no Qore code calls (a pool thread, a listener thread) cannot call
@@ -560,7 +728,8 @@ the refusal as `JNI-ERROR`):
 - the fallbacks of `QoreJavaApi.callFunction*()` and `callStaticMethod*()` to the Program context of the call, for a
   function or class that the class loader's Program does not have (Qorus Java workflow steps): only into the Program
   of the calling code (`jni_java_api_fallback_program()`, decided before the record is cleared);
-- `QoreJavaApi.newObjectSave()`, which creates the object in the Program context of the call;
+- `QoreJavaApi.newObjectSave()`, which creates the object in the Program context of the call, resolved to the calling
+  code for library code that a restricting sandbox governs (see "Library code (qore#7394)");
 - the Java classes generated for the Qore definitions of a Program (`JavaClassBuilder`): constructors
   (`qore_object_create()`: the Program of the class, and the Program that the object is created in), static methods
   (`doStaticCall0()`), functions (`doFunctionCall0()`, the `$Functions` classes) and constants

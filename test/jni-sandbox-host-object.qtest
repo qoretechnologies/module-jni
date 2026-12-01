@@ -872,7 +872,10 @@ nothing sub hold_context(Queue ready, Queue done) {
         }
         object child_obj = tenant.callFunction("child_object", ChildSource2, TenantProbeSource);
         auto host_loader = get_class_loader();
-        string rv = child_obj.callIn(host_loader, "host_fn");
+        # through reflection: the child's TenantProbe is another class than the tenant's TenantProbe of the same
+        # name, which an earlier test case imported into the tenant's class map, and which the child inherits with
+        # a copy of that map, so a wrapper of the child's object can have the Qore class of the tenant's (qore#8072)
+        string rv = reflectCallIn(child_obj, host_loader);
         assertRegex(NotGoverned, rv, rv);
     }
 

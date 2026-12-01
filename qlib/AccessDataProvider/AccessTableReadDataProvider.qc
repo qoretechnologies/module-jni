@@ -37,9 +37,11 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         };
     }
 
-    private {
+    private:internal {
+        # private:internal: a subclass, which code restricted from the file system can declare, cannot read or
+        # change them (qore#7811)
         #! the iterator object
-        AccessIterator i;
+        transient AccessIterator i;
 
         #! the name of the parent data source
         string name;
@@ -47,8 +49,10 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         #! the name of the table
         string table_name;
 
-        #! Temp file path for binary data cleanup
-        *string temp_path;
+        #! The temporary file of a database given as data (qore#6954)
+        /** Its path is never given to the calling code; it is removed when the object is destroyed
+        */
+        transient *FsUtil::TmpFile temp_file;
     }
 
     #! Creates the AccessTableReadDataProvider with the database path, name, and table name
@@ -59,6 +63,19 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
     constructor(string db_path, string name, string table_name) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(AccessDataProvider::AppName);
+        # the path names a local file that Java opens (qore#7811)
+        Priv::check_path_option();
+        self.i = new AccessIterator(db_path, table_name);
+        self.name = name;
+        self.table_name = table_name;
+    }
+
+    #! Creates the object for an AccessReadDataProvider with the path of its creator (qore#7811)
+    constructor(string db_path, string name, string table_name, Priv::CreatorOptions token) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
+        DataProviderActionCatalog::checkSandboxAccess(AccessDataProvider::AppName);
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
         self.i = new AccessIterator(db_path, table_name);
         self.name = name;
         self.table_name = table_name;
@@ -80,16 +97,16 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
             throw "ACCESS-READ-OPTION-ERROR", "table_name option is required for AccessTableReadDataProvider";
         }
         if (copts.path) {
+            # the path names a local file that Java opens (qore#7811)
+            Priv::check_path_option();
             i = new AccessIterator(copts.path, table_name);
             name = copts.path;
         } else if (copts.data) {
-            # Write data to temp file (Jackcess requires a File)
-            temp_path = tmp_location() + "/qore-access-" + get_random_string(16) + ".accdb";
-            File f();
-            f.open(temp_path, O_CREAT | O_WRONLY | O_TRUNC);
-            f.write(copts.data);
+            # Jackcess requires a file: the data is written to a temporary file of the module, also for a caller
+            # restricted from the file system (qore#6954)
+            temp_file = Priv::TempDatabase::make(copts.data);
             try {
-                i = new AccessIterator(temp_path, table_name);
+                i = new AccessIterator(temp_file.path, table_name);
             } catch (hash<ExceptionInfo> ex) {
                 cleanupTempFile();
                 rethrow;
@@ -100,12 +117,30 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         }
     }
 
-    #! Cleans up the temp file if one was created
-    private cleanupTempFile() {
-        if (temp_path && is_file(temp_path)) {
-            unlink(temp_path);
-            temp_path = NOTHING;
-        }
+    #! Assigns the members of the object after deserialization (qore#7811)
+    /** No constructor runs for a deserialized object: the iterator, which holds the open database, and the temporary
+        file, which the object deletes, are never taken from serialized data
+    */
+    private:internal deserializeMembers(hash<auto> members) {
+        self += members - ("temp_path", "temp_file", "i");
+    }
+
+    #! Refuses the serialization of the object (qore#7944)
+    /** The object reads the table with the iterator that its constructor opens on the database; the iterator is
+        \c transient and the object does not reopen the database (it keeps no data, and for a database given as data
+        no path), so an object restored without it could not work; serialization is refused, as it always failed on
+        the iterator before, and the table provider is got from its AccessReadDataProvider again instead
+
+        @throw SERIALIZATION-ERROR always
+    */
+    private:internal *hash<auto> serializeMembers(*hash<auto> members) {
+        throw "SERIALIZATION-ERROR", sprintf("an Access table data provider (class %y) cannot be serialized, as it "
+            "holds the open database; get it from its AccessReadDataProvider instead", self.className());
+    }
+
+    #! Removes the temporary file, if one was created
+    private:internal cleanupTempFile() {
+        Priv::TempDatabase::release(\temp_file);
     }
 
     #! Returns the object name
