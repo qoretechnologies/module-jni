@@ -423,8 +423,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         value must name an allowed class exactly.  Connection options can come from less trusted sources (ex:
         connection settings that users edit), so the classes that they may name are the administrator's choice.
 
-        Called by the connection's constructors and by checkClientOptions(), before the Kafka client is created;
-        checkClientOptions() first makes the checks of the sandbox and of the parse options of the calling code.
+        Called by checkClientOptions() with the final options of the producer and consumer data providers, before the
+        Kafka client is created, after the checks of the sandbox and of the parse options of the calling code.
 
         @param opts the client options
 

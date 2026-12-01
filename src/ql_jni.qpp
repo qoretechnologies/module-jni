@@ -38,7 +38,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -169,7 +171,7 @@ static std::string jni_provider_class_name(const char* name, size_t len) {
 
 // Returns true if the path is absolute and in normal form, with no character that a classpath treats specially
 /* No empty, \c "." or \c ".." components, no \c ':' or \c ';' (classpath separators), no \c '$' (environment
-    variable substitution) and no control characters; a \c '*' only as the whole last component, and only if
+    variable substitution), no \c '\\' (a separator on Windows) and no control characters; a \c '*' only as the whole last component, and only if
     @p wildcard is true (a classpath wildcard, which selects the files of its directory)
 */
 static bool jni_provider_path_valid(const std::string& path, bool wildcard) {
@@ -185,7 +187,7 @@ static bool jni_provider_path_valid(const std::string& path, bool wildcard) {
             return false;
         }
         for (unsigned char c : comp) {
-            if (c < 0x20 || c == 0x7f || c == ':' || c == ';' || c == '$') {
+            if (c < 0x20 || c == 0x7f || c == ':' || c == ';' || c == '$' || c == '\\') {
                 return false;
             }
             if (c == '*' && !(wildcard && last && comp == "*")) {
@@ -236,18 +238,93 @@ static std::string jni_provider_env_note(unsigned ignored, const char* var) {
     return std::string(note.c_str(), note.size());
 }
 
+// Reads the environment variables of the allowlist from the environment that the process started with
+/* So that code that may change the environment (setenv(), unsetenv()) but not the allowlist cannot change what is
+   read, when it runs before the module is loaded:
+   - on Linux, the initial environment of the process (/proc/self/environ), which setenv() does not change
+   - otherwise, the copy of the environment that Qore made when it started (Qore::ENV of the Program that loads the
+     module), if the Program has it
+   - otherwise (ex: the module is loaded first by code restricted from external information on a system without
+     /proc/self/environ), the current environment
+   Returns the values of the variables that are defined.
+*/
+static std::map<std::string, std::string> jni_provider_startup_env() {
+    std::map<std::string, std::string> rv;
+    const char* names[] = {JNI_PROVIDER_CLASSES_ENV, JNI_PROVIDER_CLASSPATHS_ENV};
+#ifdef __linux__
+    {
+        FILE* f = fopen("/proc/self/environ", "re");
+        if (f) {
+            std::string env;
+            char buf[4096];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+                env.append(buf, n);
+            }
+            bool ok = !ferror(f);
+            fclose(f);
+            if (ok && !env.empty()) {
+                size_t start = 0;
+                while (start < env.size()) {
+                    size_t end = env.find('\0', start);
+                    if (end == std::string::npos) {
+                        end = env.size();
+                    }
+                    std::string entry = env.substr(start, end - start);
+                    for (const char* name : names) {
+                        size_t len = strlen(name);
+                        if (entry.size() > len && !entry.compare(0, len, name) && entry[len] == '=') {
+                            rv[name] = entry.substr(len + 1);
+                        }
+                    }
+                    start = end + 1;
+                }
+                return rv;
+            }
+        }
+    }
+#endif
+    {
+        QoreProgram* pgm = getProgram();
+        if (pgm) {
+            bool found = false;
+            ExceptionSink xsink;
+            ValueHolder env(pgm->getGlobalVariableValue("ENV", found), &xsink);
+            if (found && env->getType() == NT_HASH && !env->get<const QoreHashNode>()->empty()) {
+                const QoreHashNode* h = env->get<const QoreHashNode>();
+                for (const char* name : names) {
+                    QoreValue v = h->getKeyValue(name);
+                    if (v.getType() == NT_STRING) {
+                        const QoreStringNode* str = v.get<const QoreStringNode>();
+                        rv[name] = std::string(str->c_str(), str->size());
+                    }
+                }
+                return rv;
+            }
+        }
+    }
+    for (const char* name : names) {
+        QoreString val;
+        if (!SystemEnvironment::get(name, val)) {
+            rv[name] = std::string(val.c_str(), val.size());
+        }
+    }
+    return rv;
+}
+
 void jni::jni_provider_allowlist_init() {
+    std::map<std::string, std::string> env = jni_provider_startup_env();
     std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
     if (jni_provider_allowlist.env_read) {
         return;
     }
     jni_provider_allowlist.env_read = true;
-    // read when the module is initialized, as the module's other environment variables (ex: QORE_JNI_JVM_ARGS); a
-    // variable that is defined, also if it is empty, turns strict mode on
-    QoreString val;
-    if (!SystemEnvironment::get(JNI_PROVIDER_CLASSES_ENV, val)) {
+    // read when the module is initialized, from the environment that the process started with; a variable that is
+    // defined, also if it is empty, turns strict mode on
+    std::map<std::string, std::string>::const_iterator ci = env.find(JNI_PROVIDER_CLASSES_ENV);
+    if (ci != env.end()) {
         jni_provider_allowlist.strict = true;
-        std::string str(val.c_str(), val.size());
+        const std::string& str = ci->second;
         size_t start = 0;
         while (start <= str.size()) {
             size_t end = str.find(':', start);
@@ -266,10 +343,10 @@ void jni::jni_provider_allowlist_init() {
             start = end + 1;
         }
     }
-    val.clear();
-    if (!SystemEnvironment::get(JNI_PROVIDER_CLASSPATHS_ENV, val)) {
+    ci = env.find(JNI_PROVIDER_CLASSPATHS_ENV);
+    if (ci != env.end()) {
         jni_provider_allowlist.strict = true;
-        std::string str(val.c_str(), val.size());
+        const std::string& str = ci->second;
         size_t start = 0;
         while (start <= str.size()) {
             size_t end = str.find(':', start);
@@ -324,8 +401,8 @@ int jni::jni_provider_check_classpath(const char* provider, const char* option, 
     }
     xsink->raiseException("PERMISSION-DENIED", "%s option '%s' adds a classpath entry that the administrator did not "
         "allow, and the strict provider allowlist is enabled: each entry must be an absolute path without empty, "
-        "'.' or '..' components, '$' or control characters, at or below a path listed in the %s environment variable "
-        "(colon-separated) when the jni module was loaded, or allowed with Jni::org::qore::jni::"
+        "'.' or '..' components, '$', backslashes or control characters, at or below a path listed in the %s "
+        "environment variable (colon-separated) when the process started, or allowed with Jni::org::qore::jni::"
         "allow_provider_classpath() by unrestricted code%s", provider, option, JNI_PROVIDER_CLASSPATHS_ENV,
         note.c_str());
     return -1;
@@ -348,7 +425,7 @@ static int jni_provider_check_class(const char* provider, const char* option, co
     }
     xsink->raiseException("PERMISSION-DENIED", "%s option '%s' names a Java class that the administrator did not "
         "allow, and the strict provider allowlist is enabled; an administrator allows a class by listing its name in "
-        "the %s environment variable (colon-separated) when the jni module is loaded, or with Jni::org::qore::jni::"
+        "the %s environment variable (colon-separated) when the process started, or with Jni::org::qore::jni::"
         "allow_provider_class() from unrestricted code%s", provider, option, JNI_PROVIDER_CLASSES_ENV, note.c_str());
     return -1;
 }
@@ -588,8 +665,8 @@ bool provider_allowlist_enabled() {
       \c classpath option of the \c jdbc driver: entries at or below a path allowed with allow_provider_classpath()
       or listed in the \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS environment variable
 
-    Strict mode is also enabled when either environment variable is defined (also if it is empty) when the module is
-    loaded, and by allow_provider_class() and allow_provider_classpath().  It cannot be disabled again.
+    Strict mode is also enabled when either environment variable is defined (also if it is empty) in the environment
+    that the process started with (read when the module is loaded), and by allow_provider_class() and allow_provider_classpath().  It cannot be disabled again.
 
     Only code that may load arbitrary code itself may call it: code that any sandbox governs, or that is restricted
     from the \c EXTERNAL_PROCESS, \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain (also the code that a
@@ -667,7 +744,8 @@ nothing allow_provider_class(string class_name) [flags=NAMED_ARGS] {
     Only code that may load arbitrary code itself may call it (see enable_provider_allowlist()).
 
     @param path an absolute path in normal form: it must start with \c "/" and contain no empty, \c "." or \c ".."
-    path components, no \c ":", \c ";", \c "$" or \c "*" and no control characters, and must not be \c "/"
+    path components, no \c ":", \c ";", \c "$", \c "*" or backslash and no control characters, and must not be
+    \c "/"
 
     @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
     \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
@@ -688,7 +766,7 @@ nothing allow_provider_classpath(string path) [flags=NAMED_ARGS] {
     std::string str(path->c_str(), path->size());
     if (!jni_provider_path_valid(str, false)) {
         xsink->raiseException("JNI-ALLOWLIST-ERROR", "a provider classpath must be an absolute path without empty, "
-            "'.' or '..' components, ':', ';', '$', '*' or control characters, and must not be \"/\"");
+            "'.' or '..' components, ':', ';', '$', '*', backslash or control characters, and must not be \"/\"");
         return QoreValue();
     }
     std::lock_guard<std::mutex> lock(jni_provider_allowlist.m);
@@ -711,7 +789,12 @@ nothing allow_provider_classpath(string path) [flags=NAMED_ARGS] {
     @since jni 3.0
  */
 nothing check_provider_class(string provider, string option, string class_name) [flags=NAMED_ARGS] {
-    jni_provider_check_class(provider->c_str(), option->c_str(), class_name->c_str(), class_name->size(), xsink);
+    // the name as it is used: in the default encoding
+    TempEncodingHelper name(class_name, QCS_DEFAULT, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    jni_provider_check_class(provider->c_str(), option->c_str(), name->c_str(), name->size(), xsink);
     return QoreValue();
 }
 
@@ -730,7 +813,12 @@ nothing check_provider_class(string provider, string option, string class_name) 
     @since jni 3.0
  */
 nothing check_provider_classpath(string provider, string option, string classpath) [flags=NAMED_ARGS] {
-    jni_provider_check_classpath(provider->c_str(), option->c_str(), classpath->c_str(), classpath->size(), xsink);
+    // the classpath as it is used: in the default encoding, the encoding of file names
+    TempEncodingHelper cp(classpath, QCS_DEFAULT, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    jni_provider_check_classpath(provider->c_str(), option->c_str(), cp->c_str(), cp->size(), xsink);
     return QoreValue();
 }
 
