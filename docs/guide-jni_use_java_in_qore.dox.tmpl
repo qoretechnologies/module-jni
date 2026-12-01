@@ -796,8 +796,41 @@ public class Fetcher {
     with another command is refused to such code as well, while the host's own code that such code calls (a closure
     or capability of the host's Program) answers for itself, as for every caller check of %Qore;
     \c PO_NO_PROCESS_CONTROL alone does not refuse it.  The connection's constructors and data providers check it
-    before the Kafka client is created.  It is trusted configuration: unrestricted code can set it, so an
-    application must not take its value from a less trusted source.
+    before the Kafka client is created.  Other code, trusted code included, may use only a command that an
+    administrator allowed (see @ref jni_kafka_commands).
+
+    @subsubsection jni_kafka_commands Kafka Commands That an Administrator Allows
+
+    Since a connection's options can come from a less trusted source than the code that uses the connection (ex:
+    connection settings that users edit), a Kafka \c sasl.kerberos.kinit.cmd value other than the default
+    (\c /usr/bin/kinit, the Kafka client's own default) is refused with \c PERMISSION-DENIED to all code, trusted
+    code included, unless an administrator allowed the command outside of the connection and data provider options,
+    in either of these ways:
+    - the \c QORE_KAFKA_KINIT_COMMANDS environment variable: a colon-separated list of absolute paths, read from the
+      environment that the process started with (the \c ENV copy that %Qore makes at startup), so a change of the
+      environment made later, for example with \c setenv(), allows nothing; invalid entries are ignored
+    - \c KafkaDataProviderBase::allowCommand(), for example in the host's startup code; it is refused with
+      \c PERMISSION-DENIED to code that any sandbox governs and to code restricted from the \c EXTERNAL_PROCESS,
+      \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain, also inside a method of an object that the host
+      lent to such code; a host must not offer it to such code through its own code
+
+    @code{.sh}
+export QORE_KAFKA_KINIT_COMMANDS=/usr/local/bin/kinit:/opt/heimdal/bin/kinit
+    @endcode
+    @code{.py}
+# in the host's unrestricted startup code
+KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/kinit");
+    @endcode
+
+    An allowed command is an absolute path without empty, \c "." or \c ".." components, whitespace, control
+    characters or \c ":", and the option's value must be the same string exactly: the Kafka client runs the path that
+    it is given, so a path is not resolved or canonicalized to match.  Allowed commands are process-wide and cannot be
+    removed.  An allowed command is still refused to sandboxed code and to code restricted from the
+    \c EXTERNAL_PROCESS functional domain, as described above.
+
+    The rule applies to the connection's constructors and to the producer and consumer data providers, which check
+    the options that they give the Kafka client; code that uses the Java Kafka client classes directly is
+    uncontrolled-API code, which is not limited by it.
 
     @subsection jni_fork Child Processes Created with fork()
 
