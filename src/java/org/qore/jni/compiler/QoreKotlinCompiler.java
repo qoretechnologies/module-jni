@@ -344,7 +344,14 @@ public class QoreKotlinCompiler implements AutoCloseable {
                         }
                     }
                 }));
-                exitCode = compiler.exec(messageCollector, Services.EMPTY, args);
+                // the compiler writes the output itself: the JVM's exit waits for it before it removes the
+                // directory, and no compiler run starts after that removal (qore#7172)
+                QoreTempDirs.beginExternalWrite();
+                try {
+                    exitCode = compiler.exec(messageCollector, Services.EMPTY, args);
+                } finally {
+                    QoreTempDirs.endExternalWrite();
+                }
             } finally {
                 System.setErr(originalErr);
             }
@@ -715,6 +722,11 @@ public class QoreKotlinCompiler implements AutoCloseable {
             // removed and deregistered (qore#7172)
             QoreTempDirs.release(dir);
         }
+    }
+
+    //! Deletes what it can of a file or directory, without following links; never throws (see QoreTempDirs)
+    private static void deleteTree(Path path) {
+        QoreTempDirs.deleteTree(path);
     }
 
     //! Returns the attributes of a file or directory that only its owner can use, where the filesystem has them

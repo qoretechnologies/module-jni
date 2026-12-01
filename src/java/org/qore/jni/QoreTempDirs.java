@@ -38,10 +38,12 @@ import java.util.concurrent.Callable;
     context class loader and inherits no thread-local values, so it keeps no Program's classes reachable.
 
     A directory is created and registered with createDirectory(), changed only through write(), and removed with
-    release().  Once the JVM's exit has started, the hook removes the directories that are still registered and no
-    directory can be created or changed any more: write() and createDirectory() raise an IOException, so an operation
-    that continues during the exit cannot create a tree again after the final cleanup.  The hook never waits for an
-    operation: it only takes the lock that each single change of the filesystem holds.
+    release().  Code that writes a directory itself (a compiler) does it between beginExternalWrite() and
+    endExternalWrite().  Once the JVM's exit has started, the hook waits for such steps to end (for a bounded time),
+    removes the directories that are still registered, and no directory can be created or changed any more:
+    createDirectory(), write() and beginExternalWrite() raise an IOException, so an operation that continues during the
+    exit cannot create a tree again after the final cleanup.  The hook waits for no other part of an operation: it only
+    takes the lock that each single change of the filesystem holds.
 
     A process killed with SIGKILL still leaves its directories.
 */
@@ -54,6 +56,10 @@ public final class QoreTempDirs {
     private static boolean exiting;
     //! true once the hook is registered (or cannot be)
     private static boolean hookRegistered;
+    //! the number of operations whose own code is writing a registered directory (see beginExternalWrite())
+    private static int externalWriters;
+    //! the longest time that the JVM's exit waits for such operations before it removes the directories
+    private static final long EXTERNAL_WRITE_WAIT_MS = 10000;
 
     private QoreTempDirs() {
     }
@@ -69,6 +75,7 @@ public final class QoreTempDirs {
     public static Path createDirectory(String prefix, FileAttribute<?>... attrs) throws IOException {
         synchronized (lock) {
             checkNotExiting();
+            // refuses, with nothing created, if the JVM's exit has started
             registerHook();
             Path dir = Files.createTempDirectory(prefix, attrs);
             live.add(dir);
@@ -99,6 +106,30 @@ public final class QoreTempDirs {
         }
     }
 
+    //! Starts a step in which code that cannot go through write() (such as a compiler) writes a registered directory
+    /** The JVM's exit waits for such steps to end, for EXTERNAL_WRITE_WAIT_MS at the most, before it removes the
+        directories, so that their writes are not made after the removal; once the exit has started, no step can start.
+        Each call that returns must be followed by one call of endExternalWrite().
+
+        @throws IOException if the JVM's exit has started
+    */
+    public static void beginExternalWrite() throws IOException {
+        synchronized (lock) {
+            checkNotExiting();
+            ++externalWriters;
+        }
+    }
+
+    //! Ends a step started with beginExternalWrite()
+    public static void endExternalWrite() {
+        synchronized (lock) {
+            if (externalWriters > 0) {
+                --externalWriters;
+            }
+            lock.notifyAll();
+        }
+    }
+
     //! Removes and deregisters a directory; never throws
     public static void release(Path dir) {
         if (dir == null) {
@@ -118,27 +149,47 @@ public final class QoreTempDirs {
     }
 
     //! Registers the hook that removes the directories at the JVM's exit, once
-    private static void registerHook() {
+    /** @throws IOException if the JVM's exit has started already: then no directory can be removed at the exit, so
+        none is created (the state is that of an exit that has removed the directories)
+    */
+    private static void registerHook() throws IOException {
         if (hookRegistered) {
             return;
         }
-        hookRegistered = true;
         // no context class loader and no inherited thread-local values (such as the class loader of the Program of
         // the caller), so that the hook keeps nothing of the caller reachable
         Thread hook = new Thread(null, QoreTempDirs::removeAtExit, "qore-temp-dirs-cleanup", 0, false);
         hook.setContextClassLoader(null);
         try {
             Runtime.getRuntime().addShutdownHook(hook);
-        } catch (IllegalStateException | SecurityException e) {
-            // the JVM is exiting already, or no hook can be registered: an operation removes its directory itself
-            // when it ends, as before
+        } catch (IllegalStateException e) {
+            // the JVM is exiting already
+            exiting = true;
+            throw new IOException("the JVM is exiting");
+        } catch (SecurityException e) {
+            // no hook can be registered: an operation removes its directory itself when it ends, as before
         }
+        hookRegistered = true;
     }
 
     //! Removes the registered directories when the JVM exits; no directory can be created or changed after it
     private static void removeAtExit() {
         synchronized (lock) {
             exiting = true;
+            // the steps that write a directory with code of their own end before the removal, within a bound, so
+            // that their writes do not create a directory again after it (see beginExternalWrite())
+            long deadline = System.currentTimeMillis() + EXTERNAL_WRITE_WAIT_MS;
+            while (externalWriters > 0) {
+                long left = deadline - System.currentTimeMillis();
+                if (left <= 0) {
+                    break;
+                }
+                try {
+                    lock.wait(left);
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
             for (Path dir : live) {
                 deleteTree(dir);
             }
