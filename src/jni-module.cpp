@@ -1929,6 +1929,54 @@ static void qore_jni_mc_kotlin_eval(const QoreString& arg, QoreProgram* pgm, Jni
     printd(5, "qore_jni_mc_kotlin_eval() executed Kotlin code successfully\n");
 }
 
+//! Returns true if the sandbox manager \a mgr does not trust the code it governs with uncontrolled APIs
+static bool jni_manager_refuses_uncontrolled(const QoreSandboxManager* mgr) {
+    if (!mgr) {
+        return false;
+    }
+#ifdef _QORE_HAS_SANDBOX_RESTRICTS_API
+    return !mgr->trustsUncontrolledApis();
+#else
+    // without the trust setting of sandboxes, any sandbox restricts its code
+    return true;
+#endif
+}
+
+//! Returns true if the code of \a pgm may not use uncontrolled APIs, so that its class handler loads no Java class
+/** The class handler runs while the code of the Program is parsed, and finding a class that is not yet loaded loads
+    and initializes it, which runs Java code of the class (its static initializers) before any use of the class could
+    be refused.  Java classes are uncontrolled APIs, so the lookup is refused, before the class is loaded, to a Program
+    whose code may not use them:
+    - a Program with \c PO_NO_UNCONTROLLED_APIS
+    - a Program whose own sandbox does not trust its code with uncontrolled APIs
+    - a Program that code under such a sandbox created or added code to (qore_program_get_creator_sandbox())
+    - code that parses under a governing sandbox that does not allow uncontrolled APIs, as the sandbox of code that
+      adds code to another Program is attached to that Program only when the code is committed
+*/
+static bool jni_class_handler_refused(QoreProgram* pgm) {
+    assert(pgm);
+    if (pgm->getParseOptions64() & PO_NO_UNCONTROLLED_APIS) {
+        return true;
+    }
+    {
+        QoreSandboxManagerHelper own(pgm);
+        if (jni_manager_refuses_uncontrolled(own.get())) {
+            return true;
+        }
+    }
+#ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
+    QoreSandboxManager* policy = nullptr;
+    SimpleRefHolder<QoreSandboxManager> creator(qore_program_get_creator_sandbox(pgm, &policy));
+    SimpleRefHolder<QoreSandboxManager> creator_policy(policy);
+    if (jni_manager_refuses_uncontrolled(*creator) || jni_manager_refuses_uncontrolled(*creator_policy)) {
+        return true;
+    }
+#endif
+    // the code that parses: the sandbox of code that adds code to a Program is attached to the Program only when the
+    // code is committed
+    return jni_sandbox_restricts_caller(QoreSandboxManagerHelper::All);
+}
+
 QoreClass* jni_class_handler(QoreNamespace* ns, const char* cname) {
     // get full class path
     QoreString cp(ns->getName());
@@ -1951,6 +1999,12 @@ QoreClass* jni_class_handler(QoreNamespace* ns, const char* cname) {
 
     QoreProgram* pgm = ns->getProgram();
     assert(pgm);
+    // refused before the class is looked up: the class is not found, and the parse raises its error for the class name
+    if (jni_class_handler_refused(pgm)) {
+        printd(LogLevel, "jni_class_handler() cp: %s refused: the Program may not use uncontrolled APIs\n",
+            cp.c_str());
+        return nullptr;
+    }
     try {
         Env env;
         QoreClass* qc = qjcm.findCreateQoreClass(env, cp.c_str(), pgm);

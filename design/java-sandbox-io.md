@@ -379,6 +379,31 @@ and parse options (`src/jni-module.cpp`); before module API 2.3 they are the onl
 
 `test/jni-module-cmd-sandbox.qtest`.
 
+## Class lookups of code being parsed (qore#8238)
+
+The namespaces of a wildcard import (`import pkg.*`), and `Jni::java::lang`, have a class handler
+(`jni_class_handler()`, `src/jni-module.cpp`) that libqore calls while code is parsed, when the code names a class
+that the Program does not have yet (a call, a declared type, a call reference). Finding a class that is not loaded
+loads and initializes the Java class, which runs its static initializers: Java code that would run before any use of
+the class could be refused. The handler therefore refuses the lookup, before the class map is consulted, when the code
+being parsed may not use uncontrolled APIs (`jni_class_handler_refused()`):
+
+- the Program has `PO_NO_UNCONTROLLED_APIS`
+- the Program's own sandbox does not trust its code with uncontrolled APIs
+  (`QoreSandboxManager::trustsUncontrolledApis()`)
+- code under such a sandbox created the Program or added code to it (`qore_program_get_creator_sandbox()`)
+- the code that parses is governed by a sandbox that does not allow uncontrolled APIs
+  (`jni_sandbox_restricts_caller(QoreSandboxManagerHelper::All)`), as the sandbox of code that adds code to another
+  Program is attached to that Program only when the code is committed; a library module that is loaded from a
+  trusted path for a sandboxed caller is parsed without that caller's sandbox (libqore's module initialization
+  barrier), so its class lookups are not refused
+
+The class is then not found, and the parse raises the error of an unknown name. Code that may use uncontrolled APIs (no
+sandbox, or one that trusts it with them) loads and initializes the class as before; the check is made only for the
+lookup of a class that the Program does not have yet, once per class and Program. The classes that trusted code
+imports into a Program by name (`import pkg.Class`) are loaded by the command, for the trusted code.
+`test/jni-class-handler-static-init.qtest`.
+
 ## Java's calls into Qore from code that a sandbox governs (qore#6845, qore#7015, qore#7023)
 
 Java code is not governed by a sandbox, and the Program pointers that it passes to the native methods are not trusted.
