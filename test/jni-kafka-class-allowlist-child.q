@@ -168,13 +168,18 @@ sub out_options(Program p, string prefix, auto cls) {
 string mode = shift ARGV ?? "";
 list<string> classes = ARGV;
 
+if (mode == "setenv") {
+    # a change of the environment after the start does not allow a class
+    setenv("QORE_KAFKA_ALLOWED_CLASSES", (map sprintf("%s=%s", $1, classes[0]), keys Options).join(":"));
+}
 load_module("KafkaDataProvider");
 load_module("AllowlistLentLibrary");
 Program tp = get_program(0);
 
 switch (mode) {
     # the trusted code's classes with what the environment allowed, if anything
-    case "paths": {
+    case "paths":
+    case "setenv": {
         foreach string cls in (classes) {
             out_options(tp, cls, cls);
         }

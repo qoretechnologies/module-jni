@@ -164,6 +164,7 @@ hash<string, string> sub classpath_values(string dir) {
         "mixed": dir + "/a.jar:" + other + "/b.jar",
         "comma": dir + "/a.jar," + other + "/b.jar",
         "wild-mid": dir + "/*/x.jar",
+        "backslash": dir + "/..\\other-qore-test-dir\\x.jar",
         "above": dirname(dir),
         "root": "/",
     };
@@ -184,18 +185,33 @@ sub out_values(Program p, string cls, string dir) {
             "provider_classpath": i.value}));
         out("cp:" + i.key + ":dbi", p.callFunction("use_dbi", i.value));
     }
+    # a value in another encoding is checked as it is used, in the default encoding
+    out("cpx:utf7-parent:check", p.callFunction("check_classpath", convert_encoding(dir + "/../other/x.jar",
+        "UTF-7")));
+    out("cpx:utf7-allowed:check", p.callFunction("check_classpath", convert_encoding(dir + "/x.jar", "UTF-7")));
 }
 
 string mode = shift ARGV ?? "";
 string cls = shift ARGV ?? "com.example.qoretest.AllowedDriver";
 string dir = shift ARGV ?? "/nonexistent-qore-test-dir/allowed";
 
+# a change of the environment after the start, before the jni module is loaded, changes nothing
+switch (mode) {
+    case "setenv": setenv("QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS", dir); break;
+    case "unsetenv":
+        unsetenv("QORE_JNI_PROVIDER_ALLOWED_CLASSES");
+        unsetenv("QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS");
+        break;
+}
+
 map load_module($1), ("jni", "JdbcDataProvider", "JakartaJmsDataProvider", "AllowlistLentLibrary");
 Program tp = get_program(0);
 
 switch (mode) {
     # the values with what the environment allowed, if anything
-    case "paths": {
+    case "paths":
+    case "setenv":
+    case "unsetenv": {
         out_values(tp, cls, dir);
         break;
     }

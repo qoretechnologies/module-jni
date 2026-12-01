@@ -45,6 +45,7 @@ class JniKafkaClassAllowlistTest inherits QUnit::Test {
         addTestCase("a class that is not allowed is refused to trusted code", \notAllowedTest());
         addTestCase("a class allowed by the environment", \envTest());
         addTestCase("invalid entries of the environment variable are ignored", \envInvalidTest());
+        addTestCase("a change of the environment after the start does not allow a class", \setenvTest());
         addTestCase("values that are not exactly an allowed class", \variantTest());
         addTestCase("a class allowed with allowClass()", \setterTest());
         addTestCase("allowClass() with invalid arguments", \setterInvalidTest());
@@ -171,6 +172,11 @@ class JniKafkaClassAllowlistTest inherits QUnit::Test {
         res = runChild("paths", (Other,), envFor(Cls));
         assertFalse((res{Other + ":sasl.login.class:check"} ?? "") =~ /ignored|could not be read/,
             "valid entries only: no note");
+    }
+
+    setenvTest() {
+        hash<string, string> res = runChild("setenv", (Cls,));
+        assertOptions(res, Cls, False, "set with setenv()");
     }
 
     variantTest() {

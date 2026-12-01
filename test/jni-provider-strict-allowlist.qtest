@@ -36,7 +36,7 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         const AllowedClasspathValues = ("dir", "trailing", "jar", "wildcard", "sub", "two", "semicolon");
         #! The classpath values that it does not allow
         const RefusedClasspathValues = ("other", "sibling", "parent", "dot", "double", "relative", "env", "mixed",
-            "wild-mid", "above", "root");
+            "wild-mid", "above", "root", "backslash");
 
         const ClassPaths = ("check", "jdbc", "jms");
         const ClasspathPaths = ("check", "jdbc", "jms", "dbi");
@@ -47,6 +47,7 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         addTestCase("strict mode from the environment", \envTest());
         addTestCase("an empty environment variable enables strict mode", \envEmptyTest());
         addTestCase("invalid entries of the environment variables are ignored", \envInvalidTest());
+        addTestCase("a change of the environment after the start changes nothing", \setenvTest());
         addTestCase("strict mode from the setters", \setterTest());
         addTestCase("strict mode without an allowlist", \enableTest());
         addTestCase("the setters with invalid arguments", \setterInvalidTest());
@@ -129,6 +130,18 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
                 }
             }
         }
+        # a value in another encoding
+        if (strict) {
+            if (classpaths_allowed) {
+                assertEq("ok", res."cpx:utf7-allowed:check", label + ": utf-7 allowed");
+            } else {
+                assertClasspathRefused(res."cpx:utf7-allowed:check", label + ": utf-7 allowed");
+            }
+            assertClasspathRefused(res."cpx:utf7-parent:check", label + ": utf-7 parent");
+        } else {
+            assertEq("ok", res."cpx:utf7-allowed:check", label + ": utf-7 allowed");
+            assertEq("ok", res."cpx:utf7-parent:check", label + ": utf-7 parent");
+        }
         foreach string v in (AllowedClasspathValues + RefusedClasspathValues + "comma") {
             foreach string path in (ClasspathPaths) {
                 string key = sprintf("cp:%s:%s", v, path);
@@ -174,6 +187,15 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         assertValues(res, True, False, True, "classes only");
         res = runChild("paths", {ClasspathsVar: "/nonexistent-qore-test-dir/x:" + Dir});
         assertValues(res, False, True, True, "classpaths only");
+    }
+
+    setenvTest() {
+        # set after the start: strict mode stays off
+        hash<string, string> res = runChild("setenv");
+        assertValues(res, False, False, False, "set after the start");
+        # unset after the start: strict mode stays on with the allowlist of the start
+        res = runChild("unsetenv", {ClassesVar: Cls, ClasspathsVar: Dir});
+        assertValues(res, True, True, True, "unset after the start");
     }
 
     envEmptyTest() {
