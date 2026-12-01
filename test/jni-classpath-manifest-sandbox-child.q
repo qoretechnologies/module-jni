@@ -461,13 +461,82 @@ sub callers_case(string root) {
         result(l + ": a network-only sandbox adds a jar with a local Class-Path", "ok",
             add_classpath(p, dir + "/cp-ref.jar").err);
         result(l + ": the class of the named jar is loaded with it", True, loads(p, "CpTarget"));
+        # a Class-Path entry that is not a file: the class loader of a verified JDK ignores it, so the jar is added, as the
+        # Java routes add it; on an unverified JDK it is refused (qore#7536)
+        bool ignored = !exists jdk.feature && inlist(running_jdk_feature(), VerifiedJdkFeatures);
         p = new_program(get_open_sandbox(True));
         hash<auto> h = add_classpath(p, dir + "/cp-http.jar");
-        result(l + ": a network-only sandbox refuses a Class-Path that names a URL", "JNI-CLASSPATH-ERROR", h.err);
-        result(l + ": the error names the entry", True, h.desc =~ /which is not a file/);
-        result(l + ": the class of the refused jar is not loaded", False, loads(p, "CpHttp"));
+        result(l + ": a network-only sandbox decides a Class-Path that names a URL as the class loader does",
+            ignored ? "ok" : "JNI-CLASSPATH-ERROR", h.err);
+        result(l + ": a refusal names the entry", True, ignored ? !h.desc : h.desc =~ /which is not a file/);
+        result(l + ": the class of the jar is loaded exactly when the jar is added", ignored, loads(p, "CpHttp"));
     }
     set_jdk_feature();
+}
+
+#! the system property that makes the JDK's class loader follow manifest Class-Path entries that are not files
+const UrlCheckProperty = "jdk.net.URLClassPath.disableClassPathURLCheck";
+
+#! sets the system property of the JDK's URL check, or clears it with no value
+sub set_url_check(*string value) {
+    Program p(PO_NEW_STYLE);
+    p.parse("%requires jni
+%module-cmd(jni) import java.lang.System
+sub set(string prop, *string value) {
+    if (exists value) {
+        Jni::java::lang::System::setProperty(prop, value);
+    } else {
+        Jni::java::lang::System::clearProperty(prop);
+    }
+}", "url-check");
+    p.callFunction("set", UrlCheckProperty, value);
+}
+
+#! returns the value of the system property of the JDK's URL check
+*string sub get_url_check() {
+    Program p(PO_NEW_STYLE);
+    p.parse("%requires jni
+%module-cmd(jni) import java.lang.System
+*string sub get(string prop) { return Jni::java::lang::System::getProperty(prop); }", "url-check-get");
+    return p.callFunction("get", UrlCheckProperty);
+}
+
+#! a network-only sandbox refuses a Class-Path entry that is not a file when the JDK's URL check is disabled after
+#! the class loader was initialized, as the class loader then follows the entry; once the property is cleared, the
+#! entry is decided as the class loader decides it (qore#7536)
+sub urlcheck_case(string root) {
+    result("urlcheck: the property is not set at startup", NOTHING, get_url_check());
+    set_url_check("true");
+    Program p = new_program(get_open_sandbox(True));
+    hash<auto> h = add_classpath(p, root + "/h/cp-http.jar");
+    result("urlcheck: with the URL check disabled, a Class-Path that names a URL is refused", "JNI-CLASSPATH-ERROR",
+        h.err);
+    result("urlcheck: the refusal names the entry", True, h.desc =~ /which is not a file/);
+    result("urlcheck: the jar is not added", (), jar_paths(p, root));
+    result("urlcheck: the class of the jar is not loaded", False, loads(p, "CpHttp"));
+    # the control: the class loader of a verified JDK ignores the entry again, so the jar is added
+    set_url_check();
+    bool ignored = inlist(running_jdk_feature(), VerifiedJdkFeatures);
+    p = new_program(get_open_sandbox(True));
+    h = add_classpath(p, root + "/h/cp-http.jar");
+    result("urlcheck: with the property cleared, the entry is decided as the class loader does",
+        ignored ? "ok" : "JNI-CLASSPATH-ERROR", h.err);
+    result("urlcheck: the class of the jar is loaded exactly when the jar is added", ignored, loads(p, "CpHttp"));
+}
+
+#! a network-only sandbox refuses a Class-Path entry that is not a file when the JDK's URL check was disabled when
+#! the JVM started, also after the property is cleared: the class loader read it once, when it was initialized
+#! (qore#7536); run with -Djdk.net.URLClassPath.disableClassPathURLCheck=true in QORE_JNI_JVM_ARGS
+sub urlcheck_startup_case(string root) {
+    result("urlcheck-startup: the property is set at startup", "true", get_url_check());
+    set_url_check();
+    result("urlcheck-startup: the property is cleared", NOTHING, get_url_check());
+    Program p = new_program(get_open_sandbox(True));
+    hash<auto> h = add_classpath(p, root + "/h/cp-http.jar");
+    result("urlcheck-startup: a Class-Path that names a URL is still refused", "JNI-CLASSPATH-ERROR", h.err);
+    result("urlcheck-startup: the refusal names the entry", True, h.desc =~ /which is not a file/);
+    result("urlcheck-startup: the jar is not added", (), jar_paths(p, root));
+    result("urlcheck-startup: the class of the jar is not loaded", False, loads(p, "CpHttp"));
 }
 
 #! returns the feature version of the running JVM, the value that the product's check reads
@@ -625,7 +694,7 @@ sub main() {
     printf("jdk-gate: %s %d\n", verified ? "verified" : "refused", feature);
     # the check applies only to a sandboxed classpath, so the unsandboxed case is the same on every JDK
     # so are the callers that the manifest checks do not refuse on an unverified version (qore#7364)
-    if (!verified && ARGV[0] != "unsandboxed" && ARGV[0] != "callers") {
+    if (!verified && !inlist(ARGV[0], ("unsandboxed", "callers", "urlcheck", "urlcheck-startup"))) {
         if (ARGV[0] == "jdkgate") {
             unverified_jdkgate_case(root, feature);
         } else {
@@ -644,6 +713,8 @@ sub main() {
         case "unsandboxed": unsandboxed_case(root); break;
         case "jdkgate": jdkgate_case(root); break;
         case "callers": callers_case(root); break;
+        case "urlcheck": urlcheck_case(root); break;
+        case "urlcheck-startup": urlcheck_startup_case(root); break;
         default:
             printf("unknown case %y\n", ARGV[0]);
             exit(1);
