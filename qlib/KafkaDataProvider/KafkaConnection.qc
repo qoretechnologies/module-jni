@@ -499,25 +499,6 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return c.isCreatorClassOption(opt, value);
     }
 
-    #! Returns @ref True if a URL that can name classes is its creator's, who may load classes (qore#5742)
-    /** As isCreatorClassValue(), for the URL that the module's code is about to use (the connection's
-        <tt>real_url ?? url</tt>; see \c ConnectionProvider::AbstractConnection::isCreatorClassUrl())
-
-        @param conn the connection, if any; @ref False is returned without one
-        @param url the URL that the module's code is about to use
-
-        @return @ref True if \a url is the real URL that a creator that may load classes gave the connection
-
-        @since KafkaDataProvider 2.1
-    */
-    static bool isCreatorClassUrlValue(*KafkaConnection conn, auto url) {
-        if (!Priv::HaveCreatorClassApi || !(conn instanceof AbstractConnection)) {
-            return False;
-        }
-        auto c = conn;
-        return c.isCreatorClassUrl(url);
-    }
-
     #! Returns the confined source connection for a data provider, and proves the connection is genuine (qore#7944)
     /** The data providers call this static method instead of getDataProviderSource() on a connection object given to
         them: that method is public and overridable, so an object of a class that other code declares with the name

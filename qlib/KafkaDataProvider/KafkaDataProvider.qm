@@ -286,14 +286,14 @@ bool sub have_creator_class_api() {
 }
 
 #! Returns @ref True if the calling code may load arbitrary classes (qore#5742)
-/** @ref False if the calling code is restricted from the \c UNCONTROLLED_API functional domain (also the code that a
-    lent object was lent to; the domain is never lent), or a sandbox that does not trust it with uncontrolled APIs
-    governs it, as \c ConnectionProvider::AbstractConnection decides for the creator of a connection.
+/** @ref False if the calling code is restricted from the \c UNCONTROLLED_API functional domain (the domain is never
+    lent, so the code that a lent object was lent to counts), or a sandbox that does not trust it with uncontrolled
+    APIs governs it, exactly as \c ConnectionProvider::AbstractConnection decides for the creator of a connection.
 
     The code of this function is the same in each module that has it.
 */
 bool sub caller_may_load_classes() {
-    return !SandboxManager::isLentToRestricted(DOM_UNCONTROLLED_API) && !SandboxManager::isRestricted();
+    return !SandboxManager::isCallerRestricted(DOM_UNCONTROLLED_API) && !SandboxManager::isRestricted();
 }
 #! Kafka logo (white version)
 const KafkaLogoWhite = File::readTextFile(get_script_dir() + "/kafka-logo.svg");

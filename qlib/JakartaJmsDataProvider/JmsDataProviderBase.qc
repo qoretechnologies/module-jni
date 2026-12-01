@@ -182,6 +182,13 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
         }
         Jni::org::qore::jni::check_class_option("jakarta-jms", "connection_factory_class", NOTHING,
             JmsConnection::isCreatorClassValue(src, "connection_factory_class", copts.connection_factory_class));
+        # the parameters of a broker URL can name classes, configuration and deserialization rules that the JMS
+        # provider loads; the URL syntax differs from provider to provider, so any URL is checked (qore#5742)
+        if (exists copts.url) {
+            Jni::org::qore::jni::check_class_option("jakarta-jms", "url", "is a broker URL, whose parameters can "
+                "name Java classes or configuration for the JMS provider to load",
+                JmsConnection::isCreatorClassUrlValue(src, copts.url));
+        }
 
         # load provider JARs at runtime if specified
         if (copts.provider_classpath) {
