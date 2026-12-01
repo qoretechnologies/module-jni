@@ -153,6 +153,10 @@ string sub own(code make) {
     }
 }
 
+string sub get_rt(object c, hash<auto> rtopts) {
+    return run(sub () { c.get(False, rtopts); });
+}
+
 string sub kafka_check(hash<auto> opts) {
     return run(sub () { KafkaDataProvider::KafkaDataProviderBase::checkClassOptions(opts); });
 }
@@ -329,6 +333,12 @@ string sub own_parent() {
                 label + ": changed copy");
             assertRefused(p.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
                 {"connection_factory_class": OwnClass}), label + ": data provider option");
+            # a broker URL of the restricted code's own, whose parameters can name classes
+            string url = "tcp://127.0.0.1:1?qoretest.class=" + OwnClass;
+            assertRefused(p.callFunction("get_rt", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+                {"url": url}), label + ": runtime option url");
+            assertRefused(p.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+                {"url": url}), label + ": data provider option url");
         }
     }
 
