@@ -15,7 +15,7 @@
       Program (ex: of \c delete, or at the end of the scope of the Program object), instead of being reported as an
       unhandled exception (qore#6773); with an older %Qore library, the behaviour is unchanged (qore#6917)
 
-    - MQTT and Kafka connection option labels now use sentence case (qore#8120).
+    - MQTT, Kafka, Flyway, JDBC, JMS, and OPC UA connection option labels now use sentence case (qore#8120).
 
     - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
       each other in their method signatures, imported by two threads at the same time) could wait for each other

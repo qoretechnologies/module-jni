@@ -61,7 +61,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         #! Constructor options
         const ConstructorOptions = {
             "application_name": <DataProviderOptionInfo>{
-                "display_name": "Application Name",
+                "display_name": "Application name",
                 "short_desc": "The OPC UA client application name",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The application name used to identify this client to the OPC UA server",
@@ -75,7 +75,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": "urn:qore:opcua:client",
             },
             "auth_type": <DataProviderOptionInfo>{
-                "display_name": "Authentication Type",
+                "display_name": "Authentication type",
                 "short_desc": "Authentication method for the OPC UA server",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The authentication method to use when connecting to the OPC UA server",
@@ -102,7 +102,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 ),
             },
             "auto_reconnect": <DataProviderOptionInfo>{
-                "display_name": "Auto Reconnect",
+                "display_name": "Auto reconnect",
                 "short_desc": "Automatically reconnect on connection loss",
                 "type": AbstractDataProviderTypeMap."bool",
                 "desc": "If set to `True`, the client will automatically attempt to reconnect "
@@ -110,7 +110,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": True,
             },
             "connect_timeout": <DataProviderOptionInfo>{
-                "display_name": "Connect Timeout",
+                "display_name": "Connect timeout",
                 "short_desc": "Connection timeout in milliseconds",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The connection timeout to the OPC UA server in milliseconds",
@@ -126,7 +126,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": True,
             },
             "message_security_mode": <DataProviderOptionInfo>{
-                "display_name": "Message Security Mode",
+                "display_name": "Message security mode",
                 "short_desc": "Message security mode for the connection",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The message security mode for the OPC UA connection",
@@ -186,7 +186,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": 10,
             },
             "request_timeout": <DataProviderOptionInfo>{
-                "display_name": "Request Timeout",
+                "display_name": "Request timeout",
                 "short_desc": "Request timeout in milliseconds",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The timeout in milliseconds for OPC UA service requests",
@@ -201,7 +201,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": 500,
             },
             "security_policy": <DataProviderOptionInfo>{
-                "display_name": "Security Policy",
+                "display_name": "Security policy",
                 "short_desc": "Security policy for the OPC UA connection",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The security policy for the OPC UA connection",
@@ -234,7 +234,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 ),
             },
             "session_timeout": <DataProviderOptionInfo>{
-                "display_name": "Session Timeout",
+                "display_name": "Session timeout",
                 "short_desc": "Session timeout in milliseconds",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The session timeout in milliseconds; the server will close the session if no "
@@ -242,7 +242,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "default_value": 120000,
             },
             "schema": <DataProviderOptionInfo>{
-                "display_name": "OPC UA Schema",
+                "display_name": "OPC UA schema",
                 "short_desc": "Schema snapshot for API management",
                 "type": AbstractDataProviderTypeMap."hash",
                 "desc": "A generic OPC UA schema snapshot hash used for schema-driven API management. "
@@ -251,7 +251,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                     "contract with `namespaces` and `endpoints` keys",
             },
             "schema_location": <DataProviderOptionInfo>{
-                "display_name": "OPC UA Schema Location",
+                "display_name": "OPC UA schema location",
                 "short_desc": "Schema snapshot or NodeSet2 location",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "A `FileLocationHandler` location containing a `NodeSet2` XML document for "
@@ -261,7 +261,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "example_value": "resource://opcua/nodeset2.xml",
             },
             "schema-location": <DataProviderOptionInfo>{
-                "display_name": "OPC UA Schema Location",
+                "display_name": "OPC UA schema location",
                 "short_desc": "Schema snapshot or NodeSet2 location",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Deprecated hyphenated alias for `schema_location`; accepted for declarative "
@@ -275,14 +275,14 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "desc": "Inline OPC UA `NodeSet2` XML to import into the generic schema snapshot contract",
             },
             "nodeset2_location": <DataProviderOptionInfo>{
-                "display_name": "OPC UA NodeSet2 Location",
+                "display_name": "OPC UA NodeSet2 location",
                 "short_desc": "NodeSet2 XML location",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "A `FileLocationHandler` location containing an OPC UA `NodeSet2` XML document",
                 "example_value": "resource://opcua/nodeset2.xml",
             },
             "nodeset2-location": <DataProviderOptionInfo>{
-                "display_name": "OPC UA NodeSet2 Location",
+                "display_name": "OPC UA NodeSet2 location",
                 "short_desc": "NodeSet2 XML location",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Deprecated hyphenated alias for `nodeset2_location`; accepted for declarative "
@@ -290,21 +290,21 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "example_value": "resource://opcua/nodeset2.xml",
             },
             "ssl.keystore.location": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Location",
+                "display_name": "SSL keystore location",
                 "short_desc": "Path to the client keystore file",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Path to the client keystore file containing the client certificate and private key "
                     "for mutual TLS authentication",
             },
             "ssl.keystore.password": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Password",
+                "display_name": "SSL keystore password",
                 "short_desc": "Password for the client keystore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Password for the client keystore file",
                 "sensitive": True,
             },
             "ssl.keystore.type": <DataProviderOptionInfo>{
-                "display_name": "SSL Keystore Type",
+                "display_name": "SSL keystore type",
                 "short_desc": "Type of the client keystore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Type of the client keystore (e.g., `PKCS12`, `JKS`)",
@@ -325,21 +325,21 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 ),
             },
             "ssl.truststore.location": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Location",
+                "display_name": "SSL truststore location",
                 "short_desc": "Path to the truststore file",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Path to the truststore file containing trusted CA certificates for verifying "
                     "the server's certificate",
             },
             "ssl.truststore.password": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Password",
+                "display_name": "SSL truststore password",
                 "short_desc": "Password for the truststore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Password for the truststore file",
                 "sensitive": True,
             },
             "ssl.truststore.type": <DataProviderOptionInfo>{
-                "display_name": "SSL Truststore Type",
+                "display_name": "SSL truststore type",
                 "short_desc": "Type of the truststore",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Type of the truststore (e.g., `PKCS12`, `JKS`)",
