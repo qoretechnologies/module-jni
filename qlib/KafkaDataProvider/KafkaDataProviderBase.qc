@@ -112,10 +112,57 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         const SerdeOptionSet = map {$1: True}, SerdeOptions;
 
         #! The options of the connection and of the data providers, and the bootstrap servers that the connection
-        #! sets; any other client option is checked as an option that names classes (see checkClientOptions())
+        #! sets; any other client option that is not in @ref PlainClientOptions is checked as an option that names
+        #! classes (see checkClientOptions())
         const KnownClientOptions = map {$1: True}, (keys KafkaConnection::ConnectionScheme.options)
             + (keys KafkaConsumerDataProvider::ConstructorOptions)
             + (keys KafkaProducerDataProvider::ConstructorOptions) + ("bootstrap.servers",);
+
+        #! The Kafka client options that take only plain values and never name a class, as a set; see namesClass()
+        /** The producer, consumer and admin client options of the Kafka client (3.9) whose values are strings,
+            numbers, booleans or lists of plain values that the client never loads as classes, so every caller may
+            give them in addition to the options of the connection and of the data providers (ex:
+            \c "client.id"); a client option that is in neither set is checked as an option that names classes.
+            Options whose values name classes (ex: \c "interceptor.classes", \c "metric.reporters",
+            \c "partition.assignment.strategy", \c "partitioner.class", \c "security.providers",
+            \c "config.providers") are not included.
+
+            @since KafkaDataProvider 2.1
+        */
+        const PlainClientOptions = map {$1: True}, (
+            "acks", "allow.auto.create.topics", "auto.commit.interval.ms", "auto.include.jmx.reporter",
+            "auto.offset.reset", "batch.size", "bootstrap.controllers", "bootstrap.servers", "buffer.memory",
+            "check.crcs", "client.dns.lookup", "client.id", "client.rack", "compression.gzip.level",
+            "compression.lz4.level", "compression.type", "compression.zstd.level", "connections.max.idle.ms",
+            "default.api.timeout.ms", "delivery.timeout.ms", "enable.auto.commit", "enable.idempotence",
+            "enable.metrics.push", "exclude.internal.topics", "fetch.max.bytes", "fetch.max.wait.ms",
+            "fetch.min.bytes", "group.id", "group.instance.id", "group.protocol", "group.remote.assignor",
+            "heartbeat.interval.ms", "isolation.level", "linger.ms", "max.block.ms",
+            "max.in.flight.requests.per.connection", "max.partition.fetch.bytes", "max.poll.interval.ms",
+            "max.poll.records", "max.request.size", "metadata.max.age.ms", "metadata.max.idle.ms",
+            "metadata.recovery.strategy", "metrics.num.samples", "metrics.recording.level",
+            "metrics.sample.window.ms", "partitioner.adaptive.partitioning.enable",
+            "partitioner.availability.timeout.ms", "partitioner.ignore.keys", "receive.buffer.bytes",
+            "reconnect.backoff.max.ms", "reconnect.backoff.ms", "request.timeout.ms", "retries",
+            "retry.backoff.max.ms", "retry.backoff.ms", "sasl.kerberos.min.time.before.relogin",
+            "sasl.kerberos.service.name", "sasl.kerberos.ticket.renew.jitter",
+            "sasl.kerberos.ticket.renew.window.factor", "sasl.login.connect.timeout.ms", "sasl.login.read.timeout.ms",
+            "sasl.login.refresh.buffer.seconds", "sasl.login.refresh.min.period.seconds",
+            "sasl.login.refresh.window.factor", "sasl.login.refresh.window.jitter", "sasl.login.retry.backoff.max.ms",
+            "sasl.login.retry.backoff.ms", "sasl.mechanism", "sasl.oauthbearer.clock.skew.seconds",
+            "sasl.oauthbearer.expected.audience", "sasl.oauthbearer.expected.issuer",
+            "sasl.oauthbearer.header.urlencode", "sasl.oauthbearer.jwks.endpoint.refresh.ms",
+            "sasl.oauthbearer.jwks.endpoint.retry.backoff.max.ms", "sasl.oauthbearer.jwks.endpoint.retry.backoff.ms",
+            "sasl.oauthbearer.jwks.endpoint.url", "sasl.oauthbearer.scope.claim.name",
+            "sasl.oauthbearer.sub.claim.name", "sasl.oauthbearer.token.endpoint.url", "security.protocol",
+            "send.buffer.bytes", "session.timeout.ms", "socket.connection.setup.timeout.max.ms",
+            "socket.connection.setup.timeout.ms", "ssl.cipher.suites", "ssl.enabled.protocols",
+            "ssl.endpoint.identification.algorithm", "ssl.key.password", "ssl.keymanager.algorithm",
+            "ssl.keystore.certificate.chain", "ssl.keystore.key", "ssl.keystore.location", "ssl.keystore.password",
+            "ssl.keystore.type", "ssl.protocol", "ssl.provider", "ssl.secure.random.implementation",
+            "ssl.trustmanager.algorithm", "ssl.truststore.certificates", "ssl.truststore.location",
+            "ssl.truststore.password", "ssl.truststore.type", "transaction.timeout.ms", "transactional.id"
+        );
 
         #! Kafka's own serializers and deserializers, which every caller may use
         const BuiltinSerdeClasses = map {"org.apache.kafka.common.serialization." + $1: True}, (
@@ -351,7 +398,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         - \c sasl.jaas.config, unless it is a single entry for one of Kafka's own login modules
           (@ref BuiltinLoginModules), as it names the login module class to instantiate
         - any option that is neither an option of the connection (KafkaConnection::ConnectionScheme) nor of the
-          consumer or producer data providers: the Kafka client accepts many other options that name classes (for
+          consumer or producer data providers, nor a Kafka client option that never names a class
+          (@ref PlainClientOptions, ex: \c client.id): the Kafka client accepts many other options that name classes (for
           example interceptors, metrics reporters and configuration providers), and such an option can reach the
           options only through the public \c opts member of a connection, which any code can change, or a
           deserialized connection
@@ -412,8 +460,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         - a serializer or deserializer that is not one of Kafka's own (@ref BuiltinSerdeClasses)
         - \c sasl.jaas.config, unless it is a single entry for one of Kafka's own login modules
           (@ref BuiltinLoginModules); otherwise its login module class is checked
-        - any option that is neither an option of the connection nor of the data providers (ex:
-          \c interceptor.classes): each class of a list of classes (a list of strings, or a string with
+        - any option that is neither an option of the connection nor of the data providers, nor in
+          @ref PlainClientOptions (ex: \c interceptor.classes): each class of a list of classes (a list of strings, or a string with
           comma-separated names, as the Kafka client reads it) is checked; a value that is a number or a boolean
           names no class; other values are refused
 
@@ -455,7 +503,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         @param opt the option: a key of @ref ClassOptions, a serializer or deserializer option, \c sasl.jaas.config
         (for its login module class) or a client option that is neither an option of the connection nor of the data
-        providers (ex: \c interceptor.classes)
+        providers, nor in @ref PlainClientOptions (ex: \c interceptor.classes)
         @param class_name the binary name of the class (ex: \c "com.example.LoginHandler"): ASCII Java identifiers
         separated by \c "."
 
@@ -507,7 +555,7 @@ KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.exam
             return value.val() && !(value.typeCode() == NT_STRING
                 && KafkaDataProviderBase::isBuiltinJaasConfig(value));
         }
-        if (KnownClientOptions{key} || CommandOptions.hasKey(key)) {
+        if (KnownClientOptions{key} || PlainClientOptions{key} || CommandOptions.hasKey(key)) {
             return False;
         }
         what = "is not an option of the connection or of the data provider, and the Kafka client can load "
@@ -518,7 +566,8 @@ KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.exam
     #! Returns @ref True if the option can name classes: a class, serializer or JAAS option, or an unknown option
     private:internal static bool isClassOption(string key) {
         return ClassOptions.hasKey(key) || SerdeOptionSet{key} || key == "sasl.jaas.config"
-            || (!KnownClientOptions{key} && !CommandOptions.hasKey(key) && regex(key, OptionNameRegex));
+            || (!KnownClientOptions{key} && !PlainClientOptions{key} && !CommandOptions.hasKey(key)
+                && regex(key, OptionNameRegex));
     }
 
     #! Returns the classes that the value of the option names, or @ref nothing if it cannot be checked

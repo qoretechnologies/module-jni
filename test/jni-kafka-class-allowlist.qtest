@@ -47,6 +47,7 @@ class JniKafkaClassAllowlistTest inherits QUnit::Test {
         addTestCase("invalid entries of the environment variable are ignored", \envInvalidTest());
         addTestCase("a change of the environment after the start does not allow a class", \setenvTest());
         addTestCase("values that are not exactly an allowed class", \variantTest());
+        addTestCase("options outside of the scheme that name no class", \plainOptionTest());
         addTestCase("a class allowed with allowClass()", \setterTest());
         addTestCase("allowClass() with invalid arguments", \setterInvalidTest());
         addTestCase("allowClass() is refused to restricted code", \setterRestrictedTest());
@@ -156,7 +157,7 @@ class JniKafkaClassAllowlistTest inherits QUnit::Test {
     envInvalidTest() {
         list<string> invalid = (
             # not an option that names classes
-            "bootstrap.servers=" + Other, "sasl.kerberos.kinit.cmd=" + Other, "acks=" + Other,
+            "bootstrap.servers=" + Other, "sasl.kerberos.kinit.cmd=" + Other, "acks=" + Other, "client.id=" + Other,
             # not a class name
             "sasl.login.class= " + Other, "sasl.login.class=" + Other + "/x", "sasl.login.class=",
             # no option
@@ -198,6 +199,39 @@ class JniKafkaClassAllowlistTest inherits QUnit::Test {
         assertNotAllowed(res."other-option", "sasl.login.class", "a class allowed for another option");
     }
 
+    plainOptionTest() {
+        hash<string, string> res = runChild("plain", (Cls,));
+        int n = 0;
+        foreach string key in (keys res) {
+            *list<*string> m = (key =~ x/^plain:(.+):([^:]+)$/);
+            if (!m) {
+                continue;
+            }
+            ++n;
+            if (m[1] == "allow") {
+                # allowClass() refuses an option that names no class
+                assertRegex("^KAFKA-OPTION-ERROR: \"" + m[0] + "\" is not a kafka option that names classes",
+                    res{key}, key);
+            } else {
+                assertAllowed(res{key}, key);
+                if (m[1] == "check") {
+                    assertEq("ok", res{key}, key + ": the check passes");
+                }
+            }
+        }
+        assertEq(13 * 4, n, "plain options checked");
+        # the options that name classes, and unknown options, are still refused to trusted code
+        foreach string opt in ("interceptor.classes", "metric.reporters", "partition.assignment.strategy",
+                "partitioner.class", "security.providers", "config.providers", "x-qore-test.unknown") {
+            assertNotAllowed(res{"class:" + opt + ":check"}, opt, "class option " + opt + ": check");
+            assertNotAllowed(res{"class:" + opt + ":use"}, opt, "class option " + opt + ": use");
+        }
+        # restricted code: an option that names no class is accepted, one that names classes is refused
+        assertEq("ok", res."restricted:client.id", "restricted code: client.id");
+        assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", res."restricted:partition.assignment.strategy" ?? "",
+            "restricted code: partition.assignment.strategy");
+    }
+
     setterTest() {
         hash<string, string> res = runChild("setter", (Cls, Other));
         foreach string opt in (keys Options) {
@@ -213,8 +247,8 @@ class JniKafkaClassAllowlistTest inherits QUnit::Test {
 
     setterInvalidTest() {
         hash<string, string> res = runChild("setter-invalid", (Cls,));
-        foreach string opt in ("bootstrap.servers", "sasl.kerberos.kinit.cmd", "acks", "ssl.keystore.location", "a b",
-                "") {
+        foreach string opt in ("bootstrap.servers", "sasl.kerberos.kinit.cmd", "acks", "ssl.keystore.location",
+                "client.id", "a b", "") {
             assertRegex("^KAFKA-OPTION-ERROR: .*not a kafka option that names classes", res{"allow-option:" + opt}
                 ?? "", "option " + opt);
         }

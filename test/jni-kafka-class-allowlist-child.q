@@ -31,6 +31,30 @@ const Options = {
     "interceptor.classes": "changed",
 };
 
+#! Kafka client options that are not options of the connection or of the data providers and that take plain values,
+#! which name no class, with a value for each
+const PlainOptions = {
+    "client.id": "orders-producer",
+    "group.instance.id": "orders-1",
+    "transactional.id": "orders-tx",
+    "client.rack": "rack-1",
+    "client.dns.lookup": "use_all_dns_ips",
+    "security.protocol": "PLAINTEXT",
+    "partitioner.ignore.keys": "false",
+    "isolation.level": "read_committed",
+    "metrics.recording.level": "INFO",
+    "linger.ms": "5",
+    "enable.idempotence": "true",
+    "sasl.oauthbearer.expected.audience": ("aud-1", "aud-2"),
+    "group.protocol": "classic",
+};
+
+#! Kafka client options outside of the scheme that name classes
+const ClassListOptions = (
+    "interceptor.classes", "metric.reporters", "partition.assignment.strategy", "partitioner.class",
+    "security.providers", "config.providers", "x-qore-test.unknown",
+);
+
 #! The code of the Programs that the checks run in; the module is loaded at run time, so that the mode can change
 #! the environment first
 const Code = "
@@ -201,6 +225,27 @@ switch (mode) {
         break;
     }
 
+    # Kafka client options outside of the scheme that take plain values and name no class, and options that name
+    # classes with the same values
+    case "plain": {
+        foreach hash<auto> i in (PlainOptions.pairIterator()) {
+            out("plain:" + i.key + ":check", tp.callFunction("check", i.key, i.value));
+            out("plain:" + i.key + ":producer", tp.callFunction("use", i.key, i.value, "changed", "producer"));
+            out("plain:" + i.key + ":consumer", tp.callFunction("use", i.key, i.value, "changed", "consumer"));
+            out("plain:" + i.key + ":allow", tp.callFunction("allow", i.key, classes[0]));
+        }
+        foreach string opt in (ClassListOptions) {
+            out("class:" + opt + ":check", tp.callFunction("check", opt, "orders-producer"));
+            out("class:" + opt + ":use", tp.callFunction("use", opt, "orders-producer", "changed", "producer"));
+        }
+        # restricted code may give an option that names no class, but not one that names classes
+        Program rp = get_program(PO_NO_UNCONTROLLED_APIS);
+        out("restricted:client.id", rp.callFunction("check", "client.id", "orders-producer"));
+        out("restricted:partition.assignment.strategy", rp.callFunction("check", "partition.assignment.strategy",
+            classes[0]));
+        break;
+    }
+
     # values that are not exactly an allowed class, with the first class allowed by the environment for every
     # option
     case "variants": {
@@ -243,8 +288,8 @@ switch (mode) {
     # the setter with invalid arguments; then the checks are run
     case "setter-invalid": {
         string cls = classes[0];
-        foreach string opt in ("bootstrap.servers", "sasl.kerberos.kinit.cmd", "acks", "ssl.keystore.location", "a b",
-                "") {
+        foreach string opt in ("bootstrap.servers", "sasl.kerberos.kinit.cmd", "acks", "ssl.keystore.location",
+                "client.id", "a b", "") {
             out("allow-option:" + opt, tp.callFunction("allow", opt, cls));
         }
         foreach string name in (" " + cls, cls + " ", "com..x", ".com.x", "com.x.", "com/x/Y", "com.x.Y[]", "[Lcom.x;",

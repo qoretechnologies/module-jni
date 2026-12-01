@@ -863,7 +863,8 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
     serializers and deserializers (Kafka's own are built in), the login module of \c sasl.jaas.config (Kafka's
     \c PlainLoginModule, \c ScramLoginModule and \c OAuthBearerLoginModule are built in), and any client option that
     is not an option of the connection or of the data providers, such as \c interceptor.classes (each class of a list
-    is checked; a number or a boolean names no class).  An administrator allows a class:
+    is checked; a number or a boolean names no class), except the Kafka client options that never name a class
+    (\c KafkaDataProviderBase::PlainClientOptions, ex: \c client.id), which every caller may give.  An administrator allows a class:
     - in the \c QORE_KAFKA_ALLOWED_CLASSES environment variable: a colon-separated list of \c "<option>=<class>"
       entries, read as \c QORE_KAFKA_KINIT_COMMANDS is (see @ref jni_kafka_commands), with the same rules for code
       restricted from external information and for ignored entries
