@@ -153,6 +153,12 @@ string sub own(code make) {
     }
 }
 
+string sub changed_url(object c, string url) {
+    c.url = url;
+    c.real_url = url;
+    return use(c);
+}
+
 string sub get_rt(object c, hash<auto> rtopts) {
     return run(sub () { c.get(False, rtopts); });
 }
@@ -339,6 +345,16 @@ string sub own_parent() {
                 {"url": url}), label + ": runtime option url");
             assertRefused(p.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
                 {"url": url}), label + ": data provider option url");
+            # the creator's URL through get() is not refused
+            assertUsed(p.callFunction("get_rt", hp.callFunction("jms", {"connection_factory_class": HostClass}), {}),
+                label + ": get() with the creator's url");
+            # a changed URL member
+            string rv = p.callFunction("changed_url", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+                url);
+            assertRefused(rv, label + ": changed url");
+            if (r.key == "PO_NO_UNCONTROLLED_APIS") {
+                assertRegex("option 'url'", rv, label + ": changed url: the url check");
+            }
         }
     }
 
