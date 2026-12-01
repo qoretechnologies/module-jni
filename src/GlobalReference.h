@@ -40,6 +40,12 @@ namespace jni {
 template<typename T>
 class LocalReference;
 
+#ifdef DEBUG
+//! a test hook (see dbg_jni_hold_in_compilation_cache_clear()): holds the thread that a test armed, which is releasing a
+//! global reference of the compilation cache of a Program that it clears, until the process ends; DEBUG builds only
+void dbg_global_reference_released() noexcept;
+#endif
+
 /**
  * \brief A RAII wrapper for JNI's global references.
  *
@@ -135,6 +141,9 @@ private:
 
     void del() {
         if (ref != nullptr) {
+#ifdef DEBUG
+            dbg_global_reference_released();
+#endif
             try {
                 printd(LogLevel + 1, "GlobalReference deleted: %p\n", ref);
                 Jvm::attachAndGetEnv()->DeleteGlobalRef(ref);

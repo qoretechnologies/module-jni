@@ -66,6 +66,7 @@ class JniForkTest inherits QUnit::Test {
         addTestCase("a child deletes a Program whose binding a Java thread is calling", \bindingLeaseTest());
         addTestCase("a child ends its script, and the module is deleted", \moduleCleanupTest());
         addTestCase("a child that blocks in its cleanup is reported", \blockedCleanupTest());
+        addTestCase("a child ends while another thread was clearing a compilation cache", \cacheClearTest());
         addTestCase("a child that crashes after writing its result is reported", \crashAfterResultTest());
         addTestCase("a child whose result cannot be written exits at once", \writeFailureTest());
         addTestCase("a child exits while a thread of the parent held the module's locks", \heldLocksTest());
@@ -202,6 +203,30 @@ class JniForkTest inherits QUnit::Test {
         string output = runCleanupChild("block");
         assertRegex("child: done", output);
         assertRegex("parent: the child did not exit", output);
+    }
+
+    # a thread of the parent is held in the middle of clearing the compilation cache of a Program, with entries freed and
+    # still linked in the container, when the main thread forks: the child ends its script, and must not walk the
+    # container (qore#7287).  The allocator's per-thread cache is off for the child, as it hides the damage that the walk
+    # does: the child aborted with "free(): invalid size" or "double free or corruption"
+    cacheClearTest() {
+        checkFork();
+        if (!is_dir("/proc/self/task")) {
+            testSkip("a blocked child cannot be told from a slow one without /proc");
+        }
+        string output = runContainerChild("cache-clear");
+        if (output =~ /^skip: /m) {
+            testSkip(trim((output =~ x/^skip: (.*)$/m)[0]));
+        }
+        assertRegex("parent: thread held in the clear of the cache: True", output);
+        assertRegex("child: done", output);
+        assertRegex("parent: the child has ended: 0\n", output, "the child ended normally");
+    }
+
+    #! runs the child script of the container tests and returns its output
+    private string runContainerChild(string container) {
+        return backquote(sprintf("GLIBC_TUNABLES=glibc.malloc.tcache_count=0 %s -b --enable-debug %s %s 2>&1",
+            shellQuote(QORE_ARGV[0]), shellQuote(get_script_dir() + "/jni-fork-container-child.q"), container));
     }
 
     #! runs the child script of the module cleanup tests and returns its output

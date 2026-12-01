@@ -30,6 +30,7 @@
 #include "Class.h"
 #include "JniQoreClass.h"
 #include "ql_jni_debug.h"
+#include "ForkAbandonedContainer.h"
 
 #include <atomic>
 #include <string>
@@ -42,6 +43,7 @@
 #include <condition_variable>
 
 typedef std::set<std::string> strset_t;
+
 
 DLLLOCAL QoreClass* initJavaArrayClass(QoreNamespace& ns);
 //! creates the JavaArray class before its methods are added, as Java classes created before it use its type
@@ -89,7 +91,7 @@ class JniContextProgramHolder;
 class QoreJniClassMapBase {
 protected:
     // map of java class names (ex 'java/lang/Object') to JniQoreClass ptrs
-    typedef std::map<std::string, JniQoreClass*> jcmap_t;
+    typedef ForkAbandonedContainer<std::map<std::string, JniQoreClass*>> jcmap_t;
     // map of java class names (ex 'java/lang/Object') to JniQoreClass ptrs
     jcmap_t jcmap;
 
@@ -117,7 +119,7 @@ public:
         uint64_t serial = 0;
     };
     // markers keyed by java path (ex 'java/lang/Object'); guarded by QoreJniClassMap::m
-    typedef std::map<std::string, ClassCreateInProgress*> in_progress_class_map_t;
+    typedef ForkAbandonedContainer<std::map<std::string, ClassCreateInProgress*>> in_progress_class_map_t;
     in_progress_class_map_t jcmap_inprogress;
 
     DLLLOCAL void add(const char* name, JniQoreClass* qc) {
@@ -1010,11 +1012,11 @@ protected:
     // map of Qore class hashes to Java classes; class signature hash -> jclass
     /** codeGenLock must be held when accessing this data
      */
-    typedef std::map<std::string, GlobalReference<jclass>> q2jmap_t;
+    typedef ForkAbandonedContainer<std::map<std::string, GlobalReference<jclass>>> q2jmap_t;
     q2jmap_t q2jmap;
 
     // map of paths to fake "$" Qore classes
-    typedef std::map<std::string, QoreBuiltinClass*> fake_cls_map_t;
+    typedef ForkAbandonedContainer<std::map<std::string, QoreBuiltinClass*>> fake_cls_map_t;
     fake_cls_map_t fake_cls_map;
 
     // map of Qore class paths currently being created -> nesting refcount
@@ -1024,7 +1026,7 @@ protected:
         let the inner scope's clear remove the marker the outer scope still needs, both
         dropping the in-progress guard early and tripping the clear assertion.
     */
-    typedef std::map<std::string, unsigned> in_progress_map_t;
+    typedef ForkAbandonedContainer<std::map<std::string, unsigned>> in_progress_map_t;
     in_progress_map_t in_progress_set;
 
     //! the compat-types setting of the Program: -1 if it is not set (the module's setting applies), else 0 or 1
@@ -1034,7 +1036,7 @@ protected:
     std::atomic<int> compat_types_override{-1};
 
     // injected module set
-    strset_t injected_module_set;
+    ForkAbandonedContainer<strset_t> injected_module_set;
     mutable QoreThreadLock injected_module_lock;
 
     // returns true if Java bytecode class creation is in progress
