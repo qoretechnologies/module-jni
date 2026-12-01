@@ -392,8 +392,7 @@ being parsed may not use uncontrolled APIs (`jni_class_handler_refused()`):
 - the Program's own sandbox does not trust its code with uncontrolled APIs
   (`QoreSandboxManager::trustsUncontrolledApis()`)
 - code under such a sandbox created the Program or added code to it (`qore_program_get_creator_sandbox()`); defence in
-  depth, as the governing sandbox of code parsed in such a Program includes its creator's sandbox, and a Program takes
-  code only once (one commit)
+  depth, as the governing sandbox of code parsed in such a Program includes its creator's sandbox
 - the code that parses is governed by a sandbox that does not allow uncontrolled APIs
   (`jni_sandbox_restricts_caller(QoreSandboxManagerHelper::All)`), as the sandbox of code that adds code to another
   Program is attached to that Program only when the code is committed; a library module that is loaded from a
