@@ -906,12 +906,13 @@ KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.exam
     - the \c QORE_JNI_PROVIDER_ALLOWED_CLASSES (colon-separated class names) or
       \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS (colon-separated absolute paths) environment variable is defined, also
       if it is empty, in the environment that the process started with; they are read when the module is
-      initialized, from the initial environment of the process on Linux (\c /proc/self/environ), otherwise from the
-      \c ENV copy that %Qore makes at startup, so a change of the environment made later, for example with
-      \c setenv() or \c unsetenv(), changes nothing; where neither is available (the module is loaded first by code
-      restricted from external information on a system without \c /proc/self/environ), the current environment is
-      read, so a host that uses them loads the module from unrestricted code at startup; invalid entries are
-      ignored, and a refusal says so, except to code restricted from external information
+      initialized, from the initial environment of the process on Linux (\c /proc/self/environ), so a change of the
+      environment made later, for example with \c setenv() or \c unsetenv(), changes nothing (also a change that
+      the host's own code makes: in-process configuration uses the functions below); on other systems, or without
+      \c /proc, they are read from the current environment when the module is initialized, as the module's other
+      environment variables (ex: \c QORE_JNI_JVM_ARGS), so a host there loads the module from unrestricted code at
+      startup, before code that may change the environment runs; invalid entries are ignored, and a refusal says so,
+      except to code restricted from external information
     - \c Jni::org::qore::jni::allow_provider_class(), \c Jni::org::qore::jni::allow_provider_classpath() or
       \c Jni::org::qore::jni::enable_provider_allowlist(); they are refused with \c PERMISSION-DENIED to code that any
       sandbox governs and to code restricted from the \c EXTERNAL_PROCESS, \c PROCESS_CONTROL or

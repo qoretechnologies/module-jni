@@ -241,12 +241,13 @@ static std::string jni_provider_env_note(unsigned ignored, const char* var) {
 // Reads the environment variables of the allowlist from the environment that the process started with
 /* So that code that may change the environment (setenv(), unsetenv()) but not the allowlist cannot change what is
    read, when it runs before the module is loaded:
-   - on Linux, the initial environment of the process (/proc/self/environ), which setenv() does not change
-   - otherwise, the copy of the environment that Qore made when it started (Qore::ENV of the Program that loads the
-     module), if the Program has it
-   - otherwise (ex: the module is loaded first by code restricted from external information on a system without
-     /proc/self/environ), the current environment
-   Returns the values of the variables that are defined.
+   - on Linux, the initial environment of the process (/proc/self/environ), which setenv() does not change; when it
+     can be read, it is authoritative, also when it is empty
+   - otherwise (another system, or /proc is not mounted), the current environment when the module is initialized, as
+     for the module's other environment variables (ex: QORE_JNI_JVM_ARGS); a Program's Qore::ENV is not used, as any
+     code of the Program can change it
+   Returns the values of the variables that are defined; for a variable that is defined more than once, the first
+   value, as getenv() returns it.
 */
 static std::map<std::string, std::string> jni_provider_startup_env() {
     std::map<std::string, std::string> rv;
@@ -263,7 +264,7 @@ static std::map<std::string, std::string> jni_provider_startup_env() {
             }
             bool ok = !ferror(f);
             fclose(f);
-            if (ok && !env.empty()) {
+            if (ok) {
                 size_t start = 0;
                 while (start < env.size()) {
                     size_t end = env.find('\0', start);
@@ -273,7 +274,8 @@ static std::map<std::string, std::string> jni_provider_startup_env() {
                     std::string entry = env.substr(start, end - start);
                     for (const char* name : names) {
                         size_t len = strlen(name);
-                        if (entry.size() > len && !entry.compare(0, len, name) && entry[len] == '=') {
+                        if (entry.size() > len && !entry.compare(0, len, name) && entry[len] == '='
+                            && rv.find(name) == rv.end()) {
                             rv[name] = entry.substr(len + 1);
                         }
                     }
@@ -284,25 +286,6 @@ static std::map<std::string, std::string> jni_provider_startup_env() {
         }
     }
 #endif
-    {
-        QoreProgram* pgm = getProgram();
-        if (pgm) {
-            bool found = false;
-            ExceptionSink xsink;
-            ValueHolder env(pgm->getGlobalVariableValue("ENV", found), &xsink);
-            if (found && env->getType() == NT_HASH && !env->get<const QoreHashNode>()->empty()) {
-                const QoreHashNode* h = env->get<const QoreHashNode>();
-                for (const char* name : names) {
-                    QoreValue v = h->getKeyValue(name);
-                    if (v.getType() == NT_STRING) {
-                        const QoreStringNode* str = v.get<const QoreStringNode>();
-                        rv[name] = std::string(str->c_str(), str->size());
-                    }
-                }
-                return rv;
-            }
-        }
-    }
     for (const char* name : names) {
         QoreString val;
         if (!SystemEnvironment::get(name, val)) {
