@@ -900,7 +900,8 @@
       uncontrolled APIs, whatever the sandbox restricts, as for the \c jdbc driver (see @ref jni_sandbox)
 
     - <b>Security</b>: a Kafka \c sasl.kerberos.kinit.cmd option other than the default, which names a command that
-      the Kafka client runs, is refused with \c JNI-SANDBOX-ERROR to sandboxed code (see @ref jni_sandbox)
+      the Kafka client runs, is refused with \c JNI-SANDBOX-ERROR to sandboxed code, and with \c PERMISSION-DENIED to
+      code restricted from the \c EXTERNAL_PROCESS functional domain (see @ref jni_sandbox)
 
     - fixed calling Java varargs methods with the variable arguments as separate arguments (ex:
       <tt>m.invoke(NOTHING, a, b)</tt> for \c java.lang.reflect.Method.invoke(), <tt>String::format("%s %s", a,
