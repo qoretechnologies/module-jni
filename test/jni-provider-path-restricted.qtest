@@ -1689,7 +1689,8 @@ auto sub attack(object o) { return XKafka::f(o); }
         JmsConnection jms("c", "c", "jms://x", {},
             {"provider_classpath": jarOf("JmsLent"), "connection_factory_class": classOf("JmsLent")});
 
-        # the host uses the connections first: its classpath is added as its own grant, and each class runs once
+        # the host uses the connections first, so the borrowers below come after the host's use; each marker class
+        # has run once in this process (in a full run, lentHostPathTest() may already have loaded it)
         assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", hostGet(jdbc),
             "host: jdbc connection with its classpath");
         assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class", hostGet(jms),
@@ -1712,7 +1713,8 @@ auto sub attack(object o) { return XKafka::f(o); }
         sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../qlib"), QSEC_READ);
         sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../build"), QSEC_READ);
         Program sandboxed = getProgram(0, sm);
-        string denied = "^FILESYSTEM-ACCESS-DENIED: .*not allowed by the sandbox filesystem policy";
+        string denied = "^FILESYSTEM-ACCESS-DENIED: the classpath entry '.*' is not allowed by the sandbox filesystem "
+            "policy";
         assertRegex(denied, sandboxed.callFunction("conn_get", jdbc), "sandboxed: lent jdbc connection");
         assertRegex(denied, sandboxed.callFunction("get_dp", jdbc, {}), "sandboxed: lent jdbc connection data "
             "provider");
