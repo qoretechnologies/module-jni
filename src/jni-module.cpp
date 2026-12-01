@@ -1949,7 +1949,9 @@ static bool jni_manager_refuses_uncontrolled(const QoreSandboxManager* mgr) {
     whose code may not use them:
     - a Program with \c PO_NO_UNCONTROLLED_APIS
     - a Program whose own sandbox does not trust its code with uncontrolled APIs
-    - a Program that code under such a sandbox created or added code to (qore_program_get_creator_sandbox())
+    - a Program that code under such a sandbox created or added code to (qore_program_get_creator_sandbox()); defence
+      in depth: no case is known where this check alone refuses, as the governing sandbox of code parsed in such a
+      Program includes the sandbox of its creator, and a Program takes code only once
     - code that parses under a governing sandbox that does not allow uncontrolled APIs, as the sandbox of code that
       adds code to another Program is attached to that Program only when the code is committed
 */

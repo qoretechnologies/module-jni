@@ -20,7 +20,9 @@
     - Fixed: the class handler of a Java namespace now refuses to look up a class for code that may not use
       uncontrolled APIs (a Program with \c PO_NO_UNCONTROLLED_APIS, or code whose sandbox does not trust it with them)
       before the class is loaded, so that no Java code of the class runs for such code; the parse raises the error of
-      an unknown name (qore#8238)
+      an unknown name (qore#8238):
+      - <b>Behavior change</b>: such code that names a Java class only as a declared type now fails to parse, unless
+        trusted code has already given the Program that class
 
     - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
       each other in their method signatures, imported by two threads at the same time) could wait for each other

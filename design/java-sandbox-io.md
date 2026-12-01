@@ -391,14 +391,19 @@ being parsed may not use uncontrolled APIs (`jni_class_handler_refused()`):
 - the Program has `PO_NO_UNCONTROLLED_APIS`
 - the Program's own sandbox does not trust its code with uncontrolled APIs
   (`QoreSandboxManager::trustsUncontrolledApis()`)
-- code under such a sandbox created the Program or added code to it (`qore_program_get_creator_sandbox()`)
+- code under such a sandbox created the Program or added code to it (`qore_program_get_creator_sandbox()`); defence in
+  depth, as the governing sandbox of code parsed in such a Program includes its creator's sandbox, and a Program takes
+  code only once (one commit)
 - the code that parses is governed by a sandbox that does not allow uncontrolled APIs
   (`jni_sandbox_restricts_caller(QoreSandboxManagerHelper::All)`), as the sandbox of code that adds code to another
   Program is attached to that Program only when the code is committed; a library module that is loaded from a
   trusted path for a sandboxed caller is parsed without that caller's sandbox (libqore's module initialization
   barrier), so its class lookups are not refused
 
-The class is then not found, and the parse raises the error of an unknown name. Code that may use uncontrolled APIs (no
+The class is then not found, and the parse raises the error of an unknown name. No reason is added: libqore gives a
+class handler no way to add one to the parse error or to raise a parse warning, and displaying it on the console (as a
+class creation cycle is, qore#8135) would let restricted code write to the host's console with every name it parses.
+Code that may use uncontrolled APIs (no
 sandbox, or one that trusts it with them) loads and initializes the class as before; the check is made only for the
 lookup of a class that the Program does not have yet, once per class and Program. The classes that trusted code
 imports into a Program by name (`import pkg.Class`) are loaded by the command, for the trusted code.

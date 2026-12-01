@@ -18,8 +18,9 @@
 
 /** Code that may not use uncontrolled APIs runs no Java code of a class that it names: the class handler refuses the
     lookup before the class is loaded and initialized, so that no static initializer runs, in every way that code can
-    name a class (a call, a declared type, a call reference, a static field); code that may use uncontrolled APIs
-    loads and initializes the class as before (qore#8238)
+    name a class through the class handler (a call, a declared type, a call reference); code that may use uncontrolled
+    APIs loads and initializes the class as before (qore#8238).  The static field cases are controls: a static field
+    of a class that the Program does not have is not looked up through the class handler
 */
 class JniClassHandlerStaticInitTest inherits QUnit::Test {
     private:internal {
@@ -27,7 +28,8 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
 
         #! the classes: each sets its own system property in its static initializer
         const Classes = ("Sandboxed", "NoUncontrolled", "Trusted", "TypeSandboxed", "TypeNoUncontrolled",
-            "RefSandboxed", "FieldSandboxed", "FieldNoUncontrolled", "CreatorSandboxed", "TrustingSandbox");
+            "RefSandboxed", "FieldSandboxed", "FieldNoUncontrolled", "CallerSandboxed", "CreatorSandboxed",
+            "CreatorTrusting", "TrustingSandbox");
 
         TmpDir tmp("jni-class-handler-static-init");
     }
@@ -42,15 +44,19 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
             \typeNoUncontrolledTest());
         addTestCase("negative: a call reference of code of an untrusting sandbox runs no Java code",
             \refSandboxedTest());
-        addTestCase("negative: a static field read by code of an untrusting sandbox runs no Java code",
+        addTestCase("control: a static field read by code of an untrusting sandbox runs no Java code",
             \fieldSandboxedTest());
-        addTestCase("negative: a static field read by code without uncontrolled APIs runs no Java code",
+        addTestCase("control: a static field read by code without uncontrolled APIs runs no Java code",
             \fieldNoUncontrolledTest());
-        addTestCase("negative: code that sandboxed code adds to a Program runs no Java code",
+        addTestCase("negative: code that sandboxed code parses into a Program runs no Java code",
+            \callerSandboxedTest());
+        addTestCase("negative: code in a Program that sandboxed code created runs no Java code",
             \creatorSandboxedTest());
         addTestCase("positive: trusted code naming a class initializes it", \trustedTest());
         addTestCase("positive: code of a sandbox that trusts it with uncontrolled APIs initializes the class",
             \trustingSandboxTest());
+        addTestCase("positive: code in a Program that the code of a trusting sandbox created initializes the class",
+            \creatorTrustingTest());
         set_return_value(main());
     }
 
@@ -125,17 +131,45 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
         assertEq("PARSE-EXCEPTION", ex.err);
     }
 
-    creatorSandboxedTest() {
-        # the host gives a Program of its own, which has no sandbox, the package; sandboxed code adds code to it
+    callerSandboxedTest() {
+        # the host gives a Program of its own, which has no sandbox, the package; sandboxed code parses code into it,
+        # whose sandbox is attached to the Program only when the code is committed
         Program p = program(PO_NEW_STYLE);
         Program tenant(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         tenant.setSandboxManager(new SandboxManager());
         tenant.parse("*hash<ExceptionInfo> sub add(Program p, string code) { try { p.parse(code, 'tenant-code'); } "
             "catch (hash<ExceptionInfo> ex) { return ex; } }", "tenant");
         *hash<ExceptionInfo> ex = tenant.callFunction("add", p, "sub t() { if (False) { auto v = "
-            "Jni::org::qore::test8238::CreatorSandboxed::f(); } }");
+            "Jni::org::qore::test8238::CallerSandboxed::f(); } }");
+        assertNothing(System::getProperty(property("CallerSandboxed")));
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    creatorSandboxedTest() {
+        # a Program that sandboxed code creates has no sandbox of its own, and inherits the Java namespaces of its
+        # creator, to which the host gave the package; the host parses code into it
+        Program p = createdBy(new SandboxManager());
+        *hash<ExceptionInfo> ex = parse(p, "CreatorSandboxed");
         assertNothing(System::getProperty(property("CreatorSandboxed")));
         assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    creatorTrustingTest() {
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        Program p = createdBy(sm);
+        assertNothing(parse(p, "CreatorTrusting"));
+        assertEq("ran", System::getProperty(property("CreatorTrusting")));
+    }
+
+    #! returns a Program that the code of a Program with the sandbox given creates; the host gave its creator the
+    #! package
+    private Program createdBy(SandboxManager sm) {
+        Program tenant(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        setup(tenant);
+        tenant.setSandboxManager(sm);
+        tenant.parse("Program sub make() { return new Program(PO_NEW_STYLE); }", "tenant");
+        return tenant.callFunction("make");
     }
 
     trustingSandboxTest() {
