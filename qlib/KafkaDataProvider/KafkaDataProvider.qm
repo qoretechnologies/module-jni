@@ -178,8 +178,8 @@ module KafkaDataProvider {
       \c UNCONTROLLED_API functional domain by parse options (\c PO_NO_UNCONTROLLED_APIS, \c PO_LOCKDOWN), except the
       values that the creator of a connection or parent data provider that may load classes gave it, and client
       options outside of the options of the connection and the data providers (which can reach the client through a
-      changed or deserialized connection) are checked as class options; see
-      KafkaDataProviderBase::checkClientOptions()
+      changed or deserialized connection) are checked as class options, except the Kafka client options that never
+      name a class (KafkaDataProviderBase::PlainClientOptions); see KafkaDataProviderBase::checkClientOptions()
       (<a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
     - <b>Behavior change</b>: a client option that names a class other than Kafka's own defaults is refused to every
       caller, trusted code included, unless an administrator allowed the class for the option in the

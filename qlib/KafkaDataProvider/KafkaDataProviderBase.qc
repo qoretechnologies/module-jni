@@ -399,9 +399,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
           (@ref BuiltinLoginModules), as it names the login module class to instantiate
         - any option that is neither an option of the connection (KafkaConnection::ConnectionScheme) nor of the
           consumer or producer data providers, nor a Kafka client option that never names a class
-          (@ref PlainClientOptions, ex: \c client.id): the Kafka client accepts many other options that name classes (for
-          example interceptors, metrics reporters and configuration providers), and such an option can reach the
-          options only through the public \c opts member of a connection, which any code can change, or a
+          (@ref PlainClientOptions, ex: \c client.id): the Kafka client accepts many other options that name
+          classes (for example interceptors, metrics reporters and configuration providers), and such an option can
+          reach the options only through the public \c opts member of a connection, which any code can change, or a
           deserialized connection
 
         Each such option is checked with \c Jni::org::qore::jni::check_class_option(), which refuses it to code that a
@@ -461,9 +461,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         - \c sasl.jaas.config, unless it is a single entry for one of Kafka's own login modules
           (@ref BuiltinLoginModules); otherwise its login module class is checked
         - any option that is neither an option of the connection nor of the data providers, nor in
-          @ref PlainClientOptions (ex: \c interceptor.classes): each class of a list of classes (a list of strings, or a string with
-          comma-separated names, as the Kafka client reads it) is checked; a value that is a number or a boolean
-          names no class; other values are refused
+          @ref PlainClientOptions (ex: \c interceptor.classes): each class of a list of classes (a list of
+          strings, or a string with comma-separated names, as the Kafka client reads it) is checked; a value that is
+          a number or a boolean names no class; other values are refused
 
         A class that is not built in is refused to every caller, trusted code included, unless an administrator allowed
         it for the option outside of the connection and data provider options: in the @ref AllowedClassesEnvVar
