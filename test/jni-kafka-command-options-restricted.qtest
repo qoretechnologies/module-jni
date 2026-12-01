@@ -14,7 +14,10 @@
 /** The Kafka client runs the command of \c sasl.kerberos.kinit.cmd in Java, outside of the process controls of Qore;
     a value other than the connection's default is refused to calling code that is restricted from the
     \c EXTERNAL_PROCESS functional domain by its parse options, also when it uses a connection that trusted code
-    created; code that only forbids process control (\c PO_NO_PROCESS_CONTROL) and unrestricted code are not refused
+    created, and also when an administrator allowed the command; code that only forbids process control
+    (\c PO_NO_PROCESS_CONTROL) and unrestricted code are not refused a command that an administrator allowed (the
+    test allows its command with KafkaDataProviderBase::allowCommand() first; see jni-kafka-kinit-allowlist.qtest for
+    commands that are not allowed)
 */
 class JniKafkaCommandOptionsRestrictedTest inherits QUnit::Test {
     private:internal {
@@ -119,6 +122,9 @@ string sub run_own(string cmd) {
     }
 
     constructor() : QUnit::Test("JNI Kafka command options of restricted code", "1.0", \ARGV) {
+        # the administrator allows the command: the checks of restricted code apply to it all the same (qore#5743)
+        getProgram(0, sprintf("KafkaDataProvider::KafkaDataProviderBase::allowCommand(%y, %y);", Opt, Other),
+            "jni-kafka-command-options-admin").run();
         addTestCase("the check", \checkTest());
         addTestCase("connections that restricted code creates", \connectionTest());
         addTestCase("connections that trusted code created", \trustedConnectionTest());
