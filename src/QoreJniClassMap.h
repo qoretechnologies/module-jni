@@ -30,6 +30,7 @@
 #include "Class.h"
 #include "JniQoreClass.h"
 #include "ql_jni_debug.h"
+#include "ForkAbandonedContainer.h"
 
 #include <atomic>
 #include <string>
@@ -43,30 +44,6 @@
 
 typedef std::set<std::string> strset_t;
 
-namespace jni {
-//! A container that a child process created with fork() abandons, instead of destroying (qore#7287)
-/** A thread of the parent that was changing the container when \c fork() was called does not exist in the child, so the
-    change is never completed: nodes of the container can be freed while still linked, and destroying the container
-    walks them.  The locks that guard the containers of the jni data of a Program are held across Java calls and module
-    loads, so the library cannot hold them before \c fork() to have the containers consistent.  A child destroys the
-    container as an empty one, and its nodes (which only the child's memory holds) are not released: the child's process
-    ends with its script.
-
-    The child makes no use of the containers after \c fork() that it must not make of the Program's Java data; see
-    Jvm::isForkedChild().
-*/
-template <typename Container>
-class ForkAbandonedContainer : public Container {
-public:
-    DLLLOCAL ~ForkAbandonedContainer() {
-        if (Jvm::isForkedChild()) {
-            // an empty container takes the place of the one that is abandoned: the destructor of the base class that
-            // runs next has nothing to walk
-            new (static_cast<Container*>(this)) Container();
-        }
-    }
-};
-}
 
 DLLLOCAL QoreClass* initJavaArrayClass(QoreNamespace& ns);
 //! creates the JavaArray class before its methods are added, as Java classes created before it use its type
