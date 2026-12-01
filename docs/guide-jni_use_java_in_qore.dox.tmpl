@@ -571,8 +571,12 @@ public class Fetcher {
     |\c set-compat-types, \c mark-module-injected|none: they set flags of the Program the command applies to
 
     Code of a library module (a module from the module path) has no parse options, so only a sandbox restricts the
-    commands it issues, also on behalf of a restricted caller: the provider modules of this module, which add
-    classpaths at run time, can be used by a Program restricted only with parse options, and not by sandboxed code.
+    commands it issues, also on behalf of a restricted caller.  The provider modules of this module, which add
+    classpaths at run time, therefore check the calling code themselves before they issue the command: their classpath
+    options are refused to sandboxed code (\c JNI-SANDBOX-ERROR) and to code restricted from the \c FILESYSTEM
+    functional domain, also by parse options and also when a connection or data provider was lent to it
+    (\c PERMISSION-DENIED, qore#7811).  A connection that the host lent to such code uses the classpath that its
+    creator gave it.
     Restricted code cannot issue a command into another, trusted Program at all (\c RUNTIME-COMMAND-ERROR).
 
     <b>Classes and resources that trusted module code loads for its callers:</b> a lookup applies the policies of the
