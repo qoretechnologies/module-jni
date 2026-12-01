@@ -6842,9 +6842,12 @@ JniExternalProgramData::~JniExternalProgramData() {
         xsink.raiseException("JNI-ERROR", "unknown error releasing the class loader of a Program");
     }
 
-    // delete fake "$" classes
-    for (auto& i : fake_cls_map) {
-        delete i.second;
+    // delete fake "$" classes; a child process created with fork() leaves them, with the container that holds them (it
+    // is abandoned: a thread of the parent can have been changing it; qore#7287)
+    if (!Jvm::isForkedChild()) {
+        for (auto& i : fake_cls_map) {
+            delete i.second;
+        }
     }
     if (borrowedClassLoader) {
         // Globals::syscl owns the reference

@@ -43,6 +43,31 @@
 
 typedef std::set<std::string> strset_t;
 
+namespace jni {
+//! A container that a child process created with fork() abandons, instead of destroying (qore#7287)
+/** A thread of the parent that was changing the container when \c fork() was called does not exist in the child, so the
+    change is never completed: nodes of the container can be freed while still linked, and destroying the container
+    walks them.  The locks that guard the containers of the jni data of a Program are held across Java calls and module
+    loads, so the library cannot hold them before \c fork() to have the containers consistent.  A child destroys the
+    container as an empty one, and its nodes (which only the child's memory holds) are not released: the child's process
+    ends with its script.
+
+    The child makes no use of the containers after \c fork() that it must not make of the Program's Java data; see
+    Jvm::isForkedChild().
+*/
+template <typename Container>
+class ForkAbandonedContainer : public Container {
+public:
+    DLLLOCAL ~ForkAbandonedContainer() {
+        if (Jvm::isForkedChild()) {
+            // an empty container takes the place of the one that is abandoned: the destructor of the base class that
+            // runs next has nothing to walk
+            new (static_cast<Container*>(this)) Container();
+        }
+    }
+};
+}
+
 DLLLOCAL QoreClass* initJavaArrayClass(QoreNamespace& ns);
 //! creates the JavaArray class before its methods are added, as Java classes created before it use its type
 DLLLOCAL void preinitJavaArrayClass();
@@ -89,7 +114,7 @@ class JniContextProgramHolder;
 class QoreJniClassMapBase {
 protected:
     // map of java class names (ex 'java/lang/Object') to JniQoreClass ptrs
-    typedef std::map<std::string, JniQoreClass*> jcmap_t;
+    typedef ForkAbandonedContainer<std::map<std::string, JniQoreClass*>> jcmap_t;
     // map of java class names (ex 'java/lang/Object') to JniQoreClass ptrs
     jcmap_t jcmap;
 
@@ -117,7 +142,7 @@ public:
         uint64_t serial = 0;
     };
     // markers keyed by java path (ex 'java/lang/Object'); guarded by QoreJniClassMap::m
-    typedef std::map<std::string, ClassCreateInProgress*> in_progress_class_map_t;
+    typedef ForkAbandonedContainer<std::map<std::string, ClassCreateInProgress*>> in_progress_class_map_t;
     in_progress_class_map_t jcmap_inprogress;
 
     DLLLOCAL void add(const char* name, JniQoreClass* qc) {
@@ -1010,11 +1035,11 @@ protected:
     // map of Qore class hashes to Java classes; class signature hash -> jclass
     /** codeGenLock must be held when accessing this data
      */
-    typedef std::map<std::string, GlobalReference<jclass>> q2jmap_t;
+    typedef ForkAbandonedContainer<std::map<std::string, GlobalReference<jclass>>> q2jmap_t;
     q2jmap_t q2jmap;
 
     // map of paths to fake "$" Qore classes
-    typedef std::map<std::string, QoreBuiltinClass*> fake_cls_map_t;
+    typedef ForkAbandonedContainer<std::map<std::string, QoreBuiltinClass*>> fake_cls_map_t;
     fake_cls_map_t fake_cls_map;
 
     // map of Qore class paths currently being created -> nesting refcount
@@ -1024,7 +1049,7 @@ protected:
         let the inner scope's clear remove the marker the outer scope still needs, both
         dropping the in-progress guard early and tripping the clear assertion.
     */
-    typedef std::map<std::string, unsigned> in_progress_map_t;
+    typedef ForkAbandonedContainer<std::map<std::string, unsigned>> in_progress_map_t;
     in_progress_map_t in_progress_set;
 
     //! the compat-types setting of the Program: -1 if it is not set (the module's setting applies), else 0 or 1
@@ -1034,7 +1059,7 @@ protected:
     std::atomic<int> compat_types_override{-1};
 
     // injected module set
-    strset_t injected_module_set;
+    ForkAbandonedContainer<strset_t> injected_module_set;
     mutable QoreThreadLock injected_module_lock;
 
     // returns true if Java bytecode class creation is in progress
