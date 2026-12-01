@@ -432,7 +432,9 @@ string sub kafka_own_client_config(object conn) {
     }
 
     constructor() : QUnit::Test("JNI provider paths and restricted callers", "1.0", \ARGV) {
-        script_dir = normalize_dir(getcwd() + "/" + get_script_dir());
+        # the test's own directory, absolute whatever the current directory is: get_script_dir() is relative only when
+        # the script was given by a relative path, which normalize_dir() resolves against the current directory
+        script_dir = normalize_dir(get_script_dir());
         jar_dir = script_dir + "/jni-provider-path-jars";
         docx = script_dir + "/word-template/shipment.docx";
         nodeset2 = script_dir + "/opcua-nodeset2-minimal.xml";
