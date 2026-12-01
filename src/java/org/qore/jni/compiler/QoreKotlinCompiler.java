@@ -56,6 +56,16 @@ public class QoreKotlinCompiler implements AutoCloseable {
     private Path tempDir;
     private volatile boolean closed = false;
 
+    //! the temporary directories of the compiles in progress, which the JVM's exit removes (qore#7172)
+    /** A compile removes its directory when it ends; a process that exits during a compile, whether or not the
+        compiler is closed, removes it with the hook that the first compile registers.  A process killed with SIGKILL
+        leaves it.
+    */
+    private static final java.util.Set<Path> liveTempDirs = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    //! true once the hook that removes liveTempDirs at the JVM's exit is registered (or cannot be)
+    private static final java.util.concurrent.atomic.AtomicBoolean exitHookRegistered =
+        new java.util.concurrent.atomic.AtomicBoolean();
+
     /**
      * Construct a new instance which delegates to a new Qore classloader.
      */
@@ -123,6 +133,8 @@ public class QoreKotlinCompiler implements AutoCloseable {
         try {
             // Create temporary directories for source and output
             tempDir = Files.createTempDirectory("qore-kotlin-", privateAttributes("rwx------"));
+            // removed at the JVM's exit if the process exits before the compile ends (qore#7172)
+            registerLiveTempDir(tempDir);
             Path sourceDir = tempDir.resolve("src");
             // one file: the names of the classes, which the source determines, are never paths of the filesystem; it
             // is created here, as a new file that is not a link, for the compiler to write
@@ -700,6 +712,31 @@ public class QoreKotlinCompiler implements AutoCloseable {
             Path dir = tempDir;
             tempDir = null;
             deleteTree(dir);
+            liveTempDirs.remove(dir);
+        }
+    }
+
+    //! Adds the temporary directory of a compile to those that the JVM's exit removes (qore#7172)
+    private static void registerLiveTempDir(Path dir) {
+        liveTempDirs.add(dir);
+        if (exitHookRegistered.compareAndSet(false, true)) {
+            try {
+                Runtime.getRuntime().addShutdownHook(new Thread(QoreKotlinCompiler::removeLiveTempDirs,
+                    "qore-kotlin-temp-cleanup"));
+            } catch (IllegalStateException | SecurityException e) {
+                // the JVM is exiting already, or no hook can be registered: the compile removes its directory as
+                // before when it ends
+            }
+        }
+    }
+
+    //! Removes the temporary directories of the compiles in progress when the JVM exits (qore#7172)
+    /** A compile that is still running then loses its files; the process is ending.
+    */
+    private static void removeLiveTempDirs() {
+        for (Path dir : liveTempDirs) {
+            deleteTree(dir);
+            liveTempDirs.remove(dir);
         }
     }
 

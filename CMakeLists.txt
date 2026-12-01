@@ -1397,6 +1397,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/JvmPrimaryReaperExit.java
     test/java/src/org/qore/jni/test/JvmPrimarySandboxTrust.java
     test/java/src/org/qore/jni/test/ClassLoaderAccessProbe.java
+    test/java/src/org/qore/jni/test/KotlinCompileExitProbe.java
     test/java/src/org/qore/jni/test/ClasspathLookupProbe.java
     test/java/src/qore/JniClassLoaderAccessFixture.java
     test/java/src/org/qore/jni/test/GeneratedBindings.java
