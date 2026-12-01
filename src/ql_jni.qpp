@@ -184,20 +184,29 @@ nothing check_network_bind(string address, int port, *object owner) [flags=NAMED
     return QoreValue();
 }
 
-//! Refuses an option that makes Java load a class or extend the classpath to sandboxed code
+//! Refuses an option that makes Java load a class or extend the classpath to code that may not load arbitrary code
 /** Data provider and connection modules call this before they act on an option that names a Java class to load or
     instantiate (a JDBC driver class, a JMS connection factory class, a Kafka handler class, ...), or a classpath to
-    add.  Such an option lets whoever sets it run Java code that the sandbox does not control, so it is refused to
-    code that a sandbox governs.  With the sandbox API that has \c QoreSandboxManager::trustsUncontrolledApis() (module
-    info key \c sandbox_restricts_api), it is refused unless the governing sandbox (resolved for a policy check, so a
-    system-policy capability of trusted code is not refused) trusts the code with uncontrolled APIs
-    (\c SandboxManager::setUncontrolledApiPolicy()), whatever the sandbox restricts; for a composition of sandboxes,
-    every member must trust it.  Without it, it is refused to code that any sandbox governs, also through a policy
-    barrier or a system-policy capability.
+    add.  Such an option lets whoever sets it run Java code that neither the sandbox nor the parse options of the
+    calling code control, so it is refused:
+    - to code that a sandbox governs (\c JNI-SANDBOX-ERROR).  With the sandbox API that has
+      \c QoreSandboxManager::trustsUncontrolledApis() (module info key \c sandbox_restricts_api), it is refused unless
+      the governing sandbox (resolved for a policy check, so a system-policy capability of trusted code is not refused)
+      trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()), whatever the sandbox
+      restricts; for a composition of sandboxes, every member must trust it.  Without it, it is refused to code that
+      any sandbox governs, also through a policy barrier or a system-policy capability.
+    - unless @p creator_set is @ref True, to calling code that is restricted from the \c UNCONTROLLED_API functional
+      domain by parse options (ex: \c PO_NO_UNCONTROLLED_APIS, \c PO_LOCKDOWN), also to the code that a lent object
+      was lent to (\c SandboxManager::isLentToRestricted(); the domain is never lent) (\c PERMISSION-DENIED;
+      qore#5742).  Module code runs with its own Program's parse options, so the calling code's restrictions are
+      checked here.  The host's own code that such code calls (a closure or capability of the host's Program) answers
+      for itself, as for every caller check of %Qore.
 
-    The sandbox is the run-time boundary for module code: module code runs with its own Program's parse options, and
-    with its caller's only when the caller is sandboxed, so a Program that is restricted only with parse options is
-    not refused by this check.  Trusted code is not refused.
+    A module passes @p creator_set @ref True for a value of a connection's option that the code that created the
+    connection set, when that code may load classes itself
+    (\c ConnectionProvider::AbstractConnection::isCreatorClassOption()), so that restricted code can use the classes
+    of a connection that the host created and lent to it, but cannot choose them itself; the sandbox check is still
+    made then.
 
     The same applies to a value that makes Java load or compile code in another way (a report template that is
     compiled, an endpoint URI that selects a component that loads classes); @p what then describes it.
@@ -205,8 +214,12 @@ nothing check_network_bind(string address, int port, *object owner) [flags=NAMED
     @param provider the data provider, connection or app that uses the option, for the error
     @param option the name of the option, for the error
     @param what what the option does, for the error; by default, that it names a Java class or classpath to load
+    @param creator_set @ref True if the value was set by the creator of a connection that may load classes, so the
+    parse options of the calling code are not checked
 
     @throw JNI-SANDBOX-ERROR the caller is sandboxed
+    @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and
+    @p creator_set is not @ref True
 
     @par Example:
     @code{.py}
@@ -217,7 +230,7 @@ if (copts.driver_class) {
 
     @since jni 3.0
  */
-nothing check_class_option(string provider, string option, *string what) [flags=NAMED_ARGS] {
+nothing check_class_option(string provider, string option, *string what, bool creator_set = False) [flags=NAMED_ARGS] {
     const char* desc = what ? what->c_str() : "names a Java class or classpath to load";
 #ifdef _QORE_HAS_SANDBOX_RESTRICTS_API
     // refused unless the governing sandbox trusts the code with uncontrolled APIs, whatever it restricts, as for the
@@ -226,6 +239,7 @@ nothing check_class_option(string provider, string option, *string what) [flags=
     if (jni_sandbox_refuses_uncontrolled_code(QoreSandboxManagerHelper::Policy)) {
         xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which code that a sandbox does not trust "
             "with uncontrolled APIs cannot use", provider->c_str(), option->c_str(), desc);
+        return QoreValue();
     }
 #else
     // without the restriction API, module code cannot judge a composition of sandboxes, so the check keeps its
@@ -235,8 +249,28 @@ nothing check_class_option(string provider, string option, *string what) [flags=
     if (governing) {
         xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which sandboxed code cannot use",
             provider->c_str(), option->c_str(), desc);
+        return QoreValue();
     }
 #endif
+    if (creator_set) {
+        return QoreValue();
+    }
+    // the parse options of the calling code (qore#5742): module code runs with its own Program's options, and the
+    // UNCONTROLLED_API domain is never lent, so the code that a lent object was lent to counts
+#if defined(QORE_HAVE_CALLER_AMBIENT_PREDICATES)
+    bool restricted = qore_caller_lent_to_restricts_domain(QDOM_UNCONTROLLED_API);
+#elif defined(QORE_HAVE_CALLER_RESTRICTS_DOMAIN)
+    bool restricted = qore_caller_restricts_domain(QDOM_UNCONTROLLED_API);
+#else
+    // without a caller restriction API, the parse options of the calling code cannot be judged; the sandbox check
+    // above applies
+    bool restricted = false;
+#endif
+    if (restricted) {
+        xsink->raiseException("PERMISSION-DENIED", "%s option '%s' %s, which code restricted from the "
+            "UNCONTROLLED_API functional domain cannot choose; it may use only the value that the creator of a "
+            "connection that the host created and lent to it set", provider->c_str(), option->c_str(), desc);
+    }
     return QoreValue();
 }
 

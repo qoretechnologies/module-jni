@@ -201,7 +201,55 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         # domain of its clients (ConnectionProvider's getLentDataProviderSource(); qore#7811)
         JmsConnection src = cast<JmsConnection>(getLentDataProviderSource(constructor_options));
         return new JmsDataProvider(src.orig_opts + {"url": src.url} + constructor_options,
-            Priv::Token);
+            Priv::Token, src);
+    }
+
+    #! Returns @ref True if a value of a class option is its creator's, and that creator may load classes (qore#5742)
+    /** The module's code checks an option that names Java classes or code that it is about to use with
+        \c Jni::org::qore::jni::check_class_option(), which refuses it to code restricted from the \c UNCONTROLLED_API
+        functional domain unless this method returns @ref True for it (see
+        \c ConnectionProvider::AbstractConnection::isCreatorClassOption()): such code can then use the classes of a
+        connection that the host created and lent to it, but cannot choose classes itself.
+
+        The module's code calls it only with a connection that it proved genuine (getConfiguredSource(), or the
+        connection's own methods).  With a ConnectionProvider module that does not record the classes of a
+        connection's creator, it returns @ref False (fails closed).
+
+        @param conn the connection, if any; @ref False is returned without one
+        @param opt the name of the option
+        @param value the value that the module's code is about to use
+
+        @return @ref True if \a value is the value that a creator that may load classes gave the option
+
+        @since JakartaJmsDataProvider 1.0
+    */
+    static bool isCreatorClassValue(*JmsConnection conn, string opt, auto value) {
+        if (!Priv::HaveCreatorClassApi || !(conn instanceof AbstractConnection)) {
+            return False;
+        }
+        # resolved at run time, so that the module also loads with an older ConnectionProvider; the method is final
+        # in the base class, so no subclass can declare a method that this call selects
+        auto c = conn;
+        return c.isCreatorClassOption(opt, value);
+    }
+
+    #! Returns @ref True if a URL that can name classes is its creator's, who may load classes (qore#5742)
+    /** As isCreatorClassValue(), for the URL that the module's code is about to use (the connection's
+        <tt>real_url ?? url</tt>; see \c ConnectionProvider::AbstractConnection::isCreatorClassUrl())
+
+        @param conn the connection, if any; @ref False is returned without one
+        @param url the URL that the module's code is about to use
+
+        @return @ref True if \a url is the real URL that a creator that may load classes gave the connection
+
+        @since JakartaJmsDataProvider 1.0
+    */
+    static bool isCreatorClassUrlValue(*JmsConnection conn, auto url) {
+        if (!Priv::HaveCreatorClassApi || !(conn instanceof AbstractConnection)) {
+            return False;
+        }
+        auto c = conn;
+        return c.isCreatorClassUrl(url);
     }
 
     #! Returns the ConnectionSchemeInfo hash for this object
@@ -232,7 +280,7 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         JmsConnection src = cast<JmsConnection>(getLentTargetSource(rtopts));
         hash<auto> copts = src.orig_opts + {"url": src.url} + rtopts;
         # ConnectionProvider confines the members and runtime options for code that the host lent the connection to
-        ConnectionFactory factory = JmsDataProviderBase::createConnectionFactory(copts, Priv::Token);
+        ConnectionFactory factory = JmsDataProviderBase::createConnectionFactory(copts, Priv::Token, src);
         if (!connect) {
             return new JmsConnectionWrapper(factory);
         }

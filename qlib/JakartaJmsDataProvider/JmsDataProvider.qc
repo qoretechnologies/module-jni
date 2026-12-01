@@ -220,19 +220,27 @@ public class JmsDataProvider inherits JmsDataProviderBase {
     #! Creates the object from the options of a connection's creator (qore#7811)
     /** The connection is confined to the members and options that its creator gave it for code that it was lent to
     */
-    constructor(*hash<auto> options, Priv::CreatorOptions token) : JmsDataProviderBase(options ?? {}) {
+    /** @param options the options
+        @param token the module's token
+        @param src the connection that the options were taken from: a class option that its creator gave it, when
+        that creator may load classes, is not refused to code restricted from the \c UNCONTROLLED_API functional
+        domain (qore#5742)
+    */
+    constructor(*hash<auto> options, Priv::CreatorOptions token, *JmsConnection src)
+            : JmsDataProviderBase(options ?? {}) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        init(options, True);
+        init(options, True, src);
     }
 
     #! Creates the object from the options
     /** @param options the options of the calling code, or of a connection's creator
         @param creator_options if the options are those of a connection's creator
+        @param src the connection that the options were taken from, if any
     */
-    private:internal init(*hash<auto> options, bool creator_options) {
+    private:internal init(*hash<auto> options, bool creator_options, *JmsConnection src) {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
         # not a virtual call: the options can be those of a connection's creator, with its password, which an
@@ -242,7 +250,7 @@ public class JmsDataProvider inherits JmsDataProviderBase {
 
         # create connection factory
         factory = creator_options
-            ? JmsDataProviderBase::createConnectionFactory(copts, Priv::Token)
+            ? JmsDataProviderBase::createConnectionFactory(copts, Priv::Token, src)
             : JmsDataProviderBase::createConnectionFactory(copts);
 
         # create JMS connection

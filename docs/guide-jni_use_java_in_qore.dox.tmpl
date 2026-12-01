@@ -752,15 +752,24 @@ public class Fetcher {
     \c external_io, so their constructors refuse
     sandboxed code first (\c APP-SANDBOX-ACCESS-DENIED); the option checks apply where that refusal does not, for
     example to the static option checks that a module or a capability calls and to an object that trusted code
-    created.  The run-time boundary is the sandbox (a \c Qore::SandboxManager), as for all module code: module code runs
-    with its own Program's parse options, and a caller's parse options restrict it only when the caller is
-    sandboxed, so a Program that is restricted only with parse options (ex: \c PO_NO_UNCONTROLLED_APIS) is not
-    refused these options at run time when it uses a provider module that trusted code loaded.  A host that runs
-    code it does not trust gives it a \c SandboxManager, or \c PO_NO_MODULES.  A restricted Program that loads such a
-    provider module itself is refused when the module is loaded.
+    created.  Module code runs with its own Program's parse options, so the check also judges the parse options of
+    the calling code: calling code that is restricted from the \c UNCONTROLLED_API functional domain (ex:
+    \c PO_NO_UNCONTROLLED_APIS, \c PO_LOCKDOWN), also the code that a provider or connection was lent to (the domain
+    is never lent), is refused these options with \c PERMISSION-DENIED (qore#5742), except a value that the creator
+    of a connection gave it when that creator may load classes itself
+    (\c ConnectionProvider::AbstractConnection::isCreatorClassOption()), and for Kafka, a value that the creator of a
+    parent \c KafkaDataProvider gave it: such code can use the classes of a connection that the host created and
+    lent to it, but not choose classes itself, through its own options, a changed option of a lent connection, a
+    changed copy, or a connection that it created or deserialized.  The providers without a connection (the
+    JasperReports template, the Camel endpoint of a request) judge the calling code: restricted code uses a report
+    template that the host chose through a provider that the host created and lent to it.  The host's own code that
+    restricted code calls answers for itself, as for every caller check of %Qore.  With a ConnectionProvider module
+    that does not record the classes of a connection's creator, no connection's value counts as its creator's (fails
+    closed).  A restricted Program that loads such a provider module itself is refused when the module is loaded.
 
-    The check is made for the caller, not for whoever set the value: these options are trusted configuration, and
-    must not be taken from a less trusted source, such as connection settings that users edit, without validation.
+    For trusted callers the check judges the caller, not whoever set the value: these options are trusted
+    configuration, and must not be taken from a less trusted source, such as connection settings that users edit,
+    without validation.
 
     The provider modules of this module check:
     |!Module|!Options
@@ -771,7 +780,8 @@ public class Fetcher {
     |KafkaDataProvider|\c ssl.engine.factory.class (except Kafka's \c DefaultSslEngineFactory, the connection's \
       default), \c sasl.client.callback.handler.class, \c sasl.login.callback.handler.class and \
       \c sasl.login.class (when set), the serializers and deserializers (except Kafka's own), and \
-      \c sasl.jaas.config (except one entry for one of Kafka's own login modules), and \
+      \c sasl.jaas.config (except one entry for one of Kafka's own login modules), any client option that is not an \
+      option of the connection or of the data providers, and \
       \c sasl.kerberos.kinit.cmd (except the connection's default, \c /usr/bin/kinit)
     |CamelDataProvider|the endpoint of a request, except a plain endpoint name, with no options or placeholders, of \
       the in-memory components \c direct, \c seda, \c log and \c mock; and \c CamelConnection::get(), which returns \

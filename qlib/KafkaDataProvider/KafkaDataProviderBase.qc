@@ -91,6 +91,15 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "value.deserializer",
         );
 
+        #! The serializer and deserializer options as a set; see checkClientOptions()
+        const SerdeOptionSet = map {$1: True}, SerdeOptions;
+
+        #! The options of the connection and of the data providers, and the bootstrap servers that the connection
+        #! sets; any other client option is checked as an option that names classes (see checkClientOptions())
+        const KnownClientOptions = map {$1: True}, (keys KafkaConnection::ConnectionScheme.options)
+            + (keys KafkaConsumerDataProvider::ConstructorOptions)
+            + (keys KafkaProducerDataProvider::ConstructorOptions) + ("bootstrap.servers",);
+
         #! Kafka's own serializers and deserializers, which every caller may use
         const BuiltinSerdeClasses = map {"org.apache.kafka.common.serialization." + $1: True}, (
             "StringSerializer", "StringDeserializer", "ByteArraySerializer", "ByteArrayDeserializer",
@@ -293,38 +302,93 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         remove opts{"asyncapi", "asyncapi_channel", "validator"};
     }
 
-    #! Refuses the client options that make the Kafka client load a class to code that may not load arbitrary classes
-    /** Called with the options of the connection and the provider before the Kafka client is created (qore#5742).
-        For code that a sandbox governs, or that does not allow uncontrolled APIs (see
-        \c Jni::org::qore::jni::check_class_option()):
-        - the options that name a class (@ref ClassOptions) are refused if they are set
-        - a serializer or deserializer must be one of Kafka's own (@ref BuiltinSerdeClasses)
-        - \c sasl.jaas.config must be a single entry for one of Kafka's own login modules
-          (@ref BuiltinLoginModules), as it names the login module class to instantiate
-
-        Trusted code is not restricted.  The options that name a command are checked with checkCommandOptions().
+    #! Refuses the client options that make the Kafka client load a class to calling code that may not load classes
+    /** Checks the options as checkClientOptions() does without a connection: every option that names a class that is
+        not built in is the calling code's choice.
 
         @param opts the client options
 
-        @throw JNI-SANDBOX-ERROR the caller may not load arbitrary classes, and an option names a class, or the caller
-        is sandboxed, and an option names a command (see checkCommandOptions())
-        @throw PERMISSION-DENIED see checkCommandOptions()
+        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or a
+        command (see checkCommandOptions())
+        @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and an
+        option names a class that is not built in; see also checkCommandOptions()
     */
     static checkClassOptions(hash<auto> opts) {
-        foreach hash<auto> i in (ClassOptions.pairIterator()) {
-            if (opts{i.key}.val() && !i.value{opts{i.key}}) {
-                Jni::org::qore::jni::check_class_option("kafka", i.key);
+        KafkaDataProviderBase::checkClientOptions(opts);
+    }
+
+    #! Refuses the client options that make the Kafka client load a class to code that may not load arbitrary classes
+    /** Called with the final options that the Kafka client is created from, before anything else is done with them
+        (qore#5742).  These options make the Kafka client load and instantiate classes:
+        - the options that name a class (@ref ClassOptions), unless they name the built-in default
+        - a serializer or deserializer that is not one of Kafka's own (@ref BuiltinSerdeClasses)
+        - \c sasl.jaas.config, unless it is a single entry for one of Kafka's own login modules
+          (@ref BuiltinLoginModules), as it names the login module class to instantiate
+        - any option that is neither an option of the connection (KafkaConnection::ConnectionScheme) nor of the
+          consumer or producer data providers: the Kafka client accepts many other options that name classes (for
+          example interceptors, metrics reporters and configuration providers), and such an option can reach the
+          options only through the public \c opts member of a connection, which any code can change, or a
+          deserialized connection
+
+        Each such option is checked with \c Jni::org::qore::jni::check_class_option(), which refuses it to code that a
+        sandbox governs unless the sandbox trusts it with uncontrolled APIs (\c JNI-SANDBOX-ERROR), and to calling code
+        restricted from the \c UNCONTROLLED_API functional domain by parse options (ex: \c PO_NO_UNCONTROLLED_APIS,
+        \c PO_LOCKDOWN), also to the code that a provider was lent to (\c PERMISSION-DENIED), unless the value is the
+        choice of a creator that may load classes:
+        - the value of the connection's option as the connection's creator gave it
+          (KafkaConnection::isCreatorClassValue()), or
+        - the value that the creator of a parent KafkaDataProvider gave it, if that creator may load classes
+
+        So restricted code can use the classes that the host chose for a connection or a parent provider that it lent
+        to it, but cannot choose classes itself: it is refused a value that it gives in its own options, a changed
+        option of a lent connection, and the options of a connection that it created, copied and changed, or
+        deserialized.  Trusted code is not restricted.  The options that name a command are then checked with
+        checkCommandOptions().
+
+        @param opts the final client options
+        @param src the connection that the options were taken from, if any; the module's data providers give the
+        genuine connection that they were created with
+        @param creator_opts the options that the creator of a parent KafkaDataProvider gave it, if the options are
+        those of a parent's creator
+        @param creator_may_load_classes if the creator of the parent KafkaDataProvider may load classes
+
+        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or a
+        command (see checkCommandOptions())
+        @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and an
+        option names a class that is not built in and is not the choice of a creator that may load classes; see also
+        checkCommandOptions()
+
+        @since KafkaDataProvider 2.1
+    */
+    static checkClientOptions(hash<auto> opts, *KafkaConnection src, *hash<auto> creator_opts,
+            bool creator_may_load_classes = False) {
+        foreach hash<auto> i in (opts.pairIterator()) {
+            *string what;
+            # the value of a class option is the hash of its built-in classes, which can be empty
+            if (ClassOptions.hasKey(i.key)) {
+                if (!i.value.val() || (i.value.typeCode() == NT_STRING && ClassOptions{i.key}{i.value})) {
+                    continue;
+                }
+            } else if (SerdeOptionSet{i.key}) {
+                if (!i.value.val() || (i.value.typeCode() == NT_STRING && BuiltinSerdeClasses{i.value})) {
+                    continue;
+                }
+            } else if (i.key == "sasl.jaas.config") {
+                if (!i.value.val() || (i.value.typeCode() == NT_STRING
+                    && KafkaDataProviderBase::isBuiltinJaasConfig(i.value))) {
+                    continue;
+                }
+            } else if (KnownClientOptions{i.key} || CommandOptions.hasKey(i.key)) {
+                continue;
+            } else {
+                what = "is not an option of the connection or of the data provider, and the Kafka client can load "
+                    "classes that such an option names";
             }
+            bool creator_set = KafkaConnection::isCreatorClassValue(src, i.key, i.value)
+                || (creator_may_load_classes && creator_opts.hasKey(i.key) && creator_opts{i.key} === i.value);
+            Jni::org::qore::jni::check_class_option("kafka", i.key, what, creator_set);
         }
         KafkaDataProviderBase::checkCommandOptions(opts);
-        foreach string opt in (SerdeOptions) {
-            if (opts{opt}.val() && !BuiltinSerdeClasses{opts{opt}}) {
-                Jni::org::qore::jni::check_class_option("kafka", opt);
-            }
-        }
-        if (opts."sasl.jaas.config".val() && !KafkaDataProviderBase::isBuiltinJaasConfig(opts."sasl.jaas.config")) {
-            Jni::org::qore::jni::check_class_option("kafka", "sasl.jaas.config");
-        }
     }
 
     #! Refuses the client options that make the Kafka client run a command other than an allowed one (qore#5743)
@@ -363,7 +427,10 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             if (!val.val() || (val.typeCode() == NT_STRING && i.value{val})) {
                 continue;
             }
-            Jni::org::qore::jni::check_class_option("kafka", i.key, "names a command for the Kafka client to run");
+            # only the sandbox part of the check: the parse options of the calling code are checked for the
+            # EXTERNAL_PROCESS domain below (qore#5742)
+            Jni::org::qore::jni::check_class_option("kafka", i.key, "names a command for the Kafka client to run",
+                True);
             if (SandboxManager::isLentToRestricted(DOM_EXTERNAL_PROCESS)) {
                 throw "PERMISSION-DENIED", sprintf("the calling code may not use the kafka option %y with a value "
                     "other than %s: it names a command that the Kafka client runs outside of the process controls "

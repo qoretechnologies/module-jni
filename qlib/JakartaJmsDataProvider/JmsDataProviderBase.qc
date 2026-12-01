@@ -145,30 +145,43 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
     /** For the module's connections: the members and options of a connection are confined for code that the host lent
         it to (ConnectionProvider's getLentTargetSource() and getLentDataProviderSource())
     */
-    static ConnectionFactory createConnectionFactory(hash<auto> copts, Priv::CreatorOptions token) {
+    /** @param copts the options of the connection's creator
+        @param token the module's token
+        @param src the connection that the options were taken from: a class option that its creator gave it, when
+        that creator may load classes, is not refused to code restricted from the \c UNCONTROLLED_API functional
+        domain (JmsConnection::isCreatorClassValue(); qore#5742)
+    */
+    static ConnectionFactory createConnectionFactory(hash<auto> copts, Priv::CreatorOptions token,
+            *JmsConnection src) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return JmsDataProviderBase::createConnectionFactoryIntern(copts, False);
+        return JmsDataProviderBase::createConnectionFactoryIntern(copts, False, src);
     }
 
     #! Creates a JMS ConnectionFactory from options
     /** @param copts the connection options
         @param check_caller if the options are the calling code's, so that a \c provider_classpath is checked
+        @param src the connection that the options were taken from, if any (see JmsConnection::isCreatorClassValue())
     */
-    private:internal static ConnectionFactory createConnectionFactoryIntern(hash<auto> copts, bool check_caller) {
+    private:internal static ConnectionFactory createConnectionFactoryIntern(hash<auto> copts, bool check_caller,
+            *JmsConnection src) {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
         # both options make Java load code that the sandbox does not control: before either is used (qore#5742);
         # the connection factory class is always named, so code that may not load arbitrary classes cannot use JMS
         if (copts.provider_classpath) {
-            Jni::org::qore::jni::check_class_option("jakarta-jms", "provider_classpath");
+            # the sandbox first, then the file system restriction, then the parse options of the calling code
+            Jni::org::qore::jni::check_class_option("jakarta-jms", "provider_classpath", NOTHING, True);
             # the classpath names local files that Java loads as code: the module's own Program would add them, so
             # the calling code's file system restriction is checked here (qore#7811)
             if (check_caller) {
                 Priv::check_path_option("provider_classpath");
             }
+            Jni::org::qore::jni::check_class_option("jakarta-jms", "provider_classpath", NOTHING,
+                JmsConnection::isCreatorClassValue(src, "provider_classpath", copts.provider_classpath));
         }
-        Jni::org::qore::jni::check_class_option("jakarta-jms", "connection_factory_class");
+        Jni::org::qore::jni::check_class_option("jakarta-jms", "connection_factory_class", NOTHING,
+            JmsConnection::isCreatorClassValue(src, "connection_factory_class", copts.connection_factory_class));
 
         # load provider JARs at runtime if specified
         if (copts.provider_classpath) {
