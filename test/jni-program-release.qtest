@@ -20,8 +20,8 @@
 # images, which has no library debugging.  It runs with a Debug Qore build (ex: during development of the module or
 # of the Qore class and Program reference handling); the Qore fix itself is tested in Qore's own CI by
 # examples/test/module-cpp-api/program-builtin-class-release.qtest.  No check in a build without library debugging
-# can observe the leak from inside the process (valgrind can): the registry of live Programs drops a Program when its reference count reaches zero, not when it is
-# destroyed.
+# can observe the leak from inside the process (valgrind can): the registry of live Programs drops a Program when its
+# reference count reaches zero, not when it is destroyed.
 
 %modern
 %no-child-restrictions
