@@ -179,6 +179,9 @@ switch (mode) {
     case "paths":
     case "setenv":
     case "withheld": {
+        if (mode == "withheld") {
+            out("no-external-info:check", get_program(PO_NO_EXTERNAL_INFO).callFunction("check", cmds[0]));
+        }
         out_paths(tp, "default", "/usr/bin/kinit");
         foreach string cmd in (cmds) {
             out_paths(tp, cmd, cmd);

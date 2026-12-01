@@ -812,7 +812,7 @@ public class Fetcher {
       when the module is loaded; if code restricted from external information (\c PO_NO_EXTERNAL_INFO) loads the
       module first, the module has no environment and the variable is not read, so a host that uses it loads the
       module from unrestricted code at startup.  The refusal says when entries were ignored or the variable could
-      not be read
+      not be read, except to code restricted from external information
     - \c KafkaDataProviderBase::allowCommand(), for example in the host's startup code; it is refused with
       \c PERMISSION-DENIED to code that any sandbox governs and to code restricted from the \c EXTERNAL_PROCESS,
       \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain, also inside a method of an object that the host

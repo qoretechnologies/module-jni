@@ -377,7 +377,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
                     "environment variable (colon-separated) before the process starts, or with "
                     "KafkaDataProviderBase::allowCommand() from unrestricted code%s", i.key,
                     (map sprintf("%y", $1), keys i.value).join(", "), CommandOptionEnvVars{i.key},
-                    env_notes{i.key} ? "; " + env_notes{i.key} : "");
+                    # the notes are derived from the environment: not for code restricted from external information
+                    env_notes{i.key} && !SandboxManager::isLentToRestricted(DOM_EXTERNAL_INFO)
+                        ? "; " + env_notes{i.key} : "");
             }
         }
     }
@@ -463,9 +465,10 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
     private:internal static hash<string, string> getEnvNotes() {
         hash<string, string> rv = {};
         if (!ENV) {
-            map rv{$1.key} = sprintf("the %s environment variable could not be read, as the module was first loaded "
-                "by code restricted from external information; load the module from unrestricted code first, or use "
-                "allowCommand()", $1.value), CommandOptionEnvVars.pairIterator();
+            map rv{$1.key} = sprintf("the %s environment variable could not be read, as the environment was empty "
+                "or withheld when the module was loaded (ex: the module was first loaded by code restricted from "
+                "external information); load the module from unrestricted code first, or use allowCommand()",
+                $1.value), CommandOptionEnvVars.pairIterator();
             return rv;
         }
         foreach hash<auto> i in (CommandOptionEnvVars.pairIterator()) {

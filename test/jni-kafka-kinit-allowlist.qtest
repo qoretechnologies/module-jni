@@ -143,8 +143,12 @@ class JniKafkaKinitAllowlistTest inherits QUnit::Test {
         assertEq("ok", res."restricted-load", "loaded by restricted code");
         # the variable was not read: fails closed, and the refusal says why
         assertPaths(res, Cmd, False, "environment withheld");
-        assertRegex("; the " + EnvVar + " environment variable could not be read, as the module was first loaded by "
-            "code restricted from external information", res{Cmd + ":check"} ?? "", "environment withheld: noted");
+        assertRegex("; the " + EnvVar + " environment variable could not be read, as the environment was empty or "
+            "withheld", res{Cmd + ":check"} ?? "", "environment withheld: noted");
+        # code restricted from external information is not given the note
+        assertNotAllowed(res."no-external-info:check", "restricted from external information");
+        assertFalse((res."no-external-info:check" ?? "") =~ /could not be read/,
+            "restricted from external information: no note");
         assertPaths(res, "default", True, "environment withheld");
     }
 
