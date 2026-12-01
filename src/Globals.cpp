@@ -3607,6 +3607,7 @@ static GlobalReference<jclass> getPrimitiveClass(Env& env, const char* wrapperNa
 #include "JavaClassQoreCompilerClasspath_Budget.inc"
 #include "JavaClassQoreCompilerClasspath_Copy.inc"
 #include "JavaClassQoreCompilerClasspath_PrivateParent.inc"
+#include "JavaClassQoreTempDirs.inc"
 #include "JavaClassJavaCollectionTypes.inc"
 #include "JavaClassQoreRelativeTime.inc"
 #include "JavaClassJdbcColumnarBatch.inc"
@@ -3697,6 +3698,8 @@ static ucmap_t ucmap = {
         java_org_qore_jni_QoreSandbox_ClasspathPolicy_class}},
     {"org.qore.jni.QoreClasspathGuard", {java_org_qore_jni_QoreClasspathGuard_class_len,
         java_org_qore_jni_QoreClasspathGuard_class}},
+    {"org.qore.jni.QoreTempDirs", {java_org_qore_jni_QoreTempDirs_class_len,
+        java_org_qore_jni_QoreTempDirs_class}},
     {"org.qore.jni.QoreCompilerClasspath", {java_org_qore_jni_QoreCompilerClasspath_class_len,
         java_org_qore_jni_QoreCompilerClasspath_class}},
     {"org.qore.jni.QoreCompilerClasspath$Budget", {java_org_qore_jni_QoreCompilerClasspath_Budget_class_len,

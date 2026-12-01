@@ -1319,6 +1319,9 @@
       <tt>%module-cmd(jni)</tt> command, or a \c jni import now fails with the Java exception instead.
     - A Program that is being deleted no longer gets a Java context: creating one there fails with an
       exception instead of changing the Program.
+    - A Kotlin compile that is still in progress when the process exits no longer leaves its temporary directory:
+      the JVM's exit removes it, also when the compiler is never closed
+      (<a href="https://github.com/qoretechnologies/qore/issues/7172">issue 7172</a>).
 
     @par JDBC and data providers
 
