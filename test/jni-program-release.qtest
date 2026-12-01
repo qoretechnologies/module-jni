@@ -16,7 +16,12 @@
 #
 # The checks need a Qore library with debugging (dbg_is_live_program()): a deleted Program is destroyed only once
 # nothing depends on it, which happens synchronously when its last reference is released.  The test is skipped
-# without it.
+# without it, which includes every CI job of this module: they use the RelWithDebInfo Qore of the qore-test-base
+# images, which has no library debugging.  It runs with a Debug Qore build (ex: during development of the module or
+# of the Qore class and Program reference handling); the Qore fix itself is tested in Qore's own CI by
+# examples/test/module-cpp-api/program-builtin-class-release.qtest.  No build without library debugging can observe
+# the leak: the registry of live Programs drops a Program when its reference count reaches zero, not when it is
+# destroyed.
 
 %modern
 %no-child-restrictions
