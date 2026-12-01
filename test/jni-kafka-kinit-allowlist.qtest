@@ -1,0 +1,238 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+%modern
+%no-child-restrictions
+
+%requires QUnit
+
+%exec-class JniKafkaKinitAllowlistTest
+
+#! A Kafka command option other than the default is refused to every caller unless an administrator allowed it
+/** The Kafka client runs the command of \c sasl.kerberos.kinit.cmd in Java, outside of the process controls of Qore
+    (qore#5743).  A command other than the default is refused with \c PERMISSION-DENIED to trusted code too, unless an
+    administrator allowed it outside of the connection options: in the \c QORE_KAFKA_KINIT_COMMANDS environment
+    variable when the process started, or with \c KafkaDataProviderBase::allowCommand(), which only unrestricted code
+    may call.  An allowed command is still refused to restricted and sandboxed code.
+
+    The allowed commands are process-wide state that can only grow, so each case runs
+    test/jni-kafka-kinit-allowlist-child.q in a child process of its own; no case needs a Kafka broker.
+*/
+class JniKafkaKinitAllowlistTest inherits QUnit::Test {
+    private:internal {
+        const Opt = "sasl.kerberos.kinit.cmd";
+        const EnvVar = "QORE_KAFKA_KINIT_COMMANDS";
+        const Default = "/usr/bin/kinit";
+        const Cmd = "/nonexistent-qore-test-dir/kinit";
+        const Other = "/nonexistent-qore-test-dir/other/kinit";
+
+        #! Every way that the option reaches the Kafka client (see the child)
+        const Paths = ("check", "check_class", "ctor_args", "ctor_config", "consumer", "producer", "child_consumer",
+            "child_producer", "parent_child", "copy");
+    }
+
+    constructor() : QUnit::Test("JNI Kafka kinit command allowlist", "1.0", \ARGV) {
+        addTestCase("a command that is not allowed is refused to trusted code", \notAllowedTest());
+        addTestCase("a command allowed by the environment", \envTest());
+        addTestCase("invalid entries of the environment variable are ignored", \envInvalidTest());
+        addTestCase("the environment of a module loaded first by restricted code", \withheldTest());
+        addTestCase("a change of the environment after the start does not allow a command", \setenvTest());
+        addTestCase("values that are not exactly an allowed command", \variantTest());
+        addTestCase("a command allowed with allowCommand()", \setterTest());
+        addTestCase("allowCommand() with invalid arguments", \setterInvalidTest());
+        addTestCase("allowCommand() is refused to restricted code", \setterRestrictedTest());
+        addTestCase("an allowed command is still refused to restricted code", \restrictedTest());
+        set_return_value(main());
+    }
+
+    #! Runs the child in the given mode with the arguments and, if given, the environment variable's value
+    private hash<string, string> runChild(string mode, list<string> args, *string env) {
+        string cmd = sprintf("env -u %s %s %s -b --enable-debug %s %s", EnvVar,
+            exists env ? EnvVar + "=" + shellQuote(env) : "", shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-kafka-kinit-allowlist-child.q"),
+            (map shellQuote($1), (mode,) + args).join(" "));
+        int rc;
+        string out = backquote(cmd + " 2>&1", \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", cmd, rc, out);
+        }
+        assertEq(0, rc, mode + ": exit status: " + out);
+        assertRegex("(^|\n)end\n", out, mode + ": the child ran to its end: " + out);
+        hash<string, string> rv = {};
+        foreach string line in (out.split("\n")) {
+            *list<*string> m = (line =~ x/^([^\t]+)\t(.*)$/);
+            if (m) {
+                rv{m[0]} = m[1];
+            }
+        }
+        return rv;
+    }
+
+    #! Returns the string quoted for the shell
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+
+    #! Checks that the result is the refusal of a command that is not allowed, which says how to allow one
+    private assertNotAllowed(*string result, string label) {
+        assertRegex("^PERMISSION-DENIED: ", result ?? "<no result>", label);
+        assertRegex(Opt, result ?? "", label + ": the option is named");
+        assertRegex(EnvVar, result ?? "", label + ": the environment variable is named");
+        assertRegex("allowCommand\\(\\)", result ?? "", label + ": the setter is named");
+    }
+
+    #! Checks that the result is the refusal of code restricted from external processes (qore#5743 part 1)
+    private assertRestricted(*string result, string label) {
+        assertRegex("^PERMISSION-DENIED: ", result ?? "<no result>", label);
+        assertRegex(Opt, result ?? "", label + ": the option is named");
+        assertRegex("EXTERNAL_PROCESS", result ?? "", label + ": the reason is given");
+    }
+
+    #! Checks every entry path of the command in the results of the child
+    private assertPaths(hash<string, string> res, string cmd, bool allowed, string label) {
+        foreach string path in (Paths) {
+            string key = cmd + ":" + path;
+            string l = sprintf("%s: %s", label, key);
+            if (allowed) {
+                assertEq("ok", res{key}, l);
+            } else {
+                assertNotAllowed(res{key}, l);
+            }
+        }
+    }
+
+    notAllowedTest() {
+        hash<string, string> res = runChild("paths", (Cmd,));
+        assertPaths(res, Cmd, False, "no allowlist");
+        # the default command needs no allowlist
+        assertPaths(res, "default", True, "no allowlist");
+    }
+
+    envTest() {
+        hash<string, string> res = runChild("paths", (Cmd, Other), Cmd);
+        assertPaths(res, Cmd, True, "allowed by the environment");
+        assertPaths(res, Other, False, "not in the environment variable");
+        assertPaths(res, "default", True, "allowed by the environment");
+        # more than one command
+        res = runChild("paths", (Cmd, Other), Cmd + ":" + Other);
+        assertPaths(res, Cmd, True, "two commands");
+        assertPaths(res, Other, True, "two commands");
+    }
+
+    envInvalidTest() {
+        list<string> invalid = ("relative/kinit", "/nonexistent-qore-test-dir/../kinit",
+            "/nonexistent-qore-test-dir/./kinit", "/nonexistent-qore-test-dir//kinit", " " + Other, "/");
+        # with empty entries too
+        hash<string, string> res = runChild("paths", (Cmd,) + invalid, ((Cmd,) + invalid + ("", "")).join(":"));
+        assertPaths(res, Cmd, True, "valid entry");
+        foreach string cmd in (invalid) {
+            assertPaths(res, cmd, False, "invalid entry");
+            # the refusal says that entries were ignored, without their values
+            assertRegex(sprintf("; %d entries of the %s environment variable were ignored", invalid.size(), EnvVar),
+                res{cmd + ":check"} ?? "", "invalid entry: noted");
+        }
+        # no note without invalid entries
+        res = runChild("paths", (Other,), Cmd);
+        assertNotAllowed(res{Other + ":check"}, "valid entries only");
+        assertFalse((res{Other + ":check"} ?? "") =~ /ignored|could not be read/, "valid entries only: no note");
+    }
+
+    withheldTest() {
+        hash<string, string> res = runChild("withheld", (Cmd,), Cmd);
+        assertEq("ok", res."restricted-load", "loaded by restricted code");
+        # the variable was not read: fails closed, and the refusal says why
+        assertPaths(res, Cmd, False, "environment withheld");
+        assertRegex("; the " + EnvVar + " environment variable could not be read, as the environment was empty or "
+            "withheld", res{Cmd + ":check"} ?? "", "environment withheld: noted");
+        # code restricted from external information is not given the note
+        assertNotAllowed(res."no-external-info:check", "restricted from external information");
+        assertFalse((res."no-external-info:check" ?? "") =~ /could not be read/,
+            "restricted from external information: no note");
+        assertPaths(res, "default", True, "environment withheld");
+    }
+
+    setenvTest() {
+        hash<string, string> res = runChild("setenv", (Cmd,));
+        assertPaths(res, Cmd, False, "set with setenv()");
+    }
+
+    variantTest() {
+        hash<string, string> res = runChild("variants", (Cmd,), Cmd);
+        foreach string variant in ("padded", "trailing", "case", "dot", "double-slash", "int", "empty-prefix") {
+            foreach string path in ("check", "ctor_args", "producer") {
+                if (variant == "int" && path == "ctor_args") {
+                    # the connection refuses a value that is not a string before its own check
+                    assertRegex("^CONNECTION-OPTION-ERROR: .*expecting \"string\"", res{variant + ":" + path} ?? "",
+                        variant + ":" + path);
+                    continue;
+                }
+                assertNotAllowed(res{variant + ":" + path}, variant + ":" + path);
+            }
+        }
+        # other spellings of the option's name are unknown connection options, and it is not a provider option
+        foreach string key in (Opt.upr(), " " + Opt, Opt + " ") {
+            assertRegex("^CONNECTION-OPTION-ERROR: .*unknown option", res{"key:" + key} ?? "", "key " + key);
+        }
+        assertRegex("^CONSTRUCTOR-ERROR: .*invalid options", res.provider_option ?? "", "provider option");
+        assertRegex("^CONSTRUCTOR-ERROR: .*invalid options", res.factory_option ?? "", "factory option");
+    }
+
+    setterTest() {
+        hash<string, string> res = runChild("setter", (Cmd,));
+        assertEq("ok", res{"allow:" + Cmd}, "allowCommand()");
+        assertPaths(res, Cmd, True, "allowed with allowCommand()");
+        assertPaths(res, "default", True, "allowed with allowCommand()");
+        # one command allowed by the environment and one by the setter
+        res = runChild("setter", (Other, Cmd), Cmd);
+        assertPaths(res, Cmd, True, "environment and setter");
+        assertPaths(res, Other, True, "environment and setter");
+    }
+
+    setterInvalidTest() {
+        list<string> invalid = ("relative/kinit", "/nonexistent-qore-test-dir/../kinit",
+            "/nonexistent-qore-test-dir/./kinit", "/nonexistent-qore-test-dir//kinit", " " + Cmd, Cmd + " ",
+            "/nonexistent-qore-test-dir/a b", "/nonexistent-qore-test-dir/a:b",
+            "/nonexistent-qore-test-dir/a" + chr(1) + "b", "/", "");
+        hash<string, string> res = runChild("setter-invalid", (Cmd,) + invalid);
+        assertRegex("^KAFKA-OPTION-ERROR: .*not a kafka option that names a command", res."allow-option" ?? "",
+            "not a command option");
+        foreach string cmd in (invalid) {
+            assertRegex("^KAFKA-OPTION-ERROR: .*absolute path", res{"allow:" + cmd} ?? "", "invalid path " + cmd);
+            if (cmd.empty()) {
+                # an empty value sets no command, as before
+                assertEq("ok", res{"check:" + cmd}, "empty value");
+                continue;
+            }
+            assertNotAllowed(res{"check:" + cmd}, "invalid path not allowed " + cmd);
+        }
+        # the invalid calls allowed nothing
+        assertNotAllowed(res{"check:" + Cmd}, "not allowed for another option");
+    }
+
+    setterRestrictedTest() {
+        hash<string, string> res = runChild("setter-restricted", (Cmd,));
+        foreach string label in ("PO_NO_EXTERNAL_PROCESS", "PO_NO_PROCESS_CONTROL", "PO_NO_UNCONTROLLED_APIS",
+                "PO_LOCKDOWN", "sandboxed", "closure") {
+            string result = res{"allow:" + label} ?? "<no result>";
+            assertRegex("^PERMISSION-DENIED: the calling code may not allow a command", result, label);
+            assertRegex(Opt, result, label + ": the option is named");
+        }
+        # the refused calls allowed nothing
+        assertNotAllowed(res."check:trusted", "still refused to trusted code");
+    }
+
+    restrictedTest() {
+        hash<string, string> res = runChild("restricted", (Cmd,));
+        assertEq("ok", res.allow, "allowCommand()");
+        assertEq("ok", res."check:trusted", "allowed to trusted code");
+        foreach string path in ("check", "ctor_args", "ctor_config", "producer", "consumer", "lent") {
+            assertRestricted(res{"PO_NO_EXTERNAL_PROCESS:" + path}, "PO_NO_EXTERNAL_PROCESS:" + path);
+        }
+        foreach string path in ("check", "lent") {
+            assertRestricted(res{"PO_LOCKDOWN:" + path}, "PO_LOCKDOWN:" + path);
+        }
+        assertEq("ok", res."lent:trusted", "the trusted connection used by trusted code");
+        assertRegex("^JNI-SANDBOX-ERROR: .*" + Opt, res."sandboxed:check" ?? "", "sandboxed code");
+    }
+}

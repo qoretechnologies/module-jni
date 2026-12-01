@@ -71,6 +71,18 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             },
         };
 
+        #! The environment variable for each option of @ref CommandOptions that lists the other commands that an
+        #! administrator allows; see checkCommandOptions()
+        /** The value is a colon-separated list of absolute paths; it is read from the environment that the process
+            started with when the module is loaded (see allowCommand()); if code restricted from external
+            information loads the module first, it is not read
+
+            @since KafkaDataProvider 2.1
+        */
+        const CommandOptionEnvVars = {
+            "sasl.kerberos.kinit.cmd": "QORE_KAFKA_KINIT_COMMANDS",
+        };
+
         #! The serializer and deserializer options; see checkClassOptions()
         const SerdeOptions = (
             "key.serializer",
@@ -99,6 +111,17 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         #! One JAAS entry and nothing else: LoginModuleClass Flag (Name=Value)* ; with optionally quoted values
         const JaasEntryRegex = "^\\s*([A-Za-z_$][A-Za-z0-9_$.]*)\\s+(?:required|requisite|sufficient|optional)"
             "(?:\\s+[A-Za-z_][A-Za-z0-9_.]*\\s*=\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s;\"=]+))*\\s*;\\s*$";
+    }
+
+    private:internal {
+        #! The commands that an administrator allows for each option of @ref CommandOptions besides its defaults
+        /** Set from the environment that the process started with when the module is initialized, and extended by
+            allowCommand(); never set from connection or data provider options (qore#5743)
+        */
+        static hash<string, hash<string, bool>> allowed_commands = KafkaDataProviderBase::getEnvAllowedCommands();
+
+        #! Why the environment allowed less than an administrator may expect, for each option, for its refusal
+        static hash<string, string> env_notes = KafkaDataProviderBase::getEnvNotes();
     }
 
     private:internal {
@@ -304,9 +327,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         }
     }
 
-    #! Refuses the client options that make the Kafka client run a command to code that may not run one (qore#5743)
+    #! Refuses the client options that make the Kafka client run a command other than an allowed one (qore#5743)
     /** The Kafka client runs the command of an option of @ref CommandOptions in Java, outside of the process controls
-        of Qore, so a value other than the allowed ones (the connection's default) is refused:
+        of Qore.  A value other than the option's default (@ref CommandOptions) is refused:
         - to code that a sandbox governs, unless the sandbox trusts it with uncontrolled APIs (see
           \c Jni::org::qore::jni::check_class_option())
         - to calling code that is restricted from the \c EXTERNAL_PROCESS functional domain (for example with
@@ -315,15 +338,24 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
           restrictions of the calling code are checked here.  The domain is not lent with an object: a connection
           or data provider that trusted code configured with such a command is refused to such code too.  The
           host's own code that such code calls (a closure or capability of the host's %Program) answers for
-          itself, as for every caller check of %Qore
+          itself, as for every caller check of %Qore.  A command that an administrator allowed is refused to such
+          code as well
+        - to all other code, trusted code included, unless an administrator allowed the command outside of the
+          connection and data provider options: in the option's environment variable (@ref CommandOptionEnvVars,
+          ex: \c QORE_KAFKA_KINIT_COMMANDS) when the process started, or with allowCommand().  The value must be
+          one of the allowed paths exactly, as the Kafka client runs the path that it is given
 
         Called by the connection's constructors and by checkClassOptions(), before the Kafka client is created.
 
         @param opts the client options
 
-        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a command other than an allowed one
+        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a command other than its default
         @throw PERMISSION-DENIED the calling code is restricted from the \c EXTERNAL_PROCESS functional domain, and an
-        option names a command other than an allowed one
+        option names a command other than its default, or an option names a command that is neither its default nor
+        allowed by an administrator
+
+        @since KafkaDataProvider 2.1 a command other than the default is refused to all callers unless an
+        administrator allowed it
     */
     static checkCommandOptions(*hash<auto> opts) {
         foreach hash<auto> i in (CommandOptions.pairIterator()) {
@@ -338,7 +370,125 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
                     "of Qore, and the calling code is restricted from the EXTERNAL_PROCESS functional domain",
                     i.key, (map sprintf("%y", $1), keys i.value).join(", "));
             }
+            if (val.typeCode() != NT_STRING || !allowed_commands{i.key}{val}) {
+                throw "PERMISSION-DENIED", sprintf("the kafka option %y may only name its default command (%s) or a "
+                    "command that an administrator allowed, as the Kafka client runs it outside of the process "
+                    "controls of Qore; an administrator allows a command by listing its absolute path in the %s "
+                    "environment variable (colon-separated) before the process starts, or with "
+                    "KafkaDataProviderBase::allowCommand() from unrestricted code%s", i.key,
+                    (map sprintf("%y", $1), keys i.value).join(", "), CommandOptionEnvVars{i.key},
+                    # the notes are derived from the environment: not for code restricted from external information
+                    env_notes{i.key} && !SandboxManager::isLentToRestricted(DOM_EXTERNAL_INFO)
+                        ? "; " + env_notes{i.key} : "");
+            }
         }
+    }
+
+    #! Allows a command for an option of @ref CommandOptions to every caller that may run one (qore#5743)
+    /** An administrator's configuration that is kept outside of the connection and data provider options: after this
+        call, checkCommandOptions() accepts \a path as the value of \a opt from code that is neither sandboxed nor
+        restricted from the \c EXTERNAL_PROCESS functional domain, as it accepts the paths in the option's
+        environment variable (@ref CommandOptionEnvVars).  An allowed command cannot be disallowed again.
+
+        Only code that may run external processes itself may call it: code that any sandbox governs, or that is
+        restricted from the \c EXTERNAL_PROCESS, \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain (also
+        the code that a lent object was lent to; see \c SandboxManager::isLentToRestricted()), is refused.  The
+        host's own code that such code calls answers for itself, so a host must not offer it to such code.
+
+        @param opt the option, a key of @ref CommandOptions (ex: \c "sasl.kerberos.kinit.cmd")
+        @param path the absolute path of the command, exactly as the option gives it: it must start with \c "/" and
+        contain no empty, \c "." or \c ".." path components, no whitespace, no control characters and no \c ":"
+
+        @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
+        \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
+        @throw KAFKA-OPTION-ERROR \a opt is not an option that names a command, or \a path is not a valid absolute
+        path
+
+        @par Example:
+        @code{.py}
+# in the host's unrestricted startup code
+KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/kinit");
+        @endcode
+
+        @since KafkaDataProvider 2.1
+    */
+    static allowCommand(string opt, string path) {
+        if (SandboxManager::isSandboxed()
+            || SandboxManager::isLentToRestricted(DOM_EXTERNAL_PROCESS | DOM_PROCESS_CONTROL | DOM_UNCONTROLLED_API)) {
+            throw "PERMISSION-DENIED", sprintf("the calling code may not allow a command for the kafka option %y: "
+                "only code that no sandbox governs and that is not restricted from the EXTERNAL_PROCESS, "
+                "PROCESS_CONTROL or UNCONTROLLED_API functional domain may do so", opt);
+        }
+        if (!CommandOptions{opt}) {
+            throw "KAFKA-OPTION-ERROR", sprintf("%y is not a kafka option that names a command; known options: %y",
+                opt, keys CommandOptions);
+        }
+        if (!KafkaDataProviderBase::isValidCommandPath(path)) {
+            throw "KAFKA-OPTION-ERROR", sprintf("the command for the kafka option %y must be an absolute path without "
+                "empty, \".\" or \"..\" components, whitespace, control characters or \":\"; got %y", opt, path);
+        }
+        allowed_commands{opt}{path} = True;
+    }
+
+    #! Returns @ref True if the path can be an allowed command: an absolute path in normal form without separators
+    private:internal static bool isValidCommandPath(string path) {
+        return path =~ /^(\/[^\/\s[:cntrl:]:]+)+$/ && path !~ /\/\.\.?(\/|$)/;
+    }
+
+    #! Returns the commands allowed in the environment that the process started with
+    /** The \c ENV hash of the module's %Program is the copy of the environment that %Qore made when it started, so a
+        change of the environment made later (ex: with \c setenv()) does not allow a command; invalid entries are
+        ignored
+    */
+    private:internal static hash<string, hash<string, bool>> getEnvAllowedCommands() {
+        hash<string, hash<string, bool>> rv = {};
+        foreach hash<auto> i in (CommandOptionEnvVars.pairIterator()) {
+            rv{i.key} = {};
+            auto val = ENV{i.value};
+            if (val.typeCode() != NT_STRING) {
+                continue;
+            }
+            foreach string path in (val.split(":")) {
+                if (KafkaDataProviderBase::isValidCommandPath(path)) {
+                    rv{i.key}{path} = True;
+                }
+            }
+        }
+        return rv;
+    }
+
+    #! Returns, for each option, why its environment variable allowed less than an administrator may expect
+    /** The module's %Program has an empty \c ENV hash if the code that loaded the module first was restricted from
+        external information; the variable is then not read at all, which fails closed, and the refusal says so, as
+        it does for invalid entries, which are ignored (their values are not given)
+    */
+    private:internal static hash<string, string> getEnvNotes() {
+        hash<string, string> rv = {};
+        if (!ENV) {
+            map rv{$1.key} = sprintf("the %s environment variable could not be read, as the environment was empty "
+                "or withheld when the module was loaded (ex: the module was first loaded by code restricted from "
+                "external information); load the module from unrestricted code first, or use allowCommand()",
+                $1.value), CommandOptionEnvVars.pairIterator();
+            return rv;
+        }
+        foreach hash<auto> i in (CommandOptionEnvVars.pairIterator()) {
+            auto val = ENV{i.value};
+            if (val.typeCode() != NT_STRING) {
+                continue;
+            }
+            int invalid = 0;
+            foreach string path in (val.split(":")) {
+                if (path.val() && !KafkaDataProviderBase::isValidCommandPath(path)) {
+                    ++invalid;
+                }
+            }
+            if (invalid) {
+                rv{i.key} = sprintf("%d entr%s of the %s environment variable %s ignored, as an entry must be an "
+                    "absolute path without empty, \".\" or \"..\" components, whitespace, control characters or \":\"",
+                    invalid, invalid == 1 ? "y" : "ies", i.value, invalid == 1 ? "was" : "were");
+            }
+        }
+        return rv;
     }
 
     #! Returns @ref True if the JAAS configuration is a single entry for one of Kafka's own login modules

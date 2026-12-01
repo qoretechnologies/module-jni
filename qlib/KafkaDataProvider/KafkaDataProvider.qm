@@ -225,6 +225,10 @@ module KafkaDataProvider {
       unless it is the default \c /usr/bin/kinit: to sandboxed code (\c JNI-SANDBOX-ERROR), and to code restricted
       from the \c EXTERNAL_PROCESS functional domain (\c PERMISSION-DENIED), also when trusted code created the
       connection; see KafkaDataProviderBase::checkCommandOptions()
+    - <b>Behavior change</b>: a \c sasl.kerberos.kinit.cmd value other than the default is refused with
+      \c PERMISSION-DENIED to all code, trusted code included, unless an administrator allowed the command in the
+      \c QORE_KAFKA_KINIT_COMMANDS environment variable or with the new KafkaDataProviderBase::allowCommand(), which
+      only unrestricted code may call (<a href="https://github.com/qoretechnologies/qore/issues/5743">issue 5743</a>)
     - added source-owned connection option catalogs in all twelve standard locales; unchanged inherited
       presentation keeps its original producer identity, including HTTP/REST options and allowed values
     - added record headers: the producer sends the \c headers of a request (a string value as its UTF-8 bytes, a

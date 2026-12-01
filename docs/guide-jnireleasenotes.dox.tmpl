@@ -903,6 +903,11 @@
       the Kafka client runs, is refused with \c JNI-SANDBOX-ERROR to sandboxed code, and with \c PERMISSION-DENIED to
       code restricted from the \c EXTERNAL_PROCESS functional domain (see @ref jni_sandbox)
 
+    - <b>Security</b>, <b>Behavior change</b>: a Kafka \c sasl.kerberos.kinit.cmd option other than the default is
+      now refused with \c PERMISSION-DENIED to all code, trusted code included, unless an administrator allowed the
+      command in the \c QORE_KAFKA_KINIT_COMMANDS environment variable or with
+      \c KafkaDataProviderBase::allowCommand() (see @ref jni_kafka_commands)
+
     - fixed calling Java varargs methods with the variable arguments as separate arguments (ex:
       <tt>m.invoke(NOTHING, a, b)</tt> for \c java.lang.reflect.Method.invoke(), <tt>String::format("%s %s", a,
       b)</tt>, <tt>Arrays::asList(a, b, c)</tt>): with \c %%strict-args (in \c %%modern) more than one of them
