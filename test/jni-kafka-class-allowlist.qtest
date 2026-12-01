@@ -1,0 +1,254 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+%modern
+%no-child-restrictions
+
+%requires QUnit
+
+%exec-class JniKafkaClassAllowlistTest
+
+#! A Kafka class option other than Kafka's own default is refused to every caller unless an administrator allowed it
+/** The Kafka client loads and instantiates the classes that its options name (qore#5742).  A class that is not one
+    of Kafka's own defaults is refused with \c PERMISSION-DENIED to trusted code too, unless an administrator allowed
+    it for the option outside of the connection options: in the \c QORE_KAFKA_ALLOWED_CLASSES environment variable
+    when the process started, or with \c KafkaDataProviderBase::allowClass(), which only unrestricted code may call.
+    An allowed class is still refused to restricted and sandboxed code that chose it.
+
+    The allowed classes are process-wide state that can only grow, so each case runs
+    test/jni-kafka-class-allowlist-child.q in a child process of its own; no case needs a Kafka broker: a class that
+    is not refused is a placeholder, which the Kafka client fails to load.
+*/
+class JniKafkaClassAllowlistTest inherits QUnit::Test {
+    private:internal {
+        const EnvVar = "QORE_KAFKA_ALLOWED_CLASSES";
+        const Cls = "com.example.qoretest.AllowedPlaceholder";
+        const Other = "com.example.qoretest.OtherPlaceholder";
+
+        #! The options that name classes, and how each reaches the Kafka client (see the child)
+        const Options = {
+            "ssl.engine.factory.class": "conn",
+            "sasl.client.callback.handler.class": "conn",
+            "sasl.login.callback.handler.class": "conn",
+            "sasl.login.class": "conn",
+            "sasl.jaas.config": "conn",
+            "key.serializer": "producer",
+            "value.serializer": "producer",
+            "key.deserializer": "consumer",
+            "value.deserializer": "consumer",
+            "interceptor.classes": "changed",
+        };
+    }
+
+    constructor() : QUnit::Test("JNI Kafka class option allowlist", "1.0", \ARGV) {
+        addTestCase("a class that is not allowed is refused to trusted code", \notAllowedTest());
+        addTestCase("a class allowed by the environment", \envTest());
+        addTestCase("invalid entries of the environment variable are ignored", \envInvalidTest());
+        addTestCase("values that are not exactly an allowed class", \variantTest());
+        addTestCase("a class allowed with allowClass()", \setterTest());
+        addTestCase("allowClass() with invalid arguments", \setterInvalidTest());
+        addTestCase("allowClass() is refused to restricted code", \setterRestrictedTest());
+        addTestCase("an allowed class is still refused to restricted code", \restrictedTest());
+        set_return_value(main());
+    }
+
+    #! Runs the child in the given mode with the arguments and, if given, the environment variable's value
+    private hash<string, string> runChild(string mode, list<string> args, *string env) {
+        string cmd = sprintf("env -u %s %s %s -b --enable-debug %s %s", EnvVar,
+            exists env ? EnvVar + "=" + shellQuote(env) : "", shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-kafka-class-allowlist-child.q"),
+            (map shellQuote($1), (mode,) + args).join(" "));
+        int rc;
+        string out = backquote(cmd + " 2>&1", \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", cmd, rc, out);
+        }
+        assertEq(0, rc, mode + ": exit status: " + out);
+        assertRegex("(^|\n)end\n", out, mode + ": the child ran to its end: " + out);
+        hash<string, string> rv = {};
+        foreach string line in (out.split("\n")) {
+            *list<*string> m = (line =~ x/^([^\t]+)\t(.*)$/);
+            if (m) {
+                rv{m[0]} = m[1];
+            }
+        }
+        return rv;
+    }
+
+    #! Returns the string quoted for the shell
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+
+    #! Returns the environment variable's value that allows the class for every option
+    private static string envFor(string cls) {
+        return (map sprintf("%s=%s", $1, cls), keys Options).join(":");
+    }
+
+    #! Checks that the result is the refusal of a class that is not allowed, which says how to allow one
+    private assertNotAllowed(*string result, string opt, string label) {
+        assertRegex("^PERMISSION-DENIED: the kafka option \"" + opt + "\" may only name Kafka's own default classes",
+            result ?? "<no result>", label);
+        assertRegex(EnvVar, result ?? "", label + ": the environment variable is named");
+        assertRegex("allowClass\\(\\)", result ?? "", label + ": the setter is named");
+    }
+
+    #! Checks that the result is not a refusal of the option: the value reached the Kafka client, or the check passed
+    private assertAllowed(*string result, string label) {
+        assertNRegex("^(PERMISSION-DENIED|JNI-SANDBOX-ERROR):", result ?? "<no result>", label);
+        assertTrue(exists result, label + ": result");
+    }
+
+    #! Checks every entry path of every option for the class in the results of the child
+    private assertOptions(hash<string, string> res, string cls, bool allowed, string label) {
+        int n = 0;
+        foreach string key in (keys res) {
+            *list<*string> m = (key =~ x/^([^:]+):([^:]+):(.*)$/);
+            if (!m || m[0] != cls) {
+                continue;
+            }
+            ++n;
+            string l = sprintf("%s: %s", label, key);
+            if (allowed) {
+                assertAllowed(res{key}, l);
+                if (m[2] == "check") {
+                    assertEq("ok", res{key}, l + ": the check passes");
+                }
+            } else {
+                assertNotAllowed(res{key}, m[1], l);
+            }
+        }
+        # each option has at least a check and a use
+        assertGe(Options.size() * 2, n, label + ": paths checked");
+    }
+
+    #! Checks that Kafka's own default classes are accepted
+    private assertDefaults(hash<string, string> res, string label) {
+        foreach string key in (keys res) {
+            if (key =~ /^default:/) {
+                assertAllowed(res{key}, label + ": " + key);
+            }
+        }
+        assertEq("ok", res."default:ssl.engine.factory.class", label + ": default ssl engine factory");
+        assertEq("ok", res."default:sasl.jaas.config", label + ": built-in login module");
+        assertEq("ok", res."default:interceptor.classes", label + ": no interceptors");
+    }
+
+    notAllowedTest() {
+        hash<string, string> res = runChild("paths", (Cls,));
+        assertOptions(res, Cls, False, "no allowlist");
+        assertDefaults(res, "no allowlist");
+    }
+
+    envTest() {
+        hash<string, string> res = runChild("paths", (Cls, Other), envFor(Cls));
+        assertOptions(res, Cls, True, "allowed by the environment");
+        assertOptions(res, Other, False, "not in the environment variable");
+        assertDefaults(res, "allowed by the environment");
+        # more than one class for an option
+        res = runChild("paths", (Cls, Other), envFor(Cls) + ":" + envFor(Other));
+        assertOptions(res, Cls, True, "two classes");
+        assertOptions(res, Other, True, "two classes");
+    }
+
+    envInvalidTest() {
+        list<string> invalid = (
+            # not an option that names classes
+            "bootstrap.servers=" + Other, "sasl.kerberos.kinit.cmd=" + Other, "acks=" + Other,
+            # not a class name
+            "sasl.login.class= " + Other, "sasl.login.class=" + Other + "/x", "sasl.login.class=",
+            # no option
+            "=" + Other, Other,
+        );
+        hash<string, string> res = runChild("paths", (Cls, Other), ((envFor(Cls),) + invalid + ("", "")).join(":"));
+        assertOptions(res, Cls, True, "valid entries");
+        assertOptions(res, Other, False, "invalid entries");
+        # the refusal says that entries were ignored, without their values
+        assertRegex(sprintf("; %d entries of the %s environment variable were ignored", invalid.size(), EnvVar),
+            res{Other + ":sasl.login.class:check"} ?? "", "invalid entries: noted");
+        # no note without invalid entries
+        res = runChild("paths", (Other,), envFor(Cls));
+        assertFalse((res{Other + ":sasl.login.class:check"} ?? "") =~ /ignored|could not be read/,
+            "valid entries only: no note");
+    }
+
+    variantTest() {
+        hash<string, string> res = runChild("variants", (Cls, Other), envFor(Cls)
+            + ":sasl.client.callback.handler.class=" + Other);
+        foreach string variant in ("padded", "case", "suffix", "slash", "int", "list") {
+            foreach string opt in ("sasl.login.class", "value.serializer") {
+                assertNotAllowed(res{variant + ":" + opt}, opt, variant + ":" + opt);
+            }
+        }
+        assertEq("ok", res."list:allowed", "a list of allowed classes");
+        assertEq("ok", res."string-list:allowed", "a string list of allowed classes");
+        foreach string label in ("list:other", "string-list:other", "list:int", "hash") {
+            assertNotAllowed(res{label}, "interceptor.classes", label);
+        }
+        assertEq("ok", res."int:interceptor.classes", "a number names no class");
+        assertNotAllowed(res."jaas:two", "sasl.jaas.config", "two JAAS entries");
+        assertNotAllowed(res."jaas:trailing", "sasl.jaas.config", "a JAAS entry with trailing text");
+        assertNotAllowed(res."other-option", "sasl.login.class", "a class allowed for another option");
+    }
+
+    setterTest() {
+        hash<string, string> res = runChild("setter", (Cls, Other));
+        foreach string opt in (keys Options) {
+            assertEq("ok", res{"allow:" + opt}, "allowClass() " + opt);
+        }
+        assertOptions(res, Cls, True, "allowed with allowClass()");
+        assertOptions(res, Other, False, "not allowed with allowClass()");
+        # one class allowed by the environment and one by the setter
+        res = runChild("setter", (Cls, Other), envFor(Other));
+        assertOptions(res, Cls, True, "environment and setter");
+        assertOptions(res, Other, True, "environment and setter");
+    }
+
+    setterInvalidTest() {
+        hash<string, string> res = runChild("setter-invalid", (Cls,));
+        foreach string opt in ("bootstrap.servers", "sasl.kerberos.kinit.cmd", "acks", "ssl.keystore.location", "a b",
+                "") {
+            assertRegex("^KAFKA-OPTION-ERROR: .*not a kafka option that names classes", res{"allow-option:" + opt}
+                ?? "", "option " + opt);
+        }
+        foreach string name in (" " + Cls, Cls + " ", "com..x", ".com.x", "com.x.", "com/x/Y", "com.x.Y[]", "[Lcom.x;",
+                "1com.x", "com.x-y", "") {
+            assertRegex("^KAFKA-OPTION-ERROR: .*Java binary class name", res{"allow-class:" + name} ?? "",
+                "class " + name);
+        }
+        # the invalid calls allowed nothing
+        assertNotAllowed(res.check, "sasl.login.class", "still refused");
+    }
+
+    setterRestrictedTest() {
+        hash<string, string> res = runChild("setter-restricted", (Cls,));
+        foreach string label in ("PO_NO_EXTERNAL_PROCESS", "PO_NO_PROCESS_CONTROL", "PO_NO_UNCONTROLLED_APIS",
+                "PO_LOCKDOWN", "sandboxed", "closure", "lent") {
+            string result = res{"allow:" + label} ?? "<no result>";
+            assertRegex("^PERMISSION-DENIED: the calling code may not allow a class for the kafka option", result,
+                label);
+        }
+        # the refused calls allowed nothing
+        assertNotAllowed(res."check:trusted", "sasl.login.class", "still refused to trusted code");
+        # the host may use the library object itself
+        assertEq("ok", res."allow:host-object", "the host's own call");
+        assertEq("ok", res."check:after-host", "allowed by the host's call");
+    }
+
+    restrictedTest() {
+        hash<string, string> res = runChild("restricted", (Cls, Other));
+        assertEq("ok", res.allow, "allowClass()");
+        assertEq("ok", res."check:trusted", "allowed to trusted code");
+        # the restricted code's own choice is refused for its parse options, before the allowlist
+        foreach string path in ("check", "use") {
+            assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", res{"restricted:" + path} ?? "",
+                "restricted:" + path);
+        }
+        # the host's allowed class in a lent connection
+        assertAllowed(res."restricted:lent", "the host's allowed class");
+        # the host's class that is not allowed, in a lent connection, is refused to everyone
+        assertNotAllowed(res."restricted:lent-other", "sasl.login.class", "the host's class that is not allowed");
+        assertRegex("^JNI-SANDBOX-ERROR: .*sasl.login.class", res."sandboxed:check" ?? "", "sandboxed code");
+    }
+}
