@@ -575,6 +575,30 @@ public class Fetcher {
     classpaths at run time, can be used by a Program restricted only with parse options, and not by sandboxed code.
     Restricted code cannot issue a command into another, trusted Program at all (\c RUNTIME-COMMAND-ERROR).
 
+    <b>Classes and resources that trusted module code loads for its callers:</b> a lookup applies the policies of the
+    classpath entries that contain the file, which are the policies of the code that added them (see the operator
+    rules above), never the policy of the code on whose behalf the lookup is made; which class loader the module code
+    uses decides whose entries the lookup sees:
+    - the directives of a library module (\c add-relative-classpath, \c global-add-relative-classpath and \c import in
+      a module from the module path, such as the provider modules of this module) run in the module's initialization,
+      which no sandbox governs: their entries are grants of the module, whoever loads it, also sandboxed code
+    - the provider modules add the classpath options of their callers (the \c classpath option of \c jdbc-dp and the
+      \c provider_classpath option of \c jakarta-jms) to the class loader of the module's own %Program, which every
+      %Program that uses the module shares.  An entry is checked against the filesystem policy of the caller that adds
+      it and carries that policy, or is a grant if no sandbox restricts that caller; this includes the options of a
+      connection that the host lent, which are added when the caller uses the connection or its data provider
+    - the classes and resources that the provider modules look up by a name from their options (a driver or
+      connection factory class, the class options of Kafka, Flyway locations other than directories, Camel
+      components, JasperReports templates) are found in the class loader of the module's %Program: the lookup sees the
+      module's own jars, the classpath that every %Program shares, and the entries that the host and other callers
+      added, each under the policy of the code that added it
+
+    Code that its sandbox does not trust with uncontrolled APIs reaches none of these lookups: the provider modules
+    refuse it before any class is named (\c APP-SANDBOX-ACCESS-DENIED, \c JNI-SANDBOX-ERROR).  For code whose sandbox
+    trusts it with uncontrolled APIs and restricts the filesystem, its policy applies to the entries that it adds,
+    not to the entries of other code in a class loader that a module shares; such code can use Java to read files
+    itself, so a filesystem policy does not confine it.
+
     The commands that change state that every Program shares are process-wide by design, so they are refused to
     every restricted issuer, also to one whose parse options restrict something unrelated (ex: thread or process
     control) and whose sandbox trusts it with uncontrolled APIs: only code with no restricting parse option, or the
