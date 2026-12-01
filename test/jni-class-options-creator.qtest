@@ -205,9 +205,11 @@ string sub own_named(string f) {
     }
     return \"unknown \" + f;
 }
-string sub own_parent() {
+# a parent provider that the borrower creates with a connection of the host that names no class: only the parent's
+# own option names a class, so only the trust of the parent's creator decides
+string sub own_parent(object conn) {
     return run(sub () {
-        KafkaDataProvider::KafkaDataProvider parent(own_kafka(),
+        KafkaDataProvider::KafkaDataProvider parent(cast<KafkaDataProvider::KafkaConnection>(conn),
             {\"value.serializer\": \"com.example.qoretest.HostPlaceholder\"});
         parent.getChildProviderEx(\"producer\");
     });
@@ -283,6 +285,16 @@ string sub own_parent() {
             assertThrows("PERMISSION-DENIED", "UNCONTROLLED_API", \cp.callFunction(), "check", r.key);
             # a value that a creator set is not refused for the parse options
             assertEq(NOTHING, cp.callFunction("check", True), r.key + ": creator set");
+        }
+        # with a ConnectionProvider that does not record the classes of a connection's creator, the classes of a
+        # connection that the host lent are refused to restricted code (fails closed)
+        if (!haveCreatorApi()) {
+            Program hp = getProgram(0, HostCode, "jni-creator-host");
+            Program p = getProgram(PO_NO_UNCONTROLLED_APIS, UseCode, "jni-creator-old");
+            assertRefused(p.callFunction("use", hp.callFunction("jdbc", {"driver_class": HostClass})),
+                "older ConnectionProvider: lent jdbc driver_class");
+            assertRefused(p.callFunction("use", hp.callFunction("kafka", {"sasl.login.class": HostClass})),
+                "older ConnectionProvider: lent kafka sasl.login.class");
         }
         # unrestricted code and code restricted from other domains are not refused
         foreach int po in ((0, PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL)) {
@@ -439,7 +451,12 @@ string sub own_parent() {
         foreach string f in ("own_jdbc", "own_jms", "own_kafka", "own_flyway") {
             assertRefused(p.callFunction("own_named", f), f);
         }
-        assertRefused(p.callFunction("own_parent"), "own kafka parent");
+        # the parent's creator is the restricted code: the parent's serializer is refused, while the same parent
+        # created by the host is not (see kafkaTest())
+        string rv = p.callFunction("own_parent", hp.callFunction("kafka", {}));
+        assertRegex("^PERMISSION-DENIED: kafka option 'value.serializer' .*UNCONTROLLED_API", rv, "own kafka parent");
+        assertUsed(p.callFunction("kafka_child", hp.callFunction("kafka_parent", {},
+            {"value.serializer": HostClass})), "host kafka parent of the same connection");
         # a host connection that the restricted code deserializes: it is the creator
         foreach hash<auto> i in (
                 {"label": "jdbc", "conn": hp.callFunction("jdbc", {"driver_class": HostClass})},

@@ -754,6 +754,30 @@ string sub kafka_own_client_config(object conn) {
         assertRegex(FlywayConfigured, p.callFunction("flyway_from_conn", fw), "new FlywayDataProvider(lent conn)");
     }
 
+    #! Asserts the result of restricted code that used a class or classpath that the host gave a connection
+    /** Code restricted from the \c UNCONTROLLED_API functional domain may use the classes of a connection that the
+        host created, if the ConnectionProvider module records the classes of a connection's creator (qore#5742);
+        with an older ConnectionProvider, the module refuses them (fails closed)
+    */
+    private assertHostClass(string expected, string rv, string label, hash<auto> r) {
+        if ((r.opts & PO_NO_UNCONTROLLED_APIS) && !haveCreatorApi()) {
+            assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", rv, label + ": refused, as the ConnectionProvider "
+                "module does not record the classes of a connection's creator");
+            return;
+        }
+        assertRegex(expected, rv, label);
+    }
+
+    #! Returns True if the ConnectionProvider module records the classes of a connection's creator (qore#5742)
+    private static bool haveCreatorApi() {
+        try {
+            Class cls = Class::forName("ConnectionProvider::AbstractConnection");
+            return exists cls.findMethod("isCreatorClassOption");
+        } catch (hash<ExceptionInfo> ex) {
+            return False;
+        }
+    }
+
     #! Library code that creates the data provider of a host's connection for a restricted caller
     /** Library code that acts on an object lends nothing (as DataProvider's symbol checks do), so the data provider
         is created from the connection's creator's members and with no options of the caller
@@ -772,16 +796,16 @@ string sub kafka_own_client_config(object conn) {
         foreach hash<auto> r in (Restrictions) {
             Program p = restricted{r.label};
             string l = r.label + ": library: ";
-            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("lib_dp", jdbc),
-                l + "jdbc connection data provider with the host's classpath");
+            assertHostClass("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("lib_dp", jdbc),
+                l + "jdbc connection data provider with the host's classpath", r);
             assertRegex("^(ok|JNI-ERROR: org.flywaydb.core.api.FlywayException: No database found)",
                 p.callFunction("lib_dp", fw), l + "flyway connection data provider with the host's locations");
             assertEq("ok", p.callFunction("lib_dp", kafka), l + "kafka connection data provider");
             assertEq("ok", p.callFunction("lib_dp", mqtt), l + "mqtt connection data provider with the host's "
                 "keystore");
             # the host's classpath is added and the connection factory class loaded, which has no URL setter
-            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
-                p.callFunction("lib_dp", jms), l + "jms connection data provider with the host's classpath");
+            assertHostClass("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("lib_dp", jms), l + "jms connection data provider with the host's classpath", r);
             assertEq("ok", p.callFunction("lib_dp", busylight), l + "busylight connection data provider with the "
                 "host's keystore");
             assertEq(sprintf("ok: %y", AccessNames), p.callFunction("lib_child_search", access, "Users"),
@@ -1634,22 +1658,22 @@ auto sub attack(object o) { return XKafka::f(o); }
             assertEq(sprintf("ok: %y", AccessNames), p.callFunction("child_search", access, "Users"),
                 l + "access provider with the host's path");
             # the host's classpath is added and the driver class loaded, and the URL then has no driver
-            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("conn_get", jdbc),
-                l + "jdbc connection with the host's classpath");
-            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("get_dp", jdbc, {}),
-                l + "jdbc connection data provider with the host's classpath");
+            assertHostClass("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+                p.callFunction("conn_get", jdbc), l + "jdbc connection with the host's classpath", r);
+            assertHostClass("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+                p.callFunction("get_dp", jdbc, {}), l + "jdbc connection data provider with the host's classpath", r);
             # the host's classpath is added and the connection factory class loaded, which has no URL setter
-            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
-                p.callFunction("conn_get", jms), l + "jms connection with the host's classpath");
-            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
-                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath");
+            assertHostClass("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("conn_get", jms), l + "jms connection with the host's classpath", r);
+            assertHostClass("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath", r);
             # the host's locations are given to Flyway
             assertRegex(FlywayConfigured, p.callFunction("conn_get", fw), l + "flyway connection with the host's "
                 "locations");
             assertRegex(FlywayConfigured, p.callFunction("get_dp", fw, {}), l + "flyway connection data provider "
                 "with the host's locations");
-            assertRegex(FlywayConfigured, p.callFunction("get_dp", fw_cp, {}), l + "flyway connection data provider "
-                "with the host's classpath: location");
+            assertHostClass(FlywayConfigured, p.callFunction("get_dp", fw_cp, {}), l + "flyway connection data "
+                "provider with the host's classpath: location", r);
             # the data providers of the connections of other modules are created from the host's members
             map assertEq("ok: \"created\"", p.callFunction("get_dp", $1.value, {}),
                 l + $1.key + " connection data provider"), network.pairIterator();
