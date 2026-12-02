@@ -1943,8 +1943,9 @@ static bool jni_manager_refuses_uncontrolled(const QoreSandboxManager* mgr) {
 }
 
 //! Returns true if the parse options of \a pgm restrict the code being parsed in it
-/** The code of a library module (a module from the module path, not one that the code loading it chose by a path of
-    its own) has no parse options, only the sandbox that governs it: its Program inherits the parse options of the code
+/** The code of a library module (a module from a module directory that the process has from its start, see
+    QoreModuleManager::isTrustedModulePath(); not one found through a path that the loading code added) has no parse
+    options, only the sandbox that governs it: its Program inherits the parse options of the code
     that first loaded it, which do not restrict the module's own code.  With module API 2.3, the code being parsed is
     judged with QoreModuleCommandRestrictions::getCallerRestrictions() when it is the code of \a pgm, which gives the
     code of a library module no parse options; otherwise the parse options of \a pgm apply.

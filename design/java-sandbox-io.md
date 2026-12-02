@@ -423,7 +423,7 @@ being parsed may not use uncontrolled APIs (`jni_class_handler_refused()`):
 - the Program has `PO_NO_UNCONTROLLED_APIS`, except for the code of a library module: its Program inherits the parse
   options of the code that first loaded it, which do not restrict the module's own code, so with module API 2.3 the
   code being parsed in its own Program is judged with `QoreModuleCommandRestrictions::getCallerRestrictions()`
-  (`jni_class_handler_options_apply()`), as module commands are (decision A); the sandbox checks below apply to it
+  (`jni_class_handler_options_apply()`), as module commands are; the sandbox checks below apply to it
 - the Program's own sandbox does not trust its code with uncontrolled APIs
   (`QoreSandboxManager::trustsUncontrolledApis()`)
 - code under such a sandbox created the Program or added code to it (`qore_program_get_creator_sandbox()`); defence in
