@@ -1937,7 +1937,7 @@ static bool jni_manager_refuses_uncontrolled(const QoreSandboxManager* mgr) {
 #if defined(_QORE_HAS_SANDBOX_RESTRICTS_API)
     return !mgr->trustsUncontrolledApis();
 #elif defined(_QORE_HAS_SANDBOX_UNCONTROLLED_API_POLICY)
-    // without the trust aggregated over compositions, the manager's own uncontrolled-API policy decides (as in
+    // the uncontrolled-API policy decides, which these headers already AND over the members of a composition (as in
     // QoreJniClassMap's check of sandboxes)
     return !mgr->getUncontrolledApiPolicy();
 #else
