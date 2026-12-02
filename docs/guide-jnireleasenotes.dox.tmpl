@@ -33,8 +33,9 @@
       converts to by default raised a \c ClassCastException, whether it was called from Java or from %Qore (ex: an
       \c int or \c Integer for a %Qore \c int, as for \c Comparator.compare() or \c hashCode(), a \c float for a
       %Qore \c float, a \c java.util.List or a \c String[] for a list, a \c java.time.LocalDate for a date).  An int or a
-      number for a method returning \c double, \c float or their boxed types is converted to a float, and the result
-      for a \c void method is ignored.  <b>Behavior change</b>: as for a parameter, a list for a method returning
+      number for a method returning \c double, \c float or their boxed types is converted to a float, a Java wrapper
+      object (ex: a \c java.lang.Integer) is accepted for its primitive type, and the result for a \c void method is
+      ignored.  <b>Behavior change</b>: as for a parameter, a list for a method returning
       \c java.lang.Object is an array of the class of its elements (ex: \c Long[]) instead of \c Object[], and a
       hash for a method returning a concrete map class (ex: \c java.util.HashMap) is an object of that class
       (qore#8253)
