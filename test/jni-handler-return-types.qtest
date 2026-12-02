@@ -156,7 +156,7 @@ public class HandlerReturnTypesTest inherits QUnit::Test {
 
     hashSetTest() {
         list<string> called = ();
-        object o = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+        QoreInvocationHandler h(auto sub (Method m, *list<auto> args) {
             string n = m.getName();
             called += n;
             if (n == "hashCode") {
@@ -165,10 +165,14 @@ public class HandlerReturnTypesTest inherits QUnit::Test {
             if (n == "equals") {
                 return True;
             }
-        }), load_class("java/lang/Runnable"));
-        # one element: hashCode() returns an int, as the set requires
-        assertEq(1042, HandlerReturnTypes::hashSetSize(o));
-        assertTrue(called.size() > 0);
+        });
+        # two distinct proxies with the same handler: the set calls hashCode() of both (an int, as the set requires)
+        # and equals() to compare them, which returns True, so the set has one element
+        object a = implement_interface(h, load_class("java/lang/Runnable"));
+        object b = implement_interface(h, load_class("java/lang/Runnable"));
+        assertEq(1042, HandlerReturnTypes::hashSetSize(a, b));
+        assertTrue(called.contains("hashCode"));
+        assertTrue(called.contains("equals"));
         assertEq((), select called, $1 != "hashCode" && $1 != "equals");
     }
 
