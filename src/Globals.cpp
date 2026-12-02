@@ -3061,9 +3061,14 @@ static void JNICALL qore_url_classloader_check_new_loader(JNIEnv* jenv, jclass j
     }
     // a test can hold the check here, where it holds the gate and has not attached the thread yet
     dbg_class_loader_attach_point();
-    QoreThreadAttachHelper attach_helper;
-    attach_helper.attach();
-    jni_check_governed_caller_reaches(pgm);
+    // a refusal is raised while the gate is held, as raising it uses Qore APIs
+    try {
+        QoreThreadAttachHelper attach_helper;
+        attach_helper.attach();
+        jni_check_governed_caller_reaches(pgm);
+    } catch (...) {
+        jni_native_exception(jenv);
+    }
 } JNI_NATIVE_CATCH(jenv)
 
 //! Checks that the calling code can reach the Program \a ptr, unless the module's shutdown has started
@@ -3097,9 +3102,11 @@ static jboolean JNICALL qore_url_classloader_check_unless_shut_down(JNIEnv* jenv
     (qore#8228).  The system class loader that the JVM creates at its start, which finalizes the module's
     initialization, runs before any Qore code, so the gate is not taken for it
 */
+static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobject new_syscl, jobject created,
+        jboolean finalize_init);
+
 static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jclass jcls, jobject new_syscl,
         jobject created, jboolean finalize_init) try {
-    Env env(jenv);
     std::shared_lock<std::shared_mutex> gate;
     if (!finalize_init || bootstrap_finalized.load(std::memory_order_acquire)) {
         if (!Globals::enterShutdownGate(gate)) {
@@ -3108,6 +3115,19 @@ static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jcla
         // a test can hold the call here, where it holds the gate and has not attached the thread yet
         dbg_class_loader_attach_point();
     }
+    // an exception is raised while the gate is held, as raising it uses Qore APIs
+    try {
+        return qore_url_classloader_get_context_program_intern(jenv, new_syscl, created, finalize_init);
+    } catch (...) {
+        jni_native_exception(jenv);
+        return 0;
+    }
+} JNI_NATIVE_CATCH(jenv, 0)
+
+//! The body of qore_url_classloader_get_context_program(), which the caller runs under the shutdown gate
+static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobject new_syscl, jobject created,
+        jboolean finalize_init) {
+    Env env(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -3152,7 +3172,7 @@ static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jcla
     }
     printd(5, "qore_url_classloader_get_context_program() rv: %p created: %d\n", rv, pcreated);
     return rv;
-} JNI_NATIVE_CATCH(jenv, 0)
+}
 
 //! Checks the access of the calling code to \a origin_ptr and clears the compilation cache of the Program \a ptr
 /** Both are made under the shutdown gate, as they use Qore APIs (qore#7131)

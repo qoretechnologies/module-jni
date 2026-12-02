@@ -39,16 +39,19 @@ class JniProcessEndGateTest inherits QUnit::Test {
         const Resumed = "probe: check resumed";
         const Returned = "probe: check returned: ok";
         const LoaderHeld = "probe: creation holds the shutdown gate at the attach point";
-        const LoaderLateReturned = "probe: late creation returned: ok";
+        const LoaderLateReturned = "probe: late creation returned: ok, program: none";
         const LoaderLateRefused = "probe: late creation reached the attach point: false";
         const LoaderResumed = "probe: creation resumed";
-        const LoaderReturned = "probe: creation returned: ok";
+        const LoaderReturnedNone = "probe: creation returned: ok, program: none";
+        const LoaderReturnedSet = "probe: creation returned: ok, program: set";
     }
 
     constructor() : QUnit::Test("JNI module shutdown gate at process end", "1.0") {
         addTestCase("regression: qore_cleanup() waits for a check in flight (qore#7173)", \checkCase());
         addTestCase("regression: a class loader created at exit attaches under the gate or not at all (qore#8228)",
             \newLoaderCase());
+        addTestCase("regression: the process end waits for the Program lookup of a class loader (qore#8228)",
+            \newLoaderLookupCase());
         addTestCase("qore_cleanup() with no check", \noneCase());
         addTestCase("exit() with no other thread only announces the closing", \exitCase());
         addTestCase("exit() while another thread runs, with no check", \quickExitCase());
@@ -81,7 +84,21 @@ class JniProcessEndGateTest inherits QUnit::Test {
     }
 
     newLoaderCase() {
-        list<string> lines = runCase("new-loader");
+        list<string> lines = checkNewLoader("new-loader");
+        # the held creation completed; its lookup of the Program, made once the closing was announced, was refused
+        assertGt(-1, index(lines, LoaderReturnedNone), lines.join("\n"));
+    }
+
+    newLoaderLookupCase() {
+        list<string> lines = checkNewLoader("new-loader-lookup");
+        # the lookup of the Program, which held the gate when the closing was announced, got the Program
+        assertGt(-1, index(lines, LoaderReturnedSet), lines.join("\n"));
+    }
+
+    #! runs a case of a class loader whose creation is held at an attach point while the script ends, and checks the
+    #! order of the steps; returns the lines of the output
+    private list<string> checkNewLoader(string case_name) {
+        list<string> lines = runCase(case_name);
         # the creation is held at its attach point, holding the gate, before the script ends; qore_cleanup() announces
         # the closing, a class loader created then gets past neither the access check nor the lookup of the Program
         # to the point where they attach the thread to Qore (it gets no Program), the held creation is released, and
@@ -99,9 +116,8 @@ class JniProcessEndGateTest inherits QUnit::Test {
         assertGt(late, resumed, out);
         assertGt(resumed, closed, out);
         assertGt(closed, index(lines, ModuleClosing), out);
-        # the held creation completed; its lookup of the Program, made once the closing was announced, was refused
-        assertGt(-1, index(lines, LoaderReturned), out);
         assertEq(-1, index(lines, Exit), out);
+        return lines;
     }
 
     noneCase() {

@@ -13,9 +13,11 @@
 # - "exit": no check; exit() with no other thread, which ends the process with C exit(), without qore_cleanup()
 # - "quick-exit": no check; exit() while another thread runs, which ends the process with _Exit()
 # - "quick-exit-check": as "quick-exit", while a Java thread holds an access check in flight, which is never released
-# - "new-loader": a Java thread creating a class loader is held where it is about to attach itself to Qore
-#   (org.qore.jni.test.ClassLoaderAttachProbe), and the script ends; the closing of the shutdown gate creates a second
-#   class loader, which must be refused before it attaches, and releases the first one (qore#8228)
+# - "new-loader": a Java thread creating a class loader is held where its access check is about to attach the thread
+#   to Qore (org.qore.jni.test.ClassLoaderAttachProbe), and the script ends; the closing of the shutdown gate creates
+#   a second class loader, which must be refused before it attaches, and releases the first one (qore#8228)
+# - "new-loader-lookup": as "new-loader", but the creation is held where the lookup of its Program is about to attach
+#   the thread, after its access check
 #
 # it prints "debug: <bool>" (whether the module is a debug build) and "feature: <bool>" (whether the module was built
 # with the process-end callback), and then "armed: <case>" once the case is set up; the module's markers and the
@@ -54,8 +56,8 @@ sub hold_check() {
 }
 
 #! holds the creation of a class loader at its attach point on a Java thread; returns once it is held there
-sub hold_new_loader() {
-    ClassLoaderAttachProbe probe();
+sub hold_new_loader(int skip) {
+    ClassLoaderAttachProbe probe(skip);
     call_function(Dbg + "set_class_loader_attach_hook", probe);
     call_function(Dbg + "set_shutdown_gate_closing_hook", probe);
     probe.start();
@@ -79,7 +81,10 @@ if (debug && feature) {
             hold_check();
             break;
         case "new-loader":
-            hold_new_loader();
+            hold_new_loader(0);
+            break;
+        case "new-loader-lookup":
+            hold_new_loader(1);
             break;
         case "none":
             break;
