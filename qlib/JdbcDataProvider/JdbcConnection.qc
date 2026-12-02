@@ -25,6 +25,10 @@
 #! Contains all public definitions in the JdbcDataProvider module
 public namespace JdbcDataProvider {
 #! Class for JDBC database connections
+/** The members that select the code that the connection loads (the \c classpath and \c driver_class options and
+    the URL) are fixed when the connection is created: a connection whose member differs from the one recorded then is
+    refused when it is used (\c CONNECTION-OPTION-ERROR); create a new connection for other values (qore#7350)
+*/
 public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithInfo {
     #! Returns the functional domains of the connection's clients (qoretechnologies/qore#7096)
     /** The clients open a database and load the driver classes of the \c classpath option from the file system
@@ -96,6 +100,13 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
             policy of the code that created the connection, whoever uses it (qore#7350; see getCreatorClasspath())
         */
         transient *Jni::org::qore::jni::CreatorClasspath creator_classpath;
+
+        #! The members that select the code that the connection loads, as its creator set them (qore#7350)
+        /** Taken when the connection is created, also when it is deserialized: the \c driver_class option and the
+            URL, by the names of the members, which must have these values when the connection is used (see
+            checkCreatorMembers())
+        */
+        transient *hash<auto> creator_members;
     }
 
     #! Creates the object from the arguments
@@ -105,6 +116,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
         # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
         creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
+        creator_members = JdbcConnection::getCodeMembers(getJdbcOptions());
     }
 
     #! Creates the object from the arguments
@@ -130,6 +142,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
         # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
         creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
+        creator_members = JdbcConnection::getCodeMembers(getJdbcOptions());
     }
 
     #! Takes the creator's classpath after deserialization: the deserializing code creates the connection (qore#7350)
@@ -137,6 +150,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     */
     private:internal deserializeMembers(*hash<auto> members) {
         creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
+        creator_members = JdbcConnection::getCodeMembers(getJdbcOptions());
     }
 
     #! Returns the string type name for the connection object
@@ -210,17 +224,43 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         getConfiguredSource() has proven genuine
 
         @param conn the connection
-        @param classpath the \c classpath member of the connection that the data provider is created from (the
-        connection itself, or the private copy of it that ConnectionProvider makes for a restricted borrower)
+        @param jdbc_opts the options of the connection that the data provider is created from (the connection itself,
+        or the private copy of it that ConnectionProvider makes for a restricted borrower), as getJdbcOptions()
+        returned them, read once for this check and for their use
 
         @return the creator's classpath entries; @ref nothing if the connection has none recorded
 
-        @throw CONNECTION-OPTION-ERROR the classpath member differs from the one recorded when the connection was
-        created
+        @throw CONNECTION-OPTION-ERROR the classpath member, the \c driver_class member or the URL differs from the one
+        recorded when the connection was created
     */
-    static *Jni::org::qore::jni::CreatorClasspath getCreatorClasspath(JdbcConnection conn, *string classpath) {
-        Priv::check_creator_classpath(conn.name, "opts.classpath", classpath, conn.creator_classpath);
+    static *Jni::org::qore::jni::CreatorClasspath getCreatorClasspath(JdbcConnection conn, hash<auto> jdbc_opts) {
+        JdbcConnection::checkCreatorMembers(conn, jdbc_opts);
         return conn.creator_classpath;
+    }
+
+    #! Refuses the options if the members that select code are not the ones recorded when the connection was created
+    /** The classpath, the \c driver_class option and the URL are fixed when the connection is created (qore#7350)
+
+        @param conn the connection
+        @param jdbc_opts the options of the connection as getJdbcOptions() returned them, read once for this check and
+        for their use
+
+        @throw CONNECTION-OPTION-ERROR a member differs from the one recorded when the connection was created
+    */
+    private:internal static checkCreatorMembers(JdbcConnection conn, hash<auto> jdbc_opts) {
+        Priv::check_creator_classpath(conn.name, "opts.classpath", jdbc_opts.classpath, conn.creator_classpath);
+        Priv::check_creator_members(conn.name, conn.creator_members, JdbcConnection::getCodeMembers(jdbc_opts));
+    }
+
+    #! Returns the members that select the code that the connection loads, by member name (qore#7350)
+    /** @param jdbc_opts the options as getJdbcOptions() returns them
+    */
+    private:internal static hash<auto> getCodeMembers(hash<auto> jdbc_opts) {
+        return {
+            # the URL, whose properties can name classes for the driver to load
+            "url": jdbc_opts.url,
+            "opts.driver_class": jdbc_opts.driver_class,
+        };
     }
 
     #! Returns options that can be used to create JDBC data providers
@@ -255,7 +295,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         # the options are read once, and the classpath that is checked is the one that is used: the classpath is fixed
         # when the connection is created, so a changed member is refused before any entry is added (qore#7350)
         hash<auto> copts = getJdbcOptions();
-        Priv::check_creator_classpath(name, "opts.classpath", copts.classpath, creator_classpath);
+        JdbcConnection::checkCreatorMembers(self, copts);
         if (rtopts) {
             copts += rtopts;
         }

@@ -176,8 +176,10 @@ module JdbcDataProvider {
     not allow them.  The classpath of a connection is therefore fixed when the connection is created: a connection
     whose \c classpath member differs from the one recorded then (changed by the host, or by code that the connection
     was lent to) is refused when it is used, before any entry is added (\c CONNECTION-OPTION-ERROR); to use another
-    classpath, create a new connection.  An entry that is not one of the creator's (in the \c classpath option of a
-    data provider created from options, or in data provider or runtime options of a connection) is checked against
+    classpath, create a new connection.  The \c driver_class member and the URL, whose properties can name classes
+    for the driver to load, are fixed in the same way (\c CONNECTION-OPTION-ERROR, before any class is loaded); the
+    credentials (\c user and \c password) are not.  An entry that is not one of the creator's (in the \c classpath
+    option of a data provider created from options, or in data provider or runtime options of a connection) is checked against
     the calling code's policy; entries are matched by their text, so one that equals an entry of the creator's is the
     creator's, whoever gives it.
     The entries are resolved when they are added, under the creator's policy: a relative entry against the JVM's
@@ -421,6 +423,33 @@ sub check_creator_classpath(string conn_name, string member, *string classpath,
         throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the classpath member '%s' differs from the one "
             "recorded when the connection was created; the classpath of a connection is fixed when it is created: "
             "create a new connection for another classpath", conn_name, member);
+    }
+}
+
+#! Refuses a connection whose members that select code differ from the ones recorded when it was created (qore#7350)
+/** The members of a connection that select the code that it loads (its class option, and its URL, whose properties
+    can name classes for the driver or provider to load) are its creator's choice, as its classpath is, so they are
+    fixed when the connection is created: a member changed afterwards, by the host or by code that the connection was
+    lent to, is refused when the connection is used, before any class is loaded.  To use other values, create a new
+    connection
+
+    @param conn_name the name of the connection, for the error
+    @param recorded the members recorded when the connection was created, by member name; if @ref nothing, the
+    connection has none recorded and nothing is checked
+    @param current the same members as they are now, read with the other options that are used
+
+    @throw CONNECTION-OPTION-ERROR a member differs from the one recorded when the connection was created
+
+    @note This function is identical in the JdbcDataProvider and JakartaJmsDataProvider modules
+*/
+sub check_creator_members(string conn_name, *hash<auto> recorded, hash<auto> current) {
+    foreach hash<auto> i in (recorded.pairIterator()) {
+        auto value = current{i.key};
+        if (exists i.value != exists value || (exists value && value !== i.value)) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the member '%s' differs from the one recorded "
+                "when the connection was created; the members of a connection that select the code that it loads are "
+                "fixed when it is created: create a new connection for other values", conn_name, i.key);
+        }
     }
 }
 

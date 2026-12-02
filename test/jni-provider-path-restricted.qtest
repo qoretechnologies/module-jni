@@ -2252,13 +2252,15 @@ auto sub attack(object o) { return XKafka::f(o); }
             "PO_NO_FILESYSTEM: a CreatorClasspath created at run time");
         assertEq(refused, markerCount("Refused"), "no class of the jars ran");
 
-        # the copies of get_creator_classpath() and check_creator_classpath() in the modules whose connections use the
-        # class are the same
+        # the copies of get_creator_classpath(), check_creator_classpath() and check_creator_members() in the modules
+        # whose connections use the class are the same
         foreach hash<auto> f in (
             {"name": "get_creator_classpath", "doc": "#! Returns the classpath entries that the code that creates a "
                 "connection gives it", "decl": "\nJni::org::qore::jni::CreatorClasspath sub get_creator_classpath("},
             {"name": "check_creator_classpath", "doc": "#! Refuses a connection whose classpath member differs from "
                 "the one recorded", "decl": "\nsub check_creator_classpath("},
+            {"name": "check_creator_members", "doc": "#! Refuses a connection whose members that select code differ "
+                "from the ones recorded", "decl": "\nsub check_creator_members("},
         ) {
             hash<string, string> copies;
             foreach string mod in (("JdbcDataProvider", "JakartaJmsDataProvider")) {

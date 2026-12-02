@@ -163,8 +163,7 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
         # the classpath entries of the connection's creator are added under the creator's sandbox policy, any other
         # entry under the calling code's; the connection's classpath member must be the one recorded when it was
         # created (qore#7350)
-        *Jni::org::qore::jni::CreatorClasspath creator_classpath = JdbcConnection::getCreatorClasspath(conn,
-            copts.classpath);
+        *Jni::org::qore::jni::CreatorClasspath creator_classpath = JdbcConnection::getCreatorClasspath(conn, copts);
         if (options) {
             copts += options;
         }
