@@ -1066,7 +1066,9 @@ struct ClassBuildGate {
 
 //! the class build gates by internal class name, guarded by class_build_gate_lock
 std::mutex class_build_gate_lock;
-std::condition_variable class_build_gate_cond;
+//! never destroyed: a test can fork while a thread of the parent waits on it, and the static destructors of the child
+//! would wait for that thread, which does not exist there (qore#8229)
+std::condition_variable& class_build_gate_cond = *new std::condition_variable;
 std::map<std::string, ClassBuildGate> class_build_gates;
 }
 
@@ -1177,6 +1179,17 @@ static QoreValue f_dbg_jni_wait_class_create_waiter(const QoreListNode* args, Ru
         return i != class_create_waits.end() && i->second > 0;
     });
     return class_create_waits[name];
+}
+
+//! Takes the class map lock and releases it at once
+/** A thread that dbg_jni_wait_class_create_waiter() has seen waiting holds the lock until it is in its wait on
+    QoreJniClassMap::class_create_cond, which releases it: once this returns, the thread is blocked in the wait
+    (qore#8229)
+*/
+static QoreValue f_dbg_jni_sync_class_map_lock(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    AutoLocker al(jni::QoreJniClassMap::m);
+    return QoreValue();
 }
 
 //! Arms a gate that holds the thread that is woken from its wait for the creation of the given class by another
@@ -1573,6 +1586,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_clear_class_build_gates", f_dbg_jni_clear_class_build_gates, QCF_NO_FLAGS,
         QDOM_DEFAULT, nothingTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_sync_class_map_lock", f_dbg_jni_sync_class_map_lock, QCF_NO_FLAGS, QDOM_DEFAULT,
+        nothingTypeInfo);
     ns.addBuiltinVariant("dbg_jni_wait_class_create_waiter", f_dbg_jni_wait_class_create_waiter, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_arm_class_wake_gate", f_dbg_jni_arm_class_wake_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
