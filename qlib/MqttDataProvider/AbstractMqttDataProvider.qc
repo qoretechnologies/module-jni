@@ -287,7 +287,9 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     }
 
     #! Returns @ref True if the provider has its MQTT client, for the classes of this module (qore#8306)
-    /** @return @ref False if the provider released its client: it stopped its events
+    /** @param token a token of the module's code
+
+        @return @ref False if the provider released its client: it stopped its events
     */
     final private bool hasMqttClientIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
@@ -322,7 +324,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         # stopped meanwhile (ex: by an observer of the connected event, on the client's callback thread), which
         # releases the provider's share; the client is disconnected when the share held here is released, if it is
         # the last one (qore#8306)
-        Priv::MqttSharedClient c = getSharedClient();
+        *Priv::MqttSharedClient c = getSharedClient();
+        on_exit releaseSendShare(\c);
         if (!c.connect()) {
             return False;
         }
@@ -337,14 +340,15 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
 
         The provider's share of the client is held during the publish: if the provider's events are stopped
         meanwhile, the publish is completed, and the client is disconnected when the publish is done, if no other
-        provider shares it
+        provider shares it; an error of that disconnect is logged, not raised
 
         @throw MQTT-CLIENT-ERROR the provider has released its client: it stopped its events
     */
     final private publishMqttIntern(string topic, MqttMessage msg, Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        Priv::MqttSharedClient c = getSharedClient();
+        *Priv::MqttSharedClient c = getSharedClient();
+        on_exit releaseSendShare(\c);
         c.getClient().publish(topic, msg);
     }
 
@@ -357,7 +361,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
 
         The provider's share of the client is held during the publish: if the provider's events are stopped
         meanwhile, the publish is completed, and the client is disconnected when the publish is done, if no other
-        provider shares it
+        provider shares it; an error of that disconnect is logged, not raised
 
         @throw MQTT-CLIENT-ERROR the provider has released its client: it stopped its events
     */
@@ -365,7 +369,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        Priv::MqttSharedClient c = getSharedClient();
+        *Priv::MqttSharedClient c = getSharedClient();
+        on_exit releaseSendShare(\c);
         c.getClient().publish(topic, payload, qos, retained);
     }
 
@@ -457,6 +462,19 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
                 debug("MQTT: Listening on topic: %y, which another provider that shares the connection is "
                     "subscribing", topic);
                 break;
+        }
+    }
+
+    #! Releases the share of the client that a connect or a publish held (qore#8306)
+    /** If the provider's events were stopped meanwhile, the share is the last one, and the client is disconnected
+        here: an error of the disconnect is logged, not raised, as the connect or the publish was done
+    */
+    private:internal releaseSendShare(reference<*Priv::MqttSharedClient> c) {
+        try {
+            remove c;
+        } catch (hash<ExceptionInfo> ex) {
+            LoggerWrapper::error("MQTT: Error disconnecting the client, whose last share a send released after the "
+                "provider's events were stopped: %s: %s", ex.err, ex.desc);
         }
     }
 

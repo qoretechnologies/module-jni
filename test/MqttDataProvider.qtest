@@ -87,6 +87,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("fake broker: events stopped on the connected event", \fakeBrokerStopOnConnectedTest());
         addTestCase("fake broker: events stopped while a send publishes", \fakeBrokerStopDuringPublishTest());
         addTestCase("fake broker: events stopped while a send connects", \fakeBrokerStopDuringConnectTest());
+        addTestCase("fake broker: a send that releases the client logs a disconnect error",
+            \fakeBrokerSendReleaseErrorTest());
         addTestCase("a provider's handler is replaced atomically", \handlerReplacementTest());
 
         try {
@@ -1686,12 +1688,12 @@ public class MqttDataProviderTest inherits QUnit::Test {
 
     #! A stop of the provider's events while a send publishes with the client does not destroy the client under the
     #! send: the send publishes, and the client is disconnected when the send is done (qore#8306)
-    /** The stop releases the provider's share of the client; before the fix, the send did not hold a share while it
-        used the client, so the release of the last share deleted the client under the send
-        (OBJECT-ALREADY-DELETED), or the send read the provider's client member again after the stop had cleared it
-        (PSEUDO-METHOD-DOES-NOT-EXIST, seen in CI when an observer stopped the events on the client's callback
-        thread); the test hook stops the events at the point where the send takes the client, so the race is
-        deterministic
+    /** The stop releases the provider's share of the client; the test hook stops the events at the point where the
+        send takes the client, so the order is deterministic.  Before the fix, the send held no share while it used
+        the client, so this send raised MQTT-CLIENT-ERROR although it had taken the client (a stop just after it took
+        the client deleted the client under the publish: OBJECT-ALREADY-DELETED).  The window of the CI failure,
+        between the two reads of the provider's member in getMqttClientIntern() (PSEUDO-METHOD-DOES-NOT-EXIST), is
+        gone with the fix, which reads the member once, so no hook point is left in it
     */
     fakeBrokerStopDuringPublishTest() {
         MqttFakeBroker broker(1);
@@ -1723,8 +1725,10 @@ public class MqttDataProviderTest inherits QUnit::Test {
 
     #! A stop of the provider's events while a send connects the client: the send raises MQTT-CLIENT-ERROR, and
     #! the client is disconnected (qore#8306)
-    /** This is the order of the CI failure of fakeBrokerStopOnConnectedTest(): the stop comes after the send
-        connected the client and before the send took the client to publish
+    /** The stop comes after the send connected the client and before the send took the client to publish, the
+        order of the CI failure of fakeBrokerStopOnConnectedTest(); the test checks the result of that order: no
+        message is published, and the send raises MQTT-CLIENT-ERROR (the code before the fix gave the same result
+        with this hook point, which is after the read of the provider's member)
     */
     fakeBrokerStopDuringConnectTest() {
         MqttFakeBroker broker(1);
@@ -1745,6 +1749,41 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq("CONNECT", broker.waitFor("CONNECT"));
         # nothing is published
         assertEq("DISCONNECT", broker.events.get(30s), "the client is disconnected without a publish");
+        assertEq(0, broker.waitDone(), "the connection is done");
+    }
+
+    #! A send whose share of the client is the last one, as the provider's events were stopped during the send,
+    #! disconnects the client: an error of the disconnect is logged, and the send, which published its message, does
+    #! not raise it (qore#8306)
+    /** The logger raises an error when the disconnect is logged, so that the disconnect of the release fails
+    */
+    fakeBrokerSendReleaseErrorTest() {
+        MqttFakeBroker broker(1);
+        MqttDataProvider dp({"url": broker.url, "client_id": "QoreTest8306Release",
+            "subscription_topic": "qore/test/8306/rel"});
+        MqttFailingLogAppender log();
+        Logger logger("mqtt-8306", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+        dp.setLogger(logger);
+        # connects the client
+        dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/8306/rel", "payload": "1",
+            "qos": 0});
+        assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+
+        bool armed = True;
+        setClientHook(dp, sub () {
+            if (!armed) {
+                return;
+            }
+            armed = False;
+            dp.stopEvents();
+        });
+        dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/8306/rel", "payload": "2",
+            "qos": 0});
+        assertFalse(armed, "the hook stopped the events while the send took the client");
+        assertEq("PUBLISH", broker.waitFor("PUBLISH"), "the send published with the client that it took");
+        assertEq("DISCONNECT", broker.waitFor("DISCONNECT"), "the client is disconnected when the send is done");
+        assertEq(1, log.count("MQTT: Error disconnecting the client"), "the error of the disconnect is logged");
         assertEq(0, broker.waitDone(), "the connection is done");
     }
 
@@ -2461,6 +2500,16 @@ class MqttConnectedPublisher inherits Observer {
             } catch (hash<ExceptionInfo> ex) {
                 events.push(ex.err + ": " + ex.desc);
             }
+        }
+    }
+}
+
+#! Records the messages of a logger, and raises an error for the message of a disconnect
+class MqttFailingLogAppender inherits MqttTestLogAppender {
+    processEventImpl(int type, auto params) {
+        MqttTestLogAppender::processEventImpl(type, params);
+        if (type == EVENT_LOG && params.typeCode() == NT_STRING && params.equalPartial("MQTT: Disconnected")) {
+            throw "MQTT-TEST-LOG-ERROR", "the logger fails on the message of the disconnect";
         }
     }
 }
