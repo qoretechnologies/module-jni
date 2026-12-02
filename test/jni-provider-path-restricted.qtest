@@ -1051,6 +1051,16 @@ string sub kafka_subclass_config(object o) { return XKafka::f(o); }
     static auto f(AbstractMqttDataProvider o) { return o.connectMqttClientIntern(); }
 }
 "),
+            # the publish and the client check hold the provider's share of the host's client (qore#8306)
+            ("MQTT publish without the token", "no variant matching '[A-Za-z]+::publishMqttIntern\\(string, binary, ",
+                "class XMqtt inherits AbstractMqttDataProvider {
+    static f(AbstractMqttDataProvider o) { o.publishMqttIntern(\"t\", binary(\"x\"), 0, False); }
+}
+"),
+            ("MQTT client check without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
+    static auto f(AbstractMqttDataProvider o) { return o.hasMqttClientIntern(); }
+}
+"),
             ("MQTT callback without the token", "argument 'token'", "class XMqtt inherits AbstractMqttDataProvider {
     static auto f(AbstractMqttDataProvider o) { o.setMqttCallbackIntern(sub () {}); }
 }
