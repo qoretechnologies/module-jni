@@ -24,6 +24,10 @@
 
     - MQTT, Kafka, Flyway, JDBC, JMS, and OPC UA connection option labels now use sentence case (qore#8120).
 
+    - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
+      shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
+      used them first in the process, so that compiled modules that use them load in any order; see
+      @ref Jni::org::qore::jni::class_owner_module_supported() (qore#7858)
     - Fixed: the methods of an object returned by \c implement_interface() could not be called from %Qore (no
       variant was found, as the methods of the %Qore class of an interface are abstract); the object now has the
       %Qore class of the proxy class that the JVM generates for the interface, as any Java object, so its methods can
@@ -34,6 +38,22 @@
       the class (ex: an interface loaded by an isolated class loader) could not be made (\c ClassNotFoundException),
       as the parent was looked up by name; the parent class itself is now used when it is not found by name
       (qore#7739)
+    - Fixed: the result of a \c QoreInvocationHandler (ex: of an object returned by \c implement_interface()) is now
+      converted to the return type of the method called, as a value passed for a parameter of that type; before, it
+      was converted as for \c java.lang.Object, so a method returning another type than the one that the %Qore value
+      converts to by default raised a \c ClassCastException, whether it was called from Java or from %Qore (ex: an
+      \c int or \c Integer for a %Qore \c int, as for \c Comparator.compare() or \c hashCode(), a \c float for a
+      %Qore \c float, a \c java.util.List or a \c String[] for a list, a \c java.time.LocalDate for a date).  An int or a
+      number for a method returning \c double, \c float or their boxed types is converted to a float, a Java wrapper
+      object (ex: a \c java.lang.Integer) is accepted for its primitive type, and the result for a \c void method is
+      ignored.  <b>Behavior change</b>: as for a parameter, a list for a method returning
+      \c java.lang.Object is an array of the class of its elements (ex: \c Long[]) instead of \c Object[], and a
+      hash for a method returning a concrete map class (ex: \c java.util.HashMap) is an object of that class
+      (qore#8253)
+    - Fixed: a hash or a list given for an abstract collection class (ex: \c java.util.AbstractMap,
+      \c java.util.AbstractList), as a parameter or as the result of an invocation handler, raised an
+      \c InstantiationException, as an object of the abstract class was created; the default implementation
+      (\c org.qore.jni.Hash, \c java.util.ArrayList) is now used for it, as for an interface (qore#8253)
     - Fixed: the class handler of a Java namespace now refuses to look up a class for code that may not use
       uncontrolled APIs (a Program with \c PO_NO_UNCONTROLLED_APIS, or code whose sandbox does not trust it with them)
       before the class is loaded, so that no Java code of the class runs for such code; the parse raises the error of
