@@ -1,0 +1,175 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The result of the invocation handler of an implement_interface() object is converted to the return type of the
+# method called (qore#8253): before, it was converted as for java.lang.Object, so a Qore int was a java.lang.Long and
+# a Qore float a java.lang.Double, and a method returning another type (ex: int, short, float, Integer) raised a
+# ClassCastException, whether called from Java or from Qore
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import org.qore.jni.test.HandlerReturnTypes
+%module-cmd(jni) import org.qore.jni.test.HandlerReturnTypes$Values
+%module-cmd(jni) import org.qore.jni.test.HandlerReturnTypes$Containers
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import java.util.Collections
+%module-cmd(jni) import java.util.Comparator
+
+%exec-class HandlerReturnTypesTest
+
+public class HandlerReturnTypesTest inherits QUnit::Test {
+    private {
+        # the handler's results by method name
+        const Results = {
+            "i": 7,
+            "s": 8,
+            "b": 9,
+            "c": 65,
+            "l": 10,
+            "f": 1.5,
+            "d": 2.5,
+            "z": True,
+            "boxedI": 7,
+            "boxedS": 8,
+            "boxedB": 9,
+            "boxedC": 65,
+            "boxedL": 10,
+            "boxedF": 1.5,
+            "boxedD": 2.5,
+            "boxedZ": True,
+            # a void method ignores the handler's result, as Java does
+            "v": 1,
+        };
+
+        int void_calls = 0;
+    }
+
+    constructor() : Test("implement_interface() handler return types", "1.0") {
+        addTestCase("each return type, called from Java", \javaCallerTest());
+        addTestCase("each return type, called from Qore", \qoreCallerTest());
+        addTestCase("a Comparator used by Collections.sort()", \comparatorTest());
+        addTestCase("a null result for a boxed return type", \nullBoxedTest());
+        addTestCase("a result that cannot be converted to the return type", \negativeTest());
+        addTestCase("an int or a number for a floating-point return type", \floatWideningTest());
+        addTestCase("list, map, array, date and Object return types", \containerTest());
+        addTestCase("hashCode() and equals() called by a Java HashSet", \hashSetTest());
+        addTestCase("no value for a primitive return type", \nullPrimitiveTest());
+        set_return_value(main());
+    }
+
+    private object getValues(*hash<auto> results) {
+        return implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            string n = m.getName();
+            if (n == "v") {
+                ++void_calls;
+            }
+            return results ? results{n} : Results{n};
+        }), load_class("org/qore/jni/test/HandlerReturnTypes$Values"));
+    }
+
+    javaCallerTest() {
+        object v = getValues();
+        int before = void_calls;
+        assertEq("7 8 9 A 10 1.5 2.5 true | 7 8 9 A 10 1.5 2.5 true", HandlerReturnTypes::callAll(v));
+        assertEq(before + 1, void_calls);
+    }
+
+    qoreCallerTest() {
+        object v = getValues();
+        foreach string n in ("i", "s", "b", "l", "boxedI", "boxedS", "boxedB", "boxedL") {
+            assertEq(Results{n}, call_object_method(v, n), n);
+        }
+        foreach string n in ("f", "d", "boxedF", "boxedD") {
+            assertEq(Results{n}, call_object_method(v, n), n);
+        }
+        assertEq(True, v.z());
+        assertEq(True, v.boxedZ());
+        # a Java char is returned to Qore as an int, its code
+        assertEq(65, v.c());
+        assertEq(65, v.boxedC());
+        int before = void_calls;
+        assertNothing(v.v());
+        assertEq(before + 1, void_calls);
+    }
+
+    comparatorTest() {
+        # the repro of qore#8253: Comparator.compare() returns int
+        object c = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            return args[0] <=> args[1];
+        }), load_class("java/util/Comparator"));
+        ArrayList l();
+        l.add("c");
+        l.add("a");
+        l.add("b");
+        Collections::sort(l, c);
+        assertEq(("a", "b", "c"), l.toArray());
+        assertEq(-1, c.compare("a", "b"));
+    }
+
+    nullBoxedTest() {
+        object v = getValues(Results + {"boxedI": NOTHING});
+        assertEq("null", HandlerReturnTypes::boxedNullClass(v));
+        assertNothing(v.boxedI());
+    }
+
+    negativeTest() {
+        # a string is not converted to an int: the call raises an exception that names the expected type
+        object v = getValues(Results + {"i": "seven"});
+        string err = "expected class 'int'; instead got an object of class 'java.lang.String'";
+        assertThrows("JNI-ERROR", err, sub () { v.i(); });
+        assertThrows("JNI-ERROR", err, sub () { HandlerReturnTypes::callAll(v); });
+    }
+
+    floatWideningTest() {
+        # an int or a number is converted to the floating-point type returned, as Java widens an integer
+        object v = getValues(Results + {"f": 2, "d": 3, "boxedF": 4n, "boxedD": 5.5n});
+        assertEq("7 8 9 A 10 2.0 3.0 true | 7 8 9 A 10 4.0 5.5 true", HandlerReturnTypes::callAll(v));
+        assertEq(3.0, v.d());
+        assertEq(5.5, v.boxedD());
+    }
+
+    containerTest() {
+        date d = 2026-12-01T10:00:00Z;
+        object c = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            switch (m.getName()) {
+                case "list": return (1, 2, 3);
+                case "map": return {"k": "v"};
+                case "strings": return ("a", "b");
+                case "date": return d;
+                # a list for java.lang.Object is converted as when passed for an Object parameter
+                case "any": return (1, 2);
+            }
+        }), load_class("org/qore/jni/test/HandlerReturnTypes$Containers"));
+        assertEq("3 1 | v | a,b | 2026-12-01 | [Ljava.lang.Long;", HandlerReturnTypes::describe(c));
+    }
+
+    hashSetTest() {
+        list<string> called = ();
+        object o = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            string n = m.getName();
+            called += n;
+            if (n == "hashCode") {
+                return 42;
+            }
+            if (n == "equals") {
+                return True;
+            }
+        }), load_class("java/lang/Runnable"));
+        # one element: hashCode() returns an int, as the set requires
+        assertEq(1042, HandlerReturnTypes::hashSetSize(o));
+        assertTrue(called.size() > 0);
+        assertEq((), select called, $1 != "hashCode" && $1 != "equals");
+    }
+
+    nullPrimitiveTest() {
+        # no value for a primitive return type: the proxy raises a NullPointerException, as for a null in Java
+        object v = getValues(Results + {"i": NOTHING});
+        assertThrows("JNI-ERROR", "NullPointerException", sub () { v.i(); });
+    }
+}

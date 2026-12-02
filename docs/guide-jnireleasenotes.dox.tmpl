@@ -23,6 +23,17 @@
       be called from %Qore, each call running the invocation handler.  <b>Behavior change</b>: the
       \c className() of the object is now the name of the generated proxy class (ex: \c "__Proxy12"), not the name
       of the interface; the object is still an instance of the %Qore class of the interface (qore#7739)
+    - Fixed: the result of a \c QoreInvocationHandler (ex: of an object returned by \c implement_interface()) is now
+      converted to the return type of the method called, as a value passed for a parameter of that type; before, it
+      was converted as for \c java.lang.Object, so a method returning another type than the one that the %Qore value
+      converts to by default raised a \c ClassCastException, whether it was called from Java or from %Qore (ex: an
+      \c int or \c Integer for a %Qore \c int, as for \c Comparator.compare() or \c hashCode(), a \c float for a
+      %Qore \c float, a \c java.util.List or a \c String[] for a list, a \c java.time.LocalDate for a date).  An int or a
+      number for a method returning \c double, \c float or their boxed types is converted to a float, and the result
+      for a \c void method is ignored.  <b>Behavior change</b>: as for a parameter, a list for a method returning
+      \c java.lang.Object is an array of the class of its elements (ex: \c Long[]) instead of \c Object[], and a
+      hash for a method returning a concrete map class (ex: \c java.util.HashMap) is an object of that class
+      (qore#8253)
 
     - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
       each other in their method signatures, imported by two threads at the same time) could wait for each other

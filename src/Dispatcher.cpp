@@ -216,7 +216,24 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
             QoreToJava::wrapException(xsink);
             return nullptr;
         }
-        return QoreToJava::toObject(env, *qv, nullptr, jpc);
+        // the result is converted to the return type of the method, as the proxy casts it to that type (the boxed
+        // type of a primitive type): converted as for java.lang.Object, a Qore int would be a java.lang.Long, also
+        // for a method returning int (qore#8253); the result for a void method is ignored, as Java ignores it
+        LocalReference<jclass> rtype = env.callObjectMethod(method, Globals::methodMethodGetReturnType,
+            nullptr).as<jclass>();
+        if (env.isSameObject(rtype, Globals::classPrimitiveVoid)) {
+            return nullptr;
+        }
+        // an int or a number for a method returning a floating-point type is converted to a float, as Java widens
+        // an integer return value: a handler can return 0 for a method returning double
+        qore_type_t t = qv->getType();
+        if ((t == NT_INT || t == NT_NUMBER)
+            && (env.isSameObject(rtype, Globals::classPrimitiveDouble) || env.isSameObject(rtype, Globals::classDouble)
+                || env.isSameObject(rtype, Globals::classPrimitiveFloat)
+                || env.isSameObject(rtype, Globals::classFloat))) {
+            return QoreToJava::toObject(env, QoreValue(qv->getAsFloat()), rtype, jpc);
+        }
+        return QoreToJava::toObject(env, *qv, rtype, jpc);
     } catch (jni::Exception& e) {
         e.convert(&xsink);
         QoreToJava::wrapException(xsink);

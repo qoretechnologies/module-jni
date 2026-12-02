@@ -227,13 +227,13 @@ jobject QoreToJava::toObject(Env& env, const QoreValue& value, jclass cls, JniEx
                 if (env.isSameObject(cls, Globals::classCharacter) || env.isSameObject(cls, Globals::classPrimitiveChar)) {
                     jvalue arg;
                     int64 v = value.getAsBigInt();
-                    arg.s = (jchar)v;
+                    arg.c = (jchar)v;
                     return env.newObject(Globals::classCharacter, Globals::ctorCharacter, &arg).release();
                 }
                 if (env.isSameObject(cls, Globals::classByte) || env.isSameObject(cls, Globals::classPrimitiveByte)) {
                     jvalue arg;
                     int64 v = value.getAsBigInt();
-                    arg.s = (jbyte)v;
+                    arg.b = (jbyte)v;
                     return env.newObject(Globals::classByte, Globals::ctorByte, &arg).release();
                 }
                 // a class that Long implements or extends (ex: Number, Serializable, Comparable) takes a Long, as an
