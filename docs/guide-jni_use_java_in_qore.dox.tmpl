@@ -801,21 +801,24 @@ public class Fetcher {
 
     <b>Options that load Java code:</b> an option that names a Java class to load or instantiate, a classpath to add,
     or a value that Java compiles, deserializes or uses to select a component that loads classes, is refused with
-    \c JNI-SANDBOX-ERROR to sandboxed code, before it is used: without the sandbox trust API also through a policy
-    barrier or a system-policy capability, and with it, to code that its governing sandbox does not trust with
-    uncontrolled APIs (see above).  The connections and data providers of these apps declare
+    \c JNI-SANDBOX-ERROR to sandboxed code and to calling code restricted from the \c UNCONTROLLED_API functional
+    domain (ex: \c PO_NO_UNCONTROLLED_APIS or \c PO_LOCKDOWN; qore#8315), before it is used: without the sandbox trust
+    API also through a policy barrier or a system-policy capability, and with it, to code that its governing sandbox
+    does not trust with uncontrolled APIs (see above).  The connections and data providers of these apps declare
     \c external_io, so their constructors refuse
     sandboxed code first (\c APP-SANDBOX-ACCESS-DENIED); the option checks apply where that refusal does not, for
-    example to the static option checks that a module or a capability calls and to an object that trusted code
-    created.  The run-time boundary is the sandbox (a \c Qore::SandboxManager), as for all module code: module code runs
-    with its own Program's parse options, and a caller's parse options restrict it only when the caller is
-    sandboxed, so a Program that is restricted only with parse options (ex: \c PO_NO_UNCONTROLLED_APIS) is not
-    refused these options at run time when it uses a provider module that trusted code loaded.  A host that runs
+    example to the static option checks that a module or a capability calls, to code restricted only by
+    \c PO_NO_UNCONTROLLED_APIS, and to an object that trusted code created.  A host that runs
     code it does not trust gives it a \c SandboxManager, or \c PO_NO_MODULES.  A restricted Program that loads such a
     provider module itself is refused when the module is loaded.
 
-    The check is made for the caller, not for whoever set the value: these options are trusted configuration, and
-    must not be taken from a less trusted source, such as connection settings that users edit, without validation.
+    For \c JdbcConnection, \c JmsConnection and \c FlywayConnection, the connection's own class, classpath, location
+    and URL options are checked for the code that creates or deserializes the connection and fixed at creation
+    (\c CONNECTION-OPTION-ERROR if mutated): a borrower restricted by \c PO_NO_UNCONTROLLED_APIS may use a connection
+    that trusted host code created and lent to it with the host's own options, while any runtime or constructor
+    override options that the borrower supplies are checked for the borrower.  For other options and providers, the
+    check is made for the caller: these options are trusted configuration, and must not be taken from a less trusted
+    source, such as connection settings that users edit, without validation.
 
     The provider modules of this module check:
     |!Module|!Options
@@ -841,7 +844,8 @@ public class Fetcher {
     (\c SandboxManager::setUncontrolledApiPolicy()) may use these options; without it, any governing sandbox refuses
     them.  Calling code that is restricted from the \c UNCONTROLLED_API functional domain by its parse options (ex:
     \c PO_NO_UNCONTROLLED_APIS or \c PO_LOCKDOWN) is refused these options as well (\c JNI-SANDBOX-ERROR; qore#8315),
-    except when using the options that trusted host code configured on a connection lent to it.
+    except when using the options that trusted host code configured on a lent \c JdbcConnection, \c JmsConnection or
+    \c FlywayConnection.
 
     The Kafka \c sasl.kerberos.kinit.cmd option names a command that the Kafka client runs in Java, outside of the
     process controls of %Qore.  A value other than the default (\c /usr/bin/kinit) is refused to sandboxed code as

@@ -523,9 +523,10 @@ sub checkJmsClassOptions(*hash<auto> copts, bool check_url = False) {
     if (copts.connection_factory_class.val()) {
         Jni::org::qore::jni::check_class_option("jakarta-jms", "connection_factory_class");
     }
+    # JMS broker URLs select the transport/connector scheme as well as query parameters (e.g. vm://localhost?...)
     if (check_url && copts.url.val()) {
-        Jni::org::qore::jni::check_class_option("jakarta-jms", "url", "sets the JMS broker URL, whose parameters "
-            "can configure or load Java classes");
+        Jni::org::qore::jni::check_class_option("jakarta-jms", "url", "sets the JMS broker URL, whose scheme or "
+            "parameters can configure or load Java classes");
     }
 }
 

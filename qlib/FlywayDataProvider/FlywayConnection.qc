@@ -167,9 +167,17 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
                 copts.locations = ov_locs;
             }
         }
-        if (creator_code_members
-                && creator_code_members.url === src_opts.url
-                && creator_code_members.locations === src_locs) {
+        if (creator_code_members) {
+            if (creator_code_members.url !== src_opts.url) {
+                throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the member 'url' differs from the one "
+                    "recorded when the connection was created; the members of a connection that select the code that "
+                    "it loads are fixed when it is created: create a new connection for other values", name);
+            }
+            if (creator_code_members.locations !== src_locs) {
+                throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the member 'opts.locations' differs from the "
+                    "one recorded when the connection was created; the members of a connection that select the code "
+                    "that it loads are fixed when it is created: create a new connection for other values", name);
+            }
             if (override_opts) {
                 Priv::checkFlywayClassOptionsNormalized(override_opts.url, ov_locs);
             }

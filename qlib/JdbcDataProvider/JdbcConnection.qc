@@ -118,7 +118,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         hash<auto> jdbc_opts = getJdbcOptions();
         Priv::checkJdbcClassOptions(jdbc_opts);
         # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
-        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
+        creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
         creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
     }
 
@@ -147,7 +147,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         hash<auto> jdbc_opts = getJdbcOptions();
         Priv::checkJdbcClassOptions(jdbc_opts);
         # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
-        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
+        creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
         creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
     }
 
@@ -157,7 +157,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     private:internal deserializeMembers(*hash<auto> members) {
         hash<auto> jdbc_opts = getJdbcOptions();
         Priv::checkJdbcClassOptions(jdbc_opts);
-        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
+        creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
         creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
     }
 

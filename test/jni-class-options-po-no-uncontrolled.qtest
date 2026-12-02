@@ -18,7 +18,7 @@
 
 %exec-class JniClassOptionsPoNoUncontrolledTest
 
-#! Provider options checked with check_class_option() are refused to code restricted by PO_NO_UNCONTROLLED_APIS (qore#8315)
+#! Options checked with check_class_option() are refused to PO_NO_UNCONTROLLED_APIS callers (qore#8315)
 /** A Program restricted only by PO_NO_UNCONTROLLED_APIS (with no sandbox) cannot use options that name a Java
     classpath or class to load, either directly through a data provider or connection it creates, or through runtime
     or constructor options of a connection lent to it.  A connection that trusted host code created and lent to it
@@ -169,7 +169,7 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
                 "JdbcConnection c"),
             "lent jdbc conn: new JdbcDataProvider(c) with host options");
 
-        # lent host-created JdbcConnection: borrower runtime/constructor options naming class/classpath/url-props are refused
+        # lent host-created JdbcConnection: borrower runtime/constructor options naming class/classpath/url are refused
         assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
             "c.get(True, {\"classpath\": \"/nonexistent-qore-test.jar\"});", NOTHING, (host_conn,),
             "JdbcConnection c"),
@@ -195,7 +195,7 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             (host_conn,), "JdbcConnection c"),
             "driver_class", "lent jdbc conn: new JdbcDataProvider(c, opts) driver_class");
 
-        # mutating opts.classpath, opts.driver_class, or real_url on a self-created or lent JdbcConnection is refused (PR #334 + #8315)
+        # mutating opts.classpath, opts.driver_class, or real_url on a self-created or lent JdbcConnection is refused
         assertRegex("^CONNECTION-OPTION-ERROR: ",
             runInProgram(PO_NO_UNCONTROLLED_APIS,
                 "JdbcDataProvider::JdbcConnection c(\"j\", \"j\", \"jdbc:qore-none://x\", {}, {\"user\": \"u\", "
@@ -216,6 +216,22 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             runInProgram(PO_NO_UNCONTROLLED_APIS,
                 "c.opts.driver_class = \"com.example.Evil\"; c.get();", NOTHING, (mut_jdbc,), "JdbcConnection c"),
             "lent jdbc conn: mutated opts.driver_class via get()");
+
+        # positive: unrestricted caller may override driver_class/classpath on a connection
+        assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+            runInProgram(0, "c.get(True, {\"driver_class\": \"java.lang.Object\"});", NOTHING, (host_conn,),
+                "JdbcConnection c"),
+            "unrestricted jdbc conn: get() rtopts driver_class allowed");
+
+        # positive: host closure called by PO_NO_UNCONTROLLED_APIS Program may create a connection with driver_class
+        code make_host_jdbc = JdbcConnection sub () {
+            return new JdbcConnection("hc", "hc", "jdbc:qore-none://x", {},
+                {"user": "u", "password": "p", "driver_class": "java.lang.Object"});
+        };
+        assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+            runInProgram(PO_NO_UNCONTROLLED_APIS, "JdbcConnection c = f(); c.get();", NOTHING,
+                (make_host_jdbc,), "code f"),
+            "host closure creates JdbcConnection for PO_NO_UNCONTROLLED_APIS caller");
 
         # lent host-created JdbcConnection is still refused to an untrusted sandbox (including allow-all)
         SandboxManager allow_all();
@@ -248,7 +264,12 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             "\"connection_factory_class\": \"com.example.Placeholder\"});"),
             "connection_factory_class", "jms: createConnectionFactory");
 
-        # JmsConnection creation (both constructors) is refused
+        # JmsConnection creation (both constructors, including provider_classpath) is refused
+        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
+            "new JakartaJmsDataProvider::JmsConnection(\"m\", \"m\", \"jms://127.0.0.1:1\", {}, "
+            "{\"provider_classpath\": \"/nonexistent-qore-test.jar\", "
+            "\"connection_factory_class\": \"com.example.Placeholder\"});"),
+            "provider_classpath", "jms conn: positional with provider_classpath");
         assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
             "new JakartaJmsDataProvider::JmsConnection(\"m\", \"m\", \"jms://127.0.0.1:1\", {}, "
             "{\"connection_factory_class\": \"com.example.Placeholder\"});"),
@@ -272,7 +293,7 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             (serialized,), "binary b"),
             "connection_factory_class", "jms conn: deserialize");
 
-        # lent host-created JmsConnection: using host's own options succeeds (loads java.lang.Object, fails on URL setter)
+        # lent host-created JmsConnection: host's own options succeed (loads java.lang.Object, fails on URL setter)
         assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
             runInProgram(PO_NO_UNCONTROLLED_APIS, "c.get(False);", NOTHING, (host_conn,), "JmsConnection c"),
             "lent jms conn: get() with host options");
@@ -306,7 +327,7 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             "JmsConnection c"),
             "url", "lent jms conn: getDataProvider() url override");
 
-        # mutating orig_opts.provider_classpath, orig_opts.connection_factory_class, or url on a lent JmsConnection is refused (PR #334 + #8315)
+        # mutating orig_opts.provider_classpath, orig_opts.connection_factory_class, or url on a lent JmsConnection
         JmsConnection mut_jms1("mm1", "mm1", "jms://127.0.0.1:1", {},
             {"connection_factory_class": "java.lang.Object"});
         assertRegex("^CONNECTION-OPTION-ERROR: ",
@@ -328,6 +349,12 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
                 "c.url = \"vm://localhost?broker.persistent=false\"; c.get(False);", NOTHING, (mut_jms3,),
                 "JmsConnection c"),
             "lent jms conn: mutated url via get()");
+
+        # positive: unrestricted caller may override connection_factory_class on a connection
+        assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+            runInProgram(0, "c.get(False, {\"connection_factory_class\": \"java.lang.Object\"});", NOTHING,
+                (host_conn,), "JmsConnection c"),
+            "unrestricted jms conn: get() rtopts connection_factory_class allowed");
 
         # lent host-created JmsConnection is still refused to an untrusted sandbox
         SandboxManager allow_all();
@@ -362,7 +389,7 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             "{\"user\": \"u\", \"password\": \"p\"});"),
             "url", "flyway conn: url properties");
 
-        # deserializing a host-created FlywayConnection with classpath: location inside PO_NO_UNCONTROLLED_APIS is refused
+        # deserializing a host-created FlywayConnection with classpath: location under PO_NO_UNCONTROLLED_APIS
         FlywayConnection host_conn("f", "f", "flyway://127.0.0.1:1/x", {},
             {"user": "u", "password": "p", "locations": ("classpath:db/migration",)});
         binary serialized = Serializable::serialize(host_conn);
@@ -376,7 +403,7 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
         assertRegex("^(ok|JNI-ERROR: org\\.flywaydb\\.core\\.api\\.FlywayException: No database found)", lent_rv,
             "lent flyway conn: getDataProvider() with host options");
 
-        # lent host-created FlywayConnection: borrower runtime/constructor options naming classpath: or url-props are refused
+        # lent host-created FlywayConnection: borrower runtime/constructor options naming classpath: or url are refused
         assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
             "c.get(True, {\"locations\": (\"classpath:evil\",)});", NOTHING, (host_conn,), "FlywayConnection c"),
             "locations", "lent flyway conn: get() rtopts locations");
@@ -386,40 +413,56 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             "url", "lent flyway conn: getDataProvider() url properties");
 
         # stateful toString() object in locations must only be evaluated once (no check-vs-use mismatch)
-        string flip_code = "class FlipLoc { private { int n = 0; } string toString() { return ++n == 1 ? \"classpath:evil\" : \"/safe\"; } }";
+        string flip_code = "class FlipLoc { private { int n = 0; } "
+            "string toString() { return ++n == 1 ? \"classpath:evil\" : \"/safe\"; } }";
         assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
             "c.get(True, {\"locations\": (new FlipLoc(),)});", NOTHING, (host_conn,),
             "FlywayConnection c", flip_code),
             "locations", "lent flyway conn: stateful toString() rtopts (classpath first)");
-        string flip_code2 = "class FlipLoc2 { private { int n = 0; } string toString() { return ++n == 1 ? \"/safe\" : \"classpath:evil\"; } }";
+        string flip_code2 = "class FlipLoc2 { private { int n = 0; } "
+            "string toString() { return ++n == 1 ? \"/safe\" : \"classpath:evil\"; } }";
         string flip2_rv = runInProgram(PO_NO_UNCONTROLLED_APIS,
             "c.getDataProvider({\"locations\": (new FlipLoc2(),)});", NOTHING, (host_conn,),
             "FlywayConnection c", flip_code2);
         assertRegex("^(ok|JNI-ERROR: org\\.flywaydb\\.core\\.api\\.FlywayException: No database found)", flip2_rv,
             "lent flyway conn: stateful toString() evaluated once (safe value used)");
 
-        # mutating opts.locations, url, or real_url on a lent FlywayConnection is refused via both get() and getDataProvider()
+        # mutating opts.locations or real_url on a FlywayConnection is refused with CONNECTION-OPTION-ERROR
+        # (both for restricted code and for the unrestricted host)
         FlywayConnection mut_conn("f2", "f2", "flyway://127.0.0.1:1/x", {},
             {"user": "u", "password": "p", "locations": ("/nonexistent-qore-test-dir",)});
-        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "c.opts.locations = (\"classpath:evil\",); c.getDataProvider();", NOTHING, (mut_conn,),
-            "FlywayConnection c"),
-            "locations", "lent flyway conn: mutated opts.locations via getDataProvider()");
-        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "c.get();", NOTHING, (mut_conn,), "FlywayConnection c"),
-            "locations", "lent flyway conn: mutated opts.locations via get()");
+        assertRegex("^CONNECTION-OPTION-ERROR: .*opts\\.locations",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "c.opts.locations = (\"classpath:evil\",); c.getDataProvider();", NOTHING, (mut_conn,),
+                "FlywayConnection c"),
+            "lent flyway conn: mutated opts.locations via getDataProvider()");
+        assertRegex("^CONNECTION-OPTION-ERROR: .*opts\\.locations",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "c.get();", NOTHING, (mut_conn,), "FlywayConnection c"),
+            "lent flyway conn: mutated opts.locations via get()");
+        # even the unrestricted host is refused after restricted code mutated opts.locations
+        assertThrows("CONNECTION-OPTION-ERROR", "opts\\.locations", \mut_conn.getDataProvider(), NOTHING,
+            "host refused on flyway conn mutated by restricted code");
         FlywayConnection mut_url_conn("f3", "f3", "flyway://127.0.0.1:1/x", {},
             {"user": "u", "password": "p", "locations": ("/nonexistent-qore-test-dir",)});
-        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "c.real_url = \"jdbc:qore-none://x;evil=1\"; c.getDataProvider();", NOTHING,
-            (mut_url_conn,), "FlywayConnection c"),
-            "url", "lent flyway conn: mutated real_url via getDataProvider()");
+        assertRegex("^CONNECTION-OPTION-ERROR: .*'url'",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "c.real_url = \"jdbc:qore-none://x;evil=1\"; c.getDataProvider();", NOTHING,
+                (mut_url_conn,), "FlywayConnection c"),
+            "lent flyway conn: mutated real_url via getDataProvider()");
         FlywayConnection mut_rurl_conn("f4", "f4", "flyway://127.0.0.1:1/x", {},
             {"user": "u", "password": "p", "locations": ("/nonexistent-qore-test-dir",)});
-        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "c.real_url = \"jdbc:qore-none://x;evil=1\"; c.get();", NOTHING, (mut_rurl_conn,),
-            "FlywayConnection c"),
-            "url", "lent flyway conn: mutated real_url via get()");
+        assertRegex("^CONNECTION-OPTION-ERROR: .*'url'",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "c.real_url = \"jdbc:qore-none://x;evil=1\"; c.get();", NOTHING, (mut_rurl_conn,),
+                "FlywayConnection c"),
+            "lent flyway conn: mutated real_url via get()");
+
+        # positive: unrestricted caller may override locations on a FlywayConnection
+        assertRegex("^(ok|JNI-ERROR: org\\.flywaydb\\.core\\.api\\.FlywayException: No database found)",
+            runInProgram(0, "c.getDataProvider({\"locations\": (\"classpath:db/migration\",)});", NOTHING,
+                (host_conn,), "FlywayConnection c"),
+            "unrestricted flyway conn: getDataProvider() locations override allowed");
 
         # lent host-created FlywayConnection is still refused to an untrusted sandbox
         SandboxManager allow_all();
@@ -442,7 +485,8 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
 
         # Camel connection get() and non-in-memory producer endpoint
         assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "CamelDataProvider::CamelConnection c(\"c\", \"c\", \"camel://x\"); object ctx = c.get(False); delete ctx;"),
+            "CamelDataProvider::CamelConnection c(\"c\", \"c\", \"camel://x\"); "
+            "object ctx = c.get(False); delete ctx;"),
             "connection", "camel: connection get");
         CamelDataProvider camel_dp();
         on_exit delete camel_dp;

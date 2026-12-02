@@ -267,21 +267,8 @@ nothing check_class_option(string provider, string option, *string what) [flags=
             "APIs cannot use", provider->c_str(), option->c_str(), desc);
         return QoreValue();
     }
-#elif defined(QORE_JNI_HAS_COMMAND_CONTEXT)
-    if (QoreModuleCommandRestrictions::getCallerRestrictions().hasAny(QoreParseOptions(PO_NO_UNCONTROLLED_APIS))) {
-        xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which code that does not allow uncontrolled "
-            "APIs cannot use", provider->c_str(), option->c_str(), desc);
-        return QoreValue();
-    }
 #else
-    {
-        QoreReflectionCaller caller;
-        if (caller.getParseOptions().hasAny(QoreParseOptions(PO_NO_UNCONTROLLED_APIS))) {
-            xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which code that does not allow "
-                "uncontrolled APIs cannot use", provider->c_str(), option->c_str(), desc);
-            return QoreValue();
-        }
-    }
+#error "module-jni requires Qore with QORE_HAVE_CALLER_RESTRICTS_DOMAIN (qore#8315)"
 #endif
     return QoreValue();
 }
