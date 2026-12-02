@@ -6,14 +6,15 @@
 # The owner (the module tag, QoreClass::getModuleName()) of the Qore classes that the module creates for Java classes
 # (qore#7858).
 #
-# A class of the shared class loader (a class of the JDK, or of a jar added with global-add-classpath) is created once
+# A class of the shared class loader (the JVM's builtin class loader: the classes of the JDK) is created once
 # in the process, and every Program that uses it gets it; it had the tag of the module in whose context it was
 # created, the module that happened to use it first in the process, so its tag depended on the order in which modules
 # were loaded.  A module compiled with qcc records the classes that it uses with their tags, and failed to load when
 # the class it recorded as another module's had been created first by a third module (cannot resolve
 # DOT_EVAL_TARGET declaration).  The module now owns these classes: their tag is "jni", whatever the order.
 #
-# A class of a Program's own class loader (a jar added with add-classpath) is created for that Program only: it keeps
+# A class of a Program's class loaders (a jar added with add-classpath or global-add-classpath, which the module loads
+# through its own class loaders) is created for that Program only: it keeps
 # the tag of the module whose Program created it, and a module that loads the same jar gets a class of its own, with
 # its own tag.
 #
@@ -86,7 +87,7 @@ class JniClassOwnerModuleTest inherits QUnit::Test {
     */
     private skipWithoutOwner() {
         if (!owner_supported.typeCode()) {
-            string out = runCommand(sprintf("%s -e %s", shellQuote(QORE_ARGV[0]),
+            string out = runCommand(sprintf("%s -b --enable-debug -e %s", shellQuote(QORE_ARGV[0]),
                 shellQuote("%requires jni\nprintf(\"supported: %y\\n\", Jni::org::qore::jni::"
                     "class_owner_module_supported());")), "supported");
             *list<*string> m = out =~ x/supported: (True|False)/;

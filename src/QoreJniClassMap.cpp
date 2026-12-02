@@ -610,16 +610,19 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     const char* sn;
     QoreNamespace* ns = jni_find_create_namespace(*default_jns, "java.lang.Object", sn);
 
+    {
 #ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
-    // java.lang.Object, created here and not with findCreateQoreClassInBase(), is owned by this module like the other
-    // classes of the shared class loader, also when Java loads Qore (no module context) (qore#7858)
-    QoreClassOwnerModuleHelper object_owner("jni");
+        // java.lang.Object, created here and not with findCreateQoreClassInBase(), is owned by this module like the
+        // other classes of the shared class loader, also when Java loads Qore (no module context); limited to it, so
+        // that the module's other builtin classes keep the module of the context (qore#7858)
+        QoreClassOwnerModuleHelper object_owner("jni");
 #endif
-    QC_OBJECT = new JniQoreClass(pgm, "Object", "Jni::java::lang::Object", "java.lang.Object");
-    QC_OBJECT->setJavaInternalName("java/lang/Object");
-    CID_OBJECT = QC_OBJECT->getID();
-    createClassInNamespace(ns, *default_jns, "java/lang/Object",
-        Functions::loadClass(env, "java/lang/Object"), QC_OBJECT, *this, pgm);
+        QC_OBJECT = new JniQoreClass(pgm, "Object", "Jni::java::lang::Object", "java.lang.Object");
+        QC_OBJECT->setJavaInternalName("java/lang/Object");
+        CID_OBJECT = QC_OBJECT->getID();
+        createClassInNamespace(ns, *default_jns, "java/lang/Object",
+            Functions::loadClass(env, "java/lang/Object"), QC_OBJECT, *this, pgm);
+    }
 
     QC_CLASS = findCreateQoreClass(env, "java.lang.Class", pgm);
     CID_CLASS = QC_CLASS->getID();
