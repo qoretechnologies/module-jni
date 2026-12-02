@@ -17,6 +17,8 @@
 %module-cmd(jni) import java.util.function.Function
 %module-cmd(jni) import java.lang.Runnable
 %module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import java.net.URLClassLoader
+%module-cmd(jni) import java.io.File
 %module-cmd(jni) import java.util.function.Predicate
 %module-cmd(jni) import java.util.concurrent.Callable
 
@@ -36,6 +38,7 @@ public class ImplementInterfaceCallTest inherits QUnit::Test {
         addTestCase("the methods of java.lang.Object", \objectMethodsTest());
         addTestCase("a default method of the interface", \defaultMethodTest());
         addTestCase("an exception raised by the handler", \handlerExceptionTest());
+        addTestCase("an interface visible only to an isolated class loader", \isolatedLoaderTest());
         set_return_value(main());
     }
 
@@ -129,6 +132,33 @@ string sub t() {
         assertTrue(p.test("x"));
         assertNothing(p.negate());
         assertEq(("test", "negate"), called);
+    }
+
+    isolatedLoaderTest() {
+        # the interface is in a jar that is on no classpath, loaded by a class loader whose parent is the platform
+        # class loader, which does not see the application classpath: the Qore class of the proxy class is made with
+        # the interface class itself, which is not visible by name to the module's and the Program's class loaders;
+        # the parent is given as an object, as JDK 21 and older also have a URLClassLoader(URL[],
+        # AccessControlContext) constructor, with package access, that a null second argument could select
+        string jar = get_script_dir() + "jni-isolated-iface.jar";
+        auto url = new Jni::java::io::File(jar).toURI().toURL();
+        URLClassLoader cl(list(url), Jni::java::lang::ClassLoader::getPlatformClassLoader());
+        auto iface = cl.loadClass("org.qore.jni.test.isolated.IsoSupplier");
+        assertThrows("JNI-ERROR", "ClassNotFoundException", sub () {
+            load_class("org/qore/jni/test/isolated/IsoSupplier");
+        });
+        object s = implement_interface(cl, new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            return "isolated";
+        }), iface);
+        assertRegex("^__Proxy[0-9]+$", s.className());
+        assertEq("isolated", s.get());
+
+        # an object of a class of the isolated class loader that implements the interface, returned by a Java method
+        # (here Constructor.newInstance()), is wrapped with its class, whose interface is made the same way
+        auto impl_cls = cl.loadClass("org.qore.jni.test.isolated.IsoSupplierImpl");
+        object impl = impl_cls.getDeclaredConstructor().newInstance();
+        assertEq("IsoSupplierImpl", impl.className());
+        assertEq("impl", impl.get());
     }
 
     handlerExceptionTest() {

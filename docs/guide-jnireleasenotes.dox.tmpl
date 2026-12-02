@@ -23,6 +23,10 @@
       be called from %Qore, each call running the invocation handler.  <b>Behavior change</b>: the
       \c className() of the object is now the name of the generated proxy class (ex: \c "__Proxy12"), not the name
       of the interface; the object is still an instance of the %Qore class of the interface (qore#7739)
+    - Fixed: the %Qore class of a Java class whose parent class or interface is visible only to the class loader of
+      the class (ex: an interface loaded by an isolated class loader) could not be made (\c ClassNotFoundException),
+      as the parent was looked up by name; the parent class itself is now used when it is not found by name
+      (qore#7739)
     - Fixed: the result of a \c QoreInvocationHandler (ex: of an object returned by \c implement_interface()) is now
       converted to the return type of the method called, as a value passed for a parameter of that type; before, it
       was converted as for \c java.lang.Object, so a method returning another type than the one that the %Qore value
