@@ -6975,7 +6975,7 @@ void JniExternalProgramData::addClasspath(Env& env, jstring path, const char* so
     }
 }
 
-void JniExternalProgramData::addParentClasspath(Env& env, jstring path, const char* source) {
+void JniExternalProgramData::addGlobalClasspath(Env& env, jstring path, const char* source) {
     jvalue jarg;
     jarg.l = path;
 #ifdef DEBUG
@@ -6986,7 +6986,7 @@ void JniExternalProgramData::addParentClasspath(Env& env, jstring path, const ch
 #endif
     // with no parent QoreURLClassLoader (ex: the bootstrap Program), the classpath is added to this class loader
     try {
-        env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderAddParentPath, &jarg);
+        env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderAddGlobalPath, &jarg);
     } catch (JavaException& e) {
         jni_throw_classpath_error(env, path, source, e);
     }

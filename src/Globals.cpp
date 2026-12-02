@@ -244,7 +244,7 @@ jmethodID Globals::methodResolvedClasspathManifestReferrer;
 jmethodID Globals::methodResolvedClasspathGivenEntry;
 jmethodID Globals::methodResolvedClasspathRefusal;
 jmethodID Globals::methodResolvedClasspathBindPolicy;
-jmethodID Globals::methodQoreURLClassLoaderAddParentPath;
+jmethodID Globals::methodQoreURLClassLoaderAddGlobalPath;
 jmethodID Globals::methodQoreURLClassLoaderLoadClass;
 jmethodID Globals::methodQoreURLClassLoaderLoadClassWithPtr;
 jmethodID Globals::methodQoreURLClassLoaderLoadResolveClass;
@@ -4674,7 +4674,7 @@ void Globals::defineQoreURLClassLoader(Env& env) {
     methodQoreURLClassLoaderAddPath = env.getMethod(classQoreURLClassLoader, "addPathIntern", "(Ljava/lang/String;)V");
     methodQoreURLClassLoaderAddResolvedPath = env.getMethod(classQoreURLClassLoader, "addResolvedPath",
         "(Lorg/qore/jni/QoreURLClassLoader$ResolvedClasspath;)V");
-    methodQoreURLClassLoaderAddParentPath = env.getMethod(classQoreURLClassLoader, "addParentPathIntern",
+    methodQoreURLClassLoaderAddGlobalPath = env.getMethod(classQoreURLClassLoader, "addGlobalPathIntern",
         "(Ljava/lang/String;)V");
     methodQoreURLClassLoaderLoadClass = env.getMethod(classQoreURLClassLoader, "loadClass",
         "(Ljava/lang/String;)Ljava/lang/Class;");

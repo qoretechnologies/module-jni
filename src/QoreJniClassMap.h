@@ -738,11 +738,13 @@ public:
         @throw JNI-CLASSPATH-ERROR the class loader raised a Java exception while the classpath was added (qore#6779)
     */
     DLLLOCAL void addClasspath(Env& env, jstring path, const char* source, jobject checked);
-    //! Adds a classpath (the Java string that was checked) to the parent class loader
-    /** With no parent class loader that is a QoreURLClassLoader, the classpath is added to this class loader; see
-        addClasspath() for the parameters and the error
+    //! Adds a classpath (the Java string that was checked) to the classpath that every Program shares
+    /** The classpath of the topmost QoreURLClassLoader of the chain of parents of this Program's class loader, which
+        every Program's class loader delegates to, also that of a library module's Program (qore#8288); with no parent
+        class loader that is a QoreURLClassLoader, the classpath is added to this class loader; see addClasspath()
+        for the parameters and the error
     */
-    DLLLOCAL void addParentClasspath(Env& env, jstring path, const char* source);
+    DLLLOCAL void addGlobalClasspath(Env& env, jstring path, const char* source);
 
 private:
     //! Releases the class loader of a root Program's jni data whose constructor failed

@@ -1,0 +1,112 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%requires QUnit
+%requires Util
+%requires FsUtil
+
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+%module-cmd(jni) import org.qore.jni.compiler.CompilerOutput
+
+%exec-class JniGlobalClasspathLibraryTest
+
+/** A classpath that global-add-classpath adds is the classpath that every Program shares: also when a child Program
+    issues the command, the class loader of a library module's Program, a root Program, finds the classes there
+    (qore#8288).  The classpath was added to the parent of the issuing Program's class loader, which for a child
+    Program is the class loader of its parent Program: the Programs created from the same Program found the classes,
+    but not the other root Programs, such as the Program of a library module that the child Program loaded first.
+
+    Library code comes only from a module directory that the process has from its start, so each case runs
+    test/global-classpath-lib/global-classpath-child.q in a child process with the directory of the library module.
+*/
+class JniGlobalClasspathLibraryTest inherits QUnit::Test {
+    private:internal {
+        const Pkg = "org.qore.test8288";
+        const Cls = "GlobalOnly";
+
+        TmpDir tmp("jni-global-classpath-library");
+    }
+
+    constructor() : Test("jni global-add-classpath and library modules", "1.0") {
+        addTestCase("regression: a child Program's global classpath reaches a library module (qore#8288)",
+            \childTest());
+        addTestCase("regression: a grandchild Program's global classpath reaches a library module (qore#8288)",
+            \grandchildTest());
+        addTestCase("regression: a child Program's global relative classpath reaches a library module (qore#8288)",
+            \relativeTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        QoreJavaCompiler compiler();
+        string dir = join_paths(tmp.path, "org", "qore", "test8288");
+        mkdir(dir, 0755, True);
+        string src = sprintf("package %s;\npublic class %s {\n    public static int f() { return 1; }\n}\n", Pkg,
+            Cls);
+        CompilerOutput out = compiler.compile(Pkg + "." + Cls, src);
+        File f();
+        f.open2(join_paths(dir, Cls + ".class"), O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(out.file.openInputStream().readAllBytes());
+        f.close();
+    }
+
+    childTest() {
+        checkCase("child");
+    }
+
+    grandchildTest() {
+        checkCase("grandchild");
+    }
+
+    relativeTest() {
+        checkCase("relative");
+    }
+
+    private checkCase(string case_name) {
+        string out = runChild(case_name);
+        # the class is not found before the command: the classpath is the only way to it
+        assertEq("before: JNI-ERROR", getLine(out, "before: "), out);
+        assertEq("issuer: found", getLine(out, "issuer: "), out);
+        assertEq("sibling: found", getLine(out, "sibling: "), out);
+        assertEq("root: found", getLine(out, "root: "), out);
+        assertEq("library module: found", getLine(out, "library module: "), out);
+    }
+
+    #! runs the child script with the case; returns its output (stdout and stderr), checking that it exited with 0
+    private string runChild(string case_name) {
+        string dir = normalize_dir(get_script_dir() + "/global-classpath-lib");
+        # the module directory first, then the module path of this process, if any
+        string module_dir = dir + (ENV.QORE_MODULE_DIR.val() ? ":" + ENV.QORE_MODULE_DIR : "");
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_MODULE_DIR=%s %s -b %s %s %s %s 2>&1", shellQuote(module_dir),
+            shellQuote(QORE_ARGV[0]), shellQuote(dir + "/global-classpath-child.q"), case_name,
+            shellQuote(tmp.path), shellQuote(replace(Pkg, ".", "/") + "/" + Cls));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        return out;
+    }
+
+    #! returns the first line of the output that starts with the prefix, or an empty string
+    private static string getLine(string out, string prefix) {
+        foreach string line in (out.split("\n")) {
+            if (line.equalPartial(prefix)) {
+                return line;
+            }
+        }
+        return "";
+    }
+
+    #! quotes a string for the shell
+    private static string shellQuote(string s) {
+        return "'" + replace(s, "'", "'\\''") + "'";
+    }
+}
