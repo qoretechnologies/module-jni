@@ -132,7 +132,14 @@ private:
       creator's entries (see equals()), as the classpath of a connection is fixed when it is created;
     - the filesystem policy of the code that creates it (the policy that a filesystem policy check made then would
       apply): add() checks the entries against it, and binds it to them, as the \c add-classpath module command does
-      with the policy of the code that issues it; with no policy, an entry is a grant;
+      with the policy of the code that issues it; a creator with no sandbox policy (the host, for example) records a
+      grant: its entries are added unchecked and bound to no policy, so the constructor is refused to code that may
+      not read the file system or use uncontrolled APIs (its functional domains are \c FILESYSTEM and
+      \c UNCONTROLLED_API, as the restrictions of the \c add-classpath module command);
+    - an entry is resolved when add() adds it, under the creator's policy: a relative entry is resolved against the
+      JVM's current directory then, and a wildcard entry (\c dir/\c *) selects the jars that its directory holds
+      then, so for a creator with no sandbox policy, the directory of a wildcard entry is part of the grant, also
+      with the jars that are put in it later;
     - the %Program of the code that creates it (the library module's own %Program, when the module creates it):
       add() adds the entries to that %Program's class loader only, and refuses to add them for the code of any other
       %Program.
@@ -153,13 +160,16 @@ qclass CreatorClasspath [arg=CreatorClasspathData* cp; ns=Jni::org::qore::jni; f
     code cannot give a classpath (see @ref Jni::org::qore::jni::check_class_option() "check_class_option()")
     @throw JNI-ERROR an entry has a NUL character
 
+    @note The constructor is in the \c FILESYSTEM and \c UNCONTROLLED_API functional domains: code restricted from
+    either cannot record a classpath, as it cannot issue the \c add-classpath module command
+
     @par Example:
     @code{.py}
 # in the constructor of a connection of a library module
 creator_classpath = new Jni::org::qore::jni::CreatorClasspath(map trim($1), opts.classpath.split(","));
     @endcode
  */
-CreatorClasspath::constructor(softlist<string> entries) [dom=UNCONTROLLED_API] {
+CreatorClasspath::constructor(softlist<string> entries) [dom=UNCONTROLLED_API,FILESYSTEM] {
 #ifdef _QORE_HAS_SANDBOX_RESTRICTS_API
     // as for the classpath options themselves (check_class_option()): the entries make Java load code that no sandbox
     // controls

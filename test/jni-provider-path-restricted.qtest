@@ -2127,7 +2127,8 @@ auto sub attack(object o) { return XKafka::f(o); }
         # nor code restricted from the file system: a creator with no sandbox policy records a grant, which only code
         # that may read the file system can give, as for the add-classpath module command
         assertThrows("PARSE-EXCEPTION", sub () { getProgram(PO_NO_FILESYSTEM, NOTHING, CpOwnAddCode); });
-        assertRegex("^(INVALID-FUNCTION-ACCESS|ILLEGAL-CALL|PARSE-OPTION-ERROR|.*-ACCESS-ERROR): .*FILESYSTEM",
+        assertRegex("^INVALID-FUNCTION-ACCESS: .*'::Jni::org::qore::jni::CreatorClasspath::constructor.*functional "
+            "domain: FILESYSTEM",
             getProgram(PO_NO_FILESYSTEM).callFunction("cp_new_dynamic", other),
             "PO_NO_FILESYSTEM: a CreatorClasspath created at run time");
         assertEq(refused, markerCount("Refused"), "no class of the jars ran");
