@@ -252,10 +252,10 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         @return the connection object
     */
     private object getImpl(bool connect = True, *hash<auto> rtopts) {
-        # the classpath is fixed when the connection is created: a changed member is refused before any entry is
-        # added (qore#7350)
-        Priv::check_creator_classpath(name, "opts.classpath", self.opts.classpath, creator_classpath);
+        # the options are read once, and the classpath that is checked is the one that is used: the classpath is fixed
+        # when the connection is created, so a changed member is refused before any entry is added (qore#7350)
         hash<auto> copts = getJdbcOptions();
+        Priv::check_creator_classpath(name, "opts.classpath", copts.classpath, creator_classpath);
         if (rtopts) {
             copts += rtopts;
         }
