@@ -70,6 +70,7 @@ class JniForkTest inherits QUnit::Test {
         addTestCase("a child that crashes after writing its result is reported", \crashAfterResultTest());
         addTestCase("a child whose result cannot be written exits at once", \writeFailureTest());
         addTestCase("a child exits while a thread of the parent held the module's locks", \heldLocksTest());
+        addTestCase("a child ends while a thread of the parent waited for a class creation", \classCreateWaitTest());
         addTestCase("a child ends while another thread holds the context lock", \contextLockTest());
         addTestCase("a child ends while another thread holds the context Program", \contextProgramTest());
         addTestCase("a child ends while another thread holds the Program registry", \programRegistryTest());
@@ -107,6 +108,39 @@ class JniForkTest inherits QUnit::Test {
     private hash<auto> runLocksChild(string route, int status) {
         string script = get_script_dir() + "/jni-fork-locks-child.q";
         string output = backquote(sprintf("%s -b --enable-debug %s %s %d 2>&1",
+            shellQuote(QORE_ARGV[0]), shellQuote(script), route, status));
+        *list<*string> m = (output =~ x/^((?:status|skip): .*)$/m);
+        return {"status": exists m ? m[0] : "no result: " + output, "output": output};
+    }
+
+    # a thread of the parent waits on the condition of the class creations for a class that another thread creates
+    # at fork(): the static destructors of the child destroyed the condition, which waited forever for the waiter, a
+    # thread that the child does not have (qore#8229)
+    classCreateWaitTest() {
+        checkFork();
+        hash<auto> control = runClassCreateChild("exit", 5);
+        if (control.status =~ /^skip:/) {
+            testSkip(trim(control.status));
+        }
+        assertEq("status: exited 5", control.status, control.output);
+        assertRegex("child: ending\n", control.output);
+        hash<auto> end = runClassCreateChild("end", 0);
+        assertEq("status: exited 0", end.status, end.output);
+        # the parent's threads complete once the creation is released
+        foreach hash<auto> child in ((control, end)) {
+            assertRegex("thread 1: ok\nthread 2: ok\n", child.output);
+        }
+    }
+
+    #! runs the child script of classCreateWaitTest() and returns its output and the line with its result
+    /** The test jar is on the JVM's classpath, so that both Programs of the script use the class of the JVM's class
+        loader; the script reports a child that is blocked (see wait_fork_child())
+    */
+    private hash<auto> runClassCreateChild(string route, int status) {
+        string script = get_script_dir() + "/jni-fork-class-create-child.q";
+        string jar = get_script_dir() + "/qore-jni-test.jar";
+        string output = backquote(sprintf("env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s %s -b --enable-debug %s %s %d 2>&1", shellQuote("-Djava.class.path=" + jar),
             shellQuote(QORE_ARGV[0]), shellQuote(script), route, status));
         *list<*string> m = (output =~ x/^((?:status|skip): .*)$/m);
         return {"status": exists m ? m[0] : "no result: " + output, "output": output};
