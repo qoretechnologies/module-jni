@@ -224,6 +224,23 @@ string sub jdbc_conn(string jar, string cls) {
         {\"user\": \"u\", \"password\": \"p\", \"classpath\": jar, \"driver_class\": cls}); return c.get(); });
 }
 
+string sub jms_conn(string jar, string cls) {
+    return res(sub () { JmsConnection c(\"c\", \"c\", \"jms://x\", {}, {\"provider_classpath\": jar,
+        \"connection_factory_class\": cls}); c.get(); return \"connected\"; });
+}
+
+#! a connection that this code creates, with its own classpath, for other code to use
+JdbcConnection sub new_jdbc_conn(string jar, string cls) {
+    return new JdbcConnection(\"c\", \"c\", \"jdbc:qore-provider-path-none://x\", {}, {\"user\": \"u\",
+        \"password\": \"p\", \"classpath\": jar, \"driver_class\": cls});
+}
+
+#! a connection that this code creates, with its own provider classpath, for other code to use
+JmsConnection sub new_jms_conn(string jar, string cls) {
+    return new JmsConnection(\"c\", \"c\", \"jms://x\", {}, {\"provider_classpath\": jar,
+        \"connection_factory_class\": cls});
+}
+
 string sub jms(string jar, string cls) {
     return res(sub () { return JmsDataProviderBase::createConnectionFactory({\"provider_classpath\": jar,
         \"connection_factory_class\": cls, \"url\": \"x\"}); });
@@ -483,7 +500,7 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("sandbox policy refuses the classpath and request files", \sandboxTest());
         addTestCase("unrestricted callers use every path option and request location", \unrestrictedTest());
         addTestCase("lent providers and connections keep the host's paths", \lentHostPathTest());
-        addTestCase("the classpath of a lent connection is judged by the borrower's sandbox policy",
+        addTestCase("the classpath of a lent connection is judged by its creator's sandbox policy",
             \lentClasspathPolicyTest());
         addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
         addTestCase("flyway migration from a directory location", \flywayMigrateTest());
@@ -492,7 +509,8 @@ string sub kafka_own_client_config(object conn) {
 
     setupTest() {
         map assertTrue(is_file(jarOf($1)), "the jar is built: " + jarOf($1)), ("Refused", "JdbcUnrestricted",
-            "JmsUnrestricted", "JdbcLent", "JmsLent", "JdbcLibrary", "JmsLibrary", "JdbcDatabase");
+            "JmsUnrestricted", "JdbcLent", "JmsLent", "JdbcLibrary", "JmsLibrary", "JdbcDatabase", "JdbcLentSandboxed",
+            "JmsLentSandboxed", "JdbcCreatorDenied", "JmsCreatorDenied");
         assertTrue(is_file(docx), "the Word template fixture exists");
         assertTrue(is_file(nodeset2), "the NodeSet2 fixture exists");
         assertTrue(is_file(accdb) && is_file(ods) && is_file(xlsx), "the databases and spreadsheets are created");
@@ -1703,32 +1721,128 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertEq(1, markerCount("JmsLent"), "jms: the host's jar's class ran");
     }
 
-    #! The classpath values of a lent connection are the host's, and they are judged by the borrower's policy
-    /** The jdbc-dp and jakarta-jms connections add the classpath that their creator gave them when the borrower
-        uses them, to the class loader of the module's own Program, with the filesystem policy of the borrower's
-        sandbox (qore#7350): a borrower whose sandbox policy does not allow the host's jar is refused, also after
-        the host has used the connection, and a borrower that only parse options restrict gets the host's entries
-        as grants.  (The classpath option of the jdbc DBI driver is judged by the policy of the code that set it.)
+    #! The classpath values of a lent connection are its creator's grant, judged by the creator's policy
+    /** The jdbc-dp and jakarta-jms connections add the classpath that their creator gave them when another program
+        uses them, to the class loader of the module's own Program, under the filesystem policy of the code that
+        created the connection, recorded when it was created, as the classpath option of the jdbc DBI driver is
+        judged by the code that set it (qore#7350): a borrower whose sandbox policy does not allow the host's jar uses
+        it, and a connection that sandboxed code created is refused a jar that its creator's policy does not allow,
+        also for the host and an unrestricted borrower.  A classpath that the borrower gives itself (data provider
+        options, runtime options, a changed member) is judged by the borrower's own policy.
     */
     lentClasspathPolicyTest() {
-        JdbcConnection jdbc("c", "c", "jdbc:qore-provider-path-none://x", {},
-            {"user": "u", "password": "p", "classpath": jarOf("JdbcLent"), "driver_class": classOf("JdbcLent")});
-        JmsConnection jms("c", "c", "jms://x", {},
-            {"provider_classpath": jarOf("JmsLent"), "connection_factory_class": classOf("JmsLent")});
+        string no_driver = "^JNI-ERROR: java.sql.SQLException: No suitable driver";
+        string no_setter = "^JMS-CONNECTION-ERROR: cannot set URL on connection factory class";
+        string denied = "^FILESYSTEM-ACCESS-DENIED: the classpath entry '.*' is not allowed by the sandbox filesystem "
+            "policy";
 
-        # the host uses the connections first, so the borrowers below come after the host's use; each marker class
-        # has run once in this process (in a full run, lentHostPathTest() may already have loaded it)
-        assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", hostGet(jdbc),
-            "host: jdbc connection with its classpath");
-        assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class", hostGet(jms),
-            "host: jms connection with its classpath");
-        int jdbc_runs = markerCount("JdbcLent");
-        int jms_runs = markerCount("JmsLent");
-        assertEq(1, jdbc_runs, "jdbc: the host's jar's class ran");
-        assertEq(1, jms_runs, "jms: the host's jar's class ran");
+        # a sandbox that trusts the code with uncontrolled APIs and whose filesystem policy denies the test's jars
+        Program sandboxed = getProgram(0, getJarDenyingSandbox());
 
-        # a sandbox that trusts the code with uncontrolled APIs and denies the file system by default; it allows the
-        # module directories, but not the host's jars
+        # the host creates the connections, and the sandboxed borrower is the first to use them: the host's entries
+        # are added for it, and the classes of the host's jars are loaded from them
+        JdbcConnection jdbc("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p",
+            "classpath": jarOf("JdbcLentSandboxed"), "driver_class": classOf("JdbcLentSandboxed")});
+        JmsConnection jms("c", "c", "jms://x", {}, {"provider_classpath": jarOf("JmsLentSandboxed"),
+            "connection_factory_class": classOf("JmsLentSandboxed")});
+        assertRegex(no_driver, sandboxed.callFunction("conn_get", jdbc), "sandboxed: lent jdbc connection with the "
+            "host's classpath");
+        assertEq(1, markerCount("JdbcLentSandboxed"), "jdbc: the host's jar's class ran for the sandboxed borrower");
+        assertRegex(no_driver, sandboxed.callFunction("get_dp", jdbc, {}), "sandboxed: lent jdbc connection data "
+            "provider with the host's classpath");
+        assertRegex(no_setter, sandboxed.callFunction("conn_get", jms), "sandboxed: lent jms connection with the "
+            "host's classpath");
+        assertEq(1, markerCount("JmsLentSandboxed"), "jms: the host's jar's class ran for the sandboxed borrower");
+        assertRegex(no_setter, sandboxed.callFunction("get_dp", jms, {}), "sandboxed: lent jms connection data "
+            "provider with the host's classpath");
+
+        # the host's entries with an empty entry and spaces, as the options can give them
+        JdbcConnection jdbc_spaced("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p",
+            "classpath": " " + jarOf("JdbcLentSandboxed") + " ,, ", "driver_class": classOf("JdbcLentSandboxed")});
+        assertRegex(no_driver, sandboxed.callFunction("get_dp", jdbc_spaced, {}), "sandboxed: lent jdbc connection "
+            "data provider with spaces in the host's classpath");
+
+        # the host and the borrowers that only parse options restrict use the same connections
+        assertRegex(no_driver, hostGet(jdbc), "host: jdbc connection with its classpath");
+        assertRegex(no_setter, hostGet(jms), "host: jms connection with its classpath");
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": lent ";
+            assertRegex(no_driver, p.callFunction("conn_get", jdbc), l + "jdbc connection with the host's classpath");
+            assertRegex(no_setter, p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the "
+                "host's classpath");
+        }
+
+        # a connection that the host deserialized is the host's
+        JdbcConnection jdbc_copy = Serializable::deserialize(Serializable::serialize(jdbc));
+        JmsConnection jms_copy = Serializable::deserialize(Serializable::serialize(jms));
+        assertRegex(no_driver, sandboxed.callFunction("get_dp", jdbc_copy, {}), "sandboxed: lent deserialized jdbc "
+            "connection data provider with the host's classpath");
+        assertRegex(no_setter, sandboxed.callFunction("get_dp", jms_copy, {}), "sandboxed: lent deserialized jms "
+            "connection data provider with the host's classpath");
+
+        # the classes, loaded once in the class loader of each module, did not run again
+        assertEq(1, markerCount("JdbcLentSandboxed"), "jdbc: the host's jar's class did not run again");
+        assertEq(1, markerCount("JmsLentSandboxed"), "jms: the host's jar's class did not run again");
+
+        # a classpath that the borrower gives itself is judged by the borrower's own policy, also beside the host's
+        # entries
+        int refused = markerCount("Refused");
+        assertRegex(denied, sandboxed.callFunction("get_dp", jdbc, {"classpath": jarOf("Refused"),
+            "driver_class": classOf("Refused")}), "sandboxed: its own classpath for a lent jdbc connection's data "
+            "provider");
+        assertRegex(denied, sandboxed.callFunction("get_dp", jdbc, {"classpath": jarOf("JdbcLentSandboxed") + ","
+            + jarOf("Refused")}), "sandboxed: the host's and its own classpath for a lent jdbc connection's data "
+            "provider");
+        assertRegex(denied, sandboxed.callFunction("conn_get", jdbc, {"classpath": jarOf("Refused")}),
+            "sandboxed: its own classpath for a lent jdbc connection's runtime options");
+        assertRegex(denied, sandboxed.callFunction("get_dp", jms, {"provider_classpath": jarOf("Refused")}),
+            "sandboxed: its own provider classpath for a lent jms connection's data provider");
+        assertRegex(denied, sandboxed.callFunction("conn_get", jms, {"provider_classpath": jarOf("Refused")}),
+            "sandboxed: its own provider classpath for a lent jms connection's runtime options");
+        # a classpath member that the borrower changes (on connections of their own, as the change is kept)
+        assertRegex(denied, sandboxed.callFunction("member_dp", new JdbcConnection("c", "c",
+            "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p",
+            "classpath": jarOf("JdbcLentSandboxed")}), "opts", "classpath", jarOf("Refused")),
+            "sandboxed: changed classpath member of a lent jdbc connection");
+        assertRegex(denied, sandboxed.callFunction("member_dp", new JmsConnection("c", "c", "jms://x", {},
+            {"provider_classpath": jarOf("JmsLentSandboxed"), "connection_factory_class": classOf("Refused")}),
+            "orig_opts", "provider_classpath", jarOf("Refused")),
+            "sandboxed: changed provider_classpath member of a lent jms connection");
+        assertEq(refused, markerCount("Refused"), "the jar that the borrower named did not run");
+
+        # a connection that sandboxed code created is judged by its creator's policy, also for the host and for an
+        # unrestricted borrower, and for the sandboxed code itself
+        object own_jdbc = sandboxed.callFunction("new_jdbc_conn", jarOf("JdbcCreatorDenied"),
+            classOf("JdbcCreatorDenied"));
+        object own_jms = sandboxed.callFunction("new_jms_conn", jarOf("JmsCreatorDenied"),
+            classOf("JmsCreatorDenied"));
+        assertRegex(denied, hostGet(own_jdbc), "host: a jdbc connection that sandboxed code created");
+        assertRegex(denied, hostGet(own_jms), "host: a jms connection that sandboxed code created");
+        Program unrestricted = getProgram(0);
+        assertRegex(denied, unrestricted.callFunction("conn_get", own_jdbc), "unrestricted: a jdbc connection that "
+            "sandboxed code created");
+        assertRegex(denied, unrestricted.callFunction("get_dp", own_jdbc, {}), "unrestricted: the data provider of a "
+            "jdbc connection that sandboxed code created");
+        assertRegex(denied, unrestricted.callFunction("conn_get", own_jms), "unrestricted: a jms connection that "
+            "sandboxed code created");
+        assertRegex(denied, unrestricted.callFunction("get_dp", own_jms, {}), "unrestricted: the data provider of a "
+            "jms connection that sandboxed code created");
+        assertRegex(denied, sandboxed.callFunction("conn_get", own_jdbc), "sandboxed: its own jdbc connection");
+        assertRegex(denied, sandboxed.callFunction("get_dp", own_jms, {}), "sandboxed: its own jms connection's data "
+            "provider");
+        assertRegex(denied, sandboxed.callFunction("jdbc_conn", jarOf("JdbcCreatorDenied"),
+            classOf("JdbcCreatorDenied")), "sandboxed: a jdbc connection that it creates and uses");
+        assertRegex(denied, sandboxed.callFunction("jms_conn", jarOf("JmsCreatorDenied"),
+            classOf("JmsCreatorDenied")), "sandboxed: a jms connection that it creates and uses");
+        assertEq(0, markerCount("JdbcCreatorDenied"), "jdbc: the jar that the creator's policy denies did not run");
+        assertEq(0, markerCount("JmsCreatorDenied"), "jms: the jar that the creator's policy denies did not run");
+    }
+
+    #! Returns a sandbox that trusts the code with uncontrolled APIs and denies the file system by default
+    /** It allows the module directories, but not the test's jars
+    */
+    private SandboxManager getJarDenyingSandbox() {
         SandboxManager sm();
         sm.setUncontrolledApiPolicy(True);
         sm.setFilesystemDefaultPolicy(False);
@@ -1739,30 +1853,7 @@ auto sub attack(object o) { return XKafka::f(o); }
         }
         sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../qlib"), QSEC_READ);
         sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../build"), QSEC_READ);
-        Program sandboxed = getProgram(0, sm);
-        string denied = "^FILESYSTEM-ACCESS-DENIED: the classpath entry '.*' is not allowed by the sandbox filesystem "
-            "policy";
-        assertRegex(denied, sandboxed.callFunction("conn_get", jdbc), "sandboxed: lent jdbc connection");
-        assertRegex(denied, sandboxed.callFunction("get_dp", jdbc, {}), "sandboxed: lent jdbc connection data "
-            "provider");
-        assertRegex(denied, sandboxed.callFunction("conn_get", jms), "sandboxed: lent jms connection");
-        assertRegex(denied, sandboxed.callFunction("get_dp", jms, {}), "sandboxed: lent jms connection data "
-            "provider");
-
-        # a borrower restricted only by parse options: the host's entries are grants, and the driver and connection
-        # factory classes are loaded from them
-        foreach hash<auto> r in (Restrictions) {
-            Program p = restricted{r.label};
-            string l = r.label + ": lent ";
-            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("conn_get", jdbc),
-                l + "jdbc connection with the host's classpath");
-            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
-                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath");
-        }
-
-        # the classes, loaded once in the class loader of each module, did not run again
-        assertEq(jdbc_runs, markerCount("JdbcLent"), "jdbc: the host's jar's class did not run again");
-        assertEq(jms_runs, markerCount("JmsLent"), "jms: the host's jar's class did not run again");
+        return sm;
     }
 
     #! Uses a connection in the host's own code; returns the error as the borrowers' conn_get() does

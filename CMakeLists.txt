@@ -1479,7 +1479,8 @@ add_dependencies(jni-classpath-manifest-jars ${CPMAN_JARS})
 # to test/jni-provider-path-jars
 set(PROVPATH_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-path-jars)
 set(PROVPATH_JARS)
-foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent JdbcLibrary JmsLibrary JdbcDatabase)
+foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent JdbcLibrary JmsLibrary JdbcDatabase
+        JdbcLentSandboxed JmsLentSandboxed JdbcCreatorDenied JmsCreatorDenied)
     set(PROVPATH_CLASS ${_provpath_name}Marker)
     set(_provpath_src ${CMAKE_CURRENT_BINARY_DIR}/provpath-src/${_provpath_name}/org/qore/jni/test/provpath)
     configure_file(test/java/provpath/PathMarker.java.in ${_provpath_src}/${PROVPATH_CLASS}.java @ONLY)
