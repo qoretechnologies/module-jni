@@ -9,7 +9,10 @@
     - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
       or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
       root Programs, such as the %Program of a library module that the child %Program loaded first, could not find
-      its classes; the commands now add it to the classpath that every %Program shares (qore#8288)
+      its classes; the commands now add it to the classpath that every %Program shares, so the classes of such a
+      classpath are now defined by that shared class loader: a jar added this way by a child %Program that depends
+      on classes that only its parent %Program's class loader has (ex: a jar of that %Program's \c add-classpath)
+      must be added there with \c add-classpath instead (qore#8288)
     - with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786),
       a failure to copy the module's data for a child Program (ex: the thread cannot be attached to the JVM) now
       fails the creation of the child Program with the module's exception, instead of being reported on \c stderr

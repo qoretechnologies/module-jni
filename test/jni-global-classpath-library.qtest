@@ -40,6 +40,8 @@ class JniGlobalClasspathLibraryTest inherits QUnit::Test {
             \childTest());
         addTestCase("regression: a grandchild Program's global classpath reaches a library module (qore#8288)",
             \grandchildTest());
+        addTestCase("regression: a child Program's global relative classpath reaches a library module (qore#8288)",
+            \relativeTest());
         set_return_value(main());
     }
 
@@ -64,6 +66,10 @@ class JniGlobalClasspathLibraryTest inherits QUnit::Test {
         checkCase("grandchild");
     }
 
+    relativeTest() {
+        checkCase("relative");
+    }
+
     private checkCase(string case_name) {
         string out = runChild(case_name);
         # the class is not found before the command: the classpath is the only way to it
@@ -77,8 +83,10 @@ class JniGlobalClasspathLibraryTest inherits QUnit::Test {
     #! runs the child script with the case; returns its output (stdout and stderr), checking that it exited with 0
     private string runChild(string case_name) {
         string dir = normalize_dir(get_script_dir() + "/global-classpath-lib");
+        # the module directory first, then the module path of this process, if any
+        string module_dir = dir + (ENV.QORE_MODULE_DIR.val() ? ":" + ENV.QORE_MODULE_DIR : "");
         string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
-            "QORE_MODULE_DIR=%s:\"${QORE_MODULE_DIR}\" %s -b %s %s %s %s 2>&1", shellQuote(dir),
+            "QORE_MODULE_DIR=%s %s -b %s %s %s %s 2>&1", shellQuote(module_dir),
             shellQuote(QORE_ARGV[0]), shellQuote(dir + "/global-classpath-child.q"), case_name,
             shellQuote(tmp.path), shellQuote(replace(Pkg, ".", "/") + "/" + Cls));
         int rc;

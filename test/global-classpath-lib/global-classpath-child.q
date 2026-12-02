@@ -8,11 +8,11 @@
 # class there (qore#8288)
 #
 # arguments: the case ("child": a child Program of this one issues the command; "grandchild": a child Program of a
-# child Program issues it), the classpath, and the internal name of the class there; one line is printed per lookup
+# child Program issues it; "relative": a child Program issues global-add-relative-classpath, relative to its script
+# directory, which is set to the parent directory of the classpath), the classpath, and the internal name of the class
+# there; one line is printed per lookup
 
-%new-style
-%strict-args
-%require-types
+%modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../../build"
 %requires jni
@@ -48,6 +48,10 @@ switch (case_name) {
     case "child":
         issuer = program("child");
         break;
+    case "relative":
+        issuer = program("relative");
+        issuer.setScriptPath(dirname(dir) + "/relative-issuer.q");
+        break;
     case "grandchild": {
         Program parent(PO_NEW_STYLE);
         parent.loadModule("jni");
@@ -59,7 +63,11 @@ switch (case_name) {
     default:
         throw "UNKNOWN-CASE", case_name;
 }
-issuer.issueModuleCmd("jni", "global-add-classpath " + dir);
+if (case_name == "relative") {
+    issuer.issueModuleCmd("jni", "global-add-relative-classpath " + basename(dir));
+} else {
+    issuer.issueModuleCmd("jni", "global-add-classpath " + dir);
+}
 printf("issuer: %s\n", issuer.callFunction("own"));
 printf("sibling: %s\n", program("sibling").callFunction("own"));
 printf("root: %s\n", root_lookup());
