@@ -1,0 +1,144 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The interface methods of an object returned by implement_interface() can be called from Qore (qore#7739): the
+# object is wrapped like any Java object, with the Qore class of its runtime class, the proxy class that the JVM
+# generates for the interface, whose methods call the invocation handler; before, it had the Qore class of the
+# interface, whose methods are abstract, so a call from Qore found no variant
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) import java.util.function.Supplier
+%module-cmd(jni) import java.util.function.Function
+%module-cmd(jni) import java.lang.Runnable
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import java.util.function.Predicate
+%module-cmd(jni) import java.util.concurrent.Callable
+
+%exec-class ImplementInterfaceCallTest
+
+public class ImplementInterfaceCallTest inherits QUnit::Test {
+    private {
+        int runs = 0;
+    }
+
+    constructor() : Test("implement_interface() calls from Qore", "1.0") {
+        addTestCase("an interface method is called from Qore", \supplierTest());
+        addTestCase("a method with an argument and a void method", \argsTest());
+        addTestCase("the explicit class loader variant", \classLoaderTest());
+        addTestCase("the object is still passed to Java", \passToJavaTest());
+        addTestCase("in a sandboxed child Program", \childProgramTest());
+        addTestCase("the methods of java.lang.Object", \objectMethodsTest());
+        addTestCase("a default method of the interface", \defaultMethodTest());
+        addTestCase("an exception raised by the handler", \handlerExceptionTest());
+        set_return_value(main());
+    }
+
+    supplierTest() {
+        object s = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            return "supplied";
+        }), load_class("java/util/function/Supplier"));
+        # the object's class is the generated proxy class, which implements the interface
+        assertTrue(s instanceof Supplier, "the object is a Supplier");
+        assertNeq("Supplier", s.className(), "the class is the proxy class, not the interface");
+        # the Qore name of the generated class "$ProxyN" is "__ProxyN"
+        assertRegex("^__Proxy[0-9]+$", s.className(), "the class is the generated proxy class");
+        assertEq("supplied", s.get());
+        # a typed variable of the interface type takes it
+        Supplier typed = s;
+        assertEq("supplied", typed.get());
+    }
+
+    argsTest() {
+        object f = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            return args[0] + "!";
+        }), load_class("java/util/function/Function"));
+        assertEq("hi!", f.apply("hi"));
+        object r = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            ++runs;
+        }), load_class("java/lang/Runnable"));
+        r.run();
+        r.run();
+        assertEq(2, runs);
+    }
+
+    classLoaderTest() {
+        object s = implement_interface(get_class_loader(), new QoreInvocationHandler(auto sub (Method m,
+                *list<auto> args) {
+            return 42;
+        }), load_class("java/util/function/Supplier"));
+        assertTrue(s instanceof Supplier);
+        assertEq(42, s.get());
+    }
+
+    passToJavaTest() {
+        # an ArrayList given the Runnable stores the same Java object; Java calls it as before
+        ArrayList l();
+        object r = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            ++runs;
+        }), load_class("java/lang/Runnable"));
+        l.add(r);
+        int before = runs;
+        Runnable rr = l.get(0);
+        rr.run();
+        assertEq(before + 1, runs);
+    }
+
+    childProgramTest() {
+        Program p(PO_NEW_STYLE | PO_NO_FILESYSTEM);
+        p.loadModule("jni");
+        p.parse("%requires jni
+string sub t() {
+    object s = implement_interface(new QoreInvocationHandler(auto sub (Jni::java::lang::reflect::Method m,
+        *list<auto> args) { return \"child\"; }), load_class(\"java/util/function/Supplier\"));
+    return s.get();
+}", "child");
+        assertEq("child", p.callFunction("t"));
+    }
+
+    objectMethodsTest() {
+        list<string> called = ();
+        object s = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            string n = m.getName();
+            called += n;
+            if (n == "toString") {
+                return "proxy string";
+            }
+            if (n == "equals") {
+                return True;
+            }
+            return "value";
+        }), load_class("java/util/function/Supplier"));
+        assertEq("proxy string", s.toString());
+        assertTrue(s.equals(s));
+        assertEq(("toString", "equals"), called);
+    }
+
+    defaultMethodTest() {
+        # Predicate.negate() is a default method; the proxy sends it to the handler as any other method
+        list<string> called = ();
+        object p = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            called += m.getName();
+            return m.getName() == "test" ? True : NOTHING;
+        }), load_class("java/util/function/Predicate"));
+        assertTrue(p.test("x"));
+        assertNothing(p.negate());
+        assertEq(("test", "negate"), called);
+    }
+
+    handlerExceptionTest() {
+        object c = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            throw "HANDLER-ERROR", "from the handler";
+        }), load_class("java/util/concurrent/Callable"));
+        assertThrows("HANDLER-ERROR", "from the handler", sub () { c.call(); });
+        object s = implement_interface(new QoreInvocationHandler(auto sub (Method m, *list<auto> args) {
+            throw "HANDLER-ERROR", "get";
+        }), load_class("java/util/function/Supplier"));
+        assertThrows("HANDLER-ERROR", "get", sub () { s.get(); });
+    }
+}
