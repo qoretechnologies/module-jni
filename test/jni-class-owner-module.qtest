@@ -1,0 +1,132 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# The owner (the module tag, QoreClass::getModuleName()) of the Qore classes that the module creates for Java classes
+# (qore#7858).
+#
+# A class of the shared class loader (a class of the JDK, or of a jar added with global-add-classpath) is created once
+# in the process, and every Program that uses it gets it; it had the tag of the module in whose context it was
+# created, the module that happened to use it first in the process, so its tag depended on the order in which modules
+# were loaded.  A module compiled with qcc records the classes that it uses with their tags, and failed to load when
+# the class it recorded as another module's had been created first by a third module (cannot resolve
+# DOT_EVAL_TARGET declaration).  The module now owns these classes: their tag is "jni", whatever the order.
+#
+# A class of a Program's own class loader (a jar added with add-classpath) is created for that Program only: it keeps
+# the tag of the module whose Program created it, and a module that loads the same jar gets a class of its own, with
+# its own tag.
+#
+# Each case runs test/jni-class-owner-module-child.q in a new process, as the classes are created once in the process.
+
+%modern
+
+%requires QUnit
+%requires Util
+%requires FsUtil
+%exec-class JniClassOwnerModuleTest
+
+class JniClassOwnerModuleTest inherits QUnit::Test {
+    private {
+        #! the directory of the modules that the cases load
+        TmpDir mods("jni-class-owner-");
+
+        #! the jar of the classes that the modules add to their own class loaders
+        string jar = normalize_dir(get_script_dir() + "/kotlin-test.jar");
+    }
+
+    constructor() : Test("jni class owner module test", "1.0", \ARGV) {
+        addTestCase("a class of the shared class loader is owned by the module in every load order", \sharedTest());
+        addTestCase("a class of the shared class loader created for a Java method's return value", \dependentTest());
+        addTestCase("a class of a module's own class loader is owned by that module", \ownLoaderTest());
+        writeModules();
+        set_return_value(main());
+    }
+
+    sharedTest() {
+        foreach list<string> order in (("OwnerA", "OwnerB"), ("OwnerB", "OwnerA")) {
+            hash<string, string> tags = runChild(order, "shared");
+            # without the fix, both had the tag of the module loaded first
+            assertEq({"OwnerA": "jni", "OwnerB": "jni"}, tags, order.join(", "));
+        }
+    }
+
+    dependentTest() {
+        # OwnerDep creates java.util.ArrayList only as the type of the value that Collections.list() returns, before
+        # the module that imports it is loaded
+        # (a module that uses a class that exists already as the type of a value does not get the class by its name,
+        # so OwnerDep is loaded first)
+        hash<string, hash<string, string>> exp = {
+            "OwnerDep": {"OwnerDep": "jni"},
+            "OwnerDep OwnerA": {"OwnerDep": "jni", "OwnerA": "jni"},
+        };
+        foreach hash<auto> i in (exp.pairIterator()) {
+            # without the fix, the class had OwnerDep's tag
+            assertEq(i.value, runChild(i.key.split(" "), "shared"), i.key);
+        }
+    }
+
+    ownLoaderTest() {
+        foreach list<string> order in (("OwnerA", "OwnerB"), ("OwnerB", "OwnerA")) {
+            hash<string, string> tags = runChild(order, "own");
+            # each module has a class of its own for the Java class, with its own tag, whichever module loaded the jar
+            # first; neither module gets the other's class
+            assertEq({"OwnerA": "OwnerA", "OwnerB": "OwnerB"}, tags, order.join(", "));
+        }
+    }
+
+    #! writes the modules that the cases load
+    private writeModules() {
+        foreach string name in ("OwnerA", "OwnerB") {
+            writeModule(name, "%module-cmd(jni) import java.util.ArrayList\n"
+                + sprintf("%%module-cmd(jni) add-classpath %s\n", jar)
+                + "%module-cmd(jni) import org.qore.jni.test.SimpleKotlinClass\n",
+                "\"shared\": Reflection::Class::forName(\"Jni::java::util::ArrayList\").getModuleName() ?? \"\",\n"
+                + "\"own\": Reflection::Class::forName(\"Jni::org::qore::jni::test::SimpleKotlinClass\")"
+                + ".getModuleName() ?? \"\",\n");
+        }
+        # java.util.ArrayList is not imported: the class is created when the module is parsed, as the type of the value
+        # that Collections.list() returns
+        writeModule("OwnerDep", "%module-cmd(jni) import java.util.Collections\n",
+            "\"shared\": Reflection::Class::forName(\"Jni::java::util::ArrayList\").getModuleName() ?? \"\",\n");
+    }
+
+    #! writes a module with the module commands given and a function that returns the tags of its classes
+    private writeModule(string name, string cmds, string tags) {
+        File f();
+        f.open2(mods.path + "/" + name + ".qm", O_CREAT | O_TRUNC | O_WRONLY);
+        f.print("%modern\n%requires jni\n%requires reflection\n" + cmds
+            + sprintf("module %s { version = \"1.0\"; desc = \"test\"; author = \"Qore\"; license = \"MIT\"; }\n",
+                name)
+            + sprintf("public namespace %s { public hash<string, string> sub tags() { return {\n%s}; } }\n", name,
+                tags));
+    }
+
+    #! runs the child with the modules in the order given and returns the tag of the class of the kind given of each
+    private hash<string, string> runChild(list<string> order, string kind) {
+        string child = normalize_dir(get_script_dir() + "/jni-class-owner-module-child.q");
+        # this build's jni module, as the test's own %prepend-module-path does not reach the child
+        string path = mods.path + ":" + normalize_dir(get_script_dir() + "/../build")
+            + (ENV.QORE_MODULE_DIR ? ":" + ENV.QORE_MODULE_DIR : "");
+        # the variables that make the JVM print a notice on startup are removed, as the output of the child is checked
+        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS QORE_MODULE_DIR=%s %s -b "
+            "--enable-debug %s %s %s 2>&1", shellQuote(path), shellQuote(QORE_ARGV[0]), shellQuote(child), kind,
+            order.join(" "));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, sprintf("%s: exit code: %s", order.join(", "), out));
+        hash<string, string> tags;
+        foreach string line in (out.split("\n")) {
+            *list<*string> m = line =~ x/^tag: ([^ ]+) (.*)$/;
+            if (m) {
+                tags{m[0]} = m[1];
+            }
+        }
+        assertEq(order.size(), tags.size(), out);
+        return tags;
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}
