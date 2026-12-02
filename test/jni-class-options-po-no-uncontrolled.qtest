@@ -195,6 +195,28 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             (host_conn,), "JdbcConnection c"),
             "driver_class", "lent jdbc conn: new JdbcDataProvider(c, opts) driver_class");
 
+        # mutating opts.classpath, opts.driver_class, or real_url on a self-created or lent JdbcConnection is refused (PR #334 + #8315)
+        assertRegex("^CONNECTION-OPTION-ERROR: ",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "JdbcDataProvider::JdbcConnection c(\"j\", \"j\", \"jdbc:qore-none://x\", {}, {\"user\": \"u\", "
+                "\"password\": \"p\"}); c.opts.driver_class = \"com.example.Evil\"; c.get();"),
+            "self-created jdbc conn: mutated opts.driver_class via get()");
+        assertRegex("^CONNECTION-OPTION-ERROR: ",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "JdbcDataProvider::JdbcConnection c(\"j\", \"j\", \"jdbc:qore-none://x\", {}, {\"user\": \"u\", "
+                "\"password\": \"p\"}); c.opts.classpath = \"/nonexistent.jar\"; c.getDataProvider();"),
+            "self-created jdbc conn: mutated opts.classpath via getDataProvider()");
+        assertRegex("^CONNECTION-OPTION-ERROR: ",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "JdbcDataProvider::JdbcConnection c(\"j\", \"j\", \"jdbc:qore-none://x\", {}, {\"user\": \"u\", "
+                "\"password\": \"p\"}); c.real_url = \"jdbc:qore-none://x;evil=1\"; c.get();"),
+            "self-created jdbc conn: mutated real_url via get()");
+        JdbcConnection mut_jdbc("jm", "jm", "jdbc:qore-none://x", {}, {"user": "u", "password": "p"});
+        assertRegex("^CONNECTION-OPTION-ERROR: ",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "c.opts.driver_class = \"com.example.Evil\"; c.get();", NOTHING, (mut_jdbc,), "JdbcConnection c"),
+            "lent jdbc conn: mutated opts.driver_class via get()");
+
         # lent host-created JdbcConnection is still refused to an untrusted sandbox (including allow-all)
         SandboxManager allow_all();
         allow_all.setFilesystemDefaultPolicy(True);
@@ -283,6 +305,29 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             "c.getDataProvider({\"url\": \"vm://localhost?broker.persistent=false\"});", NOTHING, (host_conn,),
             "JmsConnection c"),
             "url", "lent jms conn: getDataProvider() url override");
+
+        # mutating orig_opts.provider_classpath, orig_opts.connection_factory_class, or url on a lent JmsConnection is refused (PR #334 + #8315)
+        JmsConnection mut_jms1("mm1", "mm1", "jms://127.0.0.1:1", {},
+            {"connection_factory_class": "java.lang.Object"});
+        assertRegex("^CONNECTION-OPTION-ERROR: ",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "c.orig_opts.provider_classpath = \"/nonexistent.jar\"; c.get(False);", NOTHING, (mut_jms1,),
+                "JmsConnection c"),
+            "lent jms conn: mutated orig_opts.provider_classpath via get()");
+        JmsConnection mut_jms2("mm2", "mm2", "jms://127.0.0.1:1", {},
+            {"connection_factory_class": "java.lang.Object"});
+        assertRegex("^CONNECTION-OPTION-ERROR: ",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "c.orig_opts.connection_factory_class = \"com.example.Evil\"; c.getDataProvider();", NOTHING,
+                (mut_jms2,), "JmsConnection c"),
+            "lent jms conn: mutated orig_opts.connection_factory_class via getDataProvider()");
+        JmsConnection mut_jms3("mm3", "mm3", "jms://127.0.0.1:1", {},
+            {"connection_factory_class": "java.lang.Object"});
+        assertRegex("^CONNECTION-OPTION-ERROR: ",
+            runInProgram(PO_NO_UNCONTROLLED_APIS,
+                "c.url = \"vm://localhost?broker.persistent=false\"; c.get(False);", NOTHING, (mut_jms3,),
+                "JmsConnection c"),
+            "lent jms conn: mutated url via get()");
 
         # lent host-created JmsConnection is still refused to an untrusted sandbox
         SandboxManager allow_all();

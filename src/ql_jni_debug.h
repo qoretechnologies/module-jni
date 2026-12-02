@@ -83,6 +83,10 @@ enum class DbgJniGatePoint {
     //! in JniExternalProgramData::getJavaClassForQoreClass(), while codeGenLock is held, before the generated class
     //! is stored in the compilation cache (qore#6855)
     CodeGenSave,
+    //! in Jni::org::qore::jni::CreatorClasspath::equals(), once the classpath given has been found equal to the
+    //! creator's, before it returns, so that a test can change the connection's member between the check and the
+    //! use (qore#7350)
+    CreatorClasspath,
 };
 
 //! Runs the one-shot gate set with Jni::dbg_jni_set_context_gate() if it was set by the current thread for the point

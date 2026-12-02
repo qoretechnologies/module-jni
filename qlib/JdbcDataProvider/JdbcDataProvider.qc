@@ -160,12 +160,16 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
         # the options of the connection's creator for code that was lent the connection (qore#7811); a static
         # method of the connection proves the connection is genuine and confines the options (qore#7944)
         hash<auto> copts = JdbcConnection::getConfiguredSource(conn, options).getJdbcOptions();
+        # the classpath entries of the connection's creator are added under the creator's sandbox policy, any other
+        # entry under the calling code's; the connection's classpath member must be the one recorded when it was
+        # created (qore#7350)
+        *Jni::org::qore::jni::CreatorClasspath creator_classpath = JdbcConnection::getCreatorClasspath(conn, copts);
         if (options) {
             # check any caller-supplied constructor options that select a class, classpath or URL properties (qore#8315)
             Priv::checkJdbcClassOptions(options);
             copts += options;
         }
-        Priv::prepareJdbcDriver(copts, False);
+        Priv::prepareJdbcDriver(copts, creator_classpath, False);
         connection = DriverManager::getConnection(copts.url, copts.user, copts.password);
         introspector = new JdbcSchemaIntrospector(connection);
         executor = new JdbcQueryExecutor(connection);
