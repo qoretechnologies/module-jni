@@ -45,6 +45,7 @@ pipeline-passed:
     - job: github-pending
       artifacts: false
     - job: module-tests
+      artifacts: false
   script:
     - sh test/docker_test/ci-github-status.sh passed
   artifacts:
