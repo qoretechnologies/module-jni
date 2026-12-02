@@ -68,14 +68,27 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
         # unrestricted Program is allowed
         assertEq("ok", runInProgram(0, check), "unrestricted");
 
-        # PO_NO_PROCESS_CONTROL alone is allowed
+        # other domains alone are allowed
         assertEq("ok", runInProgram(PO_NO_PROCESS_CONTROL, check), "PO_NO_PROCESS_CONTROL only");
+        assertEq("ok", runInProgram(PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL, check),
+            "PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL");
 
         # PO_NO_UNCONTROLLED_APIS alone (no sandbox) is refused
         assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS, check), "placeholder", "PO_NO_UNCONTROLLED_APIS");
 
         # PO_LOCKDOWN is refused
         assertRefused(runInProgram(PO_LOCKDOWN, check), "placeholder", "PO_LOCKDOWN");
+
+        # sandbox_only=True skips parse-options check when unsandboxed, but still refuses sandboxed code
+        string check_sb_only = "Jni::org::qore::jni::check_class_option(\"qore-test\", \"placeholder\", NOTHING, True);";
+        assertEq("ok", runInProgram(PO_NO_UNCONTROLLED_APIS, check_sb_only),
+            "sandbox_only=True under PO_NO_UNCONTROLLED_APIS (unsandboxed)");
+        assertEq("ok", runInProgram(PO_LOCKDOWN, check_sb_only),
+            "sandbox_only=True under PO_LOCKDOWN (unsandboxed)");
+        SandboxManager untrusted_sm();
+        untrusted_sm.setNetworkDefaultPolicy(True);
+        assertRegex("^JNI-SANDBOX-ERROR: .*sandbox", runInProgram(0, check_sb_only, untrusted_sm),
+            "sandbox_only=True still refuses sandboxed code");
 
         # PO_NO_UNCONTROLLED_APIS under a trusting sandbox is still refused
         SandboxManager sm();
@@ -217,6 +230,34 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
                 "c.opts.driver_class = \"com.example.Evil\"; c.get();", NOTHING, (mut_jdbc,), "JdbcConnection c"),
             "lent jdbc conn: mutated opts.driver_class via get()");
 
+        # positive: host deserializing the serialized JdbcConnection succeeds (reaches DriverManager)
+        assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+            runInProgram(0, "object c = Serializable::deserialize(b); c.get();", NOTHING,
+                (serialized,), "binary b"),
+            "host deserializes JdbcConnection with driver_class");
+
+        # lent host-created JdbcConnection: unchanged copy succeeds, mutated copy refused; also under PO_LOCKDOWN
+        foreach hash<auto> r in (({"PO_NO_UNCONTROLLED_APIS": PO_NO_UNCONTROLLED_APIS,
+                "PO_LOCKDOWN": PO_LOCKDOWN}).pairIterator()) {
+            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+                runInProgram(r.value, "c.copy().getDataProvider();", NOTHING, (host_conn,), "JdbcConnection c"),
+                "lent jdbc conn (" + r.key + "): unchanged copy");
+            assertRegex("^(CONNECTION-OPTION-ERROR|PERMISSION-DENIED): ",
+                runInProgram(r.value, "object cp = c.copy(); cp.opts.driver_class = \"com.example.Evil\"; "
+                    "cp.orig_opts.driver_class = \"com.example.Evil\"; cp.getDataProvider();",
+                    NOTHING, (host_conn,), "JdbcConnection c"),
+                "lent jdbc conn (" + r.key + "): mutated copy");
+            string dp_rv = runInProgram(r.value,
+                "c.getDataProvider({\"driver_class\": \"com.example.Evil\"});", NOTHING, (host_conn,),
+                "JdbcConnection c");
+            if (r.key == "PO_NO_UNCONTROLLED_APIS") {
+                assertRefused(dp_rv, "driver_class", "lent jdbc conn (" + r.key + "): getDataProvider() driver_class");
+            } else {
+                assertRegex("^(JNI-SANDBOX-ERROR|PERMISSION-DENIED): ", dp_rv,
+                    "lent jdbc conn (" + r.key + "): getDataProvider() driver_class");
+            }
+        }
+
         # positive: unrestricted caller may override driver_class/classpath on a connection
         assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver",
             runInProgram(0, "c.get(True, {\"driver_class\": \"java.lang.Object\"});", NOTHING, (host_conn,),
@@ -350,6 +391,35 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
                 "JmsConnection c"),
             "lent jms conn: mutated url via get()");
 
+        # positive: host deserializing the serialized JmsConnection succeeds
+        assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+            runInProgram(0, "object c = Serializable::deserialize(b); c.get(False);", NOTHING,
+                (serialized,), "binary b"),
+            "host deserializes JmsConnection");
+
+        # lent host-created JmsConnection under PO_LOCKDOWN and copy / get(False, {}) checks
+        foreach hash<auto> r in (({"PO_NO_UNCONTROLLED_APIS": PO_NO_UNCONTROLLED_APIS,
+                "PO_LOCKDOWN": PO_LOCKDOWN}).pairIterator()) {
+            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                runInProgram(r.value, "c.get(False, {});", NOTHING, (host_conn,), "JmsConnection c"),
+                "lent jms conn (" + r.key + "): get(False, {}) with creator url");
+            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                runInProgram(r.value, "c.copy().get(False);", NOTHING, (host_conn,), "JmsConnection c"),
+                "lent jms conn (" + r.key + "): unchanged copy");
+            assertRegex("^(CONNECTION-OPTION-ERROR|PERMISSION-DENIED): ",
+                runInProgram(r.value, "object cp = c.copy(); cp.orig_opts.connection_factory_class = \"com.example.Evil\"; "
+                    "cp.get(False);", NOTHING, (host_conn,), "JmsConnection c"),
+                "lent jms conn (" + r.key + "): mutated copy");
+            assertRegex("^(JNI-SANDBOX-ERROR|PERMISSION-DENIED): ",
+                runInProgram(r.value, "c.get(False, {\"url\": \"tcp://127.0.0.1:1?qoretest.class=com.example.Evil\"});",
+                    NOTHING, (host_conn,), "JmsConnection c"),
+                "lent jms conn (" + r.key + "): get() rtopts url override");
+            assertRegex("^(JNI-SANDBOX-ERROR|PERMISSION-DENIED): ",
+                runInProgram(r.value, "c.getDataProvider({\"url\": \"tcp://127.0.0.1:1?qoretest.class=com.example.Evil\"});",
+                    NOTHING, (host_conn,), "JmsConnection c"),
+                "lent jms conn (" + r.key + "): getDataProvider() url override");
+        }
+
         # positive: unrestricted caller may override connection_factory_class on a connection
         assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
             runInProgram(0, "c.get(False, {\"connection_factory_class\": \"java.lang.Object\"});", NOTHING,
@@ -458,6 +528,21 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
                 "FlywayConnection c"),
             "lent flyway conn: mutated real_url via get()");
 
+        # positive: host deserializing the serialized FlywayConnection succeeds
+        assertRegex("^(ok|JNI-ERROR: org\\.flywaydb\\.core\\.api\\.FlywayException: No database found)",
+            runInProgram(0, "object c = Serializable::deserialize(b); c.getDataProvider();", NOTHING,
+                (serialized,), "binary b"),
+            "host deserializes FlywayConnection");
+
+        # lent host-created FlywayConnection under PO_LOCKDOWN
+        assertRegex("^(ok|JNI-ERROR: org\\.flywaydb\\.core\\.api\\.FlywayException: No database found)",
+            runInProgram(PO_LOCKDOWN, "c.getDataProvider();", NOTHING, (host_conn,), "FlywayConnection c"),
+            "lent flyway conn (PO_LOCKDOWN): getDataProvider() with host options");
+        assertRegex("^(JNI-SANDBOX-ERROR|PERMISSION-DENIED): ",
+            runInProgram(PO_LOCKDOWN, "c.getDataProvider({\"locations\": (\"classpath:evil\",)});", NOTHING,
+                (host_conn,), "FlywayConnection c"),
+            "lent flyway conn (PO_LOCKDOWN): getDataProvider() locations override refused");
+
         # positive: unrestricted caller may override locations on a FlywayConnection
         assertRegex("^(ok|JNI-ERROR: org\\.flywaydb\\.core\\.api\\.FlywayException: No database found)",
             runInProgram(0, "c.getDataProvider({\"locations\": (\"classpath:db/migration\",)});", NOTHING,
@@ -477,33 +562,97 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
     }
 
     otherProvidersTest() {
-        # Kafka custom serializer
-        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({\"value.serializer\": "
-            "\"com.example.Placeholder\"});"),
-            "value.serializer", "kafka: custom serializer");
+        # Kafka: known built-in options/classes allowed; all 9 class options refused under PO_NO_UNCONTROLLED_APIS and
+        # PO_LOCKDOWN; host closure answers for itself
+        assertEq("ok", runInProgram(PO_NO_UNCONTROLLED_APIS,
+            "KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({\"bootstrap.servers\": \"x:1\", "
+            "\"acks\": \"1\", \"value.serializer\": \"org.apache.kafka.common.serialization.StringSerializer\", "
+            "\"ssl.engine.factory.class\": \"org.apache.kafka.common.security.ssl.DefaultSslEngineFactory\"});"),
+            "kafka: known options and built-in classes allowed");
+        foreach string opt in ("ssl.engine.factory.class", "sasl.client.callback.handler.class",
+                "sasl.login.callback.handler.class", "sasl.login.class", "key.serializer", "value.serializer",
+                "key.deserializer", "value.deserializer", "sasl.jaas.config") {
+            foreach hash<auto> r in (({"PO_NO_UNCONTROLLED_APIS": PO_NO_UNCONTROLLED_APIS,
+                    "PO_LOCKDOWN": PO_LOCKDOWN}).pairIterator()) {
+                assertRefused(runInProgram(r.value,
+                    sprintf("KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({%y: "
+                        "\"com.example.Placeholder required;\"});", opt)),
+                    opt, sprintf("kafka (%s): %s", r.key, opt));
+            }
+        }
+        code host_kafka_check = sub () {
+            KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({"value.serializer": "com.example.Placeholder"});
+        };
+        assertEq("ok", runInProgram(PO_NO_UNCONTROLLED_APIS, "f();", NOTHING, (host_kafka_check,), "code f"),
+            "kafka: host closure answers for itself");
 
-        # Camel connection get() and non-in-memory producer endpoint
+        # Kafka kinit check order: (1) sandbox, (2) DOM_EXTERNAL_PROCESS, (3) PO_NO_UNCONTROLLED_APIS, (4) allowlist
+        string kinit_other = "KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions("
+            "{\"sasl.kerberos.kinit.cmd\": \"/nonexistent-qore-test-dir/kinit\"});";
+        string kinit_default = "KafkaDataProvider::KafkaDataProviderBase::checkCommandOptions("
+            "{\"sasl.kerberos.kinit.cmd\": \"/usr/bin/kinit\"});";
+        SandboxManager untrusted_sm();
+        untrusted_sm.setNetworkDefaultPolicy(True);
+        assertRegex("^JNI-SANDBOX-ERROR: .*sandbox",
+            runInProgram(PO_LOCKDOWN, kinit_other, untrusted_sm),
+            "kafka kinit order (1): sandbox beats PO_LOCKDOWN");
+        assertRegex("^PERMISSION-DENIED: .*EXTERNAL_PROCESS",
+            runInProgram(PO_LOCKDOWN, kinit_other),
+            "kafka kinit order (2): EXTERNAL_PROCESS beats PO_NO_UNCONTROLLED_APIS under PO_LOCKDOWN");
+        assertRegex("^PERMISSION-DENIED: .*EXTERNAL_PROCESS",
+            runInProgram(PO_NO_EXTERNAL_PROCESS, kinit_other),
+            "kafka kinit order (2): PO_NO_EXTERNAL_PROCESS");
+        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS, kinit_other),
+            "sasl.kerberos.kinit.cmd",
+            "kafka kinit order (3): PO_NO_UNCONTROLLED_APIS alone");
+        assertEq("ok", runInProgram(PO_LOCKDOWN, kinit_default),
+            "kafka kinit: default /usr/bin/kinit allowed under PO_LOCKDOWN");
+
+        # Camel connection get() (own and lent) and producer endpoint check order (sandbox -> FILESYSTEM -> UNCONTROLLED_API)
         assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
             "CamelDataProvider::CamelConnection c(\"c\", \"c\", \"camel://x\"); "
             "object ctx = c.get(False); delete ctx;"),
-            "connection", "camel: connection get");
+            "connection", "camel: own connection get (PO_NO_UNCONTROLLED_APIS)");
+        CamelConnection host_camel("c", "c", "camel://x");
+        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
+            "object ctx = c.get(False); delete ctx;", NOTHING, (host_camel,), "CamelConnection c"),
+            "connection", "camel: lent connection get (PO_NO_UNCONTROLLED_APIS)");
+        assertRefused(runInProgram(PO_LOCKDOWN,
+            "object ctx = c.get(False); delete ctx;", NOTHING, (host_camel,), "CamelConnection c"),
+            "connection", "camel: lent connection get (PO_LOCKDOWN)");
+
         CamelDataProvider camel_dp();
         on_exit delete camel_dp;
         AbstractDataProvider producer = camel_dp.getChildProviderEx("producer");
-        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "p.doRequest({\"endpoint\": \"file:/nonexistent-qore-test-dir\", \"body\": \"x\"});", NOTHING,
-            (producer,), "AbstractDataProvider p"),
-            "endpoint", "camel: file endpoint");
-        assertEq("ok", runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "p.doRequest({\"endpoint\": \"seda:po-no-uncontrolled-test\", \"body\": \"x\"});", NOTHING,
-            (producer,), "AbstractDataProvider p"),
-            "camel: plain in-memory seda endpoint allowed");
+        string camel_file_req = "p.doRequest({\"endpoint\": \"file:/nonexistent-qore-test-dir\", \"body\": \"x\"});";
+        string camel_seda_req = "p.doRequest({\"endpoint\": \"seda:po-no-uncontrolled-test\", \"body\": \"x\"});";
+        assertRegex("^JNI-SANDBOX-ERROR: .*sandbox",
+            runInProgram(PO_LOCKDOWN, camel_file_req, untrusted_sm, (producer,), "AbstractDataProvider p"),
+            "camel endpoint order (1): sandbox beats PO_LOCKDOWN");
+        assertRegex("^PERMISSION-DENIED: .*FILESYSTEM",
+            runInProgram(PO_LOCKDOWN, camel_file_req, NOTHING, (producer,), "AbstractDataProvider p"),
+            "camel endpoint order (2): FILESYSTEM beats PO_NO_UNCONTROLLED_APIS under PO_LOCKDOWN");
+        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS, camel_file_req, NOTHING, (producer,),
+            "AbstractDataProvider p"),
+            "endpoint", "camel endpoint order (3): PO_NO_UNCONTROLLED_APIS alone");
+        assertEq("ok", runInProgram(PO_NO_UNCONTROLLED_APIS, camel_seda_req, NOTHING, (producer,),
+            "AbstractDataProvider p"),
+            "camel: plain in-memory seda endpoint allowed (PO_NO_UNCONTROLLED_APIS)");
+        assertEq("ok", runInProgram(PO_LOCKDOWN, camel_seda_req, NOTHING, (producer,),
+            "AbstractDataProvider p"),
+            "camel: plain in-memory seda endpoint allowed (PO_LOCKDOWN)");
 
-        # JasperReports template
-        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
-            "new JasperReportsDataProvider::JasperReportsDataProvider({\"template_data\": <00>, "
-            "\"output_format\": \"pdf\"});"),
-            "template", "jasperreports: template_data");
+        # JasperReports template (file path and template_data) under PO_NO_UNCONTROLLED_APIS and PO_LOCKDOWN
+        foreach hash<auto> r in (({"PO_NO_UNCONTROLLED_APIS": PO_NO_UNCONTROLLED_APIS,
+                "PO_LOCKDOWN": PO_LOCKDOWN}).pairIterator()) {
+            assertRefused(runInProgram(r.value,
+                "new JasperReportsDataProvider::JasperReportsDataProvider({\"template\": "
+                "\"/nonexistent-qore-test-dir/x.jrxml\", \"output_format\": \"pdf\"});"),
+                "template", "jasperreports (" + r.key + "): template path");
+            assertRefused(runInProgram(r.value,
+                "new JasperReportsDataProvider::JasperReportsDataProvider({\"template_data\": <00>, "
+                "\"output_format\": \"pdf\"});"),
+                "template", "jasperreports (" + r.key + "): template_data");
+        }
     }
 }

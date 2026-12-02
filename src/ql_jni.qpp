@@ -225,8 +225,12 @@ nothing check_network_bind(string address, int port, *object owner) [flags=NAMED
     @param provider the data provider, connection or app that uses the option, for the error
     @param option the name of the option, for the error
     @param what what the option does, for the error; by default, that it names a Java class or classpath to load
+    @param sandbox_only if @ref True, check only the governing sandbox and skip the calling code's parse-options check
+    (used when a caller enforces a domain check such as \c DOM_FILESYSTEM or \c DOM_EXTERNAL_PROCESS between the
+    sandbox check and the \c UNCONTROLLED_API parse-options check)
 
-    @throw JNI-SANDBOX-ERROR the caller is sandboxed or does not allow uncontrolled APIs
+    @throw JNI-SANDBOX-ERROR the caller is sandboxed or (unless @p sandbox_only is @ref True) does not allow
+    uncontrolled APIs
 
     @par Example:
     @code{.py}
@@ -237,7 +241,7 @@ if (copts.driver_class) {
 
     @since jni 3.0
  */
-nothing check_class_option(string provider, string option, *string what) [flags=NAMED_ARGS] {
+nothing check_class_option(string provider, string option, *string what, bool sandbox_only = False) [flags=NAMED_ARGS] {
     const char* desc = what ? what->c_str() : "names a Java class or classpath to load";
 #ifdef _QORE_HAS_SANDBOX_RESTRICTS_API
     // refused unless the governing sandbox trusts the code with uncontrolled APIs, whatever it restricts, as for the
@@ -259,17 +263,23 @@ nothing check_class_option(string provider, string option, *string what) [flags=
         return QoreValue();
     }
 #endif
+    if (sandbox_only) {
+        return QoreValue();
+    }
     // also refused to calling code that is restricted from uncontrolled APIs (PO_NO_UNCONTROLLED_APIS / PO_LOCKDOWN),
-    // walking past library module frames to the calling code (qore#8315)
-#ifdef QORE_HAVE_CALLER_RESTRICTS_DOMAIN
-    if (qore_caller_restricts_domain(QDOM_UNCONTROLLED_API)) {
+    // walking past library module frames and lent-object capability frames to the calling code (qore#8315)
+#if defined(QORE_HAVE_CALLER_AMBIENT_PREDICATES)
+    bool restricted = qore_caller_lent_to_restricts_domain(QDOM_UNCONTROLLED_API);
+#elif defined(QORE_HAVE_CALLER_RESTRICTS_DOMAIN)
+    bool restricted = qore_caller_restricts_domain(QDOM_UNCONTROLLED_API);
+#else
+#error "module-jni requires Qore with QORE_HAVE_CALLER_RESTRICTS_DOMAIN (qore#8315)"
+#endif
+    if (restricted) {
         xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which code that does not allow uncontrolled "
             "APIs cannot use", provider->c_str(), option->c_str(), desc);
         return QoreValue();
     }
-#else
-#error "module-jni requires Qore with QORE_HAVE_CALLER_RESTRICTS_DOMAIN (qore#8315)"
-#endif
     return QoreValue();
 }
 

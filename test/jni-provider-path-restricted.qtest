@@ -759,16 +759,9 @@ string sub kafka_own_client_config(object conn) {
                 "asyncapi_channel": "x"}), "validator", l + "kafka consumer validator location of the data context");
             # a lent Camel producer's endpoint of a component that can access local files
             CamelDataProvider camel_dp();
-            if (r.opts & PO_NO_UNCONTROLLED_APIS) {
-                # check_class_option() refuses PO_NO_UNCONTROLLED_APIS before the FILESYSTEM check (qore#8315)
-                assertRegex("^JNI-SANDBOX-ERROR: camel option 'endpoint'.*uncontrolled APIs",
-                    p.callFunction("request", camel_dp.getChildProviderEx("producer"), {"endpoint": "file:" + tmp.path,
-                        "body": "x"}), l + "camel producer file endpoint");
-            } else {
-                assertRegex("^PERMISSION-DENIED: the calling code may not use a camel producer endpoint other than",
-                    p.callFunction("request", camel_dp.getChildProviderEx("producer"), {"endpoint": "file:" + tmp.path,
-                        "body": "x"}), l + "camel producer file endpoint");
-            }
+            assertRegex("^PERMISSION-DENIED: the calling code may not use a camel producer endpoint other than",
+                p.callFunction("request", camel_dp.getChildProviderEx("producer"), {"endpoint": "file:" + tmp.path,
+                    "body": "x"}), l + "camel producer file endpoint");
             # members that the borrower changes (on connections of their own, as the change is kept)
             assertRegex(LentRefused, p.callFunction("member_dp", new JdbcConnection("c", "c",
                 "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p"}), "opts", "classpath",

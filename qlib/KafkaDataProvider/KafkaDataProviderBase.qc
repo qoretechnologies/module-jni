@@ -363,13 +363,17 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             if (!val.val() || (val.typeCode() == NT_STRING && i.value{val})) {
                 continue;
             }
-            Jni::org::qore::jni::check_class_option("kafka", i.key, "names a command for the Kafka client to run");
+            string what = "names a command for the Kafka client to run";
+            # check order: sandbox (JNI-SANDBOX-ERROR), then EXTERNAL_PROCESS domain (PERMISSION-DENIED), then
+            # UNCONTROLLED_API parse options (JNI-SANDBOX-ERROR), then the admin allowlist (qore#5742, qore#8315)
+            Jni::org::qore::jni::check_class_option("kafka", i.key, what, True);
             if (SandboxManager::isLentToRestricted(DOM_EXTERNAL_PROCESS)) {
                 throw "PERMISSION-DENIED", sprintf("the calling code may not use the kafka option %y with a value "
                     "other than %s: it names a command that the Kafka client runs outside of the process controls "
                     "of Qore, and the calling code is restricted from the EXTERNAL_PROCESS functional domain",
                     i.key, (map sprintf("%y", $1), keys i.value).join(", "));
             }
+            Jni::org::qore::jni::check_class_option("kafka", i.key, what);
             if (val.typeCode() != NT_STRING || !allowed_commands{i.key}{val}) {
                 throw "PERMISSION-DENIED", sprintf("the kafka option %y may only name its default command (%s) or a "
                     "command that an administrator allowed, as the Kafka client runs it outside of the process "
