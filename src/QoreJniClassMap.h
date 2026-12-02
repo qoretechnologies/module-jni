@@ -49,6 +49,7 @@ DLLLOCAL QoreClass* initJavaArrayClass(QoreNamespace& ns);
 //! creates the JavaArray class before its methods are added, as Java classes created before it use its type
 DLLLOCAL void preinitJavaArrayClass();
 DLLLOCAL QoreClass* initQoreInvocationHandlerClass(QoreNamespace& ns);
+DLLLOCAL QoreClass* initCreatorClasspathClass(QoreNamespace& ns);
 
 DLLLOCAL void init_jni_functions(QoreNamespace& ns);
 DLLLOCAL QoreClass* jni_class_handler(QoreNamespace* ns, const char* cname);

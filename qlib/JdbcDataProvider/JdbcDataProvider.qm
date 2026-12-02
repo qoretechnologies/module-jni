@@ -165,10 +165,17 @@ module JdbcDataProvider {
       code (\c JNI-SANDBOX-ERROR).
 
     The \c classpath entries are added to the class loader of the module's own %Program, which every %Program that
-    uses the module shares, and the \c driver_class is loaded from it: an entry is checked against the filesystem
-    policy of the code that adds it and keeps that policy, and a class is looked up under the policies of the code
-    that added the entries, not of the code that names it (see the \c jni module's documentation on classes and
-    resources that trusted module code loads for its callers).
+    uses the module shares, and the \c driver_class is loaded from it: an entry is checked against a filesystem
+    policy and keeps that policy, and a class is looked up under the policies of the code that added the entries, not
+    of the code that names it (see the \c jni module's documentation on classes and resources that trusted module
+    code loads for its callers).  The \c classpath of a JdbcConnection is the grant of the code that created the
+    connection, as the \c classpath option of the \c jdbc database driver is the grant of the code that set it: its
+    entries are checked against the filesystem policy of the code that created the connection, recorded when it was
+    created or deserialized (\c Jni::org::qore::jni::CreatorClasspath), whoever uses the connection or its data
+    providers, so a borrower that the host lent the connection to uses them also where its own sandbox policy does
+    not allow them.  An entry that the calling code gives itself (the \c classpath option of a data provider created
+    from options, data provider or runtime options of a connection, or a changed member of a connection) is checked
+    against the calling code's policy.
 
     Code restricted from the \c DATABASE or \c FILESYSTEM functional domain cannot create a data provider from options
     (\c PERMISSION-DENIED), as it cannot create a connection: the options (the URL, for example of a file database, and
@@ -298,11 +305,14 @@ sub check_creator() {
 
 #! Adds JDBC driver classpath entries and optionally instantiates the driver class
 /** @param copts connection options; supports optional \c classpath and \c driver_class keys
+    @param creator_classpath the classpath entries of the connection's creator, if the options are a connection's:
+    they are added under the sandbox policy of the code that created the connection (qore#7350); other entries are
+    added under the policy of the calling code
 
     @note Instantiating the driver class triggers the static JDBC driver registration used by
     java.sql.DriverManager for drivers that are not otherwise discovered.
 */
-sub prepareJdbcDriver(hash<auto> copts) {
+sub prepareJdbcDriver(hash<auto> copts, *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
     # both options make Java load code that the sandbox does not control: before either is used (qore#5742)
     if (copts.classpath) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "classpath");
@@ -318,13 +328,21 @@ sub prepareJdbcDriver(hash<auto> copts) {
     }
     if (copts.classpath) {
         # the entries are added to the class loader of the module's own Program, which every Program that uses the
-        # module shares: the command checks each entry against the filesystem policy of the calling code, and binds
-        # that policy to it (a grant if no sandbox restricts the calling code), and the driver class below is looked
-        # up there under the policies of the code that added each entry, not of the calling code (qore#7350)
+        # module shares: the command checks each entry against a filesystem policy, and binds that policy to it (a
+        # grant if no sandbox policy restricts the filesystem), and the driver class below is looked up there under
+        # the policies of the code that added each entry, not of the calling code (qore#7350).  An entry of the
+        # connection's creator is its grant, checked against the policy of the code that created the connection,
+        # also for a borrower that the host lent it to, as the jdbc driver judges its classpath option by the code
+        # that set it; any other entry is checked against the policy of the calling code
         list<string> paths = copts.classpath.split(",");
         foreach string path in (paths) {
             path = trim(path);
-            if (path.val()) {
+            if (!path.val()) {
+                continue;
+            }
+            if (creator_classpath && creator_classpath.covers(path)) {
+                creator_classpath.add(path);
+            } else {
                 Program::issueModuleCmd("jni", "add-classpath " + path);
             }
         }
@@ -333,6 +351,32 @@ sub prepareJdbcDriver(hash<auto> copts) {
     if (copts.driver_class) {
         load_class(copts.driver_class).getConstructor().newInstance();
     }
+}
+
+
+#! Returns the classpath entries that the code that creates a connection gives it, with that code's policy (qore#7350)
+/** The entries of the connection's classpath option are its creator's grant: the module adds them under the
+    filesystem policy of the code that created the connection, whoever uses it, as the \c classpath option of the
+    \c jdbc database driver is judged by the code that set it (see \c Jni::org::qore::jni::CreatorClasspath).  Called
+    when a connection is created (also when it is deserialized), in the code that creates it
+
+    @param classpath the classpath option: entries separated by commas, which are trimmed
+
+    @return the creator's entries and policy
+
+    @note This function is identical in the JdbcDataProvider and JakartaJmsDataProvider modules
+*/
+Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpath) {
+    list<string> entries = ();
+    if (classpath) {
+        foreach string path in (classpath.split(",")) {
+            path = trim(path);
+            if (path.val()) {
+                push entries, path;
+            }
+        }
+    }
+    return new Jni::org::qore::jni::CreatorClasspath(entries);
 }
 
 #! JDBC logo

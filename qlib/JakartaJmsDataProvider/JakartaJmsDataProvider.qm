@@ -197,9 +197,16 @@ module JakartaJmsDataProvider {
 
     The \c provider_classpath entries are added to the class loader of the module's own %Program, which every
     %Program that uses the module shares, and the \c connection_factory_class is loaded from it: an entry is checked
-    against the filesystem policy of the code that adds it and keeps that policy, and a class is looked up under the
-    policies of the code that added the entries, not of the code that names it (see the \c jni module's
-    documentation on classes and resources that trusted module code loads for its callers).
+    against a filesystem policy and keeps that policy, and a class is looked up under the policies of the code that
+    added the entries, not of the code that names it (see the \c jni module's documentation on classes and resources
+    that trusted module code loads for its callers).  The \c provider_classpath of a JmsConnection is the grant of
+    the code that created the connection, as the \c classpath option of the \c jdbc database driver is the grant of
+    the code that set it: its entries are checked against the filesystem policy of the code that created the
+    connection, recorded when it was created or deserialized (\c Jni::org::qore::jni::CreatorClasspath), whoever uses
+    the connection or its data providers, so a borrower that the host lent the connection to uses them also where its
+    own sandbox policy does not allow them.  An entry that the calling code gives itself (the option of a data
+    provider or connection factory created from options, data provider or runtime options of a connection, or a
+    changed member of a connection) is checked against the calling code's policy.
 
     The \c provider_classpath option names local files that Java loads as code, so it is refused to calling code
     that is restricted from the \c FILESYSTEM functional domain, also to the code that a lent object was lent to
@@ -521,6 +528,32 @@ sub check_host_secrets(string what) {
         throw "PERMISSION-DENIED", sprintf("the calling code may not read the %s of a jakarta-jms data provider, as "
             "sandboxed code receives no host credentials", what);
     }
+}
+
+
+#! Returns the classpath entries that the code that creates a connection gives it, with that code's policy (qore#7350)
+/** The entries of the connection's classpath option are its creator's grant: the module adds them under the
+    filesystem policy of the code that created the connection, whoever uses it, as the \c classpath option of the
+    \c jdbc database driver is judged by the code that set it (see \c Jni::org::qore::jni::CreatorClasspath).  Called
+    when a connection is created (also when it is deserialized), in the code that creates it
+
+    @param classpath the classpath option: entries separated by commas, which are trimmed
+
+    @return the creator's entries and policy
+
+    @note This function is identical in the JdbcDataProvider and JakartaJmsDataProvider modules
+*/
+Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpath) {
+    list<string> entries = ();
+    if (classpath) {
+        foreach string path in (classpath.split(",")) {
+            path = trim(path);
+            if (path.val()) {
+                push entries, path;
+            }
+        }
+    }
+    return new Jni::org::qore::jni::CreatorClasspath(entries);
 }
 
 #! JMS logo

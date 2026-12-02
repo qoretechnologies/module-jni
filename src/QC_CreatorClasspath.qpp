@@ -1,0 +1,256 @@
+/* -*- mode: c++; indent-tabs-mode: nil -*- */
+/** @file QC_CreatorClasspath.qpp CreatorClasspath class definition */
+/*
+    Qore Programming Language
+
+    Copyright (C) 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+
+    Note that the Qore library is released under a choice of three open-source
+    licenses: MIT (as above), LGPL 2+, or GPL 2+; see README-LICENSE for more
+    information.
+*/
+
+#include <qore/Qore.h>
+
+#include <set>
+#include <string>
+
+#include "defs.h"
+#include "Env.h"
+#include "LocalReference.h"
+#include "QoreJniClassMap.h"
+
+using namespace jni;
+
+namespace {
+//! The classpath entries that the code that created an object gave, with that code's filesystem policy (qore#7350)
+/** The policy is the one that a policy check made by the creating code would use (QoreSandboxManagerHelper::Policy),
+    held from the creation on, as the \c jdbc driver holds the policy of the code that set its \c classpath option
+    (Datasource::getOptionPolicyManagerRef())
+*/
+class CreatorClasspathData : public AbstractPrivateData {
+public:
+    //! Creates the object with no policy; see setPolicy()
+    /** @param pgm_id the ID of the Program whose class loader the entries are added to
+        @param entries the creator's entries
+    */
+    DLLLOCAL CreatorClasspathData(qore_program_id_t pgm_id, std::set<std::string>&& entries)
+            : pgm_id(pgm_id), entries(std::move(entries)) {
+    }
+
+    //! Sets the creating code's filesystem policy once, when the object is created
+    /** @param p the policy, already referenced for the object, whose reference the object takes over
+    */
+    DLLLOCAL void setPolicy(QoreSandboxManager* p) {
+        assert(!policy);
+        policy = p;
+    }
+
+    //! Returns the creator's filesystem policy; nullptr for none
+    DLLLOCAL QoreSandboxManager* getPolicy() const {
+        return policy;
+    }
+
+    DLLLOCAL virtual void deref(ExceptionSink* xsink) override {
+        if (ROdereference()) {
+            if (policy) {
+                policy->deref(xsink);
+            }
+            delete this;
+        }
+    }
+
+    //! Returns true if the entry is one of the creator's; compared with all its bytes
+    DLLLOCAL bool covers(const QoreString& entry) const {
+        return entries.find(std::string(entry.c_str(), entry.size())) != entries.end();
+    }
+
+    //! The ID of the Program whose class loader the entries are added to
+    const qore_program_id_t pgm_id;
+
+private:
+    //! The creator's filesystem policy; nullptr for none
+    QoreSandboxManager* policy = nullptr;
+    //! The creator's entries, as the module code gave them
+    const std::set<std::string> entries;
+
+    DLLLOCAL virtual ~CreatorClasspathData() = default;
+};
+}
+
+//! The classpath entries that the code that created a connection gave it, judged by that code's sandbox policy
+/** The run-time classpath option of a connection of a library module (the \c classpath option of \c jdbc-dp, the
+    \c provider_classpath option of \c jakarta-jms) is the grant of the code that created the connection, as the
+    \c classpath option of the \c jdbc database driver is the grant of the code that set it (see
+    @ref jdbc_option_classpath): a library module that adds the entries of such an option when other code
+    uses the connection creates an object of this class when the connection is created, and adds the entries with
+    add(), so that they are checked against the filesystem policy of the code that created the connection, whoever
+    uses it later, and not against the policy of a borrower that the host lent the connection to (see
+    @ref jni_sandbox).
+
+    An object records, when it is created:
+    - the entries that it may add: an entry that the code that uses the connection gives itself (in data provider
+      options, runtime options or a changed member of the connection) is not covered, and the module adds it with a
+      module command, under that code's policy;
+    - the filesystem policy of the code that creates it (the policy that a filesystem policy check made then would
+      apply): add() checks the entries against it, and binds it to them, as the \c add-classpath module command does
+      with the policy of the code that issues it; with no policy, an entry is a grant;
+    - the %Program of the code that creates it (the library module's own %Program, when the module creates it):
+      add() adds the entries to that %Program's class loader only, and refuses to add them for the code of any other
+      %Program.
+
+    The object adds nothing but the entries that it was created with, to no class loader but its %Program's, so code
+    that obtains the object of a connection (for example with the reflection module) gains nothing that using the
+    connection does not give it; code that creates an object itself records its own policy.
+
+    @since jni 3.0
+ */
+qclass CreatorClasspath [arg=CreatorClasspathData* cp; ns=Jni::org::qore::jni; flags=final];
+
+//! Records the entries and the filesystem policy of the calling code
+/** @param entries the classpath entries of the option, each as the module adds it (for example, the trimmed
+    elements of a comma-separated option); empty entries are ignored
+
+    @throw JNI-SANDBOX-ERROR a sandbox that does not trust the calling code with uncontrolled APIs governs it: such
+    code cannot give a classpath (see @ref Jni::org::qore::jni::check_class_option() "check_class_option()")
+    @throw JNI-ERROR an entry has a NUL character
+
+    @par Example:
+    @code{.py}
+# in the constructor of a connection of a library module
+creator_classpath = new Jni::org::qore::jni::CreatorClasspath(map trim($1), opts.classpath.split(","));
+    @endcode
+ */
+CreatorClasspath::constructor(softlist<string> entries) [dom=UNCONTROLLED_API] {
+#ifdef _QORE_HAS_SANDBOX_RESTRICTS_API
+    // as for the classpath options themselves (check_class_option()): the entries make Java load code that no sandbox
+    // controls
+    if (jni_sandbox_refuses_uncontrolled_code(QoreSandboxManagerHelper::Policy)) {
+        xsink->raiseException("JNI-SANDBOX-ERROR", "a classpath of its own makes Java load code that the sandbox does "
+            "not control, which code that a sandbox does not trust with uncontrolled APIs cannot give");
+        return;
+    }
+#else
+    {
+        QoreSandboxManagerHelper governing(QoreSandboxManagerHelper::All);
+        if (governing) {
+            xsink->raiseException("JNI-SANDBOX-ERROR", "a classpath of its own makes Java load code that the sandbox "
+                "does not control, which sandboxed code cannot give");
+            return;
+        }
+    }
+#endif
+    QoreProgram* pgm = getProgram();
+    if (!pgm) {
+        // an unknown caller is never given a grant
+        xsink->raiseException("JNI-SANDBOX-ERROR", "the Program of the code that creates a CreatorClasspath object is "
+            "unknown");
+        return;
+    }
+    std::set<std::string> set;
+    ConstListIterator i(entries);
+    while (i.next()) {
+        const QoreStringNode* str = i.getValue().get<const QoreStringNode>();
+        // a classpath with a NUL character is refused before it is used in any way (qore#6771)
+        if (jni_check_classpath(str->c_str(), str->size(), "JNI-ERROR", xsink)) {
+            return;
+        }
+        if (!str->empty()) {
+            set.insert(std::string(str->c_str(), str->size()));
+        }
+    }
+    // the private data is created first, so that the reference to the policy is owned by it as soon as it is taken
+    ReferenceHolder<CreatorClasspathData> data(new CreatorClasspathData(pgm->getProgramId(), std::move(set)), xsink);
+    // the filesystem policy of the creating code, as a policy check made now would resolve it
+    {
+        QoreSandboxManagerHelper smh(QoreSandboxManagerHelper::Policy);
+        if (smh) {
+            smh->ref();
+            data->setPolicy(smh.get());
+        }
+    }
+    self->setPrivate(CID_CREATORCLASSPATH, data.release());
+}
+
+//! Copying is not supported: a copy of a connection shares the object
+/**
+    @throw CREATORCLASSPATH-COPY-ERROR always thrown
+ */
+CreatorClasspath::copy() {
+    xsink->raiseException("CREATORCLASSPATH-COPY-ERROR", "CreatorClasspath objects cannot be copied");
+}
+
+//! Returns @ref True if the entry is one of the entries that the object was created with
+/** @param entry a classpath entry, as the module gave it to the constructor
+
+    @return @ref True if the entry is one of the creator's
+ */
+bool CreatorClasspath::covers(string entry) [flags=CONSTANT] {
+    return cp->covers(*entry);
+}
+
+//! Adds an entry to the class loader of the object's %Program, checked against the creator's filesystem policy
+/** The entry is added as the \c add-classpath module command adds it (environment variables are substituted, and
+    the entries and the jars and directories that their manifests name are checked file by file), but it is checked
+    against the filesystem policy of the code that created the object, which is bound to it, and not against the
+    policy of the calling code
+
+    @param entry a classpath entry that the object was created with (see covers())
+
+    @throw JNI-CLASSPATH-ERROR the entry is not one of the creator's, or the policy denies a file that a wildcard
+    entry selects or that a manifest \c Class-Path attribute names
+    @throw JNI-SANDBOX-ERROR the calling code is not the code of the %Program that created the object
+    @throw FILESYSTEM-ACCESS-DENIED the filesystem policy of the code that created the object denies the entry
+ */
+nothing CreatorClasspath::add(string entry) [dom=UNCONTROLLED_API] {
+    if (!cp->covers(*entry)) {
+        xsink->raiseException("JNI-CLASSPATH-ERROR", "'%s' is not a classpath entry of the creator", entry->c_str());
+        return QoreValue();
+    }
+    QoreProgram* pgm = getProgram();
+    if (!pgm || pgm->getProgramId() != cp->pgm_id) {
+        xsink->raiseException("JNI-SANDBOX-ERROR", "the classpath entries of a CreatorClasspath object are added only "
+            "to the class loader of the Program that created it");
+        return QoreValue();
+    }
+    // the entry is used as the "add-classpath" module command uses it, in the default encoding
+    TempEncodingHelper str(entry, QCS_DEFAULT, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    QoreString arg(*str);
+    q_env_subst(arg);
+    // a module command acts for the Program that it is issued in: the Java code that it runs calls into that Program
+    // (qore#7023)
+    JniJavaCallerScope caller(pgm);
+    try {
+        JniExternalProgramData* jpc = JniExternalProgramData::getCreateJniProgramData(pgm);
+        // one Java string is both checked and added
+        Env env;
+        LocalReference<jstring> jcp = env.newPathString(arg);
+        // the creator's policy, not the calling code's; the classpath as it was checked is added as it is (qore#6818)
+        LocalReference<jobject> checked = ::jni_check_classpath_policy(cp->getPolicy(), env, jcp);
+        jpc->addClasspath(env, jcp, "creator classpath", checked);
+    } catch (jni::Exception& e) {
+        e.convert(xsink);
+    }
+    return QoreValue();
+}

@@ -195,6 +195,14 @@ components:
             "it the data provider option|use a connection that unrestricted code created and lent to it only with "
             "the target that its creator gave it)";
 
+        #! code that creates a CreatorClasspath object of its own and adds its entry, given to some Programs only
+        const CpOwnAddCode = "
+string sub cp_own_add(string entry) {
+    return res(sub () { object cp = new Jni::org::qore::jni::CreatorClasspath(entry); cp.add(entry);
+        return \"added\"; });
+}
+";
+
         #! the code of the restricted Programs; each function returns "ok: <value>" or "<err>: <desc>"
         const RestrictedCode = "
 string sub res(code c) {
@@ -227,6 +235,10 @@ string sub jdbc_conn(string jar, string cls) {
 string sub jms_conn(string jar, string cls) {
     return res(sub () { JmsConnection c(\"c\", \"c\", \"jms://x\", {}, {\"provider_classpath\": jar,
         \"connection_factory_class\": cls}); c.get(); return \"connected\"; });
+}
+
+string sub cp_add(object cp, string entry) {
+    return res(sub () { cp.add(entry); return \"added\"; });
 }
 
 #! a connection that this code creates, with its own classpath, for other code to use
@@ -502,6 +514,8 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("lent providers and connections keep the host's paths", \lentHostPathTest());
         addTestCase("the classpath of a lent connection is judged by its creator's sandbox policy",
             \lentClasspathPolicyTest());
+        addTestCase("CreatorClasspath adds only its creator's entries, under its creator's policy",
+            \creatorClasspathTest());
         addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
         addTestCase("flyway migration from a directory location", \flywayMigrateTest());
         set_return_value(main());
@@ -1837,6 +1851,69 @@ auto sub attack(object o) { return XKafka::f(o); }
             classOf("JmsCreatorDenied")), "sandboxed: a jms connection that it creates and uses");
         assertEq(0, markerCount("JdbcCreatorDenied"), "jdbc: the jar that the creator's policy denies did not run");
         assertEq(0, markerCount("JmsCreatorDenied"), "jms: the jar that the creator's policy denies did not run");
+    }
+
+    #! Jni::org::qore::jni::CreatorClasspath records its creator's entries, filesystem policy and Program (qore#7350)
+    creatorClasspathTest() {
+        string jar = jarOf("JdbcLent");
+        string other = jarOf("Refused");
+        int refused = markerCount("Refused");
+
+        # the entries that it was created with, without empty ones
+        Jni::org::qore::jni::CreatorClasspath cp((jar, ""));
+        assertTrue(cp.covers(jar), "the creator's entry is covered");
+        assertFalse(cp.covers(other), "another entry is not covered");
+        assertFalse(cp.covers(""), "an empty entry is not covered");
+        # added by the code of the creating Program, under its policy (none here)
+        cp.add(jar);
+        # another entry is refused
+        assertThrows("JNI-CLASSPATH-ERROR", "is not a classpath entry of the creator", \cp.add(), other);
+        # a copy is refused: a copy of a connection shares the object
+        assertThrows("CREATORCLASSPATH-COPY-ERROR", sub () { cp.copy(); });
+        # an entry with a NUL character is refused, and is not matched by its bytes before the NUL character
+        assertThrows("JNI-ERROR", sub () { new Jni::org::qore::jni::CreatorClasspath("a\0b"); });
+        assertFalse(cp.covers(jar + "\0x"), "an entry with a NUL character after the creator's is not covered");
+        assertThrows("JNI-CLASSPATH-ERROR", "is not a classpath entry of the creator", \cp.add(), jar + "\0x");
+
+        # the entries are added only to the class loader of the creating Program: other code that obtains the object
+        # (also an unrestricted Program) cannot add them to its own
+        Program unrestricted = getProgram(0, NOTHING, CpOwnAddCode);
+        assertRegex("^JNI-SANDBOX-ERROR: the classpath entries of a CreatorClasspath object are added only to the "
+            "class loader of the Program that created it", unrestricted.callFunction("cp_add", cp, jar),
+            "unrestricted: the creator's object in another Program");
+        Program sandboxed = getProgram(0, getJarDenyingSandbox(), CpOwnAddCode);
+        assertRegex("^JNI-SANDBOX-ERROR: the classpath entries of a CreatorClasspath object are added only to the "
+            "class loader of the Program that created it", sandboxed.callFunction("cp_add", cp, jar),
+            "sandboxed: the creator's object in another Program");
+
+        # code that creates an object records its own policy
+        assertRegex("^FILESYSTEM-ACCESS-DENIED: the classpath entry '.*' is not allowed by the sandbox filesystem "
+            "policy", sandboxed.callFunction("cp_own_add", other), "sandboxed: its own object and entry");
+        assertEq("ok: \"added\"", unrestricted.callFunction("cp_own_add", other), "unrestricted: its own object "
+            "and entry");
+
+        # code that a sandbox does not trust with uncontrolled APIs cannot create one
+        SandboxManager untrusted();
+        untrusted.setFilesystemDefaultPolicy(True);
+        assertRegex("^INVALID-FUNCTION-ACCESS: .*uncontrolled API method "
+            "'::Jni::org::qore::jni::CreatorClasspath::constructor", getProgram(0, untrusted, CpOwnAddCode)
+            .callFunction("cp_own_add", other), "untrusting sandbox: its own object");
+        # nor code restricted from uncontrolled APIs by parse options: the class is not available to it
+        assertThrows("PARSE-EXCEPTION", sub () { getProgram(PO_NO_UNCONTROLLED_APIS, NOTHING, CpOwnAddCode); });
+        assertEq(refused, markerCount("Refused"), "no class of the jars ran");
+
+        # the copies of get_creator_classpath() in the modules whose connections use the class are the same
+        hash<string, string> copies;
+        foreach string mod in (("JdbcDataProvider", "JakartaJmsDataProvider")) {
+            string src = ReadOnlyFile::readTextFile(script_dir + "/../qlib/" + mod + "/" + mod + ".qm");
+            int start = src.find("#! Returns the classpath entries that the code that creates a connection gives it");
+            int end = start >= 0 ? src.find("\n}\n", src.find("\nJni::org::qore::jni::CreatorClasspath sub "
+                "get_creator_classpath(", start)) : -1;
+            assertTrue(start >= 0 && end > start, mod + ": the module has get_creator_classpath()");
+            copies{mod} = end > 0 ? src.substr(start, end + 3 - start) : "";
+        }
+        assertEq(copies.JdbcDataProvider, copies.JakartaJmsDataProvider, "the copies of get_creator_classpath() are "
+            "the same");
     }
 
     #! Returns a sandbox that trusts the code with uncontrolled APIs and denies the file system by default

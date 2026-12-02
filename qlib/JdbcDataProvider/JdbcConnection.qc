@@ -90,11 +90,21 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         });
     }
 
+    private:internal {
+        #! The entries of the \c classpath option that the connection's creator gave, with the creator's sandbox
+        /** Taken when the connection is created, also when it is deserialized: they are added under the sandbox
+            policy of the code that created the connection, whoever uses it (qore#7350; see getCreatorClasspath())
+        */
+        transient *Jni::org::qore::jni::CreatorClasspath creator_classpath;
+    }
+
     #! Creates the object from the arguments
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
+        # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
+        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
     }
 
     #! Creates the object from the arguments
@@ -118,6 +128,15 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
+        # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
+        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
+    }
+
+    #! Takes the creator's classpath after deserialization: the deserializing code creates the connection (qore#7350)
+    /** The base class assigns its members first, so the options are those of the deserialized connection
+    */
+    private:internal deserializeMembers(*hash<auto> members) {
+        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
     }
 
     #! Returns the string type name for the connection object
@@ -182,6 +201,20 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         return cast<JdbcConnection>(conn.getLentDataProviderSource(constructor_options));
     }
 
+    #! Returns the entries of the connection's classpath option that its creator gave, with the creator's sandbox
+    /** The data providers of the module add these entries under the sandbox policy of the code that created the
+        connection (qore#7350).  The object adds only those entries, so it grants nothing that using the connection
+        does not.  A static method, as getConfiguredSource(), so that no method of an object of a look-alike class
+        that other code declares is called; such an object has no such member
+
+        @param conn the connection
+
+        @return the creator's classpath entries; @ref nothing if the connection has none recorded
+    */
+    static *Jni::org::qore::jni::CreatorClasspath getCreatorClasspath(JdbcConnection conn) {
+        return conn.creator_classpath;
+    }
+
     #! Returns options that can be used to create JDBC data providers
     /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
@@ -215,7 +248,8 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         if (rtopts) {
             copts += rtopts;
         }
-        Priv::prepareJdbcDriver(copts);
+        # the creator's classpath entries are added under the creator's sandbox policy (qore#7350)
+        Priv::prepareJdbcDriver(copts, creator_classpath);
         return DriverManager::getConnection(copts.url, copts.user, copts.password);
     }
 }

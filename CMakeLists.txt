@@ -1512,6 +1512,7 @@ set(QPP_SRC
     src/ql_jni.qpp
     src/QC_JavaArray.qpp
     src/QC_QoreInvocationHandler.qpp
+    src/QC_CreatorClasspath.qpp
 )
 
 set(CPP_SRC

@@ -163,7 +163,9 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
         if (options) {
             copts += options;
         }
-        Priv::prepareJdbcDriver(copts);
+        # the classpath entries of the connection's creator are added under the creator's sandbox policy, any other
+        # entry under the calling code's (qore#7350)
+        Priv::prepareJdbcDriver(copts, JdbcConnection::getCreatorClasspath(conn));
         connection = DriverManager::getConnection(copts.url, copts.user, copts.password);
         introspector = new JdbcSchemaIntrospector(connection);
         executor = new JdbcQueryExecutor(connection);
