@@ -173,9 +173,10 @@ module JdbcDataProvider {
     entries are checked against the filesystem policy of the code that created the connection, recorded when it was
     created or deserialized (\c Jni::org::qore::jni::CreatorClasspath), whoever uses the connection or its data
     providers, so a borrower that the host lent the connection to uses them also where its own sandbox policy does
-    not allow them.  An entry that the calling code gives itself (the \c classpath option of a data provider created
-    from options, data provider or runtime options of a connection, or a changed member of a connection) is checked
-    against the calling code's policy.
+    not allow them.  An entry that is not one of the creator's (in the \c classpath option of a data provider created
+    from options, in data provider or runtime options of a connection, or in a changed member of a connection) is
+    checked against the calling code's policy; entries are matched by their text, so one that equals an entry of the
+    creator's is the creator's, whoever gives it.
 
     Code restricted from the \c DATABASE or \c FILESYSTEM functional domain cannot create a data provider from options
     (\c PERMISSION-DENIED), as it cannot create a connection: the options (the URL, for example of a file database, and

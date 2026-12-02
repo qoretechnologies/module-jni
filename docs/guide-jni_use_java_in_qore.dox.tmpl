@@ -582,9 +582,10 @@ public class Fetcher {
     recorded when it was created (Jni::org::qore::jni::CreatorClasspath), whoever uses it (qore#7350).  So a
     borrower that the host lent a connection to uses its classpath also where its own sandbox policy does not allow
     the files, and a connection that sandboxed code created is refused a file that its creator's policy does not
-    allow (\c FILESYSTEM-ACCESS-DENIED), also when the host or other unrestricted code uses it.  A classpath that
-    the code that uses a connection gives itself (in data provider or runtime options, or by changing a member of the
-    connection) is not the creator's, and is checked against that code's own policy.
+    allow (\c FILESYSTEM-ACCESS-DENIED), also when the host or other unrestricted code uses it.  An entry that is not
+    one of the creator's (one that the code that uses a connection gives in data provider or runtime options, or by
+    changing a member of the connection) is checked against that code's own policy; entries are matched by their
+    text, so one that equals an entry of the creator's is the creator's, whoever gives it.
     Restricted code cannot issue a command into another, trusted Program at all (\c RUNTIME-COMMAND-ERROR).
 
     <b>Classes and resources that trusted module code loads for its callers:</b> a lookup applies the policies of the

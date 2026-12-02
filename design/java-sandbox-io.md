@@ -259,8 +259,12 @@ module, records:
 
 - the entries: `covers()` matches an entry of the classpath that is used against them, and `add()` refuses any other
   (`JNI-CLASSPATH-ERROR`).  The classpath used is the connection's members merged with data provider or runtime
-  options; an entry that the user of the connection gives itself there, or by changing the connection's members, is
-  not covered, and the module adds it with the `add-classpath` module command under that user's policy, as before;
+  options; an entry that is not one of the creator's (one that the user of the connection gives there, or by changing
+  the connection's members) is not covered, and the module adds it with the `add-classpath` module command under that
+  user's policy, as before.  Entries are matched by their text in the default encoding (the encoding of file names),
+  so one that equals a creator's entry is the creator's whoever gives it, which grants nothing that the creator's
+  entry does not, and the same bytes in another encoding are not the creator's.  Environment variables in an entry are
+  substituted when the object is created, as the `jdbc` driver substitutes them when its option is set;
 - the filesystem policy that a policy check of the creating code resolves (`QoreSandboxManagerHelper(Policy)`),
   referenced for the object's lifetime; `add()` checks the entry with `jni_check_classpath_policy()` against it, never
   against the policy of the code on the stack, and binds it to the entry (none: a grant), as `QoreJdbcConnection`

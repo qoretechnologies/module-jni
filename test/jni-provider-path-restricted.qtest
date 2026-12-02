@@ -201,6 +201,10 @@ string sub cp_own_add(string entry) {
     return res(sub () { object cp = new Jni::org::qore::jni::CreatorClasspath(entry); cp.add(entry);
         return \"added\"; });
 }
+
+object sub cp_new(string entry) {
+    return new Jni::org::qore::jni::CreatorClasspath(entry);
+}
 ";
 
         #! the code of the restricted Programs; each function returns "ok: <value>" or "<err>: <desc>"
@@ -524,7 +528,7 @@ string sub kafka_own_client_config(object conn) {
     setupTest() {
         map assertTrue(is_file(jarOf($1)), "the jar is built: " + jarOf($1)), ("Refused", "JdbcUnrestricted",
             "JmsUnrestricted", "JdbcLent", "JmsLent", "JdbcLibrary", "JmsLibrary", "JdbcDatabase", "JdbcLentSandboxed",
-            "JmsLentSandboxed", "JdbcCreatorDenied", "JmsCreatorDenied");
+            "JmsLentSandboxed", "JdbcCreatorDenied", "JmsCreatorDenied", "CreatorHost");
         assertTrue(is_file(docx), "the Word template fixture exists");
         assertTrue(is_file(nodeset2), "the NodeSet2 fixture exists");
         assertTrue(is_file(accdb) && is_file(ods) && is_file(xlsx), "the databases and spreadsheets are created");
@@ -1864,8 +1868,26 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertTrue(cp.covers(jar), "the creator's entry is covered");
         assertFalse(cp.covers(other), "another entry is not covered");
         assertFalse(cp.covers(""), "an empty entry is not covered");
-        # added by the code of the creating Program, under its policy (none here)
+        # added by the code of the creating Program, under its policy (none here): the class of the jar is then
+        # loaded from the class loader of this Program
+        string host_jar = jarOf("CreatorHost");
+        Jni::org::qore::jni::CreatorClasspath host_cp(host_jar);
+        assertEq(0, markerCount("CreatorHost"), "the class of the creator's jar has not run");
+        host_cp.add(host_jar);
+        object host_class = Jni::org::qore::jni::load_class(classOf("CreatorHost"));
+        host_class.getConstructor().newInstance();
+        assertEq(1, markerCount("CreatorHost"), "the class of the creator's added jar ran");
         cp.add(jar);
+
+        # entries are matched by their text in the default encoding: the bytes of an entry in another encoding name
+        # another path, which is not the creator's
+        string utf8 = jar_dir + "/cr\u00e9ator.jar";
+        Jni::org::qore::jni::CreatorClasspath enc_cp(utf8);
+        assertTrue(enc_cp.covers(convert_encoding(utf8, "ISO-8859-1")), "the same text in another encoding is "
+            "the creator's");
+        string forced = force_encoding(utf8, "ISO-8859-1");
+        assertFalse(enc_cp.covers(forced), "the creator's bytes in another encoding are not the creator's");
+        assertThrows("JNI-CLASSPATH-ERROR", "is not a classpath entry of the creator", \enc_cp.add(), forced);
         # another entry is refused
         assertThrows("JNI-CLASSPATH-ERROR", "is not a classpath entry of the creator", \cp.add(), other);
         # a copy is refused: a copy of a connection shares the object
@@ -1891,6 +1913,17 @@ auto sub attack(object o) { return XKafka::f(o); }
             "policy", sandboxed.callFunction("cp_own_add", other), "sandboxed: its own object and entry");
         assertEq("ok: \"added\"", unrestricted.callFunction("cp_own_add", other), "unrestricted: its own object "
             "and entry");
+
+        # environment variables are substituted when the object is created: a later value of the variable (here a
+        # directory that the creator's policy allows) does not change the entry
+        string var = "QORE_JNI_TEST_CREATOR_CP_" + getpid();
+        setenv(var, jar_dir);
+        object env_cp = sandboxed.callFunction("cp_new", "$" + var + "/jni-provider-path-refused.jar");
+        setenv(var, normalize_dir(script_dir + "/../qlib"));
+        string rv = sandboxed.callFunction("cp_add", env_cp, "$" + var + "/jni-provider-path-refused.jar");
+        unsetenv(var);
+        assertRegex("^FILESYSTEM-ACCESS-DENIED: the classpath entry '" + jar_dir + "/jni-provider-path-refused.jar' "
+            "is not allowed by the sandbox filesystem policy", rv, "sandboxed: the entry as substituted at creation");
 
         # code that a sandbox does not trust with uncontrolled APIs cannot create one
         SandboxManager untrusted();

@@ -205,7 +205,8 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     /** The data providers of the module add these entries under the sandbox policy of the code that created the
         connection (qore#7350).  The object adds only those entries, so it grants nothing that using the connection
         does not.  A static method, as getConfiguredSource(), so that no method of an object of a look-alike class
-        that other code declares is called; such an object has no such member
+        that other code declares is called; the data providers call it only for a connection that
+        getConfiguredSource() has proven genuine
 
         @param conn the connection
 

@@ -204,9 +204,10 @@ module JakartaJmsDataProvider {
     the code that set it: its entries are checked against the filesystem policy of the code that created the
     connection, recorded when it was created or deserialized (\c Jni::org::qore::jni::CreatorClasspath), whoever uses
     the connection or its data providers, so a borrower that the host lent the connection to uses them also where its
-    own sandbox policy does not allow them.  An entry that the calling code gives itself (the option of a data
-    provider or connection factory created from options, data provider or runtime options of a connection, or a
-    changed member of a connection) is checked against the calling code's policy.
+    own sandbox policy does not allow them.  An entry that is not one of the creator's (in the option of a data
+    provider or connection factory created from options, in data provider or runtime options of a connection, or in a
+    changed member of a connection) is checked against the calling code's policy; entries are matched by their text,
+    so one that equals an entry of the creator's is the creator's, whoever gives it.
 
     The \c provider_classpath option names local files that Java loads as code, so it is refused to calling code
     that is restricted from the \c FILESYSTEM functional domain, also to the code that a lent object was lent to
