@@ -29,7 +29,12 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
         #! the classes: each sets its own system property in its static initializer
         const Classes = ("Sandboxed", "NoUncontrolled", "Trusted", "TypeSandboxed", "TypeNoUncontrolled",
             "RefSandboxed", "FieldSandboxed", "FieldNoUncontrolled", "CallerSandboxed", "CreatorSandboxed",
-            "CreatorTrusting", "TrustingSandbox");
+            "CreatorTrusting", "TrustingSandbox", "LibUser");
+
+        #! the package of the class that the library module names
+        const LibPkg = "org.qore.test8238lib";
+        #! the system property that the static initializer of the class of the library module sets
+        const LibProperty = "qore.test8238lib.LibType";
 
         TmpDir tmp("jni-class-handler-static-init");
     }
@@ -57,6 +62,8 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
             \trustingSandboxTest());
         addTestCase("positive: code in a Program that the code of a trusting sandbox created initializes the class",
             \creatorTrustingTest());
+        addTestCase("positive: a library module that a Program without uncontrolled APIs loads first names classes",
+            \libraryModuleTest());
         set_return_value(main());
     }
 
@@ -73,6 +80,19 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
             File f();
             f.open2(join_paths(dir, cls + ".class"), O_CREAT | O_WRONLY | O_TRUNC);
             f.write(b);
+            f.close();
+        }
+        # the class of the library module, in a package of its own on a classpath of its own
+        string lib_dir = join_paths(tmp.path, "lib");
+        string lib_pkg_dir = join_paths(lib_dir, "org", "qore", "test8238lib");
+        mkdir(lib_pkg_dir, 0755, True);
+        {
+            string src = sprintf("package %s;\npublic class LibType {\n    static {\n        "
+                "System.setProperty(\"%s\", \"ran\");\n    }\n}\n", LibPkg, LibProperty);
+            CompilerOutput out = compiler.compile(LibPkg + ".LibType", src);
+            File f();
+            f.open2(join_paths(lib_pkg_dir, "LibType.class"), O_CREAT | O_WRONLY | O_TRUNC);
+            f.write(out.file.openInputStream().readAllBytes());
             f.close();
         }
     }
@@ -179,6 +199,42 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
         p.setSandboxManager(sm);
         assertNothing(parse(p, "TrustingSandbox"));
         assertEq("ran", System::getProperty(property("TrustingSandbox")));
+    }
+
+    libraryModuleTest() {
+        # library code comes only from a module directory that the process has from its start: a child process with
+        # the directory of the module (test/class-handler-lib/library-module-child.q)
+        string dir = normalize_dir(get_script_dir() + "/class-handler-lib");
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_MODULE_DIR=%s:\"${QORE_MODULE_DIR}\" QORE_JNI_TEST_CLASS_HANDLER_LIB=%s "
+            "%s -b --enable-debug %s %s %s 2>&1", shellQuote(dir), shellQuote(join_paths(tmp.path, "lib")),
+            shellQuote(QORE_ARGV[0]), shellQuote(dir + "/library-module-child.q"), shellQuote(tmp.path),
+            shellQuote(Pkg));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        # the module's Program inherits the parse options of the Program that loads it first, which do not restrict
+        # the module's own code: the classes that it names are found, as for any loader
+        assertEq("load: ok", getLine(out, "load: "), out);
+        assertEq("lib initializer: \"ran\"", getLine(out, "lib initializer: "), out);
+        # the code of the Program itself is still refused
+        assertEq("user initializer: null", getLine(out, "user initializer: "), out);
+        assertEq("user: PARSE-EXCEPTION", getLine(out, "user: "), out);
+    }
+
+    #! returns the first line of the output that starts with the prefix, or an empty string
+    private static string getLine(string out, string prefix) {
+        foreach string line in (out.split("\n")) {
+            if (line.equalPartial(prefix)) {
+                return line;
+            }
+        }
+        return "";
+    }
+
+    #! quotes a string for the shell
+    private static string shellQuote(string s) {
+        return "'" + replace(s, "'", "'\\''") + "'";
     }
 
     trustedTest() {

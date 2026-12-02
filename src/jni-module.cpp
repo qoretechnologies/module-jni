@@ -1942,12 +1942,30 @@ static bool jni_manager_refuses_uncontrolled(const QoreSandboxManager* mgr) {
 #endif
 }
 
+//! Returns true if the parse options of \a pgm restrict the code being parsed in it
+/** The code of a library module (a module from the module path, not one that the code loading it chose by a path of
+    its own) has no parse options, only the sandbox that governs it: its Program inherits the parse options of the code
+    that first loaded it, which do not restrict the module's own code.  With module API 2.3, the code being parsed is
+    judged with QoreModuleCommandRestrictions::getCallerRestrictions() when it is the code of \a pgm, which gives the
+    code of a library module no parse options; otherwise the parse options of \a pgm apply.
+*/
+static bool jni_class_handler_options_apply(const QoreProgram* pgm) {
+#ifdef QORE_JNI_HAS_COMMAND_CONTEXT
+    if (getProgram() == pgm) {
+        return QoreModuleCommandRestrictions::getCallerRestrictions().hasAny(
+            QoreParseOptions(PO_NO_UNCONTROLLED_APIS));
+    }
+#endif
+    return true;
+}
+
 //! Returns true if the code of \a pgm may not use uncontrolled APIs, so that its class handler loads no Java class
 /** The class handler runs while the code of the Program is parsed, and finding a class that is not yet loaded loads
     and initializes it, which runs Java code of the class (its static initializers) before any use of the class could
     be refused.  Java classes are uncontrolled APIs, so the lookup is refused, before the class is loaded, to a Program
     whose code may not use them:
-    - a Program with \c PO_NO_UNCONTROLLED_APIS
+    - a Program with \c PO_NO_UNCONTROLLED_APIS, except for the code of a library module, whose Program has only
+      the options that it inherited from the code that first loaded it (jni_class_handler_options_apply())
     - a Program whose own sandbox does not trust its code with uncontrolled APIs
     - a Program that code under such a sandbox created or added code to (qore_program_get_creator_sandbox()); defence
       in depth: no case is known where this check alone refuses, as the governing sandbox of code parsed in such a
@@ -1957,7 +1975,7 @@ static bool jni_manager_refuses_uncontrolled(const QoreSandboxManager* mgr) {
 */
 static bool jni_class_handler_refused(QoreProgram* pgm) {
     assert(pgm);
-    if (pgm->getParseOptions64() & PO_NO_UNCONTROLLED_APIS) {
+    if ((pgm->getParseOptions64() & PO_NO_UNCONTROLLED_APIS) && jni_class_handler_options_apply(pgm)) {
         return true;
     }
     {
