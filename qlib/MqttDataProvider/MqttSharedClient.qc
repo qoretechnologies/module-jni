@@ -22,6 +22,8 @@
     DEALINGS IN THE SOFTWARE.
 */
 
+%module-cmd(jni) import java.lang.ref.WeakReference
+
 # the namespace is not exported: code outside the module cannot name the classes
 namespace Priv {
 #! The registration of a provider's callback handler with a shared MQTT client (qore#7967)
@@ -56,10 +58,12 @@ class MqttHandlerRegistration {
     }
 
     #! Calls the handler unless it was removed
-    call(Method method, *list<auto> args) {
-        if (active) {
-            handler(method, args);
+    bool call(Method method, *list<auto> args) {
+        if (!active) {
+            return False;
         }
+        handler(method, args);
+        return True;
     }
 
     #! Marks the handler removed
@@ -105,7 +109,16 @@ class MqttHandlerRegistration {
     alive.
 */
 class MqttCallbackDispatcher {
+    constructor(*MqttClient manual_client) {
+        if (manual_client) {
+            ack_client = new WeakReference(manual_client);
+        }
+    }
+
     private:internal {
+        # The client owns the Java callback that calls this dispatcher.
+        *WeakReference ack_client;
+
         #! The registered handlers: the registration's unique hash -> the registration
         hash<string, MqttHandlerRegistration> handlers;
 
@@ -313,11 +326,25 @@ class MqttCallbackDispatcher {
             string msg_topic = args[0];
             regs = (select regs, $1.matches(msg_topic)) ?? ();
         }
+        bool accepted = False;
+        bool failed = False;
         foreach MqttHandlerRegistration reg in (regs) {
             try {
-                reg.call(method, args);
+                if (reg.call(method, args)) {
+                    accepted = True;
+                }
             } catch (hash<ExceptionInfo> ex) {
-                # a handler reports its own errors; one handler's error does not keep the others from their events
+                # Continue delivering to the other handlers even when one refuses the message.
+                failed = True;
+            }
+        }
+        if (ack_client && name == "messageArrived" && accepted && !failed) {
+            MqttMessage message = args[1];
+            if (message.getQos()) {
+                *MqttClient client = ack_client.get();
+                if (client) {
+                    client.messageArrivedComplete(message.getId(), message.getQos());
+                }
             }
         }
     }
@@ -345,7 +372,7 @@ class MqttSharedClient {
         MqttConnectionOptions opts;
 
         #! Calls the callback handlers of the providers
-        MqttCallbackDispatcher dispatcher();
+        MqttCallbackDispatcher dispatcher;
 
         #! The callback set on the client, which calls the dispatcher; set when the first handler is registered
         auto callback;
@@ -361,7 +388,11 @@ class MqttSharedClient {
     }
 
     #! Creates the object with the client and its connection options
-    constructor(MqttClient client, MqttConnectionOptions opts) {
+    constructor(MqttClient client, MqttConnectionOptions opts, bool manual_acks) {
+        if (manual_acks) {
+            client.setManualAcks(True);
+        }
+        dispatcher = new MqttCallbackDispatcher(manual_acks ? client : NOTHING);
         self.client = client;
         self.opts = opts;
     }

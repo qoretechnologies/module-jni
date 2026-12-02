@@ -408,13 +408,14 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         @param token a token of the module's code
 
         @see getMqttClientIntern()
+        @param manual_acks whether the dispatcher acknowledges successful message deliveries
     */
-    final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token) {
+    final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token, bool manual_acks = False) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
         # an earlier client of the provider is released, not deleted, as other providers can share it (qore#7967)
         releaseClient();
-        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts);
+        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts, manual_acks);
     }
 
     #! Releases the provider's share of the MQTT client for the classes of this module (qore#7866)

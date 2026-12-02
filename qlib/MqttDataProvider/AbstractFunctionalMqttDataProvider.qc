@@ -87,6 +87,16 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                         "for every failed reconnect attempt, the delay will double until it is at 2 minutes at "
                         "which point the delay will stay at 2 minutes",
             },
+            "manual_acks": <DataProviderOptionInfo>{
+                "display_name": "Manual acknowledgments",
+                "short_desc": "Acknowledge messages after their handlers succeed",
+                "type": AbstractDataProviderTypeMap."bool",
+                "default_value": False,
+                "desc": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return "
+                    "successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged "
+                    "messages again after reconnecting, use a stable client ID, disable clean start, and configure "
+                    "a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
+            },
             "clean_start": <DataProviderOptionInfo>{
                 "display_name": "Clean start",
                 "short_desc": "Controls whether the server should use an existing session",
@@ -546,7 +556,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         hash<auto> cinfo = creator_options
             ? AbstractMqttDataProvider::getClient(copts, logger, Priv::Token)
             : AbstractMqttDataProvider::getClient(copts, logger);
-        setMqttClientIntern(cinfo, Priv::Token);
+        setMqttClientIntern(cinfo, Priv::Token, copts.manual_acks ?? False);
         # the subscription is private:internal in the base class (qore#7979)
         setMqttSubscriptionIntern(copts, Priv::Token);
         message_format = copts.message_format;
@@ -829,6 +839,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             notifyObservers(EVENT_MQTT_MESSAGE, msghash);
         } catch (hash<ExceptionInfo> ex) {
             reportCallbackError("MQTT: Error in message callback: %s", get_exception_string(ex));
+            rethrow;
         }
     }
 

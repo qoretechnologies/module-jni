@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "最大 MQTT 封包大小（位元組）"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
+          "message": "對於 QoS 1 和 2，只有在所有相符且啟用的處理常式都成功完成後，才會確認訊息。處理常式可透過擲回例外狀況來拒絕傳遞。若要在重新連線後再次收到未確認的訊息，請使用固定的用戶端 ID，停用全新啟動，並將工作階段到期間隔設為長於連線中斷的時間。QoS 0 不使用確認。"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "手動確認"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge messages after their handlers succeed",
+          "message": "處理常式成功後確認訊息"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "不進行解碼；以二進位資料傳回訊息有效負載"

@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "最大MQTTパケットサイズ（バイト単位）"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
+          "message": "QoS 1 と 2 では、該当するすべての有効なハンドラーが正常に終了してからメッセージに確認応答を返します。ハンドラーは例外を送出することで配信を拒否できます。再接続後に未確認のメッセージを再受信するには、固定のクライアント ID を使用し、クリーンスタートを無効にして、セッションの有効期限を切断期間より長く設定します。QoS 0 では確認応答を返しません。"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "手動確認応答"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge messages after their handlers succeed",
+          "message": "ハンドラーの処理が成功した後でメッセージに確認応答を返す"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "デコードを行わない；メッセージペイロードをバイナリデータとして返す"

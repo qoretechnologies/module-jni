@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "Maximálna veľkosť paketu MQTT v bajtoch"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
+          "message": "Pri QoS 1 a 2 sa správa potvrdí až po úspešnom dokončení všetkých príslušných aktívnych obslužných rutín. Rutina odmietne doručenie vyvolaním výnimky. Ak chcete po opätovnom pripojení znova dostávať nepotvrdené správy, použite stále ID klienta, vypnite čistý štart a nastavte čas platnosti relácie dlhší ako čas odpojenia. Pri QoS 0 sa správy nepotvrdzujú."
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "Ručné potvrdzovanie"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge messages after their handlers succeed",
+          "message": "Potvrdiť správy po úspešnom dokončení ich spracovania"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "Žiadne dekódovanie; vrátiť obsah správ ako binárne dáta"
