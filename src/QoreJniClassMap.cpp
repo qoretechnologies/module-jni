@@ -2360,6 +2360,12 @@ bool jni_shared_class_matches(const QoreClass& receiver, QoreProgram* receiver_p
         && jni_same_shared_class(*shared, match.class_hash, match.has_module ? match.module.c_str() : nullptr);
 }
 
+//! Returns true if the given Java exception, which is not pending, is a ClassNotFoundException
+static bool jni_is_class_not_found(Env& env, const LocalReference<jthrowable>& t) {
+    jclass cnf = Globals::classClassNotFoundException.load(std::memory_order_acquire);
+    return cnf && (*env)->IsInstanceOf(t, cnf);
+}
+
 void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* parent, bool interface, QoreProgram* pgm,
         JniExternalProgramData* jpc) {
     QoreClassUserDataHolder udh(parent);
@@ -2415,11 +2421,31 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
         assert(!jpath.startsWith("qore"));
         assert(!jpath.startsWith("python"));
 
-        bool base;
-        SimpleRefHolder<Class> cls(loadClass(env, jpath.c_str(), base, jpc));
+        bool base = false;
+        SimpleRefHolder<Class> cls;
+        try {
+            cls = loadClass(env, jpath.c_str(), base, jpc);
+        } catch (jni::JavaException& e) {
+            // only a class that is not found by name is made from the parent class itself; another error (ex: a
+            // refused class) is raised; the exception is cleared before it is checked, as no JNI call can be made
+            // while an exception is pending, and is thrown again if it is raised
+            LocalReference<jthrowable> t(e.save());
+            if (!jni_is_class_not_found(env, t)) {
+                e.restore(t);
+                throw;
+            }
+        }
 
-        QoreString cstr(chars.c_str());
-        pc = findCreateQoreClass(env, cstr, jpath.c_str(), cls.release(), base, pgm);
+        if (cls) {
+            QoreString cstr(chars.c_str());
+            pc = findCreateQoreClass(env, cstr, jpath.c_str(), cls.release(), base, pgm);
+        } else {
+            // the parent is not visible by name to the module's and the Program's class loaders, only to the class
+            // loader of the class (ex: an interface loaded by an isolated class loader, implemented by a proxy class
+            // made with implement_interface(), qore#7739): the Qore class is made from the parent class itself
+            LocalReference<jclass> pjc = parent->getJavaObjectRef();
+            pc = findCreateQoreClass(env, pjc, pgm);
+        }
         assert(pc);
     }
 
@@ -6983,7 +7009,7 @@ void JniExternalProgramData::addClasspath(Env& env, jstring path, const char* so
     }
 }
 
-void JniExternalProgramData::addParentClasspath(Env& env, jstring path, const char* source) {
+void JniExternalProgramData::addGlobalClasspath(Env& env, jstring path, const char* source) {
     jvalue jarg;
     jarg.l = path;
 #ifdef DEBUG
@@ -6994,7 +7020,7 @@ void JniExternalProgramData::addParentClasspath(Env& env, jstring path, const ch
 #endif
     // with no parent QoreURLClassLoader (ex: the bootstrap Program), the classpath is added to this class loader
     try {
-        env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderAddParentPath, &jarg);
+        env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderAddGlobalPath, &jarg);
     } catch (JavaException& e) {
         jni_throw_classpath_error(env, path, source, e);
     }

@@ -623,8 +623,13 @@ public class Fetcher {
     \c define-pending-class and \c kotlin-eval), so a host issues them before it locks a Program down.  An
     \c import or \c add-classpath that a trusted issuer issues into a Program with \c PO_NO_UNCONTROLLED_APIS is
     allowed: it is the trusted code's decision, and the Program's own code still cannot use the Java classes, which
-    are uncontrolled APIs.  The exported import functions (see below) judge the Program they import into as well,
-    as they can run for code that is not the issuer of a module command.
+    are uncontrolled APIs.  Code that may not use uncontrolled APIs (the code of a Program with
+    \c PO_NO_UNCONTROLLED_APIS, or code whose sandbox does not trust it with them; the code of a library module is
+    restricted only by its sandbox) also does not load a Java class by naming it: a class of a
+    package that a wildcard import (\c import \c pkg.*) gave its Program, or of \c java.lang, that the Program does
+    not have yet is not looked up for its code, which then raises the parse error of an unknown name, so that no Java
+    code of the class (its static initializers) runs for that code.  The exported import functions (see below) judge
+    the Program they import into as well, as they can run for code that is not the issuer of a module command.
 
     These rules apply to the module commands only: code with \c PO_NO_FILESYSTEM or \c PO_NO_EMBEDDED_LOGIC that may
     use Java classes can still change its class loader or the JVM through Java itself; only

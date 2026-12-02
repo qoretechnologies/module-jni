@@ -1403,6 +1403,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/qore/JniClassLoaderAccessFixture.java
     test/java/src/org/qore/jni/test/GeneratedBindings.java
     test/java/src/org/qore/jni/test/CachedProgramPtrProbe.java
+    test/java/src/org/qore/jni/test/ClassLoaderAttachProbe.java
     test/java/src/org/qore/jni/test/ContextProgramLifetimeProbe.java
     test/java/src/org/qore/jni/test/ExceptionWrapperRelease.java
     test/java/src/org/qore/jni/test/GlobalContextTeardownFixture.java
@@ -1427,6 +1428,19 @@ add_custom_command(
     TARGET qore-jni-test
     POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar ${CMAKE_SOURCE_DIR}/test
+)
+
+# an interface in a jar that is on no classpath, which test/jni-implement-interface-call.qtest loads through an
+# isolated class loader (qore#7739)
+add_jar(jni-isolated-iface test/java/isolated/src/org/qore/jni/test/isolated/IsoSupplier.java
+    test/java/isolated/src/org/qore/jni/test/isolated/IsoSupplierImpl.java
+    OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-isolated-jar
+)
+add_custom_command(
+    TARGET jni-isolated-iface
+    POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-isolated-jar/jni-isolated-iface.jar
+        ${CMAKE_SOURCE_DIR}/test
 )
 
 # the jars of the manifest Class-Path tests (test/jni-classpath-manifest-sandbox.qtest): each has one class, and
