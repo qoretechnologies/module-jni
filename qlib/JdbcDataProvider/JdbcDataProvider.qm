@@ -180,6 +180,10 @@ module JdbcDataProvider {
     data provider created from options, or in data provider or runtime options of a connection) is checked against
     the calling code's policy; entries are matched by their text, so one that equals an entry of the creator's is the
     creator's, whoever gives it.
+    The entries are resolved when they are added, under the creator's policy: a relative entry against the JVM's
+    current directory then, and a wildcard entry (\c dir/\c *) to the jars that its directory holds then, so for a
+    creator with no sandbox policy (the host), the directory of a wildcard entry is part of its grant, also with the
+    jars that are put in it later.
 
     Code restricted from the \c DATABASE or \c FILESYSTEM functional domain cannot create a data provider from options
     (\c PERMISSION-DENIED), as it cannot create a connection: the options (the URL, for example of a file database, and

@@ -277,6 +277,17 @@ module, records:
 - the Program of the creating code (the library module's Program): `add()` adds the entry to that Program's class
   loader only, and refuses the code of any other Program (`JNI-SANDBOX-ERROR`).
 
+A creator with no sandbox policy records a grant, so the constructor is in the `FILESYSTEM` and `UNCONTROLLED_API`
+functional domains, the restrictions of the `add-classpath` module command: code restricted from either by its parse
+options cannot create one.  `add()` is not in the `FILESYSTEM` domain: it adds the creator's entries for any user.
+An entry is resolved when `add()` adds it, under the creator's policy (`jni_check_classpath_policy()` resolves a
+relative entry against the JVM's `user.dir` and a wildcard entry to the jars that its directory holds then), so for a
+creator with no policy the directory of a wildcard entry is part of the grant, with the jars put in it later.
+
+The options of a connection are read once for the check of its classpath member and for their use (`getImpl()`,
+`getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection): the classpath that is checked is
+the one in the options that are used.
+
 The constructor refuses code that its sandbox does not trust with uncontrolled APIs, as `check_class_option()` does;
 the connections refuse such creators before (`DataProviderActionCatalog::checkSandboxAccess()`), and code restricted
 from the connections' domains cannot create them (`AbstractConnection::checkCreation()`).  The object is a

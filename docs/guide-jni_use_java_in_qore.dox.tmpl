@@ -589,6 +589,10 @@ public class Fetcher {
     of the creator's (one that the code that uses a connection gives in data provider or runtime options) is checked
     against that code's own policy; entries are matched by their text, so one that equals an entry of the creator's
     is the creator's, whoever gives it.
+    The entries are resolved when they are added, under the creator's policy: a relative entry against the JVM's
+    current directory then, and a wildcard entry (\c dir/\c *) to the jars that its directory holds then, so for a
+    creator with no sandbox policy (the host), the directory of a wildcard entry is part of its grant, also with the
+    jars that are put in it later.
     Restricted code cannot issue a command into another, trusted Program at all (\c RUNTIME-COMMAND-ERROR).
 
     <b>Classes and resources that trusted module code loads for its callers:</b> a lookup applies the policies of the

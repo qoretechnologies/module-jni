@@ -212,6 +212,10 @@ module JakartaJmsDataProvider {
     options, or in data provider or runtime options of a connection) is checked against the calling code's policy;
     entries are matched by their text, so one that equals an entry of the creator's is the creator's, whoever gives
     it.
+    The entries are resolved when they are added, under the creator's policy: a relative entry against the JVM's
+    current directory then, and a wildcard entry (\c dir/\c *) to the jars that its directory holds then, so for a
+    creator with no sandbox policy (the host), the directory of a wildcard entry is part of its grant, also with the
+    jars that are put in it later.
 
     The \c provider_classpath option names local files that Java loads as code, so it is refused to calling code
     that is restricted from the \c FILESYSTEM functional domain, also to the code that a lent object was lent to
