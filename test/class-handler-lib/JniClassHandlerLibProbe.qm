@@ -1,0 +1,26 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# a library module for test/jni-class-handler-static-init.qtest: it names Java classes of a package that it imports
+# itself, from the classpath that the test gives it in QORE_JNI_TEST_CLASS_HANDLER_LIB, and of java.lang, only as
+# declared types
+
+%new-style
+%requires jni
+
+%module-cmd(jni) add-classpath $QORE_JNI_TEST_CLASS_HANDLER_LIB
+%module-cmd(jni) import org.qore.test8238lib.*
+
+module JniClassHandlerLibProbe {
+    version = "1.0";
+    desc = "a library module that names Java classes as declared types";
+    author = "Qore Technologies, s.r.o.";
+    url = "https://qore.org";
+    license = "MIT";
+}
+
+public namespace JniClassHandlerLibProbe {
+    #! returns True; its parameters name Java classes only as declared types
+    public bool sub check(*Jni::org::qore::test8238lib::LibType v, *Jni::java::lang::ProcessBuilder pb) {
+        return True;
+    }
+}

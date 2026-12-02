@@ -27,6 +27,13 @@
       the class (ex: an interface loaded by an isolated class loader) could not be made (\c ClassNotFoundException),
       as the parent was looked up by name; the parent class itself is now used when it is not found by name
       (qore#7739)
+    - Fixed: the class handler of a Java namespace now refuses to look up a class for code that may not use
+      uncontrolled APIs (a Program with \c PO_NO_UNCONTROLLED_APIS, or code whose sandbox does not trust it with them)
+      before the class is loaded, so that no Java code of the class runs for such code; the parse raises the error of
+      an unknown name (qore#8238):
+      - <b>Behavior change</b>: such code that names a Java class the Program does not have yet now fails to parse
+        wherever it names it (ex: as a declared type, or in a call or call reference that would have been refused
+        when run), unless trusted code has already given the Program that class
 
     - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
       each other in their method signatures, imported by two threads at the same time) could wait for each other
