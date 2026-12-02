@@ -279,7 +279,11 @@ module, records:
 
 A creator with no sandbox policy records a grant, so the constructor is in the `FILESYSTEM` and `UNCONTROLLED_API`
 functional domains, the restrictions of the `add-classpath` module command: code restricted from either by its parse
-options cannot create one.  `add()` is not in the `FILESYSTEM` domain: it adds the creator's entries for any user.
+options cannot create one directly.  It can still create a connection of these modules, whose own code creates the
+object: the policy recorded is the creator's sandbox policy, and parse options are not part of it, so such a creator
+without a sandbox records a grant, as it can give a classpath through the runtime options of these modules
+(`check_class_option()` judges sandbox trust, not parse options).  `add()` is not in the `FILESYSTEM` domain: it adds
+the creator's entries for any user.
 An entry is resolved when `add()` adds it, under the creator's policy (`jni_check_classpath_policy()` resolves a
 relative entry against the JVM's `user.dir` and a wildcard entry to the jars that its directory holds then), so for a
 creator with no policy the directory of a wildcard entry is part of the grant, with the jars put in it later.

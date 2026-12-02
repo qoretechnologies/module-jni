@@ -161,7 +161,9 @@ qclass CreatorClasspath [arg=CreatorClasspathData* cp; ns=Jni::org::qore::jni; f
     @throw JNI-ERROR an entry has a NUL character
 
     @note The constructor is in the \c FILESYSTEM and \c UNCONTROLLED_API functional domains: code restricted from
-    either cannot record a classpath, as it cannot issue the \c add-classpath module command
+    either cannot create the object directly, as it cannot issue the \c add-classpath module command; the connection
+    classes of the jdbc-dp and jakarta-jms modules create it in their own code, so the policy that they record is the
+    sandbox policy of the code that creates the connection, which parse options are not part of
 
     @par Example:
     @code{.py}
