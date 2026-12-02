@@ -2511,20 +2511,51 @@ public class QoreURLClassLoader extends URLClassLoader {
         }
     }
 
-    //! Adds a path to the classpath of the parent class loader, the classpath that every Program shares
+    //! Adds a path to the classpath of the parent class loader (see addParentPath(); the global module commands use
+    //! addGlobalPathIntern())
     /** With no parent class loader that is a QoreURLClassLoader (ex: the class loader of the bootstrap Program, whose
         parent is the platform class loader), the path is added to this class loader.  An error while the path is
         added is thrown to the caller (qore#6779).
     */
     void addParentPathIntern(String classpath) {
-        // also reached by the global module commands: for a caller that a network policy restricts, the location of
-        // each URL is checked, as on the other routes, and no grant of the host is made
+        // for a caller that a network policy restricts, the location of each URL is checked, as on the other routes,
+        // and no grant of the host is made
         boolean network = QoreSandbox.restrictsNetwork();
         if (network && classpath != null) {
             // every entry first, so that a classpath that is refused adds nothing, as for add-classpath
             checkClasspathLocations(classpath, true);
         }
         addLocationChecked(network, () -> addToParentPath(classpath));
+    }
+
+    //! Adds a path to the classpath that every Program shares: that of the topmost QoreURLClassLoader of the chain of
+    //! parents of this class loader (the global module commands, qore#8288)
+    /** The class loader of a child Program has the class loader of its parent Program as its parent, and that of a
+        root Program (also of a library module's Program) the system QoreURLClassLoader: the classpath of the parent
+        of a child Program's class loader is seen only by the Programs created from the same Program, not by the
+        other root Programs.  The topmost QoreURLClassLoader is the one that every Program's class loader delegates
+        to.  With no parent class loader that is a QoreURLClassLoader (ex: the class loader of the bootstrap Program),
+        the path is added to this class loader.  An error while the path is added is thrown to the caller (qore#6779).
+    */
+    void addGlobalPathIntern(String classpath) {
+        // for a caller that a network policy restricts, the location of each URL is checked, as on the other routes,
+        // and no grant of the host is made
+        boolean network = QoreSandbox.restrictsNetwork();
+        if (network && classpath != null) {
+            // every entry first, so that a classpath that is refused adds nothing, as for add-classpath
+            checkClasspathLocations(classpath, true);
+        }
+        QoreURLClassLoader target = getGlobalLoader();
+        addLocationChecked(network, () -> target.addPathIntern(classpath));
+    }
+
+    //! Returns the topmost QoreURLClassLoader of the chain of parents of this class loader, or this one
+    private QoreURLClassLoader getGlobalLoader() {
+        QoreURLClassLoader target = this;
+        for (ClassLoader parent = getParent(); parent instanceof QoreURLClassLoader; parent = parent.getParent()) {
+            target = (QoreURLClassLoader)parent;
+        }
+        return target;
     }
 
     //! Adds a classpath to the parent class loader, or to this one if it has no parent of this class

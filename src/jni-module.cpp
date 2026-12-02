@@ -1587,7 +1587,7 @@ static void qore_jni_mc_global_add_classpath(const QoreString& cmd_arg, QoreProg
     LocalReference<jstring> jcp = env.newPathString(arg);
     jni_check_classpath_sandbox("global-add-classpath", pgm, env, jcp, true);
     printd(LogLevel, "qore_jni_mc_global_add_classpath() jpc: %p arg: '%s'\n", jpc, arg.c_str());
-    jpc->addParentClasspath(env, jcp, "global-add-classpath");
+    jpc->addGlobalClasspath(env, jcp, "global-add-classpath");
 }
 
 static void qore_jni_mc_global_add_relative_classpath(const QoreString& arg, QoreProgram* pgm,
@@ -1624,7 +1624,7 @@ static void qore_jni_mc_global_add_relative_classpath(const QoreString& arg, Qor
     LocalReference<jstring> jcp = env.newPathString(QoreString(cwd_str->c_str(), QCS_DEFAULT));
     jni_check_classpath_sandbox("global-add-relative-classpath", pgm, env, jcp, true);
 
-    jpc->addParentClasspath(env, jcp, "global-add-relative-classpath");
+    jpc->addGlobalClasspath(env, jcp, "global-add-relative-classpath");
 }
 
 static void qore_jni_mc_add_classpath(const QoreString& cmd_arg, QoreProgram* pgm, JniExternalProgramData* jpc) {

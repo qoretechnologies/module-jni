@@ -198,7 +198,7 @@ enum class DbgJniFailPoint {
     ProgramCopy,
     //! Globals::stopNativeCleanupThread() fails to attach the thread to the JVM (jni::UnableToAttachException)
     NativeCleanupStop,
-    //! JniExternalProgramData::addClasspath() or addParentClasspath(): the class loader raises a Java exception
+    //! JniExternalProgramData::addClasspath() or addGlobalClasspath(): the class loader raises a Java exception
     Classpath,
     //! JniExternalProgramData::copy(QoreProgram*, ExceptionSink*) makes the copy and raises an exception with it, so
     //! libqore releases the copy without calling its init() (qore#6917); only with QORE_JNI_PROGRAM_DATA_SINK
