@@ -3,6 +3,7 @@
 
 #include "GeneratedBinding.h"
 #include "defs.h"
+#include "ForkAbandonedContainer.h"
 
 #include <limits>
 #include <array>
@@ -20,15 +21,15 @@ struct GeneratedProgram {
     size_t active = 0;
     bool live = true;
     // Membership is protected by binding_mutex, not the execution-state mutex.
-    std::set<jlong> handles;
+    ForkAbandonedContainer<std::set<jlong>> handles;
 };
 
 namespace {
 std::mutex binding_mutex;
-std::map<jlong, std::shared_ptr<GeneratedBinding>> bindings;
+ForkAbandonedContainer<std::map<jlong, std::shared_ptr<GeneratedBinding>>> bindings;
 using BindingKey = std::array<uintptr_t, 8>;
-std::map<BindingKey, jlong> binding_ids;
-std::map<QoreProgram*, std::shared_ptr<GeneratedProgram>> program_lifetimes;
+ForkAbandonedContainer<std::map<BindingKey, jlong>> binding_ids;
+ForkAbandonedContainer<std::map<QoreProgram*, std::shared_ptr<GeneratedProgram>>> program_lifetimes;
 bool bindings_shutdown = false;
 // set in a child process created with fork() after the JVM was started; see generated_bindings_fork_child()
 bool bindings_forked_child = false;

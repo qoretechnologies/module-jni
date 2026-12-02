@@ -126,6 +126,10 @@ class JniProviderPathRestrictedTest inherits QUnit::Test {
         const OwnerRules = False;
 %endif
 
+        #! the domains that an object can be lent for (qore#7983): code restricted from one of them by its parse options
+        #! is refused the non-public state of a lent object by Qore (qore#8007)
+        const LentDomains = PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_EXTERNAL_INFO;
+
         #! the parse options of the restricted Programs
         const Restrictions = (
             {"label": "PO_NO_FILESYSTEM", "opts": PO_NO_FILESYSTEM},
@@ -190,10 +194,6 @@ components:
             "FILESYSTEM functional domain and may (not give a connection that unrestricted code created and lent to "
             "it the data provider option|use a connection that unrestricted code created and lent to it only with "
             "the target that its creator gave it)";
-
-        #! the refusal of a lent connection's runtime options by ConnectionProvider
-        const RuntimeRefused = "^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the "
-            "FILESYSTEM functional domain and may not give .* the runtime option";
 
         #! the code of the restricted Programs; each function returns "ok: <value>" or "<err>: <desc>"
         const RestrictedCode = "
@@ -432,7 +432,9 @@ string sub kafka_own_client_config(object conn) {
     }
 
     constructor() : QUnit::Test("JNI provider paths and restricted callers", "1.0", \ARGV) {
-        script_dir = normalize_dir(getcwd() + "/" + get_script_dir());
+        # the test's own directory, absolute whatever the current directory is: get_script_dir() is relative only when
+        # the script was given by a relative path, which normalize_dir() resolves against the current directory
+        script_dir = normalize_dir(get_script_dir());
         jar_dir = script_dir + "/jni-provider-path-jars";
         docx = script_dir + "/word-template/shipment.docx";
         nodeset2 = script_dir + "/opcua-nodeset2-minimal.xml";
@@ -481,6 +483,8 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("sandbox policy refuses the classpath and request files", \sandboxTest());
         addTestCase("unrestricted callers use every path option and request location", \unrestrictedTest());
         addTestCase("lent providers and connections keep the host's paths", \lentHostPathTest());
+        addTestCase("the classpath of a lent connection is judged by the borrower's sandbox policy",
+            \lentClasspathPolicyTest());
         addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
         addTestCase("flyway migration from a directory location", \flywayMigrateTest());
         set_return_value(main());
@@ -925,11 +929,15 @@ string sub mqtt_get_impl(object c, hash<auto> h) { return XMqtt::f(c, h); }
 string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
 ");
             string l = r.label + ": subclass: lent ";
-            assertRegex(RuntimeRefused, p.callFunction("mqtt_get_impl", new MqttConnection("c", "c",
-                "mqtt://127.0.0.1:1"), {"ssl.keystore.location": ods}), l + "mqtt getImpl() runtime options");
-            assertRegex(RuntimeRefused, p.callFunction("jms_get_impl", new JmsConnection("c", "c", "jms://x", {},
-                {"connection_factory_class": classOf("Refused")}), {"provider_classpath": jarOf("Refused")}),
-                l + "jms getImpl() runtime options");
+            # every restriction here denies the file system, a domain that the connection is lent for: Qore refuses
+            # the subclass the connection's non-public getImpl() before the module checks the runtime options
+            # (qore#8007)
+            assertRegex(lentRefused("XMqtt", "getImpl", "MqttConnection"), p.callFunction("mqtt_get_impl",
+                new MqttConnection("c", "c", "mqtt://127.0.0.1:1"), {"ssl.keystore.location": ods}),
+                l + "mqtt getImpl() runtime options");
+            assertRegex(lentRefused("XJms", "getImpl", "JmsConnection"), p.callFunction("jms_get_impl",
+                new JmsConnection("c", "c", "jms://x", {}, {"connection_factory_class": classOf("Refused")}),
+                {"provider_classpath": jarOf("Refused")}), l + "jms getImpl() runtime options");
         }
         assertEq(0, markerCount("Refused"), "the jar's class did not run for a subclass");
     }
@@ -1388,6 +1396,11 @@ auto sub attack(object o) { return XKafka::f(o); }
                         "code declared, cannot call non-public method '%s\\(\\)' of an object of class '%s' that "
                         "its sandbox did not create$", c.method, c.provider.className()), rv,
                         sprintf("%s: %s: %s", r.label, c.label, rv));
+                } else if ((r.opts & LentDomains) && c.method) {
+                    # Qore refuses the subclass of code restricted from a domain that the host's provider is lent
+                    # for the provider's non-public method before the module checks the token (qore#8007)
+                    assertRegex(lentRefused("X[A-Za-z]+", c.method, c.provider.className()), rv,
+                        sprintf("%s: %s: %s", r.label, c.label, rv));
                 } else {
                     assertRegex("^PERMISSION-DENIED: the calling code may not use the token-gated code of the",
                         rv, sprintf("%s: %s: %s", r.label, c.label, rv));
@@ -1395,6 +1408,14 @@ auto sub attack(object o) { return XKafka::f(o); }
                 assertEq(-1, rv.find(HostSecret), sprintf("%s: %s: the secret is not received", r.label, c.label));
             }
         }
+    }
+
+    #! Returns the regular expression of Qore's refusal of a class that code restricted from a domain that an object
+    #! is lent for declared the call of a non-public method of the lent object (qore#8007)
+    private static string lentRefused(string cls, string method, string obj_cls) {
+        return sprintf("^SANDBOX-OBJECT-ACCESS-ERROR: the code of class '%s', which code restricted from a functional "
+            "domain that the object is lent for declared, cannot call non-public method '%s\\(\\)' of an object "
+            "of class '%s' that trusted code lent$", cls, method, obj_cls);
     }
 
     #! Parses the code in a new Program with the parse options and the modules; returns the error or "parsed"
@@ -1694,6 +1715,78 @@ auto sub attack(object o) { return XKafka::f(o); }
         # each jar's class ran once, in the loader of its module
         assertEq(1, markerCount("JdbcLent"), "jdbc: the host's jar's class ran");
         assertEq(1, markerCount("JmsLent"), "jms: the host's jar's class ran");
+    }
+
+    #! The classpath values of a lent connection are the host's, and they are judged by the borrower's policy
+    /** The jdbc-dp and jakarta-jms connections add the classpath that their creator gave them when the borrower
+        uses them, to the class loader of the module's own Program, with the filesystem policy of the borrower's
+        sandbox (qore#7350): a borrower whose sandbox policy does not allow the host's jar is refused, also after
+        the host has used the connection, and a borrower that only parse options restrict gets the host's entries
+        as grants.  (The classpath option of the jdbc DBI driver is judged by the policy of the code that set it.)
+    */
+    lentClasspathPolicyTest() {
+        JdbcConnection jdbc("c", "c", "jdbc:qore-provider-path-none://x", {},
+            {"user": "u", "password": "p", "classpath": jarOf("JdbcLent"), "driver_class": classOf("JdbcLent")});
+        JmsConnection jms("c", "c", "jms://x", {},
+            {"provider_classpath": jarOf("JmsLent"), "connection_factory_class": classOf("JmsLent")});
+
+        # the host uses the connections first, so the borrowers below come after the host's use; each marker class
+        # has run once in this process (in a full run, lentHostPathTest() may already have loaded it)
+        assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", hostGet(jdbc),
+            "host: jdbc connection with its classpath");
+        assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class", hostGet(jms),
+            "host: jms connection with its classpath");
+        int jdbc_runs = markerCount("JdbcLent");
+        int jms_runs = markerCount("JmsLent");
+        assertEq(1, jdbc_runs, "jdbc: the host's jar's class ran");
+        assertEq(1, jms_runs, "jms: the host's jar's class ran");
+
+        # a sandbox that trusts the code with uncontrolled APIs and denies the file system by default; it allows the
+        # module directories, but not the host's jars
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(False);
+        foreach string dir in ((ENV.QORE_MODULE_DIR ?? "").split(PathSep)) {
+            if (dir.val()) {
+                sm.addFilesystemAllowedPath(dir, QSEC_READ);
+            }
+        }
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../qlib"), QSEC_READ);
+        sm.addFilesystemAllowedPath(normalize_dir(script_dir + "/../build"), QSEC_READ);
+        Program sandboxed = getProgram(0, sm);
+        string denied = "^FILESYSTEM-ACCESS-DENIED: the classpath entry '.*' is not allowed by the sandbox filesystem "
+            "policy";
+        assertRegex(denied, sandboxed.callFunction("conn_get", jdbc), "sandboxed: lent jdbc connection");
+        assertRegex(denied, sandboxed.callFunction("get_dp", jdbc, {}), "sandboxed: lent jdbc connection data "
+            "provider");
+        assertRegex(denied, sandboxed.callFunction("conn_get", jms), "sandboxed: lent jms connection");
+        assertRegex(denied, sandboxed.callFunction("get_dp", jms, {}), "sandboxed: lent jms connection data "
+            "provider");
+
+        # a borrower restricted only by parse options: the host's entries are grants, and the driver and connection
+        # factory classes are loaded from them
+        foreach hash<auto> r in (Restrictions) {
+            Program p = restricted{r.label};
+            string l = r.label + ": lent ";
+            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("conn_get", jdbc),
+                l + "jdbc connection with the host's classpath");
+            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath");
+        }
+
+        # the classes, loaded once in the class loader of each module, did not run again
+        assertEq(jdbc_runs, markerCount("JdbcLent"), "jdbc: the host's jar's class did not run again");
+        assertEq(jms_runs, markerCount("JmsLent"), "jms: the host's jar's class did not run again");
+    }
+
+    #! Uses a connection in the host's own code; returns the error as the borrowers' conn_get() does
+    private static string hostGet(AbstractConnection conn) {
+        try {
+            conn.get(True);
+            return "ok: \"connected\"";
+        } catch (hash<ExceptionInfo> ex) {
+            return sprintf("%s: %s", ex.err, ex.desc);
+        }
     }
 
     #! The copies of check_request_location() in the modules are the same

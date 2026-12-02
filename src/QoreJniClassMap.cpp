@@ -109,8 +109,9 @@ static QoreValue exec_java_static_method(const QoreMethod& meth, BaseMethod* m, 
 static QoreValue exec_java_method(const QoreMethod& meth, BaseMethod* m, QoreObject* self, QoreJniPrivateData* jd,
     const QoreListNode* args, q_rt_flags_t rtflags, ExceptionSink* xsink);
 
-QoreRecursiveThreadLock QoreJniClassMap::m;
-QoreCondition QoreJniClassMap::class_create_cond;
+// never destroyed (qore#8229): see the declarations
+QoreRecursiveThreadLock& QoreJniClassMap::m = *new QoreRecursiveThreadLock;
+QoreCondition& QoreJniClassMap::class_create_cond = *new QoreCondition;
 
 // see the class docs in QoreJniClassMap.h for the lock hierarchy these enforce; the acquisition
 // order is encoded in the member declaration order, so there is nothing to do here
@@ -1637,7 +1638,7 @@ struct JniClassCreateWait {
     when the creation that it waits for ends, before the waiting thread runs again, so that the graph never shows a wait
     whose creation has ended.  Guarded by QoreJniClassMap::m.
 */
-std::map<int, JniClassCreateWait> jni_class_create_waits_for;
+ForkAbandonedContainer<std::map<int, JniClassCreateWait>> jni_class_create_waits_for;
 
 //! The serial of the last class creation; guarded by QoreJniClassMap::m (qore#8135)
 uint64_t jni_class_create_serial = 0;
@@ -2872,7 +2873,7 @@ void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgr
 // guards relaxed_class_types; a strict leaf taken only around the set operation
 static QoreThreadLock relaxed_class_type_lock;
 // Java classes whose load failure has already been reported by reportClassLoadRelaxation()
-static std::set<std::string> relaxed_class_types;
+static ForkAbandonedContainer<std::set<std::string>> relaxed_class_types;
 
 //! Reports a signature type relaxed to "auto" because the Java class could not be loaded
 /** Reported once per Java class for the life of the process: a missing optional JAR can be
@@ -6842,9 +6843,12 @@ JniExternalProgramData::~JniExternalProgramData() {
         xsink.raiseException("JNI-ERROR", "unknown error releasing the class loader of a Program");
     }
 
-    // delete fake "$" classes
-    for (auto& i : fake_cls_map) {
-        delete i.second;
+    // delete fake "$" classes; a child process created with fork() leaves them, with the container that holds them (it
+    // is abandoned: a thread of the parent can have been changing it; qore#7287)
+    if (!Jvm::isForkedChild()) {
+        for (auto& i : fake_cls_map) {
+            delete i.second;
+        }
     }
     if (borrowedClassLoader) {
         // Globals::syscl owns the reference

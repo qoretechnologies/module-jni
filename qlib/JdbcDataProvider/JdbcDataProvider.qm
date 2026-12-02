@@ -164,6 +164,12 @@ module JdbcDataProvider {
     The \c classpath and \c driver_class options, and a \c url with driver properties, are refused to sandboxed
       code (\c JNI-SANDBOX-ERROR).
 
+    The \c classpath entries are added to the class loader of the module's own %Program, which every %Program that
+    uses the module shares, and the \c driver_class is loaded from it: an entry is checked against the filesystem
+    policy of the code that adds it and keeps that policy, and a class is looked up under the policies of the code
+    that added the entries, not of the code that names it (see the \c jni module's documentation on classes and
+    resources that trusted module code loads for its callers).
+
     Code restricted from the \c DATABASE or \c FILESYSTEM functional domain cannot create a data provider from options
     (\c PERMISSION-DENIED), as it cannot create a connection: the options (the URL, for example of a file database, and
     the \c classpath, which names local files that Java loads as code) name what the data provider uses.  The data
@@ -341,6 +347,10 @@ sub prepareJdbcDriver(hash<auto> copts, *JdbcConnection src) {
             "Java classes for the driver to load", JdbcConnection::isCreatorClassUrlValue(src, copts.url));
     }
     if (copts.classpath) {
+        # the entries are added to the class loader of the module's own Program, which every Program that uses the
+        # module shares: the command checks each entry against the filesystem policy of the calling code, and binds
+        # that policy to it (a grant if no sandbox restricts the calling code), and the driver class below is looked
+        # up there under the policies of the code that added each entry, not of the calling code (qore#7350)
         list<string> paths = copts.classpath.split(",");
         foreach string path in (paths) {
             path = trim(path);

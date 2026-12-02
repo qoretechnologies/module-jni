@@ -190,7 +190,11 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
                 JmsConnection::isCreatorClassUrlValue(src, copts.url));
         }
 
-        # load provider JARs at runtime if specified
+        # load provider JARs at runtime if specified: they are added to the class loader of the module's own Program,
+        # which every Program that uses the module shares; the command checks each entry against the filesystem
+        # policy of the calling code and binds that policy to it (a grant if no sandbox restricts the calling code),
+        # and the connection factory class is looked up there under the policies of the code that added each entry,
+        # not of the calling code (qore#7350)
         if (copts.provider_classpath) {
             list<string> paths = copts.provider_classpath.split(",");
             foreach string path in (paths) {

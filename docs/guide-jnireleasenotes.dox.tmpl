@@ -344,6 +344,10 @@
     - A child process created with \c fork() could wait forever when it ended, if another thread of the parent held
       one of the module's locks on the child's exit path or the global context Program at the time of the fork, as that
       thread does not exist in the child.  The module's cleanup in a child no longer waits for that state (qore#7192)
+    - A child process created with \c fork() could corrupt its heap and abort when it ended, if another thread of the
+      parent was changing a class map or the compilation cache of a Program at the time of the fork, as that change is
+      never completed in the child and the deletion of the Program's Java data walked the half-changed container.  The
+      child no longer destroys these containers (see @ref jni_fork; qore#7287)
     - <b>Security</b>: Kotlin compiler source and class names are validated as Java binary names before anything is
       written, the files that the compiler makes for them stay in its private temporary directory, and the names of
       the classes that it produces are validated.  Java compiler options, and classpaths added to a compiler or a class
@@ -1323,6 +1327,9 @@
       <tt>%module-cmd(jni)</tt> command, or a \c jni import now fails with the Java exception instead.
     - A Program that is being deleted no longer gets a Java context: creating one there fails with an
       exception instead of changing the Program.
+    - A Kotlin compile that is still in progress when the process exits no longer leaves its temporary directory:
+      the JVM's exit removes it, also when the compiler is never closed
+      (<a href="https://github.com/qoretechnologies/qore/issues/7172">issue 7172</a>).
 
     @par JDBC and data providers
 
