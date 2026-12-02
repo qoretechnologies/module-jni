@@ -247,6 +247,11 @@ string sub jms_conn(string jar, string cls) {
         \"connection_factory_class\": cls}); c.get(); return \"connected\"; });
 }
 
+string sub cp_new_dynamic(string entry) {
+    return res(sub () { Class cls = Class::forName(\"Jni::org::qore::jni::CreatorClasspath\");
+        cls.newObject(entry); return \"created\"; });
+}
+
 string sub cp_add(object cp, string entry) {
     return res(sub () { cp.add(entry); return \"added\"; });
 }
@@ -530,6 +535,8 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("the classpath of a lent connection is judged by its creator's sandbox policy",
             \lentClasspathPolicyTest());
         addTestCase("the classpath member of a connection is fixed at creation", \classpathMemberFixedTest());
+        addTestCase("the classpath of a connection is checked and used from one read of its options",
+            \classpathSnapshotTest());
         addTestCase("CreatorClasspath adds only its creator's entries, under its creator's policy",
             \creatorClasspathTest());
         addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
@@ -1972,6 +1979,75 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertEq(refused, markerCount("Refused"), "the jar of a changed classpath member did not run");
     }
 
+    #! The classpath of a connection is checked and used from one read of its options (qore#7350)
+    /** A debug build of the jni module runs a gate at the end of CreatorClasspath::equals(), between the check of the
+        connection's classpath and its use, where the gate changes the connection's members: the change has no effect,
+        as the options were read once, before the check
+    */
+    classpathSnapshotTest() {
+        # the gate exists only in a debug build of the jni module, which knows the "creator-classpath" point
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_set_context_gate", NOTHING, "creator-classpath");
+        } catch (hash<ExceptionInfo> ex) {
+            testSkip("the jni module's debug functions require a debug build: %s: %s", ex.err, ex.desc);
+        }
+        string no_driver = "^JNI-ERROR: java.sql.SQLException: No suitable driver";
+        string no_setter = "^JMS-CONNECTION-ERROR: cannot set URL on connection factory class";
+        Program sandboxed = getProgram(0, getJarDenyingSandbox());
+        int refused = markerCount("Refused");
+
+        # runs the call with a gate that changes the given member of the connection between the check and the use
+        code with_gate = string sub (object conn, string member, hash<auto> change, code call) {
+            code gate = sub () {
+                conn{member} += change;
+            };
+            call_function("Jni::org::qore::jni::dbg_jni_set_context_gate", gate, "creator-classpath");
+            on_exit call_function("Jni::org::qore::jni::dbg_jni_set_context_gate", NOTHING, "creator-classpath");
+            string rv = call();
+            assertEq(change, conn{member}{keys change}, "the gate ran and changed the member");
+            assertEq(refused, markerCount("Refused"), "the class of the jar of the changed member did not run");
+            return rv;
+        };
+        hash<auto> jdbc_change = {"classpath": jarOf("Refused"), "driver_class": classOf("Refused")};
+        hash<auto> jms_change = {"provider_classpath": jarOf("Refused"),
+            "connection_factory_class": classOf("Refused")};
+        code jdbc_conn = JdbcConnection sub () {
+            return new JdbcConnection("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u",
+                "password": "p", "classpath": jarOf("JdbcLent"), "driver_class": classOf("JdbcLent")});
+        };
+        code jms_conn = JmsConnection sub () {
+            return new JmsConnection("c", "c", "jms://x", {}, {"provider_classpath": jarOf("JmsLent"),
+                "connection_factory_class": classOf("JmsLent")});
+        };
+
+        JdbcConnection jdbc = jdbc_conn();
+        assertRegex(no_driver, with_gate(jdbc, "opts", jdbc_change, string sub () { return hostGet(jdbc); }),
+            "host: jdbc connection whose member changes between the check and the use");
+        jdbc = jdbc_conn();
+        assertRegex(no_driver, with_gate(jdbc, "opts", jdbc_change,
+            string sub () { return sandboxed.callFunction("conn_get", jdbc); }),
+            "sandboxed: lent jdbc connection whose member changes between the check and the use");
+        jdbc = jdbc_conn();
+        assertRegex(no_driver, with_gate(jdbc, "opts", jdbc_change,
+            string sub () { return sandboxed.callFunction("get_dp", jdbc, {}); }),
+            "sandboxed: lent jdbc connection data provider whose member changes between the check and the use");
+
+        JmsConnection jms = jms_conn();
+        assertRegex(no_setter, with_gate(jms, "orig_opts", jms_change, string sub () { return hostGet(jms); }),
+            "host: jms connection whose member changes between the check and the use");
+        jms = jms_conn();
+        assertRegex(no_setter, with_gate(jms, "orig_opts", jms_change,
+            string sub () { return sandboxed.callFunction("conn_get", jms); }),
+            "sandboxed: lent jms connection whose member changes between the check and the use");
+        jms = jms_conn();
+        assertRegex(no_setter, with_gate(jms, "orig_opts", jms_change,
+            string sub () { return sandboxed.callFunction("get_dp", jms, {}); }),
+            "sandboxed: lent jms connection data provider whose member changes between the check and the use");
+
+        # nothing of the changed members was added or loaded
+        assertEq(refused, markerCount("Refused"), "the class of the jar of the changed members did not run");
+    }
+
     #! Jni::org::qore::jni::CreatorClasspath records its creator's entries, filesystem policy and Program (qore#7350)
     creatorClasspathTest() {
         string jar = jarOf("JdbcLent");
@@ -2048,6 +2124,12 @@ auto sub attack(object o) { return XKafka::f(o); }
             .callFunction("cp_own_add", other), "untrusting sandbox: its own object");
         # nor code restricted from uncontrolled APIs by parse options: the class is not available to it
         assertThrows("PARSE-EXCEPTION", sub () { getProgram(PO_NO_UNCONTROLLED_APIS, NOTHING, CpOwnAddCode); });
+        # nor code restricted from the file system: a creator with no sandbox policy records a grant, which only code
+        # that may read the file system can give, as for the add-classpath module command
+        assertThrows("PARSE-EXCEPTION", sub () { getProgram(PO_NO_FILESYSTEM, NOTHING, CpOwnAddCode); });
+        assertRegex("^(INVALID-FUNCTION-ACCESS|ILLEGAL-CALL|PARSE-OPTION-ERROR|.*-ACCESS-ERROR): .*FILESYSTEM",
+            getProgram(PO_NO_FILESYSTEM).callFunction("cp_new_dynamic", other),
+            "PO_NO_FILESYSTEM: a CreatorClasspath created at run time");
         assertEq(refused, markerCount("Refused"), "no class of the jars ran");
 
         # the copies of get_creator_classpath() and check_creator_classpath() in the modules whose connections use the

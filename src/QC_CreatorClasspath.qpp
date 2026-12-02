@@ -38,6 +38,9 @@
 #include "Env.h"
 #include "LocalReference.h"
 #include "QoreJniClassMap.h"
+#ifdef DEBUG
+#include "ql_jni_debug.h"
+#endif
 
 using namespace jni;
 
@@ -272,7 +275,21 @@ bool CreatorClasspath::equals(softlist<string> entries) [flags=CONSTANT] {
         }
         ++n;
     }
-    return n == order.size();
+    if (n != order.size()) {
+        return false;
+    }
+#ifdef DEBUG
+    // a test runs code here, between the check of a connection's classpath and its use (qore#7350)
+    if (dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
+        try {
+            dbg_jni_run_context_gate(DbgJniGatePoint::CreatorClasspath);
+        } catch (jni::Exception& e) {
+            e.convert(xsink);
+            return false;
+        }
+    }
+#endif
+    return true;
 }
 
 //! Adds an entry to the class loader of the object's %Program, checked against the creator's filesystem policy
