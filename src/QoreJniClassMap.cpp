@@ -109,8 +109,9 @@ static QoreValue exec_java_static_method(const QoreMethod& meth, BaseMethod* m, 
 static QoreValue exec_java_method(const QoreMethod& meth, BaseMethod* m, QoreObject* self, QoreJniPrivateData* jd,
     const QoreListNode* args, q_rt_flags_t rtflags, ExceptionSink* xsink);
 
-QoreRecursiveThreadLock QoreJniClassMap::m;
-QoreCondition QoreJniClassMap::class_create_cond;
+// never destroyed (qore#8229): see the declarations
+QoreRecursiveThreadLock& QoreJniClassMap::m = *new QoreRecursiveThreadLock;
+QoreCondition& QoreJniClassMap::class_create_cond = *new QoreCondition;
 
 // see the class docs in QoreJniClassMap.h for the lock hierarchy these enforce; the acquisition
 // order is encoded in the member declaration order, so there is nothing to do here
