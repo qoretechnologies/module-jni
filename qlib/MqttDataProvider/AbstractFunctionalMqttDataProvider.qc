@@ -659,13 +659,13 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             # the provider's events can be stopped as soon as its handler is registered (ex: by an observer on the
             # client's callback thread, when the shared connection is subscribed already): then there is nothing more
             # to start
-            if (!getMqttClientIntern(Priv::Token)) {
+            if (!hasMqttClientIntern(Priv::Token)) {
                 return;
             }
             try {
                 connect();
             } catch (hash<ExceptionInfo> ex) {
-                if (ex.err == "MQTT-CLIENT-ERROR" && !getMqttClientIntern(Priv::Token)) {
+                if (ex.err == "MQTT-CLIENT-ERROR" && !hasMqttClientIntern(Priv::Token)) {
                     return;
                 }
                 rethrow;
@@ -693,33 +693,15 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         @param retained if the broker retains the message
     */
     private publishIntern(string topic, binary payload, int qos, bool retained) {
-        getPublishClient().publish(topic, payload, qos, retained);
+        publishMqttIntern(topic, payload, qos, retained, Priv::Token);
     }
 
     #! Connects to the server if necessary
     private connect() {
-        # the client can be shared with other providers, which can connect it at the same time (qore#7967)
-        if (connectMqttClientIntern(Priv::Token)) {
-            # the provider's events can have been stopped meanwhile, by an observer of the connected event
-            *MqttClient mc = getMqttClientIntern(Priv::Token);
-            if (mc) {
-                debug("MQTT: Connected to server %y", mc.getServerURI());
-            }
-        }
-    }
-
-    #! Returns the client to publish with, or throws an exception if the provider has released it
-    /** private:internal: a subclass, which restricted code can declare, cannot call it
-
-        @throw MQTT-CLIENT-ERROR the provider has released its client: it stopped its events
-    */
-    private:internal MqttClient getPublishClient() {
-        *MqttClient mc = getMqttClientIntern(Priv::Token);
-        if (!mc) {
-            throw "MQTT-CLIENT-ERROR", sprintf("the %y data provider has no MQTT client: it was released when the "
-                "provider stopped its events", getName());
-        }
-        return mc;
+        # the client can be shared with other providers, which can connect it at the same time (qore#7967); the
+        # connect is logged while the provider's share of the client is held, as the provider's events can be stopped
+        # meanwhile, by an observer of the connected event (qore#8306)
+        connectMqttClientIntern(Priv::Token);
     }
 
     #! Reports an error raised in an MQTT callback
@@ -1015,7 +997,8 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                         mqtt_msg.setProperties(props);
                     }
 
-                    getPublishClient().publish(msg.topic, mqtt_msg);
+                    # the provider's share of the client is held during the publish (qore#8306)
+                    publishMqttIntern(msg.topic, mqtt_msg, Priv::Token);
                     debug("MQTT: Published topic: %y qos: %y payload: %y retained: %y", msg.topic,
                         msg.qos, msg.payload, msg.retained);
                     break;
