@@ -158,24 +158,25 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
     private:internal static ConnectionFactory createConnectionFactoryIntern(hash<auto> copts, bool check_caller) {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
-        # both options make Java load code that the sandbox does not control: before either is used (qore#5742);
-        # the connection factory class is always named, so code that may not load arbitrary classes cannot use JMS
-        if (copts.provider_classpath) {
-            Jni::org::qore::jni::check_class_option("jakarta-jms", "provider_classpath");
-            # the classpath names local files that Java loads as code: the module's own Program would add them, so
-            # the calling code's file system restriction is checked here (qore#7811)
-            if (check_caller) {
+        # both options make Java load code that the sandbox does not control: before either is used (qore#5742,
+        # qore#8315); when check_caller is False, the options come from a genuine connection whose creator's options
+        # were checked at creation and any caller overrides were already checked
+        if (check_caller) {
+            if (copts.provider_classpath.val()) {
+                Jni::org::qore::jni::check_class_option("jakarta-jms", "provider_classpath");
+                # the classpath names local files that Java loads as code: the module's own Program would add them, so
+                # the calling code's file system restriction is checked here (qore#7811)
                 Priv::check_path_option("provider_classpath");
             }
+            Jni::org::qore::jni::check_class_option("jakarta-jms", "connection_factory_class");
         }
-        Jni::org::qore::jni::check_class_option("jakarta-jms", "connection_factory_class");
 
         # load provider JARs at runtime if specified: they are added to the class loader of the module's own Program,
         # which every Program that uses the module shares; the command checks each entry against the filesystem
         # policy of the calling code and binds that policy to it (a grant if no sandbox restricts the calling code),
         # and the connection factory class is looked up there under the policies of the code that added each entry,
         # not of the calling code (qore#7350)
-        if (copts.provider_classpath) {
+        if (copts.provider_classpath.val()) {
             list<string> paths = copts.provider_classpath.split(",");
             foreach string path in (paths) {
                 path = trim(path);

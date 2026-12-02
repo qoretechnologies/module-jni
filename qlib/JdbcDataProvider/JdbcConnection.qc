@@ -95,6 +95,8 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
+        # check the creator's class, classpath and URL-property options at creation (qore#8315)
+        Priv::checkJdbcClassOptions(getJdbcOptions());
     }
 
     #! Creates the object from the arguments
@@ -118,6 +120,13 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
+        # check the creator's class, classpath and URL-property options at creation (qore#8315)
+        Priv::checkJdbcClassOptions(getJdbcOptions());
+    }
+
+    #! Checks the creator's class, classpath and URL-property options on deserialization (qore#8315)
+    private:internal deserializeMembers(*hash<auto> members) {
+        Priv::checkJdbcClassOptions(getJdbcOptions());
     }
 
     #! Returns the string type name for the connection object
@@ -213,9 +222,11 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     private object getImpl(bool connect = True, *hash<auto> rtopts) {
         hash<auto> copts = getJdbcOptions();
         if (rtopts) {
+            # check any caller-supplied runtime options that select a class, classpath or URL properties (qore#8315)
+            Priv::checkJdbcClassOptions(rtopts);
             copts += rtopts;
         }
-        Priv::prepareJdbcDriver(copts);
+        Priv::prepareJdbcDriver(copts, False);
         return DriverManager::getConnection(copts.url, copts.user, copts.password);
     }
 }

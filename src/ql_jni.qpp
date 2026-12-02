@@ -215,18 +215,18 @@ nothing check_network_bind(string address, int port, *object owner) [flags=NAMED
     every member must trust it.  Without it, it is refused to code that any sandbox governs, also through a policy
     barrier or a system-policy capability.
 
-    The sandbox is the run-time boundary for module code: module code runs with its own Program's parse options, and
-    with its caller's only when the caller is sandboxed, so a Program that is restricted only with parse options is
-    not refused by this check.  Trusted code is not refused.
-
     The same applies to a value that makes Java load or compile code in another way (a report template that is
     compiled, an endpoint URI that selects a component that loads classes); @p what then describes it.
+
+    It is also refused to calling code that is restricted from the \c UNCONTROLLED_API functional domain (for example
+    with \c PO_NO_UNCONTROLLED_APIS or \c PO_LOCKDOWN; qore#8315), as the \c jni module commands and Java classes are.
+    Trusted code is not refused.
 
     @param provider the data provider, connection or app that uses the option, for the error
     @param option the name of the option, for the error
     @param what what the option does, for the error; by default, that it names a Java class or classpath to load
 
-    @throw JNI-SANDBOX-ERROR the caller is sandboxed
+    @throw JNI-SANDBOX-ERROR the caller is sandboxed or does not allow uncontrolled APIs
 
     @par Example:
     @code{.py}
@@ -246,6 +246,7 @@ nothing check_class_option(string provider, string option, *string what) [flags=
     if (jni_sandbox_refuses_uncontrolled_code(QoreSandboxManagerHelper::Policy)) {
         xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which code that a sandbox does not trust "
             "with uncontrolled APIs cannot use", provider->c_str(), option->c_str(), desc);
+        return QoreValue();
     }
 #else
     // without the restriction API, module code cannot judge a composition of sandboxes, so the check keeps its
@@ -255,6 +256,31 @@ nothing check_class_option(string provider, string option, *string what) [flags=
     if (governing) {
         xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which sandboxed code cannot use",
             provider->c_str(), option->c_str(), desc);
+        return QoreValue();
+    }
+#endif
+    // also refused to calling code that is restricted from uncontrolled APIs (PO_NO_UNCONTROLLED_APIS / PO_LOCKDOWN),
+    // walking past library module frames to the calling code (qore#8315)
+#ifdef QORE_HAVE_CALLER_RESTRICTS_DOMAIN
+    if (qore_caller_restricts_domain(QDOM_UNCONTROLLED_API)) {
+        xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which code that does not allow uncontrolled "
+            "APIs cannot use", provider->c_str(), option->c_str(), desc);
+        return QoreValue();
+    }
+#elif defined(QORE_JNI_HAS_COMMAND_CONTEXT)
+    if (QoreModuleCommandRestrictions::getCallerRestrictions().hasAny(QoreParseOptions(PO_NO_UNCONTROLLED_APIS))) {
+        xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which code that does not allow uncontrolled "
+            "APIs cannot use", provider->c_str(), option->c_str(), desc);
+        return QoreValue();
+    }
+#else
+    {
+        QoreReflectionCaller caller;
+        if (caller.getParseOptions().hasAny(QoreParseOptions(PO_NO_UNCONTROLLED_APIS))) {
+            xsink->raiseException("JNI-SANDBOX-ERROR", "%s option '%s' %s, which code that does not allow "
+                "uncontrolled APIs cannot use", provider->c_str(), option->c_str(), desc);
+            return QoreValue();
+        }
     }
 #endif
     return QoreValue();

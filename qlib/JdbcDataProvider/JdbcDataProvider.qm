@@ -296,27 +296,45 @@ sub check_creator() {
     }
 }
 
-#! Adds JDBC driver classpath entries and optionally instantiates the driver class
-/** @param copts connection options; supports optional \c classpath and \c driver_class keys
+#! Checks the class, classpath and URL-property options against the calling code's restrictions (qore#5742, qore#8315)
+/** @param copts connection or override options; supports optional \c classpath, \c driver_class and \c url keys
 
-    @note Instantiating the driver class triggers the static JDBC driver registration used by
-    java.sql.DriverManager for drivers that are not otherwise discovered.
+    @throw JNI-SANDBOX-ERROR the calling code is sandboxed or does not allow uncontrolled APIs
 */
-sub prepareJdbcDriver(hash<auto> copts) {
-    # both options make Java load code that the sandbox does not control: before either is used (qore#5742)
-    if (copts.classpath) {
+sub checkJdbcClassOptions(*hash<auto> copts) {
+    if (!copts) {
+        return;
+    }
+    # both options make Java load code that the sandbox does not control: before either is used (qore#5742, qore#8315);
+    # use .val() so string "0" is not treated as false
+    if (copts.classpath.val()) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "classpath");
     }
-    if (copts.driver_class) {
+    if (copts.driver_class.val()) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "driver_class");
     }
     # driver properties in the URL ("?name=value", ";name=value", or key-value forms such as "(name=value)") are
     # interpreted by the driver, and some name classes for it to load
-    if (copts.url =~ /[?;=(&]/) {
+    if (copts.url.val() && copts.url =~ /[?;=(&]/) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "url", "sets JDBC driver properties, which can name "
             "Java classes for the driver to load");
     }
-    if (copts.classpath) {
+}
+
+#! Adds JDBC driver classpath entries and optionally instantiates the driver class
+/** @param copts connection options; supports optional \c classpath and \c driver_class keys
+    @param check_options if @ref True, check \c classpath, \c driver_class and \c url against the calling code's
+    restrictions; pass @ref False only when the options come from a genuine connection whose creator's options were
+    checked at creation and any caller overrides were already checked (qore#8315)
+
+    @note Instantiating the driver class triggers the static JDBC driver registration used by
+    java.sql.DriverManager for drivers that are not otherwise discovered.
+*/
+sub prepareJdbcDriver(hash<auto> copts, bool check_options = True) {
+    if (check_options) {
+        checkJdbcClassOptions(copts);
+    }
+    if (copts.classpath.val()) {
         # the entries are added to the class loader of the module's own Program, which every Program that uses the
         # module shares: the command checks each entry against the filesystem policy of the calling code, and binds
         # that policy to it (a grant if no sandbox restricts the calling code), and the driver class below is looked
@@ -330,7 +348,7 @@ sub prepareJdbcDriver(hash<auto> copts) {
         }
     }
 
-    if (copts.driver_class) {
+    if (copts.driver_class.val()) {
         load_class(copts.driver_class).getConstructor().newInstance();
     }
 }

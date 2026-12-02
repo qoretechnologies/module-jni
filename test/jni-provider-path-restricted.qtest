@@ -544,8 +544,14 @@ string sub kafka_own_client_config(object conn) {
             assertRegex("^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot create "
                 "connection", p.callFunction("jdbc_conn", jarOf("Refused"), classOf("Refused")),
                 l + "jdbc connection classpath");
-            assertDenied(p.callFunction("jms", jarOf("Refused"), classOf("Refused")), "provider_classpath",
-                l + "jms provider_classpath");
+            if (r.opts & PO_NO_UNCONTROLLED_APIS) {
+                # check_class_option() refuses PO_NO_UNCONTROLLED_APIS before the FILESYSTEM check (qore#8315)
+                assertRegex("^JNI-SANDBOX-ERROR: jakarta-jms option 'provider_classpath'.*uncontrolled APIs",
+                    p.callFunction("jms", jarOf("Refused"), classOf("Refused")), l + "jms provider_classpath");
+            } else {
+                assertDenied(p.callFunction("jms", jarOf("Refused"), classOf("Refused")), "provider_classpath",
+                    l + "jms provider_classpath");
+            }
             assertDenied(p.callFunction("access_opts", accdb), "path", l + "access table path option");
             assertDenied(p.callFunction("access_table", accdb), "path", l + "access table path argument");
             assertDenied(p.callFunction("access_read", accdb), "path", l + "access read path option");
@@ -687,9 +693,16 @@ string sub kafka_own_client_config(object conn) {
                 "asyncapi_channel": "x"}), "validator", l + "kafka consumer validator location of the data context");
             # a lent Camel producer's endpoint of a component that can access local files
             CamelDataProvider camel_dp();
-            assertRegex("^PERMISSION-DENIED: the calling code may not use a camel producer endpoint other than",
-                p.callFunction("request", camel_dp.getChildProviderEx("producer"), {"endpoint": "file:" + tmp.path,
-                    "body": "x"}), l + "camel producer file endpoint");
+            if (r.opts & PO_NO_UNCONTROLLED_APIS) {
+                # check_class_option() refuses PO_NO_UNCONTROLLED_APIS before the FILESYSTEM check (qore#8315)
+                assertRegex("^JNI-SANDBOX-ERROR: camel option 'endpoint'.*uncontrolled APIs",
+                    p.callFunction("request", camel_dp.getChildProviderEx("producer"), {"endpoint": "file:" + tmp.path,
+                        "body": "x"}), l + "camel producer file endpoint");
+            } else {
+                assertRegex("^PERMISSION-DENIED: the calling code may not use a camel producer endpoint other than",
+                    p.callFunction("request", camel_dp.getChildProviderEx("producer"), {"endpoint": "file:" + tmp.path,
+                        "body": "x"}), l + "camel producer file endpoint");
+            }
             # members that the borrower changes (on connections of their own, as the change is kept)
             assertRegex(LentRefused, p.callFunction("member_dp", new JdbcConnection("c", "c",
                 "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p"}), "opts", "classpath",

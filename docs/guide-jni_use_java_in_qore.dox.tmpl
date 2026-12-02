@@ -824,7 +824,9 @@ public class Fetcher {
     Modules check their own options with \c Jni::org::qore::jni::check_class_option().  With the sandbox trust API,
     code that a host governs with a sandbox that trusts it with uncontrolled APIs
     (\c SandboxManager::setUncontrolledApiPolicy()) may use these options; without it, any governing sandbox refuses
-    them.
+    them.  Calling code that is restricted from the \c UNCONTROLLED_API functional domain by its parse options (ex:
+    \c PO_NO_UNCONTROLLED_APIS or \c PO_LOCKDOWN) is refused these options as well (\c JNI-SANDBOX-ERROR; qore#8315),
+    except when using the options that trusted host code configured on a connection lent to it.
 
     The Kafka \c sasl.kerberos.kinit.cmd option names a command that the Kafka client runs in Java, outside of the
     process controls of %Qore.  A value other than the default (\c /usr/bin/kinit) is refused to sandboxed code as
