@@ -11,6 +11,10 @@
 # exclusively, which waits for the checks that run; for QPE_EXIT it only announces the closing, and for QPE_QUICK_EXIT
 # it tries to take the gate without blocking.
 #
+# The creation of a class loader (its access check and the lookup of the global context Program) also attaches its
+# thread to Qore and uses Qore APIs; it holds the gate while it does, so that a creation that a Java thread starts
+# during the process end attaches under the gate, which the process end waits for, or not at all (qore#8228).
+#
 # Each case runs test/jni-process-end-gate-child.q in a new process, as the callback runs when the process ends.  A
 # debug build of the module writes markers on stderr (QORE_JNI_DBG_FORK_MARKERS), and org.qore.jni.test.ProcessEndGateProbe
 # holds an access check in flight with the debug hooks and reports each step; the order of the lines is
@@ -34,10 +38,17 @@ class JniProcessEndGateTest inherits QUnit::Test {
         const Late = "probe: late check reached the Program: false";
         const Resumed = "probe: check resumed";
         const Returned = "probe: check returned: ok";
+        const LoaderHeld = "probe: creation holds the shutdown gate at the attach point";
+        const LoaderLateReturned = "probe: late creation returned: ok";
+        const LoaderLateRefused = "probe: late creation reached the attach point: false";
+        const LoaderResumed = "probe: creation resumed";
+        const LoaderReturned = "probe: creation returned: ok";
     }
 
     constructor() : QUnit::Test("JNI module shutdown gate at process end", "1.0") {
         addTestCase("regression: qore_cleanup() waits for a check in flight (qore#7173)", \checkCase());
+        addTestCase("regression: a class loader created at exit attaches under the gate or not at all (qore#8228)",
+            \newLoaderCase());
         addTestCase("qore_cleanup() with no check", \noneCase());
         addTestCase("exit() with no other thread only announces the closing", \exitCase());
         addTestCase("exit() while another thread runs, with no check", \quickExitCase());
@@ -66,6 +77,30 @@ class JniProcessEndGateTest inherits QUnit::Test {
         assertGt(closed, module_closing, out);
         # the check completed: it cleared the compilation cache of the module's Program, which still exists
         assertGt(-1, index(lines, Returned), out);
+        assertEq(-1, index(lines, Exit), out);
+    }
+
+    newLoaderCase() {
+        list<string> lines = runCase("new-loader");
+        # the creation is held at its attach point, holding the gate, before the script ends; qore_cleanup() announces
+        # the closing, a class loader created then gets past neither the access check nor the lookup of the Program
+        # to the point where they attach the thread to Qore (it gets no Program), the held creation is released, and
+        # the callback takes the gate only once that creation has left the natives that hold it
+        int held = index(lines, LoaderHeld);
+        int closing = index(lines, Closing);
+        int late = index(lines, LoaderLateRefused);
+        int resumed = index(lines, LoaderResumed);
+        int closed = index(lines, Closed);
+        string out = lines.join("\n");
+        assertGt(-1, held, out);
+        assertGt(held, closing, out);
+        assertGt(closing, index(lines, LoaderLateReturned), out);
+        assertGt(closing, late, out);
+        assertGt(late, resumed, out);
+        assertGt(resumed, closed, out);
+        assertGt(closed, index(lines, ModuleClosing), out);
+        # the held creation completed; its lookup of the Program, made once the closing was announced, was refused
+        assertGt(-1, index(lines, LoaderReturned), out);
         assertEq(-1, index(lines, Exit), out);
     }
 

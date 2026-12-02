@@ -3029,20 +3029,38 @@ static bool qore_cleanup_needs_jvm_shutdown_hook() {
 //! True once the class loader that the JVM creates at its start has initialized the module (qore#7131)
 static std::atomic<bool> bootstrap_finalized{false};
 
+#ifdef DEBUG
+//! Runs the test hook of the attach point of a class loader's creation (see dbg_jni_run_class_loader_attach_hook())
+static void dbg_class_loader_attach_point() {
+    if (dbg_jni_class_loader_attach_hook_set.load(std::memory_order_acquire)) {
+        dbg_jni_run_class_loader_attach_hook();
+    }
+}
+#else
+#define dbg_class_loader_attach_point()
+#endif
+
 //! Refuses a new class loader to code that cannot reach the global Java context Program, before the object exists
 /** The class loader that the JVM creates at its start runs before any Qore code; with no global context Program yet,
-    no code that a sandbox governs exists either.  After the module's shutdown no Qore API is used: the constructor
-    then gets no Program (qore#7131)
+    no code that a sandbox governs exists either.  Once the closing of the shutdown gate has been announced (when the
+    process ends) no Qore API is used and the thread is not attached: the constructor then gets no Program (qore#7131).
+    The check holds the gate while it attaches the thread and uses Qore APIs, so that the process end waits for it
+    and does not tear the library down under it (qore#8228)
 */
 static void JNICALL qore_url_classloader_check_new_loader(JNIEnv* jenv, jclass jcls, jboolean bootstrap) try {
-    if ((bootstrap && !bootstrap_finalized.load(std::memory_order_acquire)) || q_libqore_shutdown()
-        || Globals::isShuttingDown()) {
+    if (bootstrap && !bootstrap_finalized.load(std::memory_order_acquire)) {
+        return;
+    }
+    std::shared_lock<std::shared_mutex> gate;
+    if (!Globals::enterShutdownGate(gate)) {
         return;
     }
     const QoreProgram* pgm = Globals::peekContextProgram();
     if (!pgm) {
         return;
     }
+    // a test can hold the check here, where it holds the gate and has not attached the thread yet
+    dbg_class_loader_attach_point();
     QoreThreadAttachHelper attach_helper;
     attach_helper.attach();
     jni_check_governed_caller_reaches(pgm);
@@ -3072,9 +3090,24 @@ static jboolean JNICALL qore_url_classloader_check_unless_shut_down(JNIEnv* jenv
     return JNI_TRUE;
 } JNI_NATIVE_CATCH(jenv, JNI_FALSE)
 
+//! Returns the global context Program for a new class loader, finalizing the module's initialization for the first one
+/** A class loader created by Java code once the closing of the shutdown gate has been announced (when the process
+    ends) gets no Program (0), and the thread is not attached to %Qore: the gate is held while the thread is attached
+    and Qore APIs are used, so that the process end waits for the call and does not tear the library down under it
+    (qore#8228).  The system class loader that the JVM creates at its start, which finalizes the module's
+    initialization, runs before any Qore code, so the gate is not taken for it
+*/
 static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jclass jcls, jobject new_syscl,
         jobject created, jboolean finalize_init) try {
     Env env(jenv);
+    std::shared_lock<std::shared_mutex> gate;
+    if (!finalize_init || bootstrap_finalized.load(std::memory_order_acquire)) {
+        if (!Globals::enterShutdownGate(gate)) {
+            return 0;
+        }
+        // a test can hold the call here, where it holds the gate and has not attached the thread yet
+        dbg_class_loader_attach_point();
+    }
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();

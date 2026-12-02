@@ -966,6 +966,23 @@ void dbg_jni_run_java_program_ptr_hook() noexcept {
     run_supplier_hook(java_program_ptr_hook);
 }
 
+// the hook run where the creation of a class loader is about to attach the thread to Qore under the shutdown gate;
+// see dbg_jni_run_class_loader_attach_hook()
+std::atomic<bool> dbg_jni_class_loader_attach_hook_set{false};
+static BooleanSupplierHook class_loader_attach_hook("class loader attach", dbg_jni_class_loader_attach_hook_set);
+
+//! Sets or clears the java.util.function.BooleanSupplier run where the creation of a class loader is about to attach
+//! the thread to Qore (see dbg_jni_run_class_loader_attach_hook())
+static QoreValue f_dbg_jni_set_class_loader_attach_hook(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    set_supplier_hook(args, class_loader_attach_hook, xsink);
+    return QoreValue();
+}
+
+void dbg_jni_run_class_loader_attach_hook() noexcept {
+    run_supplier_hook(class_loader_attach_hook);
+}
+
 //! Makes a new thread hold \a kind until dbg_jni_release_context_hold()
 static QoreValue dbg_hold_context(jni::Globals::DbgContextHoldKind kind, ExceptionSink* xsink) {
     if (!jni::Globals::dbgHoldContext(kind)) {
@@ -1625,6 +1642,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_java_program_ptr_hook", f_dbg_jni_set_java_program_ptr_hook, QCF_NO_FLAGS,
         QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
+    ns.addBuiltinVariant("dbg_jni_set_class_loader_attach_hook", f_dbg_jni_set_class_loader_attach_hook,
+        QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_context_program_wait_hook", f_dbg_jni_set_context_program_wait_hook,
         QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_shutdown_gate_closing_hook", f_dbg_jni_set_shutdown_gate_closing_hook,
