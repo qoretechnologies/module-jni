@@ -33,6 +33,9 @@ class JniClassOwnerModuleTest inherits QUnit::Test {
 
         #! the jar of the classes that the modules add to their own class loaders
         string jar = normalize_dir(get_script_dir() + "/kotlin-test.jar");
+
+        #! whether the module owns the classes of the shared class loader (see skipWithoutOwner()); unset until known
+        *bool owner_supported;
     }
 
     constructor() : Test("jni class owner module test", "1.0", \ARGV) {
@@ -44,6 +47,7 @@ class JniClassOwnerModuleTest inherits QUnit::Test {
     }
 
     sharedTest() {
+        skipWithoutOwner();
         foreach list<string> order in (("OwnerA", "OwnerB"), ("OwnerB", "OwnerA")) {
             hash<string, string> tags = runChild(order, "shared");
             # without the fix, both had the tag of the module loaded first
@@ -52,6 +56,7 @@ class JniClassOwnerModuleTest inherits QUnit::Test {
     }
 
     dependentTest() {
+        skipWithoutOwner();
         # OwnerDep creates java.util.ArrayList only as the type of the value that Collections.list() returns, before
         # the module that imports it is loaded
         # (a module that uses a class that exists already as the type of a value does not get the class by its name,
@@ -72,6 +77,24 @@ class JniClassOwnerModuleTest inherits QUnit::Test {
             # each module has a class of its own for the Java class, with its own tag, whichever module loaded the jar
             # first; neither module gets the other's class
             assertEq({"OwnerA": "OwnerA", "OwnerB": "OwnerB"}, tags, order.join(", "));
+        }
+    }
+
+    #! skips the test case when the module was built with a Qore library that does not let it own its classes
+    /** Decided by the module's build (Jni::org::qore::jni::class_owner_module_supported()), not by the tags under test,
+        so that a regression fails the test case
+    */
+    private skipWithoutOwner() {
+        if (!owner_supported.typeCode()) {
+            string out = runCommand(sprintf("%s -e %s", shellQuote(QORE_ARGV[0]),
+                shellQuote("%requires jni\nprintf(\"supported: %y\\n\", Jni::org::qore::jni::"
+                    "class_owner_module_supported());")), "supported");
+            *list<*string> m = out =~ x/supported: (True|False)/;
+            assertTrue(exists m, out);
+            owner_supported = m[0] == "True";
+        }
+        if (!owner_supported) {
+            testSkip("the jni module was built with a Qore library without QoreClassOwnerModuleHelper");
         }
     }
 
@@ -105,16 +128,8 @@ class JniClassOwnerModuleTest inherits QUnit::Test {
     #! runs the child with the modules in the order given and returns the tag of the class of the kind given of each
     private hash<string, string> runChild(list<string> order, string kind) {
         string child = normalize_dir(get_script_dir() + "/jni-class-owner-module-child.q");
-        # this build's jni module, as the test's own %prepend-module-path does not reach the child
-        string path = mods.path + ":" + normalize_dir(get_script_dir() + "/../build")
-            + (ENV.QORE_MODULE_DIR ? ":" + ENV.QORE_MODULE_DIR : "");
-        # the variables that make the JVM print a notice on startup are removed, as the output of the child is checked
-        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS QORE_MODULE_DIR=%s %s -b "
-            "--enable-debug %s %s %s 2>&1", shellQuote(path), shellQuote(QORE_ARGV[0]), shellQuote(child), kind,
-            order.join(" "));
-        int rc;
-        string out = backquote(cmd, \rc);
-        assertEq(0, rc, sprintf("%s: exit code: %s", order.join(", "), out));
+        string out = runCommand(sprintf("%s -b --enable-debug %s %s %s", shellQuote(QORE_ARGV[0]), shellQuote(child),
+            kind, order.join(" ")), order.join(", "));
         hash<string, string> tags;
         foreach string line in (out.split("\n")) {
             *list<*string> m = line =~ x/^tag: ([^ ]+) (.*)$/;
@@ -124,6 +139,20 @@ class JniClassOwnerModuleTest inherits QUnit::Test {
         }
         assertEq(order.size(), tags.size(), out);
         return tags;
+    }
+
+    #! runs a qore command with this build's jni module and the modules of the cases and returns its output
+    private string runCommand(string qore_cmd, string what) {
+        # this build's jni module, as the test's own module path does not reach the child
+        string path = mods.path + ":" + normalize_dir(get_script_dir() + "/../build")
+            + (ENV.QORE_MODULE_DIR ? ":" + ENV.QORE_MODULE_DIR : "");
+        # the variables that make the JVM print a notice on startup are removed, as the output of the child is checked
+        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS QORE_MODULE_DIR=%s %s 2>&1",
+            shellQuote(path), qore_cmd);
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, sprintf("%s: exit code: %s", what, out));
+        return out;
     }
 
     private static string shellQuote(string arg) {
