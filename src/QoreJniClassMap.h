@@ -260,14 +260,18 @@ DLLLOCAL bool jni_shared_class_matches(const QoreClass& receiver, QoreProgram* r
 
 class QoreJniClassMap : public QoreJniClassMapBase {
 public:
-    // the global class-map lock; see JniClassMapLocker for the lock hierarchy it participates in
-    static QoreRecursiveThreadLock m;
+    // the global class-map lock; see JniClassMapLocker for the lock hierarchy it participates in.  Never destroyed,
+    // like class_create_cond: in a child process created with fork(), a thread of the parent that held it or waited
+    // on the condition does not exist, and the static destructors of the child would destroy them under it
+    // (glibc's pthread_cond_destroy() waits for the waiters of the condition forever; qore#8229)
+    static QoreRecursiveThreadLock& m;
 
     // signalled when a class-creation-in-progress marker completes (guarded by m); see
     // createClassInNamespace() and QoreJniClassMapBase::ClassCreateInProgress.  Threads that wait on
     // this condition must hold m exactly once (m is recursive, and QoreCondition::wait() releases a
-    // single level), which the createClassInNamespace() phase-1 critical section guarantees.
-    static QoreCondition class_create_cond;
+    // single level), which the createClassInNamespace() phase-1 critical section guarantees.  Never
+    // destroyed (see m)
+    static QoreCondition& class_create_cond;
 
     DLLLOCAL void init(QoreProgram* pgm, bool already_initialized);
 
