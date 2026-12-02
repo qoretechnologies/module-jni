@@ -145,9 +145,13 @@ public class HandlerReturnTypesTest inherits QUnit::Test {
                 case "date": return d;
                 # a list for java.lang.Object is converted as when passed for an Object parameter
                 case "any": return (1, 2);
+                # abstract collection classes take the module's default implementations, which extend them
+                case "abstractMap": return {"k": "am"};
+                case "abstractList": return ("x", "y");
             }
         }), load_class("org/qore/jni/test/HandlerReturnTypes$Containers"));
         assertEq("3 1 | v | a,b | 2026-12-01 | [Ljava.lang.Long;", HandlerReturnTypes::describe(c));
+        assertEq("am | 2 x", HandlerReturnTypes::describeAbstract(c));
     }
 
     hashSetTest() {

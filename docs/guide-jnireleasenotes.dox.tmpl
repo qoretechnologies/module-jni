@@ -39,6 +39,10 @@
       \c java.lang.Object is an array of the class of its elements (ex: \c Long[]) instead of \c Object[], and a
       hash for a method returning a concrete map class (ex: \c java.util.HashMap) is an object of that class
       (qore#8253)
+    - Fixed: a hash or a list given for an abstract collection class (ex: \c java.util.AbstractMap,
+      \c java.util.AbstractList), as a parameter or as the result of an invocation handler, raised an
+      \c InstantiationException, as an object of the abstract class was created; the default implementation
+      (\c org.qore.jni.Hash, \c java.util.ArrayList) is now used for it, as for an interface (qore#8253)
     - Fixed: the class handler of a Java namespace now refuses to look up a class for code that may not use
       uncontrolled APIs (a Program with \c PO_NO_UNCONTROLLED_APIS, or code whose sandbox does not trust it with them)
       before the class is loaded, so that no Java code of the class runs for such code; the parse raises the error of

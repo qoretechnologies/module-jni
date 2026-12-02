@@ -49,6 +49,15 @@ public class HandlerReturnTypes {
         String[] strings();
         java.time.LocalDate date();
         Object any();
+        java.util.AbstractMap<String, Object> abstractMap();
+        java.util.AbstractList<Object> abstractList();
+    }
+
+    //! calls the methods returning abstract collection classes and describes the results
+    public static String describeAbstract(Containers c) {
+        java.util.AbstractMap<String, Object> m = c.abstractMap();
+        java.util.AbstractList<Object> l = c.abstractList();
+        return m.get("k") + " | " + l.size() + " " + l.get(0);
     }
 
     //! calls each method of the given object from Java and describes the results

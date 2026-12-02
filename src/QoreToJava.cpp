@@ -416,6 +416,13 @@ jobject QoreToJava::makeMap(const QoreHashNode& h, jclass cls, JniExternalProgra
         cls = Globals::classHash;
         ctor = Globals::ctorHash;
         put = Globals::methodHashPut;
+    } else if (env.callIntMethod(cls, Globals::methodClassGetModifiers, nullptr) & JVM_ACC_ABSTRACT) {
+        // an interface or an abstract class (ex: java.util.Map, java.util.AbstractMap) cannot be instantiated: use
+        // Hash, which is checked against the class below; the constructor of an abstract class would be found, and
+        // creating an object with it would raise an InstantiationException (qore#8253)
+        cls = Globals::classHash;
+        ctor = Globals::ctorHash;
+        put = Globals::methodHashPut;
     } else {
         try {
             ctor = env.getMethod(cls, "<init>", "()V");
@@ -459,15 +466,24 @@ jobject QoreToJava::makeList(const QoreListNode& l, jclass cls, JniExternalProgr
     // get constructor for class
     jmethodID ctor;
     jmethodID add;
-    try {
-        ctor = env.getMethod(cls, "<init>", "()V");
-        add = env.getMethod(cls, "add", "(Ljava/lang/Object;)Z");
-    } catch (jni::Exception& e) {
-        e.ignore();
-        // an interface or a class that cannot be created here takes the standard list implementation
+    if (env.callIntMethod(cls, Globals::methodClassGetModifiers, nullptr) & JVM_ACC_ABSTRACT) {
+        // an interface or an abstract class (ex: java.util.List, java.util.AbstractList) takes the standard list
+        // implementation, which is checked against the class below; the constructor of an abstract class would be
+        // found, and creating an object with it would raise an InstantiationException (qore#8253)
         cls = Globals::classArrayList;
         ctor = Globals::ctorArrayList;
         add = Globals::methodArrayListAdd;
+    } else {
+        try {
+            ctor = env.getMethod(cls, "<init>", "()V");
+            add = env.getMethod(cls, "add", "(Ljava/lang/Object;)Z");
+        } catch (jni::Exception& e) {
+            e.ignore();
+            // a class that cannot be created here takes the standard list implementation
+            cls = Globals::classArrayList;
+            ctor = Globals::ctorArrayList;
+            add = Globals::methodArrayListAdd;
+        }
     }
 
     LocalReference<jobject> al = env.newObject(cls, ctor, nullptr);
