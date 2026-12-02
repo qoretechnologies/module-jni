@@ -158,6 +158,19 @@ DLLLOCAL extern std::atomic<bool> dbg_jni_java_program_ptr_hook_set;
 */
 DLLLOCAL void dbg_jni_run_java_program_ptr_hook() noexcept;
 
+//! True while a hook is set with Jni::dbg_jni_set_class_loader_attach_hook(); checked inline before
+//! dbg_jni_run_class_loader_attach_hook(), so that a call made with no hook set costs only this load
+DLLLOCAL extern std::atomic<bool> dbg_jni_class_loader_attach_hook_set;
+
+//! Runs the java.util.function.BooleanSupplier set with Jni::dbg_jni_set_class_loader_attach_hook(), if any
+/** Called by the natives of the creation of an org.qore.jni.QoreURLClassLoader (its access check and the lookup of
+    its Program) once they hold the shutdown gate and before they attach the thread to %Qore, on any thread, so that a
+    test can hold a check exactly there while the process ends (qore#8228); the hook decides from the thread whether it
+    runs, and returns true if it ran, which clears it.  It is not run while a Java exception is pending or from within
+    a hook; an error running it is reported on \c stderr
+*/
+DLLLOCAL void dbg_jni_run_class_loader_attach_hook() noexcept;
+
 //! Runs the java.lang.Runnable set with Jni::dbg_jni_set_context_program_wait_hook(), if any, once
 /** Called by Globals::clearGlobalContext() once the module's shutdown has started and has seen that another thread
     holds the global context Program, before it waits for it, so that a test can release that thread there, which
