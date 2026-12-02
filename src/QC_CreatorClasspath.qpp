@@ -31,6 +31,7 @@
 #include <qore/Qore.h>
 
 #include <map>
+#include <vector>
 #include <string>
 
 #include "defs.h"
@@ -53,8 +54,13 @@ public:
         @param entries the creator's entries: each in the default encoding, with the value that it had then with its
         environment variables substituted
     */
-    DLLLOCAL CreatorClasspathData(qore_program_id_t pgm_id, std::map<std::string, std::string>&& entries)
-            : pgm_id(pgm_id), entries(std::move(entries)) {
+    DLLLOCAL CreatorClasspathData(qore_program_id_t pgm_id, std::map<std::string, std::string>&& entries,
+            std::vector<std::string>&& order) : pgm_id(pgm_id), entries(std::move(entries)), order(std::move(order)) {
+    }
+
+    //! Returns the creator's entries in the default encoding, in the order given
+    DLLLOCAL const std::vector<std::string>& getOrder() const {
+        return order;
     }
 
     //! Sets the creating code's filesystem policy once, when the object is created
@@ -96,6 +102,8 @@ private:
     QoreSandboxManager* policy = nullptr;
     //! The creator's entries in the default encoding, each with its value with environment variables substituted
     const std::map<std::string, std::string> entries;
+    //! The creator's entries in the default encoding, in the order given, without empty entries
+    const std::vector<std::string> order;
 
     DLLLOCAL virtual ~CreatorClasspathData() = default;
 };
@@ -115,9 +123,10 @@ private:
     - the entries that it may add, in the default encoding (the encoding of file names), with their environment
       variables substituted then, as the \c jdbc driver substitutes them when its option is set: an entry that is
       not one of the creator's (for example one that the code that uses the connection gives in data provider or
-      runtime options, or by changing a member of the connection) is not covered, and the module adds it with a
-      module command, under the policy of the code that uses the connection; an entry is matched by its text in the
-      default encoding, so the same bytes in another encoding are not the creator's;
+      runtime options) is not covered, and the module adds it with a module command, under the policy of the code
+      that uses the connection; an entry is matched by its text in the default encoding, so the same bytes in another
+      encoding are not the creator's.  The module refuses a connection whose own classpath member no longer has the
+      creator's entries (see equals()), as the classpath of a connection is fixed when it is created;
     - the filesystem policy of the code that creates it (the policy that a filesystem policy check made then would
       apply): add() checks the entries against it, and binds it to them, as the \c add-classpath module command does
       with the policy of the code that issues it; with no policy, an entry is a grant;
@@ -174,6 +183,7 @@ CreatorClasspath::constructor(softlist<string> entries) [dom=UNCONTROLLED_API] {
         return;
     }
     std::map<std::string, std::string> map;
+    std::vector<std::string> order;
     ConstListIterator i(entries);
     while (i.next()) {
         // the entry in the default encoding, the encoding of file names, as the "add-classpath" module command uses it
@@ -196,9 +206,11 @@ CreatorClasspath::constructor(softlist<string> entries) [dom=UNCONTROLLED_API] {
             return;
         }
         map.emplace(std::string(str->c_str(), str->size()), std::string(subst.c_str(), subst.size()));
+        order.push_back(std::string(str->c_str(), str->size()));
     }
     // the private data is created first, so that the reference to the policy is owned by it as soon as it is taken
-    ReferenceHolder<CreatorClasspathData> data(new CreatorClasspathData(pgm->getProgramId(), std::move(map)), xsink);
+    ReferenceHolder<CreatorClasspathData> data(new CreatorClasspathData(pgm->getProgramId(), std::move(map),
+        std::move(order)), xsink);
     // the filesystem policy of the creating code, as a policy check made now would resolve it
     {
         QoreSandboxManagerHelper smh(QoreSandboxManagerHelper::Policy);
@@ -230,6 +242,37 @@ bool CreatorClasspath::covers(string entry) [flags=CONSTANT] {
         return false;
     }
     return cp->find(**str) != nullptr;
+}
+
+//! Returns @ref True if the given entries are exactly the entries that the object was created with, in their order
+/** A library module calls this before it uses a connection, with the entries of the connection's classpath member
+    as they are then, so that a member changed after the connection was created (by the host or by a borrower) is
+    refused before any entry is added (qore#7350)
+
+    @param entries the entries, each as the module gives them to the constructor; empty entries are ignored; they are
+    compared in the default encoding
+
+    @return @ref True if the entries, without empty entries, are the creator's entries in the same order
+ */
+bool CreatorClasspath::equals(softlist<string> entries) [flags=CONSTANT] {
+    const std::vector<std::string>& order = cp->getOrder();
+    size_t n = 0;
+    ConstListIterator i(entries);
+    while (i.next()) {
+        TempEncodingHelper str(i.getValue().get<const QoreStringNode>(), QCS_DEFAULT, xsink);
+        if (*xsink) {
+            return false;
+        }
+        if (str->empty()) {
+            continue;
+        }
+        if (n >= order.size() || order[n].size() != str->size()
+            || memcmp(order[n].data(), str->c_str(), str->size())) {
+            return false;
+        }
+        ++n;
+    }
+    return n == order.size();
 }
 
 //! Adds an entry to the class loader of the object's %Program, checked against the creator's filesystem policy

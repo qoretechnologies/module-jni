@@ -204,10 +204,14 @@ module JakartaJmsDataProvider {
     the code that set it: its entries are checked against the filesystem policy of the code that created the
     connection, recorded when it was created or deserialized (\c Jni::org::qore::jni::CreatorClasspath), whoever uses
     the connection or its data providers, so a borrower that the host lent the connection to uses them also where its
-    own sandbox policy does not allow them.  An entry that is not one of the creator's (in the option of a data
-    provider or connection factory created from options, in data provider or runtime options of a connection, or in a
-    changed member of a connection) is checked against the calling code's policy; entries are matched by their text,
-    so one that equals an entry of the creator's is the creator's, whoever gives it.
+    own sandbox policy does not allow them.  The provider classpath of a connection is therefore fixed when the
+    connection is created: a connection whose \c provider_classpath member (in \c orig_opts) differs from the one
+    recorded then (changed by the host, or by code that the connection was lent to) is refused when it is used, before
+    any entry is added (\c CONNECTION-OPTION-ERROR); to use another provider classpath, create a new connection.  An
+    entry that is not one of the creator's (in the option of a data provider or connection factory created from
+    options, or in data provider or runtime options of a connection) is checked against the calling code's policy;
+    entries are matched by their text, so one that equals an entry of the creator's is the creator's, whoever gives
+    it.
 
     The \c provider_classpath option names local files that Java loads as code, so it is refused to calling code
     that is restricted from the \c FILESYSTEM functional domain, also to the code that a lent object was lent to
@@ -555,6 +559,43 @@ Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpat
         }
     }
     return new Jni::org::qore::jni::CreatorClasspath(entries);
+}
+
+#! Refuses a connection whose classpath member differs from the one recorded when it was created (qore#7350)
+/** The classpath of a connection is its creator's grant, recorded with the creator's policy when the connection is
+    created (see get_creator_classpath()), so it is fixed then: a member changed afterwards, by the host or by code
+    that the connection was lent to, is refused when the connection is used, before any entry is added.  To use
+    another classpath, create a new connection
+
+    @param conn_name the name of the connection, for the error
+    @param member the name of the member, for the error
+    @param classpath the value of the member now
+    @param creator_classpath the creator's entries; if @ref nothing, the connection has none recorded and nothing is
+    checked
+
+    @throw CONNECTION-OPTION-ERROR the member differs from the one recorded when the connection was created
+
+    @note This function is identical in the JdbcDataProvider and JakartaJmsDataProvider modules
+*/
+sub check_creator_classpath(string conn_name, string member, *string classpath,
+        *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
+    if (!creator_classpath) {
+        return;
+    }
+    list<string> entries = ();
+    if (classpath) {
+        foreach string path in (classpath.split(",")) {
+            path = trim(path);
+            if (path.val()) {
+                push entries, path;
+            }
+        }
+    }
+    if (!creator_classpath.equals(entries)) {
+        throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the classpath member '%s' differs from the one "
+            "recorded when the connection was created; the classpath of a connection is fixed when it is created: "
+            "create a new connection for another classpath", conn_name, member);
+    }
 }
 
 #! JMS logo

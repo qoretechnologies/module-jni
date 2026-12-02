@@ -2050,18 +2050,26 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertThrows("PARSE-EXCEPTION", sub () { getProgram(PO_NO_UNCONTROLLED_APIS, NOTHING, CpOwnAddCode); });
         assertEq(refused, markerCount("Refused"), "no class of the jars ran");
 
-        # the copies of get_creator_classpath() in the modules whose connections use the class are the same
-        hash<string, string> copies;
-        foreach string mod in (("JdbcDataProvider", "JakartaJmsDataProvider")) {
-            string src = ReadOnlyFile::readTextFile(script_dir + "/../qlib/" + mod + "/" + mod + ".qm");
-            int start = src.find("#! Returns the classpath entries that the code that creates a connection gives it");
-            int end = start >= 0 ? src.find("\n}\n", src.find("\nJni::org::qore::jni::CreatorClasspath sub "
-                "get_creator_classpath(", start)) : -1;
-            assertTrue(start >= 0 && end > start, mod + ": the module has get_creator_classpath()");
-            copies{mod} = end > 0 ? src.substr(start, end + 3 - start) : "";
+        # the copies of get_creator_classpath() and check_creator_classpath() in the modules whose connections use the
+        # class are the same
+        foreach hash<auto> f in (
+            {"name": "get_creator_classpath", "doc": "#! Returns the classpath entries that the code that creates a "
+                "connection gives it", "decl": "\nJni::org::qore::jni::CreatorClasspath sub get_creator_classpath("},
+            {"name": "check_creator_classpath", "doc": "#! Refuses a connection whose classpath member differs from "
+                "the one recorded", "decl": "\nsub check_creator_classpath("},
+        ) {
+            hash<string, string> copies;
+            foreach string mod in (("JdbcDataProvider", "JakartaJmsDataProvider")) {
+                string src = ReadOnlyFile::readTextFile(script_dir + "/../qlib/" + mod + "/" + mod + ".qm");
+                int start = src.find(f.doc);
+                int decl = start >= 0 ? src.find(f.decl, start) : -1;
+                int end = decl >= 0 ? src.find("\n}\n", decl) : -1;
+                assertTrue(start >= 0 && decl > start && end > decl, mod + ": the module has " + f.name + "()");
+                copies{mod} = end > 0 ? src.substr(start, end + 3 - start) : "";
+            }
+            assertEq(copies.JdbcDataProvider, copies.JakartaJmsDataProvider, "the copies of " + f.name + "() are the "
+                "same");
         }
-        assertEq(copies.JdbcDataProvider, copies.JakartaJmsDataProvider, "the copies of get_creator_classpath() are "
-            "the same");
     }
 
     #! Returns a sandbox that trusts the code with uncontrolled APIs and denies the file system by default

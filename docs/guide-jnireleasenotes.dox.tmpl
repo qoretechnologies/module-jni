@@ -16,7 +16,8 @@
     - the new @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" class records the classpath entries and
       the filesystem policy of the code that creates a connection; the connections of JdbcDataProvider and
       JakartaJmsDataProvider add their classpath options with it, so that the entries are judged by the policy of the
-      connection's creator, also for a borrower that the host lent the connection to (qore#7350)
+      connection's creator, also for a borrower that the host lent the connection to, and a connection whose
+      classpath member was changed after it was created is refused (qore#7350)
     - with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786),
       a failure to copy the module's data for a child Program (ex: the thread cannot be attached to the JVM) now
       fails the creation of the child Program with the module's exception, instead of being reported on \c stderr

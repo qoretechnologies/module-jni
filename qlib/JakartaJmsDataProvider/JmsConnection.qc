@@ -219,6 +219,10 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         # cannot change its target, for code that the host lent the connection to and that is restricted from a
         # domain of its clients (ConnectionProvider's getLentDataProviderSource(); qore#7811)
         JmsConnection src = cast<JmsConnection>(getLentDataProviderSource(constructor_options));
+        # the classpath is fixed when the connection is created: a changed member is refused before any entry is
+        # added (qore#7350)
+        Priv::check_creator_classpath(name, "orig_opts.provider_classpath", src.orig_opts.provider_classpath,
+            creator_classpath);
         # the creator's provider classpath entries are added under the creator's sandbox policy (qore#7350)
         return new JmsDataProvider(src.orig_opts + {"url": src.url} + constructor_options,
             Priv::Token, creator_classpath);
@@ -250,6 +254,10 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         # the members of the creator and only runtime options that cannot change the target for code that the host
         # lent the connection to, also when a subclass calls this method directly (qore#7811)
         JmsConnection src = cast<JmsConnection>(getLentTargetSource(rtopts));
+        # the classpath is fixed when the connection is created: a changed member is refused before any entry is
+        # added (qore#7350)
+        Priv::check_creator_classpath(name, "orig_opts.provider_classpath", src.orig_opts.provider_classpath,
+            creator_classpath);
         hash<auto> copts = src.orig_opts + {"url": src.url} + rtopts;
         # ConnectionProvider confines the members and runtime options for code that the host lent the connection to
         # the creator's provider classpath entries are added under the creator's sandbox policy (qore#7350)

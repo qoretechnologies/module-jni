@@ -259,9 +259,14 @@ module, records:
 
 - the entries: `covers()` matches an entry of the classpath that is used against them, and `add()` refuses any other
   (`JNI-CLASSPATH-ERROR`).  The classpath used is the connection's members merged with data provider or runtime
-  options; an entry that is not one of the creator's (one that the user of the connection gives there, or by changing
-  the connection's members) is not covered, and the module adds it with the `add-classpath` module command under that
-  user's policy, as before.  Entries are matched by their text in the default encoding (the encoding of file names),
+  options; an entry that is not one of the creator's (one that the user of the connection gives there) is not
+  covered, and the module adds it with the `add-classpath` module command under that user's policy, as before.  The
+  connection's own member (`opts.classpath` of a `JdbcConnection`, `orig_opts.provider_classpath` of a
+  `JmsConnection`) is fixed at creation: before any entry is added, `Priv::check_creator_classpath()` compares its
+  entries with the recorded ones (`CreatorClasspath::equals()`, in order, in the default encoding) and refuses a
+  member that the host or a borrower changed (`CONNECTION-OPTION-ERROR`), also on the private copies that
+  ConnectionProvider makes and for the host itself, so that no changed member is ever added under the policy of a
+  later user.  Entries are matched by their text in the default encoding (the encoding of file names),
   so one that equals a creator's entry is the creator's whoever gives it, which grants nothing that the creator's
   entry does not, and the same bytes in another encoding are not the creator's.  Environment variables in an entry are
   substituted when the object is created, as the `jdbc` driver substitutes them when its option is set;

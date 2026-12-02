@@ -203,16 +203,23 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
 
     #! Returns the entries of the connection's classpath option that its creator gave, with the creator's sandbox
     /** The data providers of the module add these entries under the sandbox policy of the code that created the
-        connection (qore#7350).  The object adds only those entries, so it grants nothing that using the connection
+        connection (qore#7350).  The classpath is fixed when the connection is created: the classpath member given
+        must be the one recorded then.  The object adds only those entries, so it grants nothing that using the connection
         does not.  A static method, as getConfiguredSource(), so that no method of an object of a look-alike class
         that other code declares is called; the data providers call it only for a connection that
         getConfiguredSource() has proven genuine
 
         @param conn the connection
+        @param classpath the \c classpath member of the connection that the data provider is created from (the
+        connection itself, or the private copy of it that ConnectionProvider makes for a restricted borrower)
 
         @return the creator's classpath entries; @ref nothing if the connection has none recorded
+
+        @throw CONNECTION-OPTION-ERROR the classpath member differs from the one recorded when the connection was
+        created
     */
-    static *Jni::org::qore::jni::CreatorClasspath getCreatorClasspath(JdbcConnection conn) {
+    static *Jni::org::qore::jni::CreatorClasspath getCreatorClasspath(JdbcConnection conn, *string classpath) {
+        Priv::check_creator_classpath(conn.name, "opts.classpath", classpath, conn.creator_classpath);
         return conn.creator_classpath;
     }
 
@@ -245,6 +252,9 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         @return the connection object
     */
     private object getImpl(bool connect = True, *hash<auto> rtopts) {
+        # the classpath is fixed when the connection is created: a changed member is refused before any entry is
+        # added (qore#7350)
+        Priv::check_creator_classpath(name, "opts.classpath", self.opts.classpath, creator_classpath);
         hash<auto> copts = getJdbcOptions();
         if (rtopts) {
             copts += rtopts;
