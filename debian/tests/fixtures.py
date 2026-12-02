@@ -19,6 +19,12 @@ subprocess.run(["javac", "--release", "21", "-cp",
                 "/usr/share/qore/java/qore-jni.jar", "-d", str(output)]
                + [str(p) for p in sorted((root / "java/src").rglob("*.java"))], check=True)
 subprocess.run(["jar", "cf", str(root / "qore-jni-test.jar"), "-C", str(output), "."], check=True)
+# an interface on no classpath, which a test loads through an isolated class loader (qore#7739)
+isolated_output = root / "isolated-classes"
+isolated_output.mkdir()
+subprocess.run(["javac", "--release", "21", "-d", str(isolated_output)]
+               + [str(p) for p in sorted((root / "java/isolated/src").rglob("*.java"))], check=True)
+subprocess.run(["jar", "cf", str(root / "jni-isolated-iface.jar"), "-C", str(isolated_output), "."], check=True)
 provider = Path("/usr/share/qore-modules/OpcUaDataProvider/jar")
 classpath = ":".join(str(p) for p in sorted(provider.glob("*.jar")))
 if not classpath:

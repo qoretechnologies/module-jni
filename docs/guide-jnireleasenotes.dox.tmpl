@@ -17,6 +17,16 @@
 
     - MQTT, Kafka, Flyway, JDBC, JMS, and OPC UA connection option labels now use sentence case (qore#8120).
 
+    - Fixed: the methods of an object returned by \c implement_interface() could not be called from %Qore (no
+      variant was found, as the methods of the %Qore class of an interface are abstract); the object now has the
+      %Qore class of the proxy class that the JVM generates for the interface, as any Java object, so its methods can
+      be called from %Qore, each call running the invocation handler.  <b>Behavior change</b>: the
+      \c className() of the object is now the name of the generated proxy class (ex: \c "__Proxy12"), not the name
+      of the interface; the object is still an instance of the %Qore class of the interface (qore#7739)
+    - Fixed: the %Qore class of a Java class whose parent class or interface is visible only to the class loader of
+      the class (ex: an interface loaded by an isolated class loader) could not be made (\c ClassNotFoundException),
+      as the parent was looked up by name; the parent class itself is now used when it is not found by name
+      (qore#7739)
     - Fixed: the class handler of a Java namespace now refuses to look up a class for code that may not use
       uncontrolled APIs (a Program with \c PO_NO_UNCONTROLLED_APIS, or code whose sandbox does not trust it with them)
       before the class is loaded, so that no Java code of the class runs for such code; the parse raises the error of
