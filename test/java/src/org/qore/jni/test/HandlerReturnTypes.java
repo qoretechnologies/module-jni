@@ -71,12 +71,13 @@ public class HandlerReturnTypes {
             + d + " | " + o.getClass().getName();
     }
 
-    //! adds the object to a HashSet twice: Java calls hashCode() and equals() of the object
-    public static int hashSetSize(Object o) {
+    //! adds two distinct objects to a HashSet: as they are not the same reference, Java calls hashCode() of both and
+    //! equals() to compare them
+    public static int hashSetSize(Object a, Object b) {
         java.util.HashSet<Object> set = new java.util.HashSet<>();
-        set.add(o);
-        set.add(o);
-        return set.size() * 1000 + (o.hashCode() == 42 ? 42 : 0);
+        set.add(a);
+        set.add(b);
+        return set.size() * 1000 + (a.hashCode() == 42 ? 42 : 0);
     }
 
     //! calls each method of the given object from Java, with the declared types, and returns the results as a string
