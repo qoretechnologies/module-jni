@@ -1,0 +1,193 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# A Program that imports Java classes is destroyed once it is deleted and nothing depends on it any more (qore#8003).
+#
+# The module creates the Qore class of each Java class that a Program imports for that Program with
+# QoreBuiltinClass(QoreProgram*, ...), which takes a dependency reference on the Program (qore#7797), and adds it to a
+# namespace of the Program with QoreNamespace::addSystemClass().  Before qore#7890 (Qore 3.0), the dependency
+# reference was never released then, so that no Program that imported a Java class was ever destroyed: valgrind
+# reported the Program objects created by test/jni-cross-program-call.qtest as definitely lost when the process
+# ended.  These cases check that the Programs are destroyed in the ways that test uses them: a Program whose Java
+# objects other Programs called, the child Program that inherits a Java class of its parent, and a Java object that
+# outlives its Program, which keeps the Program allocated only while it exists.
+#
+# The checks need a Qore library with debugging (dbg_is_live_program()): a deleted Program is destroyed only once
+# nothing depends on it, which happens synchronously when its last reference is released.  The test is skipped
+# without it, which includes every CI job of this module: they use the RelWithDebInfo Qore of the qore-test-base
+# images, which has no library debugging.  It runs with a Debug Qore build (ex: during development of the module or
+# of the Qore class and Program reference handling); the Qore fix itself is tested in Qore's own CI by
+# examples/test/module-cpp-api/program-builtin-class-release.qtest.  No check in a build without library debugging
+# can observe the leak from inside the process (valgrind can): the registry of live Programs drops a Program when its
+# reference count reaches zero, not when it is destroyed.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%requires QUnit
+
+%exec-class JniProgramReleaseTest
+
+#! the source of a Program that imports a class of the JDK and a class of the test jar
+const OwnerSource = "
+%requires jni
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import org.qore.jni.test.CrossProgramStatic
+
+object sub make_list(int n = 1) {
+    ArrayList l();
+    for (int i = 0; i < n; ++i) {
+        l.add(\"x\");
+    }
+    return l;
+}
+
+int sub answer() {
+    return CrossProgramStatic::answer();
+}
+
+# a child Program, which inherits the Java class that only this Program imports
+Program sub make_static_caller() {
+    Program child(PO_NEW_STYLE);
+    child.parse(\"int sub call_answer() { return CrossProgramStatic::answer(); }\", \"static-caller\");
+    return child;
+}
+";
+
+#! the source of a Program that calls the Java methods of the owner's objects
+const CallerSource = "
+int sub call_size(object l) {
+    return l.size();
+}
+";
+
+class JniProgramReleaseTest inherits QUnit::Test {
+    constructor() : QUnit::Test("JNI Program release", "1.0") {
+        addTestCase("regression: a Program that imports Java classes is destroyed", \importTest());
+        addTestCase("regression: several Programs that import Java classes are destroyed", \importManyTest());
+        addTestCase("regression: a Program whose Java objects another Program called is destroyed",
+            \crossProgramTest());
+        addTestCase("regression: a child Program that inherits a Java class and its parent are destroyed",
+            \childTest());
+        addTestCase("positive: a Java object keeps its deleted Program allocated until it is released",
+            \objectOutlivesProgramTest());
+        set_return_value(main());
+    }
+
+    #! skips the test case without library debugging, which the checks need; returns True if skipped
+    private bool skipWithoutDebugging() {
+        if (!Option::HAVE_LIBRARY_DEBUGGING) {
+            testSkip("dbg_is_live_program() requires library debugging");
+            return True;
+        }
+        return False;
+    }
+
+    #! returns True if the Program with the given ID has not been destroyed
+    private bool isLive(int id) {
+        return call_function("dbg_is_live_program", id);
+    }
+
+    #! returns a new owner Program, whose code has run
+    private Program getOwner() {
+        Program owner(PO_NEW_STYLE);
+        owner.parse(OwnerSource, "owner");
+        owner.run();
+        return owner;
+    }
+
+    #! creates an owner Program, uses its Java classes, and deletes it; returns its ID
+    private int createAndDeleteOwner() {
+        Program owner = getOwner();
+        int id = owner.getProgramId();
+        assertEq(42, owner.callFunction("answer"), "the Program's Java class");
+        assertEq(2, owner.callFunction("make_list", 2).size(), "the Program's Java object");
+        delete owner;
+        return id;
+    }
+
+    importTest() {
+        if (skipWithoutDebugging()) {
+            return;
+        }
+        int id = createAndDeleteOwner();
+        assertFalse(isLive(id), "the Program was destroyed");
+    }
+
+    importManyTest() {
+        if (skipWithoutDebugging()) {
+            return;
+        }
+        list<int> ids;
+        for (int i = 0; i < 5; ++i) {
+            ids += createAndDeleteOwner();
+        }
+        foreach int id in (ids) {
+            assertFalse(isLive(id), sprintf("Program %d was destroyed", id));
+        }
+    }
+
+    crossProgramTest() {
+        if (skipWithoutDebugging()) {
+            return;
+        }
+        int owner_id;
+        int caller_id;
+        {
+            Program owner = getOwner();
+            owner_id = owner.getProgramId();
+            Program caller(PO_NEW_STYLE);
+            caller_id = caller.getProgramId();
+            caller.parse(CallerSource, "caller");
+            object l = owner.callFunction("make_list", 3);
+            # a cross-Program call from another Program, and one from this Program
+            assertEq(3, caller.callFunction("call_size", l));
+            assertEq(3, l.size());
+        }
+        assertFalse(isLive(owner_id), "the owner was destroyed");
+        assertFalse(isLive(caller_id), "the caller was destroyed");
+    }
+
+    childTest() {
+        if (skipWithoutDebugging()) {
+            return;
+        }
+        int owner_id;
+        int child_id;
+        {
+            Program owner = getOwner();
+            owner_id = owner.getProgramId();
+            Program child = owner.callFunction("make_static_caller");
+            child_id = child.getProgramId();
+            assertEq(42, child.callFunction("call_answer"));
+            delete owner;
+            assertEq(42, child.callFunction("call_answer"), "the child after its parent's deletion");
+        }
+        assertFalse(isLive(child_id), "the child was destroyed");
+        assertFalse(isLive(owner_id), "the parent was destroyed");
+    }
+
+    objectOutlivesProgramTest() {
+        if (skipWithoutDebugging()) {
+            return;
+        }
+        int id;
+        object l;
+        {
+            Program owner = getOwner();
+            id = owner.getProgramId();
+            l = owner.callFunction("make_list");
+        }
+        # the object and its class keep the deleted Program allocated
+        assertTrue(isLive(id), "the object keeps the Program allocated");
+        assertEq(1, l.size(), "the object is still callable");
+        assertTrue(isLive(id), "after a call of the object");
+        remove l;
+        assertFalse(isLive(id), "the Program was destroyed with the object");
+    }
+}
