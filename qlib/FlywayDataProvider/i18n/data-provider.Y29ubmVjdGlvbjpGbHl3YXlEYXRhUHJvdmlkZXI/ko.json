@@ -16,7 +16,7 @@
           "message": "SQL 마이그레이션 파일이 포함된 디렉터리의 파일 시스템 경로 목록입니다.\n\n접두사가 지정되지 않은 경우 경로는 자동으로 `filesystem:`으로 접두사가 붙습니다"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.display_name": {
-          "source": "Migration Locations",
+          "source": "Migration locations",
           "message": "마이그레이션 위치"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Flyway 스키마 히스토리 테이블의 이름입니다. 기본값은 `flyway_schema_history`입니다."
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.display_name": {
-          "source": "History Table",
+          "source": "History table",
           "message": "히스토리 테이블"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.short_desc": {

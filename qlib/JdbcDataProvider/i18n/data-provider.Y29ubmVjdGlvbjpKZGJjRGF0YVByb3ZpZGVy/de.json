@@ -16,7 +16,7 @@
           "message": "JDBC-Treiber-JAR-Datei, Verzeichnis oder Klassenpfadliste, die vor der Verbindungseröffnung zum JNI-Klassenpfad hinzugefügt werden soll. Komma-getrennte Einträge werden ebenfalls akzeptiert"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.display_name": {
-          "source": "Driver Classpath",
+          "source": "Driver classpath",
           "message": "Treiber-Klassenpfad"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Optional: Java JDBC-Treiberklasse, die vor der Verbindung instantiiert werden soll, z. B. `org.postgresql.Driver`"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.display_name": {
-          "source": "Driver Class",
+          "source": "Driver class",
           "message": "Treiberklasse"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.short_desc": {

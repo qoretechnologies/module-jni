@@ -16,7 +16,7 @@
           "message": "Soubor JAR JDBC ovladače, adresář nebo seznam tříd třídy pro přidání do třídy třídy JNI před otevřením připojení. Oddělené čárkami položky jsou také přijímány"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.display_name": {
-          "source": "Driver Classpath",
+          "source": "Driver classpath",
           "message": "Třída ovladače"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.Y2xhc3NwYXRo.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Volitelná třída Java JDBC ovladače, která se má vytvořit před připojením, např. `org.postgresql.Driver`"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.display_name": {
-          "source": "Driver Class",
+          "source": "Driver class",
           "message": "Třída ovladače"
         },
         "connection.SmRiY0RhdGFQcm92aWRlcg.scheme.SmRiY0Nvbm5lY3Rpb24.option.ZHJpdmVyX2NsYXNz.short_desc": {

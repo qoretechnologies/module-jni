@@ -7,7 +7,8 @@ import unittest
 
 
 QLIB = Path(__file__).resolve().parents[1] / "qlib"
-MODULES = ('MqttDataProvider', 'KafkaDataProvider')
+MODULES = ('FlywayDataProvider', 'JakartaJmsDataProvider', 'JdbcDataProvider', 'KafkaDataProvider',
+           'MqttDataProvider', 'OpcUaDataProvider')
 OPTION = re.compile(r"<(?:ConnectionProvider::)?ConnectionOptionInfo>\s*\{|"
                     r"\bconnection_option_override\s*\([^,{}]+,\s*\{")
 TOKEN = re.compile(r'#[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[{}]', re.S)

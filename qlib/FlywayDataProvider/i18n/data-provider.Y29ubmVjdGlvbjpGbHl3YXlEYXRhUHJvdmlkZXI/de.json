@@ -16,7 +16,7 @@
           "message": "Eine Liste von Dateisystempfaden zu Verzeichnissen mit SQL-Migrationsdateien.\n\nPfade werden automatisch mit `filesystem:` präfixiert, wenn kein Präfix angegeben ist"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.display_name": {
-          "source": "Migration Locations",
+          "source": "Migration locations",
           "message": "Migrationsorte"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Der Name der Flyway-Schemahistorientabelle; Standard ist `flyway_schema_history`"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.display_name": {
-          "source": "History Table",
+          "source": "History table",
           "message": "Historientabelle"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.short_desc": {

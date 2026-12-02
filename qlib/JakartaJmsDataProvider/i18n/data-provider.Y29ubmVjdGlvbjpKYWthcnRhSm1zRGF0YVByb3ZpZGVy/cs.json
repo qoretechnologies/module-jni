@@ -16,7 +16,7 @@
           "message": "Časový limit připojení v milisekundách; používá se pro test pingu/připojení"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl90aW1lb3V0X21z.display_name": {
-          "source": "Connection Timeout (ms)",
+          "source": "Connection timeout (ms)",
           "message": "Časový limit připojení (ms)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl90aW1lb3V0X21z.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Plně kvalifikované jméno třídy Java implementace ConnectionFactory JMS (např. `org.apache.activemq.artemis.jms.client.ActiveMQConnectionFactory`)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl9mYWN0b3J5X2NsYXNz.display_name": {
-          "source": "Connection Factory Class",
+          "source": "Connection factory class",
           "message": "Třída továrny na připojení"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl9mYWN0b3J5X2NsYXNz.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Maximální počet relací JMS v fondu relací"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.bWF4X3Nlc3Npb25z.display_name": {
-          "source": "Max Sessions",
+          "source": "Max sessions",
           "message": "Maximální počet relací"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.bWF4X3Nlc3Npb25z.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Režim potvrzování relací JMS pro relace ve fondu; polling poskytovatel vždy používá vlastní transakční relaci, takže zpráva je potvrzena teprve poté, co ji přijmou její pozorovatelé"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.c2Vzc2lvbl9tb2Rl.display_name": {
-          "source": "Session Mode",
+          "source": "Session mode",
           "message": "Režim sesí"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.c2Vzc2lvbl9tb2Rl.short_desc": {
@@ -136,7 +136,7 @@
           "message": "Seznam souborů JAR nebo adresářů oddělený čárkami, které se přidají do classpathu pro JMS poskytovatele (např. JAR s klientem Artemis)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.cHJvdmlkZXJfY2xhc3NwYXRo.display_name": {
-          "source": "Provider Classpath",
+          "source": "Provider classpath",
           "message": "Třída poskytovatele"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.cHJvdmlkZXJfY2xhc3NwYXRo.short_desc": {

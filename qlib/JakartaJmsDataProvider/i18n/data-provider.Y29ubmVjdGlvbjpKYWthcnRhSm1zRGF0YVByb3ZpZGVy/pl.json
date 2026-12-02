@@ -16,7 +16,7 @@
           "message": "Czas oczekiwania na połączenie w milisekundach; używany do testu pingu/połączenia"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl90aW1lb3V0X21z.display_name": {
-          "source": "Connection Timeout (ms)",
+          "source": "Connection timeout (ms)",
           "message": "Czas oczekiwania na połączenie (ms)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl90aW1lb3V0X21z.short_desc": {
@@ -28,7 +28,7 @@
           "message": "Pełna nazwa klasa Java implementacji ConnectionFactory JMS (np. `org.apache.activemq.artemis.jms.client.ActiveMQConnectionFactory`)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl9mYWN0b3J5X2NsYXNz.display_name": {
-          "source": "Connection Factory Class",
+          "source": "Connection factory class",
           "message": "Klasa fabryki połączeń"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.Y29ubmVjdGlvbl9mYWN0b3J5X2NsYXNz.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Maksymalna liczba sesji JMS w puli sesji"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.bWF4X3Nlc3Npb25z.display_name": {
-          "source": "Max Sessions",
+          "source": "Max sessions",
           "message": "Maks. sesje"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.bWF4X3Nlc3Npb25z.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Tryb potwierdzania sesji JMS z puli; dostawca odpytujący zawsze używa własnej sesji transakcyjnej, dzięki czemu wiadomość jest potwierdzana dopiero po zaakceptowaniu jej przez obserwatorów"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.c2Vzc2lvbl9tb2Rl.display_name": {
-          "source": "Session Mode",
+          "source": "Session mode",
           "message": "Tryb sesji"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.c2Vzc2lvbl9tb2Rl.short_desc": {
@@ -136,7 +136,7 @@
           "message": "Lista rozdzielona przecinkami plików JAR lub katalogów do dodania do classpath dla dostawcy JMS (np. pliki JAR klienta Artemis)"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.cHJvdmlkZXJfY2xhc3NwYXRo.display_name": {
-          "source": "Provider Classpath",
+          "source": "Provider classpath",
           "message": "Ścieżka classpath dostawcy"
         },
         "connection.SmFrYXJ0YUptc0RhdGFQcm92aWRlcg.scheme.Sm1zQ29ubmVjdGlvbg.option.cHJvdmlkZXJfY2xhc3NwYXRo.short_desc": {

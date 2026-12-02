@@ -381,10 +381,15 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     }
 
     #! Creates the object from the arguments
+    /** @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the
+        default, and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
+    */
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
+        # an option can name a command that the Kafka client runs outside of Qore's process controls (qore#5743)
+        KafkaDataProviderBase::checkCommandOptions(self.opts);
         setRealUrl(url);
     }
 
@@ -405,10 +410,14 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         - tags (optional hash): tags for the connection; no default value
 
         @throw CONNECTION-OPTION-ERROR missing or invalid connection option or attribute
+        @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the default,
+        and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
     */
     constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
+        # an option can name a command that the Kafka client runs outside of Qore's process controls (qore#5743)
+        KafkaDataProviderBase::checkCommandOptions(self.opts);
     }
 
     #! returns the string type name for the connection object

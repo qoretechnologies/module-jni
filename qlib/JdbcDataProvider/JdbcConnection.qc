@@ -67,7 +67,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
                     "required": True,
                 },
                 "classpath": <ConnectionOptionInfo>{
-                    "display_name": "Driver Classpath",
+                    "display_name": "Driver classpath",
                     "short_desc": "Classpath for JDBC driver JAR files",
                     "type": "string",
                     "desc": "JDBC driver JAR file, directory, or classpath list to add to the "
@@ -76,7 +76,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
                     "example_value": "/usr/share/java/postgresql.jar",
                 },
                 "driver_class": <ConnectionOptionInfo>{
-                    "display_name": "Driver Class",
+                    "display_name": "Driver class",
                     "short_desc": "Java JDBC driver class name",
                     "type": "string",
                     "desc": "Optional Java JDBC driver class to instantiate before connecting, "

@@ -358,10 +358,10 @@ static QoreNamespace* jni_find_create_java_namespace_intern(QoreString& arg, Qor
 
 void jni_qore_module_desc(QoreModuleInfo& mod_info) {
 #ifdef QORE_JNI_HAS_COMMAND_CONTEXT
-    // jni_module_parse_cmd() checks the issuer of every command (jni_check_command_issuer()); the field exists only in
-    // the struct of a library that implements module API 2.3, and the API version is validated only after this
-    // function returns, so it is set only when the loading library supports 2.3
-    if (is_module_api_supported(2, 3)) {
+    // jni_module_parse_cmd() checks the issuer of every command (jni_check_command_issuer()); the field exists from
+    // module API 2.3, so it is set only when the loading library supports the API this module was built for (see the
+    // QoreModuleInfo::cmd_caller_aware docs; a library supports only its current API: qore#8188)
+    if (is_module_api_supported(QORE_MODULE_API_MAJOR, QORE_MODULE_API_MINOR)) {
         mod_info.cmd_caller_aware = true;
     }
 #endif

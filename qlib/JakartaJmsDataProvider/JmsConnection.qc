@@ -47,7 +47,7 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
             "cls": Class::forName("JmsConnection"),
             "options": {
                 "connection_factory_class": <ConnectionOptionInfo>{
-                    "display_name": "Connection Factory Class",
+                    "display_name": "Connection factory class",
                     "short_desc": "Fully-qualified Java class name of the JMS ConnectionFactory",
                     "type": "string",
                     "desc": "Fully-qualified Java class name of the JMS ConnectionFactory implementation "
@@ -55,7 +55,7 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
                     "required": True,
                 },
                 "provider_classpath": <ConnectionOptionInfo>{
-                    "display_name": "Provider Classpath",
+                    "display_name": "Provider classpath",
                     "short_desc": "Comma-separated list of JAR files or directories for the JMS provider",
                     "type": "string",
                     "desc": "Comma-separated list of JAR files or directories to add to the classpath "
@@ -81,7 +81,7 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
                     "desc": "The JMS client ID; required for durable topic subscriptions",
                 },
                 "session_mode": <ConnectionOptionInfo>{
-                    "display_name": "Session Mode",
+                    "display_name": "Session mode",
                     "short_desc": "The JMS session acknowledgment mode",
                     "type": "string",
                     "desc": "The JMS session acknowledgment mode of the pooled sessions; the polling provider "
@@ -125,14 +125,14 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
                     ),
                 },
                 "connection_timeout_ms": <ConnectionOptionInfo>{
-                    "display_name": "Connection Timeout (ms)",
+                    "display_name": "Connection timeout (ms)",
                     "short_desc": "Connection timeout in milliseconds",
                     "type": "int",
                     "desc": "Connection timeout in milliseconds; used for ping/connection test",
                     "default_value": 5000,
                 },
                 "max_sessions": <ConnectionOptionInfo>{
-                    "display_name": "Max Sessions",
+                    "display_name": "Max sessions",
                     "short_desc": "Maximum number of pooled JMS sessions",
                     "type": "int",
                     "desc": "Maximum number of JMS sessions in the session pool",

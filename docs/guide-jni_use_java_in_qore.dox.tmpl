@@ -571,9 +571,44 @@ public class Fetcher {
     |\c set-compat-types, \c mark-module-injected|none: they set flags of the Program the command applies to
 
     Code of a library module (a module from the module path) has no parse options, so only a sandbox restricts the
-    commands it issues, also on behalf of a restricted caller: the provider modules of this module, which add
-    classpaths at run time, can be used by a Program restricted only with parse options, and not by sandboxed code.
+    commands it issues, also on behalf of a restricted caller.  The provider modules of this module, which add
+    classpaths at run time, therefore check the calling code themselves before they issue the command: their classpath
+    options are refused to code that its sandbox does not trust with uncontrolled APIs (\c JNI-SANDBOX-ERROR), and
+    code restricted from the \c FILESYSTEM functional domain, also by parse options, cannot give them, also not to a
+    connection or data provider that was lent to it (\c PERMISSION-DENIED, qore#7811).  A connection that the host
+    lent uses the classpath values that its creator gave it, but they are added when the borrower uses the
+    connection or its data provider, and are checked against the filesystem policy of the borrower's sandbox: a
+    borrower whose sandbox policy does not allow them is refused (\c FILESYSTEM-ACCESS-DENIED), also after the host
+    has used the connection, and a borrower that only parse options restrict gets them as grants.  The \c classpath
+    option of the \c jdbc database driver differs: it is checked against the policy of the code that set it (see
+    @ref jdbc_option_classpath).
     Restricted code cannot issue a command into another, trusted Program at all (\c RUNTIME-COMMAND-ERROR).
+
+    <b>Classes and resources that trusted module code loads for its callers:</b> a lookup applies the policies of the
+    classpath entries that contain the file, which are the policies of the code that added them (see the operator
+    rules above), never the policy of the code on whose behalf the lookup is made; which class loader the module code
+    uses decides whose entries the lookup sees:
+    - the directives of a library module (\c add-relative-classpath, \c global-add-relative-classpath and \c import in
+      a module from the module path, such as the provider modules of this module) run in the module's initialization,
+      which no sandbox governs: their entries are grants of the module, whoever loads it, also sandboxed code
+    - the provider modules add the classpath options of their callers (the \c classpath option of \c jdbc-dp and the
+      \c provider_classpath option of \c jakarta-jms) to the class loader of the module's own %Program, which every
+      %Program that uses the module shares.  An entry is checked against the filesystem policy of the caller that adds
+      it and carries that policy, or is a grant if no sandbox restricts that caller; this includes the classpath
+      values of a connection that the host lent, which are added when the borrower uses the connection or its data
+      provider, so they are checked against the borrower's sandbox policy, not the host's, unlike the \c classpath
+      option of the \c jdbc database driver
+    - the classes and resources that the provider modules look up by a name from their options (a driver or
+      connection factory class, the class options of Kafka, Flyway locations other than directories, Camel
+      components, JasperReports templates) are found in the class loader of the module's %Program: the lookup sees the
+      module's own jars, the classpath that every %Program shares, and the entries that the host and other callers
+      added, each under the policy of the code that added it
+
+    Code that its sandbox does not trust with uncontrolled APIs reaches none of these lookups: the provider modules
+    refuse it before any class is named (\c APP-SANDBOX-ACCESS-DENIED, \c JNI-SANDBOX-ERROR).  For code whose sandbox
+    trusts it with uncontrolled APIs and restricts the filesystem, its policy applies to the entries that it adds,
+    not to the entries of other code in a class loader that a module shares; such code can use Java to read files
+    itself, so a filesystem policy does not confine it.
 
     The commands that change state that every Program shares are process-wide by design, so they are refused to
     every restricted issuer, also to one whose parse options restrict something unrelated (ex: thread or process
@@ -787,8 +822,55 @@ public class Fetcher {
     them.
 
     The Kafka \c sasl.kerberos.kinit.cmd option names a command that the Kafka client runs in Java, outside of the
-    process controls of %Qore.  It is trusted configuration: code that no sandbox governs can set it, so an application
-    must not take its value from a less trusted source.
+    process controls of %Qore.  A value other than the default (\c /usr/bin/kinit) is refused to sandboxed code as
+    above, and, unlike the options that load Java code, also to calling code that is restricted from the
+    \c EXTERNAL_PROCESS functional domain by its parse options (ex: \c PO_NO_EXTERNAL_PROCESS or \c PO_LOCKDOWN),
+    with \c PERMISSION-DENIED: the restrictions of the calling code are resolved with
+    \c SandboxManager::isLentToRestricted(), so they count also inside a method of an object that the host lent to
+    such code.  The domain is not lent with an object: a connection or data provider that trusted code configured
+    with another command is refused to such code as well, while the host's own code that such code calls (a closure
+    or capability of the host's Program) answers for itself, as for every caller check of %Qore;
+    \c PO_NO_PROCESS_CONTROL alone does not refuse it.  The connection's constructors and data providers check it
+    before the Kafka client is created.  Other code, trusted code included, may use only a command that an
+    administrator allowed (see @ref jni_kafka_commands).
+
+    @subsubsection jni_kafka_commands Kafka Commands That an Administrator Allows
+
+    Since a connection's options can come from a less trusted source than the code that uses the connection (ex:
+    connection settings that users edit), a Kafka \c sasl.kerberos.kinit.cmd value other than the default
+    (\c /usr/bin/kinit, the Kafka client's own default) is refused with \c PERMISSION-DENIED to all code, trusted
+    code included, unless an administrator allowed the command outside of the connection and data provider options,
+    in either of these ways:
+    - the \c QORE_KAFKA_KINIT_COMMANDS environment variable: a colon-separated list of absolute paths, read from the
+      environment that the process started with (the \c ENV copy that %Qore makes at startup), so a change of the
+      environment made later, for example with \c setenv(), allows nothing; invalid entries are ignored.  It is read
+      when the module is loaded; if code restricted from external information (\c PO_NO_EXTERNAL_INFO) loads the
+      module first, the module has no environment and the variable is not read, so a host that uses it loads the
+      module from unrestricted code at startup.  The refusal says when entries were ignored or the variable could
+      not be read, except to code restricted from external information
+    - \c KafkaDataProviderBase::allowCommand(), for example in the host's startup code; it is refused with
+      \c PERMISSION-DENIED to code that any sandbox governs and to code restricted from the \c EXTERNAL_PROCESS,
+      \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain, also inside a method of an object that the host
+      lent to such code; a host must not offer it to such code through its own code
+
+    @code{.sh}
+export QORE_KAFKA_KINIT_COMMANDS=/usr/local/bin/kinit:/opt/heimdal/bin/kinit
+    @endcode
+    @code{.py}
+# in the host's unrestricted startup code
+KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/kinit");
+    @endcode
+
+    An allowed command is an absolute path without empty, \c "." or \c ".." components, whitespace, control
+    characters or \c ":", and the option's value must be the same string exactly: the Kafka client runs the path that
+    it is given, so a path is not resolved or canonicalized to match.  Allowed commands are process-wide and cannot be
+    removed.  Whoever can replace the file of an allowed path, or a directory on it, chooses the command, so list
+    only paths that only the administrator can change.  An allowed command is still refused to sandboxed code and to code restricted from the
+    \c EXTERNAL_PROCESS functional domain, as described above.
+
+    The rule applies to the connection's constructors and to the producer and consumer data providers, which check
+    the options that they give the Kafka client; code that uses the Java Kafka client classes directly is
+    uncontrolled-API code, which is not limited by it.
 
     @subsection jni_fork Child Processes Created with fork()
 
@@ -798,6 +880,9 @@ public class Fetcher {
     - every use of Java, including a Java object created in the parent, raises a \c JNI-FORK-ERROR exception
     - the deletion of a %Qore object or Program that uses Java, and the module's cleanup when the child exits or
       ends its script, neither call Java nor wait for the threads of the JVM
+    - the class maps and the compilation cache of a Program are not destroyed when the Program is deleted, as a
+      thread of the parent can have been changing them when the child was created and never finished the change:
+      their memory is released with the child process
     - %Qore code that Java called and that called \c fork() must end the child with \c exit(): the child cannot
       return to the Java code that called it
 

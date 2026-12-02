@@ -16,8 +16,8 @@
           "message": "A connection for Flyway database schema migration providing JDBC URL, credentials, and migration locations"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.display_name": {
-          "source": "Migration Locations",
-          "message": "Migration Locations"
+          "source": "Migration locations",
+          "message": "Migration locations"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.bG9jYXRpb25z.short_desc": {
           "source": "Filesystem paths to SQL migration directories",
@@ -52,8 +52,8 @@
           "message": "An optional list of database schema names to manage with Flyway"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.display_name": {
-          "source": "History Table",
-          "message": "History Table"
+          "source": "History table",
+          "message": "History table"
         },
         "connection.Rmx5d2F5RGF0YVByb3ZpZGVy.scheme.Rmx5d2F5Q29ubmVjdGlvbg.option.dGFibGU.short_desc": {
           "source": "The name of the Flyway schema history table",
