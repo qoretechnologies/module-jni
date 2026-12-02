@@ -585,7 +585,11 @@ public class Fetcher {
     allow (\c FILESYSTEM-ACCESS-DENIED), also when the host or other unrestricted code uses it.  The classpath of a
     connection is fixed when it is created: a connection whose classpath member differs from the one recorded then
     (changed by the host, or by code that the connection was lent to) is refused when it is used, before any entry is
-    added (\c CONNECTION-OPTION-ERROR); to use another classpath, create a new connection.  An entry that is not one
+    added (\c CONNECTION-OPTION-ERROR); to use another classpath, create a new connection.  The other members that
+    select the code that a connection loads are fixed in the same way, and checked from the same read of the
+    connection's options before any class is loaded: the class option (\c driver_class of \c jdbc-dp,
+    \c connection_factory_class of \c jakarta-jms) and the URL, whose properties can name classes for the driver or
+    provider to load.  An entry that is not one
     of the creator's (one that the code that uses a connection gives in data provider or runtime options) is checked
     against that code's own policy; entries are matched by their text, so one that equals an entry of the creator's
     is the creator's, whoever gives it.

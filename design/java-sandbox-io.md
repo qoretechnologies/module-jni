@@ -284,7 +284,30 @@ An entry is resolved when `add()` adds it, under the creator's policy (`jni_chec
 relative entry against the JVM's `user.dir` and a wildcard entry to the jars that its directory holds then), so for a
 creator with no policy the directory of a wildcard entry is part of the grant, with the jars put in it later.
 
-The options of a connection are read once for the check of its classpath member and for their use (`getImpl()`,
+The other members that select the code that a connection loads are fixed in the same way (`creator_members`, a
+`private:internal transient` hash of the values recorded at creation or deserialization, compared by
+`Priv::check_creator_members()`, the same in both modules, before any class is loaded; `CONNECTION-OPTION-ERROR`
+names the member).  The audit of what the connections read when they are used:
+
+| Connection | Member | Selects code | Rule |
+|------------|--------|--------------|------|
+| `JdbcConnection` | `opts.classpath` | yes: the jars that are added | fixed, checked against the creator's policy (`CreatorClasspath`) |
+| `JdbcConnection` | `opts.driver_class` | yes: the class that is instantiated | fixed |
+| `JdbcConnection` | the URL (`real_url`, else `url`) | yes: drivers read properties from it that name classes or plugins to load (socket factories, authentication plugins, loggers) | fixed |
+| `JdbcConnection` | `opts.user`, `opts.password` | no: credentials | not fixed |
+| `JdbcConnection` | other `opts` keys | no: not given to the driver (`DriverManager.getConnection(url, user, password)`) | not fixed |
+| `JmsConnection` | `orig_opts.provider_classpath` | yes: the jars that are added | fixed, checked against the creator's policy (`CreatorClasspath`) |
+| `JmsConnection` | `orig_opts.connection_factory_class` | yes: the class that is instantiated | fixed |
+| `JmsConnection` | `url` | yes: given to the connection factory, whose provider can read properties from it that select classes | fixed |
+| `JmsConnection` | `orig_opts.username`, `orig_opts.password` | no: credentials | not fixed |
+| `JmsConnection` | `orig_opts.client_id`, `session_mode`, `connection_timeout_ms`, `max_sessions` | no: settings of the JMS connection and sessions | not fixed |
+
+The connections have no JNDI, provider-properties or other option that names a class, factory, plugin, script or file
+that the JVM loads.  Options that the user of a connection gives in data provider or runtime options are its own and
+are not compared: their class options and classpath are judged by the user's sandbox trust (`check_class_option()`)
+and policy, and ConnectionProvider confines them for a borrower restricted from a domain of the connection.
+
+The options of a connection are read once for the check of its fixed members and for their use (`getImpl()`,
 `getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection): the classpath that is checked is
 the one in the options that are used.
 
