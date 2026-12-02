@@ -353,6 +353,13 @@ class MqttSharedClient {
         #! The logger of the provider that released the client or set its logger last, for the disconnect message
         *LoggerInterface logger;
 
+        #! A test hook, called when the client is taken from this object, before it is returned
+        /** Not an API: only trusted code can set it, with the reflection module (test/MqttDataProvider.qtest uses it
+            to stop a provider's events, which releases the provider's share of this object, while a send uses the
+            client)
+        */
+        *code client_hook;
+
         #! Serializes the connects of the providers that share the client
         Mutex connect_lck();
 
@@ -471,6 +478,9 @@ class MqttSharedClient {
 
     #! Returns the client
     MqttClient getClient() {
+        if (client_hook) {
+            client_hook();
+        }
         return client;
     }
 
