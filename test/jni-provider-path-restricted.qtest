@@ -191,6 +191,12 @@ components:
             "was created; the classpath of a connection is fixed when it is created: create a new connection for "
             "another classpath";
 
+        #! the refusal of a connection whose member that selects code differs from the one recorded at creation
+        const OptionChanged = "^CONNECTION-OPTION-ERROR: connection \"c\": the member "
+            "'(url|opts\\.driver_class|orig_opts\\.connection_factory_class)' differs from the one recorded when "
+            "the connection was created; the members of a connection that select the code that it loads are fixed "
+            "when it is created: create a new connection for other values";
+
         #! the refusal of a JDBC or Flyway data provider that restricted code creates itself
         const CreatorRefused = "^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot "
             "create a (jdbc-dp|flyway) data provider itself";
@@ -437,6 +443,10 @@ string sub member_get(object conn, string member, string key, auto value) {
         conn.get(True); return \"connected\"; });
 }
 
+string sub member_url_get(object conn, string url) {
+    return res(sub () { conn.url = url; conn.get(True); return \"connected\"; });
+}
+
 string sub member_dp(object conn, string member, string key, auto value) {
     return res(sub () { hash<auto> h = conn{member} ?? {}; h{key} = value; conn{member} = h;
         conn.getDataProvider(); return \"created\"; });
@@ -535,6 +545,7 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("the classpath of a lent connection is judged by its creator's sandbox policy",
             \lentClasspathPolicyTest());
         addTestCase("the classpath member of a connection is fixed at creation", \classpathMemberFixedTest());
+        addTestCase("the members of a connection that select code are fixed at creation", \codeMemberFixedTest());
         addTestCase("the classpath of a connection is checked and used from one read of its options",
             \classpathSnapshotTest());
         addTestCase("CreatorClasspath adds only its creator's entries, under its creator's policy",
@@ -1979,6 +1990,111 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertEq(refused, markerCount("Refused"), "the jar of a changed classpath member did not run");
     }
 
+    #! The members of a connection that select the code that it loads are fixed at creation (qore#7350)
+    /** The class option (\c driver_class of a JdbcConnection, \c connection_factory_class of a JmsConnection) and the
+        URL (whose properties can name classes for the driver or provider to load) are fixed when the connection is
+        created, as its classpath is: a member changed afterwards, by a borrower after the connection was lent or by
+        the host before or after lending it, is refused when the connection is used, before any class is loaded
+    */
+    codeMemberFixedTest() {
+        string no_driver = "^JNI-ERROR: java.sql.SQLException: No suitable driver";
+        string no_setter = "^JMS-CONNECTION-ERROR: cannot set URL on connection factory class";
+        Program sandboxed = getProgram(0, getJarDenyingSandbox());
+        Program unrestricted = getProgram(0);
+        int refused = markerCount("Refused");
+        code jdbc_conn = JdbcConnection sub () {
+            return new JdbcConnection("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u",
+                "password": "p", "classpath": jarOf("JdbcLent"), "driver_class": classOf("JdbcLent")});
+        };
+        code jms_conn = JmsConnection sub () {
+            return new JmsConnection("c", "c", "jms://x", {}, {"provider_classpath": jarOf("JmsLent"),
+                "connection_factory_class": classOf("JmsLent")});
+        };
+        # a class that the creator did not name
+        string other_class = classOf("Refused");
+
+        # unchanged members, also set again to the same values, work; a non-lent connection is unaffected
+        {
+            JdbcConnection jdbc = jdbc_conn();
+            assertRegex(no_driver, hostGet(jdbc), "host: its own jdbc connection");
+            jdbc.opts.driver_class = classOf("JdbcLent");
+            jdbc.url = "jdbc:qore-provider-path-none://x";
+            assertRegex(no_driver, hostGet(jdbc), "host: jdbc members set to the same values");
+            assertRegex(no_driver, sandboxed.callFunction("member_get", jdbc, "opts", "driver_class",
+                classOf("JdbcLent")), "sandboxed: lent jdbc driver_class member set to the same value");
+            JmsConnection jms = jms_conn();
+            assertRegex(no_setter, hostGet(jms), "host: its own jms connection");
+            assertRegex(no_setter, sandboxed.callFunction("member_get", jms, "orig_opts", "connection_factory_class",
+                classOf("JmsLent")), "sandboxed: lent jms connection_factory_class member set to the same value");
+        }
+
+        # the borrower changes a class member after the connection was lent: refused to it, and then to the host and
+        # to other users, as the change is kept
+        {
+            JdbcConnection jdbc = jdbc_conn();
+            assertRegex(OptionChanged, sandboxed.callFunction("member_get", jdbc, "opts", "driver_class",
+                other_class), "sandboxed: changed driver_class member of a lent jdbc connection");
+            assertRegex(OptionChanged, sandboxed.callFunction("get_dp", jdbc, {}), "sandboxed: the data provider of "
+                "a lent jdbc connection whose driver_class member it changed");
+            assertRegex(OptionChanged, hostGet(jdbc), "host: a jdbc connection whose driver_class member the "
+                "borrower changed");
+            assertRegex(OptionChanged, unrestricted.callFunction("get_dp", jdbc, {}), "unrestricted: a jdbc "
+                "connection whose driver_class member the borrower changed");
+            JmsConnection jms = jms_conn();
+            assertRegex(OptionChanged, sandboxed.callFunction("member_get", jms, "orig_opts",
+                "connection_factory_class", other_class), "sandboxed: changed connection_factory_class member of a "
+                "lent jms connection");
+            assertRegex(OptionChanged, hostGet(jms), "host: a jms connection whose connection_factory_class member "
+                "the borrower changed");
+            assertRegex(OptionChanged, unrestricted.callFunction("get_dp", jms, {}), "unrestricted: a jms "
+                "connection whose connection_factory_class member the borrower changed");
+            # a class member removed is changed too
+            assertRegex(OptionChanged, sandboxed.callFunction("member_get", jdbc_conn(), "opts", "driver_class",
+                NOTHING), "sandboxed: removed driver_class member of a lent jdbc connection");
+        }
+
+        # the host changes a class member or the URL after creation, before lending the connection and after
+        {
+            JdbcConnection jdbc = jdbc_conn();
+            jdbc.opts.driver_class = other_class;
+            assertRegex(OptionChanged, hostGet(jdbc), "host: its own changed jdbc driver_class member");
+            assertRegex(OptionChanged, sandboxed.callFunction("conn_get", jdbc), "sandboxed: a lent jdbc connection "
+                "whose driver_class member the host changed before lending it");
+            jdbc = jdbc_conn();
+            jdbc.url = jdbc.real_url = "jdbc:qore-provider-path-changed://x";
+            assertRegex(OptionChanged, hostGet(jdbc), "host: its own changed jdbc URL");
+            assertRegex(OptionChanged, sandboxed.callFunction("get_dp", jdbc, {}), "sandboxed: a lent jdbc connection "
+                "whose URL the host changed before lending it");
+            JmsConnection jms = jms_conn();
+            jms.orig_opts.connection_factory_class = other_class;
+            assertRegex(OptionChanged, hostGet(jms), "host: its own changed jms connection_factory_class member");
+            assertRegex(OptionChanged, sandboxed.callFunction("get_dp", jms, {}), "sandboxed: a lent jms connection "
+                "whose connection_factory_class member the host changed before lending it");
+            jms = jms_conn();
+            jms.url = "jms://changed";
+            assertRegex(OptionChanged, hostGet(jms), "host: its own changed jms URL");
+
+            JdbcConnection jdbc_after = jdbc_conn();
+            assertRegex(no_driver, sandboxed.callFunction("conn_get", jdbc_after), "sandboxed: lent jdbc connection "
+                "before the host changes it");
+            jdbc_after.opts.driver_class = other_class;
+            assertRegex(OptionChanged, sandboxed.callFunction("conn_get", jdbc_after), "sandboxed: a lent jdbc "
+                "connection whose driver_class member the host changed after lending it");
+            JmsConnection jms_after = jms_conn();
+            assertRegex(no_setter, sandboxed.callFunction("conn_get", jms_after), "sandboxed: lent jms connection "
+                "before the host changes it");
+            jms_after.url = "jms://changed";
+            assertRegex(OptionChanged, sandboxed.callFunction("conn_get", jms_after), "sandboxed: a lent jms "
+                "connection whose URL the host changed after lending it");
+            # the borrower changes the URL of a lent connection
+            assertRegex(OptionChanged, sandboxed.callFunction("member_url_get", jms_conn(), "jms://changed"),
+                "sandboxed: changed URL of a lent jms connection");
+        }
+
+        # no class of a changed member was loaded
+        assertEq(refused, markerCount("Refused"), "the class of a changed member did not run");
+    }
+
     #! The classpath of a connection is checked and used from one read of its options (qore#7350)
     /** A debug build of the jni module runs a gate at the end of CreatorClasspath::equals(), between the check of the
         connection's classpath and its use, where the gate changes the connection's members: the change has no effect,
@@ -2000,11 +2116,14 @@ auto sub attack(object o) { return XKafka::f(o); }
         code with_gate = string sub (object conn, string member, hash<auto> change, code call) {
             code gate = sub () {
                 conn{member} += change;
+                # the URL, which can name classes for the driver or provider to load, changes too
+                conn.url = conn.real_url = "jdbc:qore-provider-path-changed://x";
             };
             call_function("Jni::org::qore::jni::dbg_jni_set_context_gate", gate, "creator-classpath");
             on_exit call_function("Jni::org::qore::jni::dbg_jni_set_context_gate", NOTHING, "creator-classpath");
             string rv = call();
             assertEq(change, conn{member}{keys change}, "the gate ran and changed the member");
+            assertEq("jdbc:qore-provider-path-changed://x", conn.url, "the gate ran and changed the URL");
             assertEq(refused, markerCount("Refused"), "the class of the jar of the changed member did not run");
             return rv;
         };
