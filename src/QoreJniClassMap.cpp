@@ -610,11 +610,19 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     const char* sn;
     QoreNamespace* ns = jni_find_create_namespace(*default_jns, "java.lang.Object", sn);
 
-    QC_OBJECT = new JniQoreClass(pgm, "Object", "Jni::java::lang::Object", "java.lang.Object");
-    QC_OBJECT->setJavaInternalName("java/lang/Object");
-    CID_OBJECT = QC_OBJECT->getID();
-    createClassInNamespace(ns, *default_jns, "java/lang/Object",
-        Functions::loadClass(env, "java/lang/Object"), QC_OBJECT, *this, pgm);
+    {
+#ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
+        // java.lang.Object, created here and not with findCreateQoreClassInBase(), is owned by this module like the
+        // other classes of the shared class loader, also when Java loads Qore (no module context); limited to it, so
+        // that the module's other builtin classes keep the module of the context (qore#7858)
+        QoreClassOwnerModuleHelper object_owner("jni");
+#endif
+        QC_OBJECT = new JniQoreClass(pgm, "Object", "Jni::java::lang::Object", "java.lang.Object");
+        QC_OBJECT->setJavaInternalName("java/lang/Object");
+        CID_OBJECT = QC_OBJECT->getID();
+        createClassInNamespace(ns, *default_jns, "java/lang/Object",
+            Functions::loadClass(env, "java/lang/Object"), QC_OBJECT, *this, pgm);
+    }
 
     QC_CLASS = findCreateQoreClass(env, "java.lang.Class", pgm);
     CID_CLASS = QC_CLASS->getID();
@@ -1092,6 +1100,13 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClass(Env& env, LocalReference<jcla
 JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, const char* jpath, Class* c, QoreProgram* pgm) {
     SimpleRefHolder<Class> cls(c);
 
+#ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
+    // a class of a Program's own class loader has the module of the context in which it is created, also when it is
+    // created in the scope of the owner of a class of the shared class loader (ex: by Qore code that the static
+    // initializer of such a class calls in the same Program) (qore#7858)
+    QoreClassOwnerModuleHelper owner(nullptr);
+#endif
+
     // Lock order here is: Program parse lock -> m (m is a strict leaf; see JniClassMapLocker).  This
     // function must NOT hold the global class-map lock m across MM.runTimeLoadModule() below or
     // across createClassInNamespace() -> populateQoreClass() (which calls into Java and can drive
@@ -1289,6 +1304,13 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInBase(Env& env, QoreString& n
             return qc;
         }
     }
+
+#ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
+    // a class of the shared class loader is created once for every Program that uses it: it is owned by this module,
+    // not by the module of the code that happens to use it first in the process, which depends on the order in
+    // which modules are loaded, and which compiled (AOT) modules would otherwise refer to it by (qore#7858)
+    QoreClassOwnerModuleHelper owner("jni");
+#endif
 
     // workaround for the headless awt toolkit; we cannot initialize sun.awt.dnd.SunDropTargetEvent, because
     // the DataTransferer for the headless awt toolkit is null, and this will cause an initializer exception
@@ -1501,6 +1523,12 @@ void QoreJniClassMap::addClassToProgram(JniQoreClass* qc, const char* jpath, Qor
     if (!pch) {
         throw BasicException("could not attach to deleted Qore Program when adding class to program");
     }
+
+#ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
+    // a method that the class gets in this Program (the resolution of its abstract methods) has the owner of the
+    // class; set in the Program entered above, as the owner applies only in the Program in which it is set (qore#7858)
+    QoreClassOwnerModuleHelper owner(qc->getModuleName());
+#endif
 
     // re-check under parse lock
     {
@@ -2439,6 +2467,12 @@ std::atomic<int64> QoreJniClassMap::dbg_populated_after_publish{0};
 #endif
 
 void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm) {
+#ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
+    // the members of a class have the owner of the class, also when they are added after it was created; a class
+    // with no owner (a class of a Program's own class loader created outside of a module) gives its members the module
+    // of the context, as without the helper (qore#7858)
+    QoreClassOwnerModuleHelper owner(qc.getModuleName());
+#endif
 #ifdef DEBUG
     // the members of a class are added before it is published in its namespace (qore#7702)
     if (qc.getNamespace()) {

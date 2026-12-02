@@ -24,6 +24,10 @@
 
     - MQTT, Kafka, Flyway, JDBC, JMS, and OPC UA connection option labels now use sentence case (qore#8120).
 
+    - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
+      shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
+      used them first in the process, so that compiled modules that use them load in any order; see
+      @ref Jni::org::qore::jni::class_owner_module_supported() (qore#7858)
     - Fixed: the methods of an object returned by \c implement_interface() could not be called from %Qore (no
       variant was found, as the methods of the %Qore class of an interface are abstract); the object now has the
       %Qore class of the proxy class that the JVM generates for the interface, as any Java object, so its methods can
