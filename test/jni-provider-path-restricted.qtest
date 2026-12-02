@@ -1764,14 +1764,15 @@ auto sub attack(object o) { return XKafka::f(o); }
             "provider");
 
         # a borrower restricted only by parse options: the host's entries are grants, and the driver and connection
-        # factory classes are loaded from them
+        # factory classes are loaded from them (code restricted from the UNCONTROLLED_API domain only with a
+        # ConnectionProvider module that records the classes of a connection's creator: assertHostClass())
         foreach hash<auto> r in (Restrictions) {
             Program p = restricted{r.label};
             string l = r.label + ": lent ";
-            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("conn_get", jdbc),
-                l + "jdbc connection with the host's classpath");
-            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
-                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath");
+            assertHostClass("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+                p.callFunction("conn_get", jdbc), l + "jdbc connection with the host's classpath", r);
+            assertHostClass("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath", r);
         }
 
         # the classes, loaded once in the class loader of each module, did not run again
