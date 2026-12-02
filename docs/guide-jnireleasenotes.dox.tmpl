@@ -103,6 +103,11 @@
       stops them when qore_cleanup() starts, before anything is torn down: the checks that run end first, and a later
       one uses no Qore API; when the process ends with \c exit() instead, later checks are stopped without waiting for
       the ones that run (qore#7173)
+    - Fixed: the creation of a \c QoreURLClassLoader by a Java thread while the process ended attached the thread to
+      %Qore and used Qore APIs (its access check and the lookup of its Program) without the module's shutdown gate,
+      so it could run while qore_cleanup() tore the library down; it now holds the gate while it does, so that the
+      process end waits for it, and once the process end has started it attaches no thread and the class loader gets
+      no Program (qore#8228)
     - Fixed: AccessDataProvider could not read a database given as \c data for code restricted from the
       \c FILESYSTEM functional domain with a %Qore library whose Util refuses \c tmp_location() to such code
       (qore#6954): the module writes the data to a temporary file of its own with FsUtil::TmpFile, through a

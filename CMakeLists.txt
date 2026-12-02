@@ -1404,6 +1404,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/qore/JniClassLoaderAccessFixture.java
     test/java/src/org/qore/jni/test/GeneratedBindings.java
     test/java/src/org/qore/jni/test/CachedProgramPtrProbe.java
+    test/java/src/org/qore/jni/test/ClassLoaderAttachProbe.java
     test/java/src/org/qore/jni/test/ContextProgramLifetimeProbe.java
     test/java/src/org/qore/jni/test/ExceptionWrapperRelease.java
     test/java/src/org/qore/jni/test/GlobalContextTeardownFixture.java
