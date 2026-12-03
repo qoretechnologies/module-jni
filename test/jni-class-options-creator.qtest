@@ -220,15 +220,20 @@ string sub own_parent(object conn) {
         const Refused = "^PERMISSION-DENIED: .*(UNCONTROLLED_API|only with the target that its creator gave it|which "
             "can change its target)";
 
-        #! the refusal of a changed member of a jdbc-dp or jakarta-jms connection that selects code (qore#7350)
-        /** These members are fixed when the connection is created: a changed member is refused to every caller before
-            any class option is checked (CONNECTION-OPTION-ERROR), unless ConnectionProvider refuses the borrower's
-            changed members first
+        #! the refusal of a changed member of a jdbc-dp or jakarta-jms connection that selects code, by restriction
+        /** These members are fixed when the connection is created (qore#7350): a changed member is refused to every
+            caller before any class option is checked (CONNECTION-OPTION-ERROR).  Code that is also restricted from a
+            functional domain of the connection's clients (PO_LOCKDOWN: FILESYSTEM, DATABASE, NETWORK) is refused a
+            changed member before that by ConnectionProvider's lent-target rule (PERMISSION-DENIED)
         */
-        const MemberRefused = "^(CONNECTION-OPTION-ERROR: connection \"[jm]\": the member '(url|opts\\.driver_class|"
-            "orig_opts\\.connection_factory_class)' differs from the one recorded when the connection was created|"
-            "PERMISSION-DENIED: .*(UNCONTROLLED_API|only with the target that its creator gave it|which can change its "
-            "target))";
+        const MemberRefused = {
+            "PO_NO_UNCONTROLLED_APIS": "^CONNECTION-OPTION-ERROR: connection \"[jm]\": the member '(url|"
+                "opts\\.driver_class|orig_opts\\.connection_factory_class)' differs from the one recorded when the "
+                "connection was created",
+            "PO_LOCKDOWN": "^PERMISSION-DENIED: connection \"[jm]\": the calling code is restricted from the .* "
+                "functional domain and may use a connection that unrestricted code created and lent to it only with "
+                "the target that its creator gave it",
+        };
     }
 
     constructor() : QUnit::Test("JNI class options of the host for restricted code", "1.0", \ARGV) {
@@ -283,8 +288,8 @@ string sub own_parent(object conn) {
     }
 
     #! Asserts that a result is the refusal of a changed member of a jdbc-dp or jakarta-jms connection
-    private assertMemberRefused(string rv, string label) {
-        assertRegex(MemberRefused, rv, label);
+    private assertMemberRefused(string rv, string label, string restriction) {
+        assertRegex(MemberRefused{restriction}, rv, label);
     }
 
     checkTest() {
@@ -337,9 +342,9 @@ string sub own_parent(object conn) {
             # values of the restricted code's own
             # a changed member is refused, as it is fixed when the connection is created (qore#7350)
             assertMemberRefused(p.callFunction("changed", hp.callFunction("jdbc", {"driver_class": HostClass}),
-                "driver_class", OwnClass), label + ": changed option");
+                "driver_class", OwnClass), label + ": changed option", r.key);
             assertMemberRefused(p.callFunction("copy_changed", hp.callFunction("jdbc", {"driver_class": HostClass}),
-                "driver_class", OwnClass), label + ": changed copy");
+                "driver_class", OwnClass), label + ": changed copy", r.key);
             assertRefused(p.callFunction("use_opts", hp.callFunction("jdbc", {}), {"driver_class": OwnClass}),
                 label + ": data provider option");
         }
@@ -366,10 +371,10 @@ string sub own_parent(object conn) {
             # a changed member is refused, as it is fixed when the connection is created (qore#7350)
             assertMemberRefused(p.callFunction("changed", hp.callFunction("jms",
                 {"connection_factory_class": HostClass}), "connection_factory_class", OwnClass),
-                label + ": changed option");
+                label + ": changed option", r.key);
             assertMemberRefused(p.callFunction("copy_changed", hp.callFunction("jms",
                 {"connection_factory_class": HostClass}), "connection_factory_class", OwnClass),
-                label + ": changed copy");
+                label + ": changed copy", r.key);
             assertRefused(p.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
                 {"connection_factory_class": OwnClass}), label + ": data provider option");
             # a broker URL of the restricted code's own, whose parameters can name classes
@@ -384,10 +389,10 @@ string sub own_parent(object conn) {
             # a changed URL member
             string rv = p.callFunction("changed_url", hp.callFunction("jms", {"connection_factory_class": HostClass}),
                 url);
-            assertMemberRefused(rv, label + ": changed url");
+            assertMemberRefused(rv, label + ": changed url", r.key);
             if (r.key == "PO_NO_UNCONTROLLED_APIS") {
-                # the module's check of the URL refuses it, not ConnectionProvider
-                assertRegex("(member|option) 'url'", rv, label + ": changed url: the url check");
+                # the module's check of the fixed URL member refuses it, not ConnectionProvider
+                assertRegex("the member 'url'", rv, label + ": changed url: the url check");
             }
         }
     }
