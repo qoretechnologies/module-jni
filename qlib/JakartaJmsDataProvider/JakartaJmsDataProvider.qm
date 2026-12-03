@@ -197,9 +197,28 @@ module JakartaJmsDataProvider {
 
     The \c provider_classpath entries are added to the class loader of the module's own %Program, which every
     %Program that uses the module shares, and the \c connection_factory_class is loaded from it: an entry is checked
-    against the filesystem policy of the code that adds it and keeps that policy, and a class is looked up under the
-    policies of the code that added the entries, not of the code that names it (see the \c jni module's
-    documentation on classes and resources that trusted module code loads for its callers).
+    against a filesystem policy and keeps that policy, and a class is looked up under the policies of the code that
+    added the entries, not of the code that names it (see the \c jni module's documentation on classes and resources
+    that trusted module code loads for its callers).  The \c provider_classpath of a JmsConnection is the grant of
+    the code that created the connection, as the \c classpath option of the \c jdbc database driver is the grant of
+    the code that set it: its entries are checked against the filesystem policy of the code that created the
+    connection, recorded when it was created or deserialized (\c Jni::org::qore::jni::CreatorClasspath), whoever uses
+    the connection or its data providers, so a borrower that the host lent the connection to uses them also where its
+    own sandbox policy does not allow them.  The provider classpath of a connection is therefore fixed when the
+    connection is created: a connection whose \c provider_classpath member (in \c orig_opts) differs from the one
+    recorded then (changed by the host, or by code that the connection was lent to) is refused when it is used, before
+    any entry is added (\c CONNECTION-OPTION-ERROR); to use another provider classpath, create a new connection.  The
+    \c connection_factory_class member (in \c orig_opts) and the URL, which the connection factory interprets and
+    whose properties can name classes for the provider to load, are fixed in the same way (\c CONNECTION-OPTION-ERROR,
+    before any class is loaded); the credentials, the client ID, the session mode and the limits are not.  An
+    entry that is not one of the creator's (in the option of a data provider or connection factory created from
+    options, or in data provider or runtime options of a connection) is checked against the calling code's policy;
+    entries are matched by their text, so one that equals an entry of the creator's is the creator's, whoever gives
+    it.
+    The entries are resolved when they are added, under the creator's policy: a relative entry against the JVM's
+    current directory then, and a wildcard entry (\c dir/\c *) to the jars that its directory holds then, so for a
+    creator with no sandbox policy (the host), the directory of a wildcard entry is part of its grant, also with the
+    jars that are put in it later.
 
     The \c provider_classpath option names local files that Java loads as code, so it is refused to calling code
     that is restricted from the \c FILESYSTEM functional domain, also to the code that a lent object was lent to
@@ -520,6 +539,96 @@ sub check_host_secrets(string what) {
     if (!SandboxManager::callerMayReceiveHostSecrets()) {
         throw "PERMISSION-DENIED", sprintf("the calling code may not read the %s of a jakarta-jms data provider, as "
             "sandboxed code receives no host credentials", what);
+    }
+}
+
+
+#! Returns the classpath entries that the code that creates a connection gives it, with that code's policy (qore#7350)
+/** The entries of the connection's classpath option are its creator's grant: the module adds them under the
+    filesystem policy of the code that created the connection, whoever uses it, as the \c classpath option of the
+    \c jdbc database driver is judged by the code that set it (see \c Jni::org::qore::jni::CreatorClasspath).  Called
+    when a connection is created (also when it is deserialized), in the code that creates it
+
+    @param classpath the classpath option: entries separated by commas, which are trimmed
+
+    @return the creator's entries and policy
+
+    @note This function is identical in the JdbcDataProvider and JakartaJmsDataProvider modules
+*/
+Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpath) {
+    list<string> entries = ();
+    if (classpath) {
+        foreach string path in (classpath.split(",")) {
+            path = trim(path);
+            if (path.val()) {
+                push entries, path;
+            }
+        }
+    }
+    return new Jni::org::qore::jni::CreatorClasspath(entries);
+}
+
+#! Refuses a connection whose classpath member differs from the one recorded when it was created (qore#7350)
+/** The classpath of a connection is its creator's grant, recorded with the creator's policy when the connection is
+    created (see get_creator_classpath()), so it is fixed then: a member changed afterwards, by the host or by code
+    that the connection was lent to, is refused when the connection is used, before any entry is added.  To use
+    another classpath, create a new connection
+
+    @param conn_name the name of the connection, for the error
+    @param member the name of the member, for the error
+    @param classpath the value of the member now
+    @param creator_classpath the creator's entries; if @ref nothing, the connection has none recorded and nothing is
+    checked
+
+    @throw CONNECTION-OPTION-ERROR the member differs from the one recorded when the connection was created
+
+    @note This function is identical in the JdbcDataProvider and JakartaJmsDataProvider modules
+*/
+sub check_creator_classpath(string conn_name, string member, *string classpath,
+        *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
+    if (!creator_classpath) {
+        return;
+    }
+    list<string> entries = ();
+    if (classpath) {
+        foreach string path in (classpath.split(",")) {
+            path = trim(path);
+            if (path.val()) {
+                push entries, path;
+            }
+        }
+    }
+    if (!creator_classpath.equals(entries)) {
+        throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the classpath member '%s' differs from the one "
+            "recorded when the connection was created; the classpath of a connection is fixed when it is created: "
+            "create a new connection for another classpath", conn_name, member);
+    }
+}
+
+#! Refuses a connection whose members that select code differ from the ones recorded when it was created (qore#7350)
+/** The members of a connection that select the code that it loads (its class option, and its URL, whose properties
+    can name classes for the driver or provider to load) are its creator's choice, as its classpath is, so they are
+    fixed when the connection is created: a member changed afterwards, by the host or by code that the connection was
+    lent to, is refused when the connection is used, before any class is loaded.  To use other values, create a new
+    connection
+
+    @param conn_name the name of the connection, for the error
+    @param recorded the members recorded when the connection was created, by member name; if @ref nothing, the
+    connection has none recorded and nothing is checked
+    @param current the same members as they are now, read with the other options that are used
+
+    @throw CONNECTION-OPTION-ERROR a member differs from the one recorded when the connection was created
+
+    @note This function is identical in the JdbcDataProvider and JakartaJmsDataProvider modules
+*/
+sub check_creator_members(string conn_name, *hash<auto> recorded, hash<auto> current) {
+    foreach hash<auto> i in (recorded.pairIterator()) {
+        auto value = current{i.key};
+        if (exists i.value != exists value || (exists value && value !== i.value)) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the member '%s' differs from the one recorded "
+                "when the connection was created; the members of a connection that select the code that it loads are "
+                "fixed when it is created: create a new connection for other values", conn_name, i.key);
+        }
     }
 }
 

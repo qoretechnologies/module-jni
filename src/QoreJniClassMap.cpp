@@ -708,6 +708,7 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
 
         jni->addSystemClass(initQoreInvocationHandlerClass(*jni));
         jni->addSystemClass(initJavaArrayClass(*jni));
+        jni->addSystemClass(initCreatorClasspathClass(*jni));
 
         // add low-level API functions
         init_jni_functions(*jni);

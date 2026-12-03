@@ -13,6 +13,11 @@
       classpath are now defined by that shared class loader: a jar added this way by a child %Program that depends
       on classes that only its parent %Program's class loader has (ex: a jar of that %Program's \c add-classpath)
       must be added there with \c add-classpath instead (qore#8288)
+    - the new @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" class records the classpath entries and
+      the filesystem policy of the code that creates a connection; the connections of JdbcDataProvider and
+      JakartaJmsDataProvider add their classpath options with it, so that the entries are judged by the policy of the
+      connection's creator, also for a borrower that the host lent the connection to, and a connection whose
+      classpath, class option or URL was changed after it was created is refused (qore#7350)
     - with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786),
       a failure to copy the module's data for a child Program (ex: the thread cannot be attached to the JVM) now
       fails the creation of the child Program with the module's exception, instead of being reported on \c stderr

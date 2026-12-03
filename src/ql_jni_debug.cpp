@@ -118,8 +118,9 @@ std::atomic<bool> dbg_jni_context_gate_set{false};
     test/jni-no-program-data.qtest; \c "issued-class": in the byte code generator, once it has accepted a class
     pointer that the module's own code gave, while it is issued on the thread - see test/jni-class-ptr.qtest;
     \c "code-gen-save": while the code generation lock is held, before a generated class is stored in the
-    compilation cache - see test/jni-compilation-cache-clear.qtest; with no code, a gate that has not run is
-    cleared
+    compilation cache - see test/jni-compilation-cache-clear.qtest; \c "creator-classpath": at the end of
+    CreatorClasspath::equals() when it returns true, between the check of a connection's classpath and its use - see
+    test/jni-provider-path-restricted.qtest; with no code, a gate that has not run is cleared
 */
 static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
@@ -139,9 +140,11 @@ static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeCon
             point = DbgJniGatePoint::IssuedClass;
         } else if (!strcmp(p, "code-gen-save")) {
             point = DbgJniGatePoint::CodeGenSave;
+        } else if (!strcmp(p, "creator-classpath")) {
+            point = DbgJniGatePoint::CreatorClasspath;
         } else if (strcmp(p, "lookup")) {
             xsink->raiseException("DBG-JNI-GATE-ERROR", "unknown gate point '%s'; expecting \"lookup\", "
-                "\"entry\", \"create\", \"issued-class\" or \"code-gen-save\"", p);
+                "\"entry\", \"create\", \"issued-class\", \"code-gen-save\" or \"creator-classpath\"", p);
             return QoreValue();
         }
     }

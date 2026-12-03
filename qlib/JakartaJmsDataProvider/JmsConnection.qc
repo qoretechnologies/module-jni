@@ -26,6 +26,11 @@
 public namespace JakartaJmsDataProvider {
 #! Class for JMS connections
 /** supports the options from @ref JakartaJmsDataProvider::JmsDataProvider::ConstructorOptions
+
+    The members that select the code that the connection loads (the \c provider_classpath and
+    \c connection_factory_class options and the URL) are fixed when the connection is created: a connection whose
+    member differs from the one recorded then is refused when it is used (\c CONNECTION-OPTION-ERROR); create a new
+    connection for other values (qore#7350)
 */
 public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithInfo {
     #! Returns the functional domains of the connection's clients (qoretechnologies/qore#7096)
@@ -145,11 +150,29 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         });
     }
 
+    private:internal {
+        #! The entries of the \c provider_classpath option that the connection's creator gave, with its sandbox
+        /** Taken when the connection is created, also when it is deserialized: they are added under the sandbox
+            policy of the code that created the connection, whoever uses it (qore#7350)
+        */
+        transient *Jni::org::qore::jni::CreatorClasspath creator_classpath;
+
+        #! The members that select the code that the connection loads, as its creator set them (qore#7350)
+        /** Taken when the connection is created, also when it is deserialized: the \c connection_factory_class option
+            and the URL, by the names of the members, which must have these values when the connection is used (see
+            checkCreatorMembers())
+        */
+        transient *hash<auto> creator_members;
+    }
+
     #! Creates the object from the arguments
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
+        # the creator's provider classpath, judged by the creator's sandbox policy (qore#7350)
+        creator_classpath = Priv::get_creator_classpath(orig_opts.provider_classpath);
+        creator_members = JmsConnection::getCodeMembers(orig_opts, url);
     }
 
     #! Creates the object from the arguments
@@ -173,6 +196,17 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
     constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
+        # the creator's provider classpath, judged by the creator's sandbox policy (qore#7350)
+        creator_classpath = Priv::get_creator_classpath(orig_opts.provider_classpath);
+        creator_members = JmsConnection::getCodeMembers(orig_opts, url);
+    }
+
+    #! Takes the creator's classpath after deserialization: the deserializing code creates the connection (qore#7350)
+    /** The base class assigns its members first, so the options are those of the deserialized connection
+    */
+    private:internal deserializeMembers(*hash<auto> members) {
+        creator_classpath = Priv::get_creator_classpath(orig_opts.provider_classpath);
+        creator_members = JmsConnection::getCodeMembers(orig_opts, url);
     }
 
     #! returns the string type name for the connection object
@@ -200,8 +234,38 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         # cannot change its target, for code that the host lent the connection to and that is restricted from a
         # domain of its clients (ConnectionProvider's getLentDataProviderSource(); qore#7811)
         JmsConnection src = cast<JmsConnection>(getLentDataProviderSource(constructor_options));
-        return new JmsDataProvider(src.orig_opts + {"url": src.url} + constructor_options,
-            Priv::Token);
+        # the options are read once, and the classpath that is checked is the one that is used: the classpath is fixed
+        # when the connection is created, so a changed member is refused before any entry is added (qore#7350)
+        *hash<auto> src_opts = src.orig_opts;
+        string src_url = src.url;
+        checkCreatorMembers(src_opts, src_url);
+        # the creator's provider classpath entries are added under the creator's sandbox policy (qore#7350)
+        return new JmsDataProvider(src_opts + {"url": src_url} + constructor_options,
+            Priv::Token, creator_classpath);
+    }
+
+    #! Refuses the options if the members that select code are not the ones recorded when the connection was created
+    /** The provider classpath, the \c connection_factory_class option and the URL are fixed when the connection is
+        created (qore#7350)
+
+        @param src_opts the \c orig_opts member, read once for this check and for their use
+        @param src_url the URL, read once for this check and for its use
+
+        @throw CONNECTION-OPTION-ERROR a member differs from the one recorded when the connection was created
+    */
+    private:internal checkCreatorMembers(*hash<auto> src_opts, string src_url) {
+        Priv::check_creator_classpath(name, "orig_opts.provider_classpath", src_opts.provider_classpath,
+            creator_classpath);
+        Priv::check_creator_members(name, creator_members, JmsConnection::getCodeMembers(src_opts, src_url));
+    }
+
+    #! Returns the members that select the code that the connection loads, by member name (qore#7350)
+    private:internal static hash<auto> getCodeMembers(*hash<auto> src_opts, string src_url) {
+        return {
+            # the URL, given to the connection factory, whose properties can name classes for the provider to load
+            "url": src_url,
+            "orig_opts.connection_factory_class": src_opts.connection_factory_class,
+        };
     }
 
     #! Returns the ConnectionSchemeInfo hash for this object
@@ -230,9 +294,16 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         # the members of the creator and only runtime options that cannot change the target for code that the host
         # lent the connection to, also when a subclass calls this method directly (qore#7811)
         JmsConnection src = cast<JmsConnection>(getLentTargetSource(rtopts));
-        hash<auto> copts = src.orig_opts + {"url": src.url} + rtopts;
+        # the options are read once, and the classpath that is checked is the one that is used: the classpath is fixed
+        # when the connection is created, so a changed member is refused before any entry is added (qore#7350)
+        *hash<auto> src_opts = src.orig_opts;
+        string src_url = src.url;
+        checkCreatorMembers(src_opts, src_url);
+        hash<auto> copts = src_opts + {"url": src_url} + rtopts;
         # ConnectionProvider confines the members and runtime options for code that the host lent the connection to
-        ConnectionFactory factory = JmsDataProviderBase::createConnectionFactory(copts, Priv::Token);
+        # the creator's provider classpath entries are added under the creator's sandbox policy (qore#7350)
+        ConnectionFactory factory = JmsDataProviderBase::createConnectionFactory(copts, Priv::Token,
+            creator_classpath);
         if (!connect) {
             return new JmsConnectionWrapper(factory);
         }
