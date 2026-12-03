@@ -137,6 +137,44 @@ class JniProviderPathRestrictedTest inherits QUnit::Test {
                 "opts": PO_NO_FILESYSTEM | PO_NO_UNCONTROLLED_APIS},
         );
 
+        #! code restricted from the UNCONTROLLED_API functional domain, with the refusal of a classpath and of a URL
+        #! with driver properties of its own for a lent jdbc connection (see lentJdbcOwnClassOptionTest()): code
+        #! restricted only from that domain is refused them by the class option check of the module (qore#5742); code
+        #! with PO_LOCKDOWN, which is also restricted from the FILESYSTEM and DATABASE domains of the connection's
+        #! clients, is refused them first by ConnectionProvider, as options that can change the connection's target
+        const OwnClassOptionRestrictions = (
+            {"label": "PO_NO_UNCONTROLLED_APIS", "opts": PO_NO_UNCONTROLLED_APIS,
+                "classpath": "^PERMISSION-DENIED: jdbc-dp option 'classpath' .*UNCONTROLLED_API",
+                "url": "^PERMISSION-DENIED: jdbc-dp option 'url' .*UNCONTROLLED_API"},
+            {"label": "PO_LOCKDOWN", "opts": PO_LOCKDOWN & ~PO_NO_MODULES,
+                "classpath": "^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the FILESYSTEM "
+                    "and DATABASE functional domain and may not give a connection that unrestricted code created and "
+                    "lent to it the (data provider|runtime) option\\(s\\) \\[\"classpath\"\\], which can change its "
+                    "target",
+                "url": "^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the FILESYSTEM "
+                    "and DATABASE functional domain and may not give a connection that unrestricted code created and "
+                    "lent to it the (data provider|runtime) option\\(s\\) \\[\"url\"\\], which can change its target"},
+        );
+
+        #! the code of the borrowers of lentJdbcOwnClassOptionTest(), which PO_LOCKDOWN can parse
+        const OwnClassOptionCode = "
+string sub res(code c) {
+    try {
+        return sprintf(\"ok: %y\", c());
+    } catch (hash<ExceptionInfo> ex) {
+        return sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+}
+
+string sub get_dp(object conn, hash<auto> opts) {
+    return res(sub () { conn.getDataProvider(opts); return \"created\"; });
+}
+
+string sub conn_get(object conn, *hash<auto> rtopts) {
+    return res(sub () { conn.get(True, rtopts); return \"connected\"; });
+}
+";
+
         #! the name of the worksheet of the spreadsheets of the test
         const Sheet = "ProviderPathSheet";
         #! the worksheets of the spreadsheets of the test
@@ -548,6 +586,8 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("the members of a connection that select code are fixed at creation", \codeMemberFixedTest());
         addTestCase("the classpath of a connection is checked and used from one read of its options",
             \classpathSnapshotTest());
+        addTestCase("a borrower restricted from uncontrolled APIs is refused its own jdbc classpath and URL",
+            \lentJdbcOwnClassOptionTest());
         addTestCase("CreatorClasspath adds only its creator's entries, under its creator's policy",
             \creatorClasspathTest());
         addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
@@ -2192,6 +2232,37 @@ auto sub attack(object o) { return XKafka::f(o); }
 
         # nothing of the changed members was added or loaded
         assertEq(refused, markerCount("Refused"), "the class of the jar of the changed members did not run");
+    }
+
+    #! A borrower restricted from uncontrolled APIs is refused its own classpath and URL for a lent jdbc connection
+    /** The members of a connection that select code are fixed at creation (qore#7350), but the data provider and
+        runtime options that a borrower gives are not members: code restricted from the \c UNCONTROLLED_API functional
+        domain by its parse options is refused a classpath or a URL with driver properties of its own given in them by
+        the class option check of the module (qore#5742), before any entry is added.  The host's connection names the
+        class of the borrower's jar, so that the class would run if the borrower's jar were added
+    */
+    lentJdbcOwnClassOptionTest() {
+        int refused = markerCount("Refused");
+        string own_url = "jdbc:qore-provider-path-none://x?a=b";
+        foreach hash<auto> r in (OwnClassOptionRestrictions) {
+            Program p(PO_NEW_STYLE | r.opts);
+            map p.loadModule($1), ("jni", "DataProvider", "ConnectionProvider", "JdbcDataProvider");
+            p.parse(OwnClassOptionCode, "jni-provider-path-own-class-option");
+            string l = r.label + ": lent jdbc connection: ";
+            code jdbc_conn = JdbcConnection sub () {
+                return new JdbcConnection("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u",
+                    "password": "p", "driver_class": classOf("Refused")});
+            };
+            assertRegex(r.classpath, p.callFunction("get_dp", jdbc_conn(), {"classpath": jarOf("Refused")}),
+                l + "its own classpath in data provider options");
+            assertRegex(r.classpath, p.callFunction("conn_get", jdbc_conn(), {"classpath": jarOf("Refused")}),
+                l + "its own classpath in runtime options");
+            assertRegex(r.url, p.callFunction("get_dp", jdbc_conn(), {"url": own_url}),
+                l + "its own URL with driver properties in data provider options");
+            assertRegex(r.url, p.callFunction("conn_get", jdbc_conn(), {"url": own_url}),
+                l + "its own URL with driver properties in runtime options");
+        }
+        assertEq(refused, markerCount("Refused"), "the class of the borrower's jar did not run");
     }
 
     #! Jni::org::qore::jni::CreatorClasspath records its creator's entries, filesystem policy and Program (qore#7350)
