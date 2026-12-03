@@ -101,9 +101,11 @@ string sub flyway(hash<auto> opts) {
 ",
         };
 
-        #! the refusal of a value of its own choice to code restricted from the UNCONTROLLED_API domain
-        const Refused = "^PERMISSION-DENIED: .* option '[-a-z._]+' .*which code restricted from the UNCONTROLLED_API "
-            "functional domain cannot choose";
+        #! the directories that this test adds to its module path with %prepend-module-path, searched first
+        const PrependedDirs = ("../qlib", "../build");
+
+        #! the extensions of a module's file
+        const ModuleExtensions = (".qm", ".qmod");
     }
 
     constructor() : QUnit::Test("JNI class options restricted load", "1.0", \ARGV) {
@@ -111,21 +113,34 @@ string sub flyway(hash<auto> opts) {
         set_return_value(main());
     }
 
-    #! Returns True if the given module file is in a directory of the process's module path (library code)
-    /** The directories that the process searches for modules: those of the \c QORE_MODULE_DIR environment variable
-        and the default user module directories; not those that a Program adds with \%prepend-module-path
+    #! Returns the pattern of the refusal of a provider option of its own choice to code restricted from the
+    #! UNCONTROLLED_API domain
+    private static string refused(string provider, string opt) {
+        return sprintf("^PERMISSION-DENIED: %s option '%s' .*, which code restricted from the UNCONTROLLED_API "
+            "functional domain cannot choose", provider, replace(opt, ".", "\\."));
+    }
+
+    #! Returns True if the core would load the module as library code for a Program that loads it first
+    /** For a module whose load was refused, which get_module_hash() therefore does not list: the module search finds
+        it first in the directories that this test prepends, then in those of the process's module path (the
+        \c QORE_MODULE_DIR environment variable, then the default module directories unless \c QORE_MODULE_DIR_ONLY is
+        set); it is library code if the directory where it is found is one of the process's module path.  An estimate
+        that reads the module path as the environment gives it: it serves to refuse to take a refusal of a module that
+        would be library code for the refusal of one that is not
     */
-    private static bool isLibraryModule(string filename) {
-        hash<auto> info = get_qore_library_info();
-        list<string> dirs = (map $1, (ENV.QORE_MODULE_DIR ?? "").split(PathSep), $1.val());
-        dirs += (map $1, (info.ModuleDir, info.ModuleVerDir, info.UserModuleDir, info.UserModuleVerDir), $1.val());
-        # the paths are compared with symbolic links resolved, as the module's file name has them resolved
-        string dir = realDir(dirname(filename));
-        foreach string d in (dirs) {
-            d = realDir(d);
-            # the module file is in the directory or in a module subdirectory of it (a separated module)
-            if (dir == d || dir.equalPartial(d + DirSep)) {
-                return True;
+    private static bool wouldBeLibraryModule(string mod) {
+        list<string> process_dirs = (map realDir($1), (ENV.QORE_MODULE_DIR ?? "").split(PathSep), $1.val());
+        if (!ENV.QORE_MODULE_DIR_ONLY) {
+            hash<auto> info = get_qore_library_info();
+            process_dirs += (map realDir($1), (info.ModuleDir, info.ModuleVerDir, info.UserModuleDir,
+                info.UserModuleVerDir), $1.val());
+        }
+        list<string> search = (map realDir(get_script_dir() + $1), PrependedDirs) + process_dirs;
+        foreach string d in (search) {
+            foreach string ext in (ModuleExtensions) {
+                if (is_file(d + DirSep + mod + ext) || is_file(d + DirSep + mod + DirSep + mod + ext)) {
+                    return inlist(d, process_dirs);
+                }
             }
         }
         return False;
@@ -152,13 +167,21 @@ string sub flyway(hash<auto> opts) {
             try {
                 p.loadModule(mod);
             } catch (hash<ExceptionInfo> ex) {
+                # a library module is not refused for the restrictions of the Program that loads it first: its refusal
+                # would be a failure of the rule, not the refusal of a module that is not library code
+                *hash<auto> mh = get_module_hash(){mod};
+                if (mh.library || wouldBeLibraryModule(mod)) {
+                    fail(sprintf("%s: a library module was refused to a restricted Program that loaded it first: "
+                        "%s: %s", mod, ex.err, ex.desc));
+                }
                 assertLoadRefused(mod, ex);
                 continue;
             }
-            # the load succeeded: only a library module is given to the restricted Program that loads it first
-            string filename = get_module_hash(){mod}.filename;
-            assertTrue(isLibraryModule(filename), mod + ": the module that the restricted Program loaded first is "
-                "library code: " + filename);
+            # the load succeeded: only a library module is given to the restricted Program that loads it first, as
+            # the core reports it (qore#7860)
+            hash<auto> mh = get_module_hash(){mod};
+            assertEq(True, mh.library, mod + ": the module that the restricted Program loaded first is library code: "
+                + mh.filename);
             useTest(mod, p);
         }
     }
@@ -202,42 +225,55 @@ string sub flyway(hash<auto> opts) {
         switch (mod) {
             case "JdbcDataProvider":
                 foreach hash<auto> opts in ({"classpath": "/nonexistent-qore-test-dir"}, {"driver_class": OwnClass}) {
-                    assertRegex(Refused, p.callFunction("jdbc", opts), sprintf("%s: connection %y", mod, opts));
-                    assertRegex(Refused, p.callFunction("jdbc_dp", opts), sprintf("%s: data provider %y", mod, opts));
+                    string opt = opts.firstKey();
+                    assertRegex(refused("jdbc-dp", opt), p.callFunction("jdbc", opts),
+                        sprintf("%s: connection %y", mod, opts));
+                    assertRegex(refused("jdbc-dp", opt), p.callFunction("jdbc_dp", opts),
+                        sprintf("%s: data provider %y", mod, opts));
                 }
                 # driver properties in the URL
-                assertRegex(Refused, p.callFunction("jdbc", {}, "jdbc-dp://x?a=b"), mod + ": url properties");
+                assertRegex(refused("jdbc-dp", "url"), p.callFunction("jdbc", {}, "jdbc-dp://x?a=b"),
+                    mod + ": url properties");
                 break;
             case "JakartaJmsDataProvider":
-                assertRegex(Refused, p.callFunction("jms", {"connection_factory_class": OwnClass}),
-                    mod + ": connection factory class");
+                assertRegex(refused("jakarta-jms", "connection_factory_class"), p.callFunction("jms",
+                    {"connection_factory_class": OwnClass}), mod + ": connection factory class");
                 break;
             case "KafkaDataProvider":
-                assertRegex(Refused, p.callFunction("kafka", {"sasl.login.class": OwnClass}), mod + ": login class");
+                assertRegex(refused("kafka", "sasl.login.class"), p.callFunction("kafka",
+                    {"sasl.login.class": OwnClass}), mod + ": login class");
                 break;
             case "CamelDataProvider":
-                assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", p.callFunction("camel_send",
+                assertRegex(refused("camel", "endpoint"), p.callFunction("camel_send",
                     "file:/nonexistent-qore-test-dir"), mod + ": endpoint");
                 break;
             case "JasperReportsDataProvider":
-                assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", p.callFunction("jasper",
+                assertRegex(refused("jasperreports", "template"), p.callFunction("jasper",
                     "/nonexistent-qore-test-dir/x.jrxml"), mod + ": template");
                 break;
             case "FlywayDataProvider":
-                assertRegex(Refused, p.callFunction("flyway", {"locations": ("classpath:qore/test/own",)}),
-                    mod + ": locations");
+                assertRegex(refused("flyway", "locations"), p.callFunction("flyway",
+                    {"locations": ("classpath:qore/test/own",)}), mod + ": locations");
                 break;
             default:
                 fail(mod + ": no use case");
         }
-        # the restricted Program's own module commands are refused: it cannot add to the classpath or import classes
-        if (jniJudgesIssuer()) {
-            foreach string cmd in ("add-classpath /nonexistent-qore-test-dir", "import java.lang.Runtime") {
-                Program cp(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
-                cp.loadModule(mod);
-                assertThrows("JNI-SANDBOX-ERROR", "the code that issued the command has parse options that forbid "
-                    "it", \cp.parse(), ("%module-cmd(jni) " + cmd + "\n", "jni-restricted-load-cmd"),
-                    mod + ": " + cmd);
+        # the restricted Program's own module commands are refused: it cannot add to the classpath or import classes;
+        # a jni module of module API 2.3 or later judges a command by the code that issued it, an earlier one by the
+        # Program that it is issued in (qore#5699), which is the restricted Program here as well
+        string cmd_refused = jniJudgesIssuer()
+            ? "^cannot use the \"[-a-z]+\" module command, which .*: the code that issued the command has parse "
+                "options that forbid it"
+            : "module command .* cannot be used in a Program that does not allow uncontrolled APIs";
+        foreach string cmd in ("add-classpath /nonexistent-qore-test-dir", "import java.lang.Runtime") {
+            Program cp(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+            cp.loadModule(mod);
+            try {
+                cp.parse("%module-cmd(jni) " + cmd + "\n", "jni-restricted-load-cmd");
+                fail(mod + ": " + cmd + ": the command was not refused");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq("JNI-SANDBOX-ERROR", ex.err, mod + ": " + cmd + ": " + ex.desc);
+                assertRegex(cmd_refused, ex.desc, mod + ": " + cmd);
             }
         }
     }
