@@ -219,6 +219,112 @@ are `static_assert`ed to match) and calls `QoreSandboxManager::checkFilesystemAc
   that runs before the module is initialized is part of the trusted host.
 - **Limit.** A check precedes the open, so a file replaced in between is not covered.
 
+## Lookups that trusted module code makes for its callers (qore#7350)
+
+Trusted module code that loads classes or resources through a class loader of this module on behalf of a caller
+follows the owner model above: a lookup applies the policies of the entries that contain the file, which are the
+policies of the code that added them, and never the policy of the code on whose behalf the lookup is made.  Which
+class loader a path uses decides whose entries it sees:
+
+| Path | Class loader | Policy |
+|------|--------------|--------|
+| the directives of a library module (a module from the module path): `add-relative-classpath`, `global-add-relative-classpath`, `import` | the library module's Program's own, or the parent classpath that every Program shares | none: the initialization of library module code belongs to no sandbox (`QoreModuleInitSandboxBarrierHelper` in Qore), so its entries are grants of the module, whoever loads it, also sandboxed code; they name only the module's own jars, relative to its directory |
+| the run-time `add-classpath` of the provider modules (`jdbc-dp` `classpath`, `jakarta-jms` `provider_classpath`), issued with `Program::issueModuleCmd()` | the library module's Program's own, which every Program that uses the module shares | the caller's for the options that the caller gives itself: the command is issued in the library's Program and checked with the policy that the call stack resolves (`jni_check_classpath_sandbox()`, `QoreSandboxManagerHelper(Policy)`), and that policy is bound to the entry when it restricts the filesystem; an entry of a caller that no sandbox restricts is a grant.  The creator's for the entries of a connection's own option (qore#7350), as the `classpath` option of the `jdbc` driver is the setter's (`QoreJdbcConnection::setOption()`): the connection records them with the creator's policy when it is created or deserialized (`Jni::org::qore::jni::CreatorClasspath`, `QC_CreatorClasspath.qpp`), and the module adds them with `CreatorClasspath::add()`, which checks them with `jni_check_classpath_policy()` against that recorded policy and binds it, whoever uses the connection: a borrower that the host lent it to uses the host's entries also where its own policy does not allow them, and the host using a connection that sandboxed code created is refused an entry that the creator's policy does not allow |
+| a class or resource that the provider modules look up by a name that comes from options (`driver_class`, `connection_factory_class`, the class options of Kafka, Flyway locations other than directories, Camel components, JasperReports templates), and the services that a library discovers through the class loader with no name from options (ex: Tika's parsers) | the library module's | the policies of the entries that contain the file, whoever added them: the lookup sees every entry of the library's class loader (the module's own, the parent classpath, and the entries that the host and other callers added at run time), and applies each entry's policy, not the current caller's |
+| the `classpath` option of the `jdbc` driver | the class loader of the Program of the `Datasource` object | the setter's (see "Module commands" below) |
+| an `import` command, the class handler of a Program's `Jni` namespace, `load_class()` in the Program's own code | the Program's own | the policies of the Program's entries; the parent classpath is a grant of the host |
+
+Sandboxed code that its sandbox does not trust with uncontrolled APIs reaches none of the lookups of the provider
+modules: the `external_io` declarations of their apps, the sandbox checks of their constructors,
+`check_class_option()` and the refusal of uncontrolled APIs stop it before any class is named.  The rows above
+therefore apply the policy of a caller only for code whose sandbox trusts it with uncontrolled APIs and restricts the
+filesystem; such code can read files through Java itself, so the policy of the classpath does not confine it, and a
+policy bound to an entry describes what the code that added the entry may read.  A library module's class loader is
+shared by every caller of the module: an entry that one caller adds there serves every other caller, under the policy
+of the caller that added it.  This follows the owner model: the classpath options that a caller gives itself are
+refused to code that its sandbox does not trust with uncontrolled APIs (`check_class_option()`, which judges only
+the sandbox) and to code restricted from the `FILESYSTEM` domain (qore#7811), so an entry that a caller adds is its
+own, under its own policy; the classpath of a connection is its creator's grant, judged by the creator's policy
+whoever uses the connection, so a connection that the host created and lent adds the host's entries for any borrower,
+also for code whose sandbox policy does not allow them or that only parse options restrict (ex:
+`PO_NO_FILESYSTEM | PO_NO_UNCONTROLLED_APIS`).  Trusted module code that adds entries for callers that it must keep
+apart from each other adds them to a class loader of each caller, not to its own.
+
+### The creator's classpath of a connection (qore#7350)
+
+`jdbc-dp` (`JdbcConnection`, option `classpath`) and `jakarta-jms` (`JmsConnection`, option `provider_classpath`)
+create a `Jni::org::qore::jni::CreatorClasspath` in their constructors and in `deserializeMembers()` (the code that
+deserializes a connection creates it), from the trimmed entries of the option.  The object, a C++ class of this
+module, records:
+
+- the entries: `covers()` matches an entry of the classpath that is used against them, and `add()` refuses any other
+  (`JNI-CLASSPATH-ERROR`).  The classpath used is the connection's members merged with data provider or runtime
+  options; an entry that is not one of the creator's (one that the user of the connection gives there) is not
+  covered, and the module adds it with the `add-classpath` module command under that user's policy, as before.  The
+  connection's own member (`opts.classpath` of a `JdbcConnection`, `orig_opts.provider_classpath` of a
+  `JmsConnection`) is fixed at creation: before any entry is added, `Priv::check_creator_classpath()` compares its
+  entries with the recorded ones (`CreatorClasspath::equals()`, in order, in the default encoding) and refuses a
+  member that the host or a borrower changed (`CONNECTION-OPTION-ERROR`), also on the private copies that
+  ConnectionProvider makes and for the host itself, so that no changed member is ever added under the policy of a
+  later user.  Entries are matched by their text in the default encoding (the encoding of file names),
+  so one that equals a creator's entry is the creator's whoever gives it, which grants nothing that the creator's
+  entry does not, and the same bytes in another encoding are not the creator's.  Environment variables in an entry are
+  substituted when the object is created, as the `jdbc` driver substitutes them when its option is set;
+- the filesystem policy that a policy check of the creating code resolves (`QoreSandboxManagerHelper(Policy)`),
+  referenced for the object's lifetime; `add()` checks the entry with `jni_check_classpath_policy()` against it, never
+  against the policy of the code on the stack, and binds it to the entry (none: a grant), as `QoreJdbcConnection`
+  does with `Datasource::getOptionPolicyManagerRef()`;
+- the Program of the creating code (the library module's Program): `add()` adds the entry to that Program's class
+  loader only, and refuses the code of any other Program (`JNI-SANDBOX-ERROR`).
+
+A creator with no sandbox policy records a grant, so the constructor is in the `FILESYSTEM` and `UNCONTROLLED_API`
+functional domains, the restrictions of the `add-classpath` module command: code restricted from either by its parse
+options cannot create one directly.  It can still create a connection of these modules, whose own code creates the
+object: the policy recorded is the creator's sandbox policy, and parse options are not part of it, so such a creator
+without a sandbox records a grant, as it can give a classpath through the runtime options of these modules
+(`check_class_option()` judges sandbox trust, not parse options).  `add()` is not in the `FILESYSTEM` domain: it adds
+the creator's entries for any user.
+An entry is resolved when `add()` adds it, under the creator's policy (`jni_check_classpath_policy()` resolves a
+relative entry against the JVM's `user.dir` and a wildcard entry to the jars that its directory holds then), so for a
+creator with no policy the directory of a wildcard entry is part of the grant, with the jars put in it later.
+
+The other members that select the code that a connection loads are fixed in the same way (`creator_members`, a
+`private:internal transient` hash of the values recorded at creation or deserialization, compared by
+`Priv::check_creator_members()`, the same in both modules, before any class is loaded; `CONNECTION-OPTION-ERROR`
+names the member).  The audit of what the connections read when they are used:
+
+| Connection | Member | Selects code | Rule |
+|------------|--------|--------------|------|
+| `JdbcConnection` | `opts.classpath` | yes: the jars that are added | fixed, checked against the creator's policy (`CreatorClasspath`) |
+| `JdbcConnection` | `opts.driver_class` | yes: the class that is instantiated | fixed |
+| `JdbcConnection` | the URL (`real_url`, else `url`) | yes: drivers read properties from it that name classes or plugins to load (socket factories, authentication plugins, loggers) | fixed |
+| `JdbcConnection` | `opts.user`, `opts.password` | no: credentials | not fixed |
+| `JdbcConnection` | other `opts` keys | no: not given to the driver (`DriverManager.getConnection(url, user, password)`) | not fixed |
+| `JmsConnection` | `orig_opts.provider_classpath` | yes: the jars that are added | fixed, checked against the creator's policy (`CreatorClasspath`) |
+| `JmsConnection` | `orig_opts.connection_factory_class` | yes: the class that is instantiated | fixed |
+| `JmsConnection` | `url` | yes: given to the connection factory, whose provider can read properties from it that select classes | fixed |
+| `JmsConnection` | `orig_opts.username`, `orig_opts.password` | no: credentials | not fixed |
+| `JmsConnection` | `orig_opts.client_id`, `session_mode`, `connection_timeout_ms`, `max_sessions` | no: settings of the JMS connection and sessions | not fixed |
+
+The connections have no JNDI, provider-properties or other option that names a class, factory, plugin, script or file
+that the JVM loads.  Options that the user of a connection gives in data provider or runtime options are its own and
+are not compared: their class options and classpath are judged by the user's sandbox trust (`check_class_option()`)
+and policy, and ConnectionProvider confines them for a borrower restricted from a domain of the connection.
+
+The options of a connection are read once for the check of its fixed members and for their use (`getImpl()`,
+`getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection): the classpath that is checked is
+the one in the options that are used.
+
+The constructor refuses code that its sandbox does not trust with uncontrolled APIs, as `check_class_option()` does;
+the connections refuse such creators before (`DataProviderActionCatalog::checkSandboxAccess()`), and code restricted
+from the connections' domains cannot create them (`AbstractConnection::checkCreation()`).  The object is a
+`private:internal` transient member, shared by the private copies that ConnectionProvider makes for restricted
+borrowers, and copying the object itself is refused.  Code that obtains it anyway (the reflection module) can add only
+the creator's entries, to the module's class loader, which is what using the connection does; code that creates an
+object records its own policy, so a connection that sandboxed code creates is judged by its sandbox.  A policy barrier
+with a closure created at construction is not used: the provenance of a closure of the borrower on the call stack
+stays in force through a barrier, so the borrower's policy would still apply.
+
 ## Strings
 
 JNI's `GetStringUTFChars()` returns modified UTF-8 (NUL as `C0 80`, supplementary characters as surrogate pairs),
@@ -298,7 +404,9 @@ with no entry is refused to every restricted issuer), and calls `QoreModuleComma
 mask (`getRestrictingOptions()` for the commands that change state that every Program shares) and
 `sandboxed_denied = true`. The context holds the issuer's restrictions, captured by Qore before it switches to the
 target Program; code of a library module has no parse options, so only a sandbox restricts the commands that the
-provider modules issue at run time and their own directives. A missing context fails closed.
+provider modules issue at run time. Their own directives run in the module's initialization, which belongs to no
+sandbox, so they are the module's, whoever loads it (see "Lookups that trusted module code makes for its callers"
+above). A missing context fails closed.
 
 The target-side parse-option checks below (`jni_check_uncontrolled_cmd()`, `jni_check_define_class_restricted()`) are
 made only when `jni_check_target_options()` says so: for a command issued into another Program
@@ -378,6 +486,38 @@ and parse options (`src/jni-module.cpp`); before module API 2.3 they are the onl
   cannot define the class that another Program loads under that name
 
 `test/jni-module-cmd-sandbox.qtest`.
+
+## Class lookups of code being parsed (qore#8238)
+
+The namespaces of a wildcard import (`import pkg.*`), and `Jni::java::lang`, have a class handler
+(`jni_class_handler()`, `src/jni-module.cpp`) that libqore calls while code is parsed, when the code names a class
+that the Program does not have yet (a call, a declared type, a call reference). Finding a class that is not loaded
+loads and initializes the Java class, which runs its static initializers: Java code that would run before any use of
+the class could be refused. The handler therefore refuses the lookup, before the class map is consulted, when the code
+being parsed may not use uncontrolled APIs (`jni_class_handler_refused()`):
+
+- the Program has `PO_NO_UNCONTROLLED_APIS`, except for the code of a library module: its Program inherits the parse
+  options of the code that first loaded it, which do not restrict the module's own code, so with module API 2.3 the
+  code being parsed in its own Program is judged with `QoreModuleCommandRestrictions::getCallerRestrictions()`
+  (`jni_class_handler_options_apply()`), as module commands are; the sandbox checks below apply to it
+- the Program's own sandbox does not trust its code with uncontrolled APIs
+  (`QoreSandboxManager::trustsUncontrolledApis()`)
+- code under such a sandbox created the Program or added code to it (`qore_program_get_creator_sandbox()`); defence in
+  depth, as the governing sandbox of code parsed in such a Program includes its creator's sandbox
+- the code that parses is governed by a sandbox that does not allow uncontrolled APIs
+  (`jni_sandbox_restricts_caller(QoreSandboxManagerHelper::All)`), as the sandbox of code that adds code to another
+  Program is attached to that Program only when the code is committed; a library module that is loaded from a
+  trusted path for a sandboxed caller is parsed without that caller's sandbox (libqore's module initialization
+  barrier), so its class lookups are not refused
+
+The class is then not found, and the parse raises the error of an unknown name. No reason is added: libqore gives a
+class handler no way to add one to the parse error or to raise a parse warning, and displaying it on the console (as a
+class creation cycle is, qore#8135) would let restricted code write to the host's console with every name it parses.
+Code that may use uncontrolled APIs (no
+sandbox, or one that trusts it with them) loads and initializes the class as before; the check is made only for the
+lookup of a class that the Program does not have yet, once per class and Program. The classes that trusted code
+imports into a Program by name (`import pkg.Class`) are loaded by the command, for the trusted code.
+`test/jni-class-handler-static-init.qtest`.
 
 ## Java's calls into Qore from code that a sandbox governs (qore#6845, qore#7015, qore#7023)
 

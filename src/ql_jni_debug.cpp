@@ -118,8 +118,9 @@ std::atomic<bool> dbg_jni_context_gate_set{false};
     test/jni-no-program-data.qtest; \c "issued-class": in the byte code generator, once it has accepted a class
     pointer that the module's own code gave, while it is issued on the thread - see test/jni-class-ptr.qtest;
     \c "code-gen-save": while the code generation lock is held, before a generated class is stored in the
-    compilation cache - see test/jni-compilation-cache-clear.qtest; with no code, a gate that has not run is
-    cleared
+    compilation cache - see test/jni-compilation-cache-clear.qtest; \c "creator-classpath": at the end of
+    CreatorClasspath::equals() when it returns true, between the check of a connection's classpath and its use - see
+    test/jni-provider-path-restricted.qtest; with no code, a gate that has not run is cleared
 */
 static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
@@ -139,9 +140,11 @@ static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeCon
             point = DbgJniGatePoint::IssuedClass;
         } else if (!strcmp(p, "code-gen-save")) {
             point = DbgJniGatePoint::CodeGenSave;
+        } else if (!strcmp(p, "creator-classpath")) {
+            point = DbgJniGatePoint::CreatorClasspath;
         } else if (strcmp(p, "lookup")) {
             xsink->raiseException("DBG-JNI-GATE-ERROR", "unknown gate point '%s'; expecting \"lookup\", "
-                "\"entry\", \"create\", \"issued-class\" or \"code-gen-save\"", p);
+                "\"entry\", \"create\", \"issued-class\", \"code-gen-save\" or \"creator-classpath\"", p);
             return QoreValue();
         }
     }
@@ -277,6 +280,67 @@ static QoreValue f_dbg_jni_clear_compilation_cache(const QoreListNode* args, Run
         return QoreValue();
     }
     return jni::JniExternalProgramData::clearCompilationCache(*pgm);
+}
+
+namespace {
+//! the state of the hold of dbg_jni_hold_in_compilation_cache_clear()
+struct CacheClearHold {
+    std::mutex m;
+    std::condition_variable cv;
+    //! true once the armed thread is held
+    bool held = false;
+};
+CacheClearHold cache_clear_hold;
+//! the number of releases of global references on the thread that dbg_jni_hold_in_compilation_cache_clear() armed before
+//! the thread is held (it is held in the third, so that the entries released before it are freed); 0 if it is not armed
+thread_local unsigned cache_clear_hold_countdown = 0;
+}
+
+namespace jni {
+void dbg_global_reference_released() noexcept {
+    if (!cache_clear_hold_countdown || --cache_clear_hold_countdown) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> l(cache_clear_hold.m);
+        cache_clear_hold.held = true;
+    }
+    cache_clear_hold.cv.notify_all();
+    // the thread stays here while the process is copied by fork(); it ends with the process.  The entries of the cache that
+    // were released before this one are freed and still linked, and the rest are not yet released
+    for (;;) {
+        ::pause();
+    }
+}
+}
+
+//! Clears the compilation cache of the given Program and holds the calling thread in the release of its first entry (qore#7287)
+/** The cache is cleared with the code generation lock of the Program held; the entries released so far are freed
+    but still linked in the cache's container when the thread is held, as when a Java compiler ends while another thread
+    forks.  A test calls it in a thread of its own and waits for dbg_jni_wait_for_cache_clear_hold(); the thread ends with
+    the process.  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_hold_in_compilation_cache_clear(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreObject* obj = get_param_value(args, 0).get<const QoreObject>();
+    ReferenceHolder<QoreProgram> pgm(static_cast<QoreProgram*>(obj->getReferencedPrivateData(CID_PROGRAM,
+        xsink)), xsink);
+    if (!pgm) {
+        return QoreValue();
+    }
+    cache_clear_hold_countdown = 3;
+    QoreValue rv = jni::JniExternalProgramData::clearCompilationCache(*pgm);
+    // the cache had no entry to release
+    cache_clear_hold_countdown = 0;
+    return rv;
+}
+
+//! Waits until a thread is held by dbg_jni_hold_in_compilation_cache_clear(); returns True if it is held (qore#7287)
+static QoreValue f_dbg_jni_wait_for_cache_clear_hold(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    int64 timeout_ms = get_param_value(args, 0).getAsBigInt();
+    std::unique_lock<std::mutex> l(cache_clear_hold.m);
+    return cache_clear_hold.cv.wait_for(l, std::chrono::milliseconds(timeout_ms), [] { return cache_clear_hold.held; });
 }
 
 //! Returns the number of entries in the compilation cache of the given Program, -1 if it has no jni data (qore#6855)
@@ -905,6 +969,23 @@ void dbg_jni_run_java_program_ptr_hook() noexcept {
     run_supplier_hook(java_program_ptr_hook);
 }
 
+// the hook run where the creation of a class loader is about to attach the thread to Qore under the shutdown gate;
+// see dbg_jni_run_class_loader_attach_hook()
+std::atomic<bool> dbg_jni_class_loader_attach_hook_set{false};
+static BooleanSupplierHook class_loader_attach_hook("class loader attach", dbg_jni_class_loader_attach_hook_set);
+
+//! Sets or clears the java.util.function.BooleanSupplier run where the creation of a class loader is about to attach
+//! the thread to Qore (see dbg_jni_run_class_loader_attach_hook())
+static QoreValue f_dbg_jni_set_class_loader_attach_hook(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    set_supplier_hook(args, class_loader_attach_hook, xsink);
+    return QoreValue();
+}
+
+void dbg_jni_run_class_loader_attach_hook() noexcept {
+    run_supplier_hook(class_loader_attach_hook);
+}
+
 //! Makes a new thread hold \a kind until dbg_jni_release_context_hold()
 static QoreValue dbg_hold_context(jni::Globals::DbgContextHoldKind kind, ExceptionSink* xsink) {
     if (!jni::Globals::dbgHoldContext(kind)) {
@@ -988,7 +1069,9 @@ struct ClassBuildGate {
 
 //! the class build gates by internal class name, guarded by class_build_gate_lock
 std::mutex class_build_gate_lock;
-std::condition_variable class_build_gate_cond;
+//! never destroyed: a test can fork while a thread of the parent waits on it, and the static destructors of the child
+//! would wait for that thread, which does not exist there (qore#8229)
+std::condition_variable& class_build_gate_cond = *new std::condition_variable;
 std::map<std::string, ClassBuildGate> class_build_gates;
 }
 
@@ -1099,6 +1182,17 @@ static QoreValue f_dbg_jni_wait_class_create_waiter(const QoreListNode* args, Ru
         return i != class_create_waits.end() && i->second > 0;
     });
     return class_create_waits[name];
+}
+
+//! Takes the class map lock and releases it at once
+/** A thread that dbg_jni_wait_class_create_waiter() has seen waiting holds the lock until it is in its wait on
+    QoreJniClassMap::class_create_cond, which releases it: once this returns, the thread is blocked in the wait
+    (qore#8229)
+*/
+static QoreValue f_dbg_jni_sync_class_map_lock(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    AutoLocker al(jni::QoreJniClassMap::m);
+    return QoreValue();
 }
 
 //! Arms a gate that holds the thread that is woken from its wait for the creation of the given class by another
@@ -1495,6 +1589,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_clear_class_build_gates", f_dbg_jni_clear_class_build_gates, QCF_NO_FLAGS,
         QDOM_DEFAULT, nothingTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_sync_class_map_lock", f_dbg_jni_sync_class_map_lock, QCF_NO_FLAGS, QDOM_DEFAULT,
+        nothingTypeInfo);
     ns.addBuiltinVariant("dbg_jni_wait_class_create_waiter", f_dbg_jni_wait_class_create_waiter, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_arm_class_wake_gate", f_dbg_jni_arm_class_wake_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
@@ -1529,6 +1625,10 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         hashTypeInfo, 2, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm", stringTypeInfo, QoreValue(), "path");
     ns.addBuiltinVariant("dbg_jni_clear_compilation_cache", f_dbg_jni_clear_compilation_cache, QCF_NO_FLAGS,
         QDOM_DEFAULT, boolTypeInfo, 1, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm");
+    ns.addBuiltinVariant("dbg_jni_hold_in_compilation_cache_clear", f_dbg_jni_hold_in_compilation_cache_clear,
+        QCF_NO_FLAGS, QDOM_DEFAULT, boolTypeInfo, 1, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm");
+    ns.addBuiltinVariant("dbg_jni_wait_for_cache_clear_hold", f_dbg_jni_wait_for_cache_clear_hold, QCF_NO_FLAGS,
+        QDOM_DEFAULT, boolTypeInfo, 1, bigIntTypeInfo, QoreValue(), "timeout_ms");
     ns.addBuiltinVariant("dbg_jni_compilation_cache_size", f_dbg_jni_compilation_cache_size, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo, 1, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm");
     ns.addBuiltinVariant("dbg_jni_set_context_gate", f_dbg_jni_set_context_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
@@ -1560,6 +1660,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_java_program_ptr_hook", f_dbg_jni_set_java_program_ptr_hook, QCF_NO_FLAGS,
         QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
+    ns.addBuiltinVariant("dbg_jni_set_class_loader_attach_hook", f_dbg_jni_set_class_loader_attach_hook,
+        QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_context_program_wait_hook", f_dbg_jni_set_context_program_wait_hook,
         QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_shutdown_gate_closing_hook", f_dbg_jni_set_shutdown_gate_closing_hook,

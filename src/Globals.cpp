@@ -244,7 +244,7 @@ jmethodID Globals::methodResolvedClasspathManifestReferrer;
 jmethodID Globals::methodResolvedClasspathGivenEntry;
 jmethodID Globals::methodResolvedClasspathRefusal;
 jmethodID Globals::methodResolvedClasspathBindPolicy;
-jmethodID Globals::methodQoreURLClassLoaderAddParentPath;
+jmethodID Globals::methodQoreURLClassLoaderAddGlobalPath;
 jmethodID Globals::methodQoreURLClassLoaderLoadClass;
 jmethodID Globals::methodQoreURLClassLoaderLoadClassWithPtr;
 jmethodID Globals::methodQoreURLClassLoaderLoadResolveClass;
@@ -3029,23 +3029,46 @@ static bool qore_cleanup_needs_jvm_shutdown_hook() {
 //! True once the class loader that the JVM creates at its start has initialized the module (qore#7131)
 static std::atomic<bool> bootstrap_finalized{false};
 
+#ifdef DEBUG
+//! Runs the test hook of the attach point of a class loader's creation (see dbg_jni_run_class_loader_attach_hook())
+static void dbg_class_loader_attach_point() {
+    if (dbg_jni_class_loader_attach_hook_set.load(std::memory_order_acquire)) {
+        dbg_jni_run_class_loader_attach_hook();
+    }
+}
+#else
+#define dbg_class_loader_attach_point()
+#endif
+
 //! Refuses a new class loader to code that cannot reach the global Java context Program, before the object exists
 /** The class loader that the JVM creates at its start runs before any Qore code; with no global context Program yet,
-    no code that a sandbox governs exists either.  After the module's shutdown no Qore API is used: the constructor
-    then gets no Program (qore#7131)
+    no code that a sandbox governs exists either.  Once the closing of the shutdown gate has been announced (when the
+    process ends) no Qore API is used and the thread is not attached: the constructor then gets no Program (qore#7131).
+    The check holds the gate while it attaches the thread and uses Qore APIs, so that the process end waits for it
+    and does not tear the library down under it (qore#8228)
 */
 static void JNICALL qore_url_classloader_check_new_loader(JNIEnv* jenv, jclass jcls, jboolean bootstrap) try {
-    if ((bootstrap && !bootstrap_finalized.load(std::memory_order_acquire)) || q_libqore_shutdown()
-        || Globals::isShuttingDown()) {
+    if (bootstrap && !bootstrap_finalized.load(std::memory_order_acquire)) {
+        return;
+    }
+    std::shared_lock<std::shared_mutex> gate;
+    if (!Globals::enterShutdownGate(gate)) {
         return;
     }
     const QoreProgram* pgm = Globals::peekContextProgram();
     if (!pgm) {
         return;
     }
-    QoreThreadAttachHelper attach_helper;
-    attach_helper.attach();
-    jni_check_governed_caller_reaches(pgm);
+    // a test can hold the check here, where it holds the gate and has not attached the thread yet
+    dbg_class_loader_attach_point();
+    // a refusal is raised while the gate is held, as raising it uses Qore APIs
+    try {
+        QoreThreadAttachHelper attach_helper;
+        attach_helper.attach();
+        jni_check_governed_caller_reaches(pgm);
+    } catch (...) {
+        jni_native_exception(jenv);
+    }
 } JNI_NATIVE_CATCH(jenv)
 
 //! Checks that the calling code can reach the Program \a ptr, unless the module's shutdown has started
@@ -3072,8 +3095,38 @@ static jboolean JNICALL qore_url_classloader_check_unless_shut_down(JNIEnv* jenv
     return JNI_TRUE;
 } JNI_NATIVE_CATCH(jenv, JNI_FALSE)
 
+//! Returns the global context Program for a new class loader, finalizing the module's initialization for the first one
+/** A class loader created by Java code once the closing of the shutdown gate has been announced (when the process
+    ends) gets no Program (0), and the thread is not attached to %Qore: the gate is held while the thread is attached
+    and Qore APIs are used, so that the process end waits for the call and does not tear the library down under it
+    (qore#8228).  The system class loader that the JVM creates at its start, which finalizes the module's
+    initialization, runs before any Qore code, so the gate is not taken for it
+*/
+static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobject new_syscl, jobject created,
+        jboolean finalize_init);
+
 static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jclass jcls, jobject new_syscl,
         jobject created, jboolean finalize_init) try {
+    std::shared_lock<std::shared_mutex> gate;
+    if (!finalize_init || bootstrap_finalized.load(std::memory_order_acquire)) {
+        if (!Globals::enterShutdownGate(gate)) {
+            return 0;
+        }
+        // a test can hold the call here, where it holds the gate and has not attached the thread yet
+        dbg_class_loader_attach_point();
+    }
+    // an exception is raised while the gate is held, as raising it uses Qore APIs
+    try {
+        return qore_url_classloader_get_context_program_intern(jenv, new_syscl, created, finalize_init);
+    } catch (...) {
+        jni_native_exception(jenv);
+        return 0;
+    }
+} JNI_NATIVE_CATCH(jenv, 0)
+
+//! The body of qore_url_classloader_get_context_program(), which the caller runs under the shutdown gate
+static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobject new_syscl, jobject created,
+        jboolean finalize_init) {
     Env env(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
@@ -3119,7 +3172,7 @@ static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jcla
     }
     printd(5, "qore_url_classloader_get_context_program() rv: %p created: %d\n", rv, pcreated);
     return rv;
-} JNI_NATIVE_CATCH(jenv, 0)
+}
 
 //! Checks the access of the calling code to \a origin_ptr and clears the compilation cache of the Program \a ptr
 /** Both are made under the shutdown gate, as they use Qore APIs (qore#7131)
@@ -3607,6 +3660,7 @@ static GlobalReference<jclass> getPrimitiveClass(Env& env, const char* wrapperNa
 #include "JavaClassQoreCompilerClasspath_Budget.inc"
 #include "JavaClassQoreCompilerClasspath_Copy.inc"
 #include "JavaClassQoreCompilerClasspath_PrivateParent.inc"
+#include "JavaClassQoreTempDirs.inc"
 #include "JavaClassJavaCollectionTypes.inc"
 #include "JavaClassQoreRelativeTime.inc"
 #include "JavaClassJdbcColumnarBatch.inc"
@@ -3697,6 +3751,8 @@ static ucmap_t ucmap = {
         java_org_qore_jni_QoreSandbox_ClasspathPolicy_class}},
     {"org.qore.jni.QoreClasspathGuard", {java_org_qore_jni_QoreClasspathGuard_class_len,
         java_org_qore_jni_QoreClasspathGuard_class}},
+    {"org.qore.jni.QoreTempDirs", {java_org_qore_jni_QoreTempDirs_class_len,
+        java_org_qore_jni_QoreTempDirs_class}},
     {"org.qore.jni.QoreCompilerClasspath", {java_org_qore_jni_QoreCompilerClasspath_class_len,
         java_org_qore_jni_QoreCompilerClasspath_class}},
     {"org.qore.jni.QoreCompilerClasspath$Budget", {java_org_qore_jni_QoreCompilerClasspath_Budget_class_len,
@@ -4098,7 +4154,7 @@ static JNINativeMethod javaClassBuilderNativeMethods[] = {
 // (created via NewGlobalRef) so the classloader stays alive even after its owning
 // JniExternalProgramData is destroyed — this prevents dangling-pointer crashes in the
 // JVM's Dictionary::find / findLoadedClass0.
-static std::unordered_map<std::string, jobject> canonical_loader_cache;
+static ForkAbandonedContainer<std::unordered_map<std::string, jobject>> canonical_loader_cache;
 static QoreThreadLock canonical_loader_cache_lock;
 
 // Helper: cache a loader, creating an independent global ref to keep it alive.
@@ -4618,7 +4674,7 @@ void Globals::defineQoreURLClassLoader(Env& env) {
     methodQoreURLClassLoaderAddPath = env.getMethod(classQoreURLClassLoader, "addPathIntern", "(Ljava/lang/String;)V");
     methodQoreURLClassLoaderAddResolvedPath = env.getMethod(classQoreURLClassLoader, "addResolvedPath",
         "(Lorg/qore/jni/QoreURLClassLoader$ResolvedClasspath;)V");
-    methodQoreURLClassLoaderAddParentPath = env.getMethod(classQoreURLClassLoader, "addParentPathIntern",
+    methodQoreURLClassLoaderAddGlobalPath = env.getMethod(classQoreURLClassLoader, "addGlobalPathIntern",
         "(Ljava/lang/String;)V");
     methodQoreURLClassLoaderLoadClass = env.getMethod(classQoreURLClassLoader, "loadClass",
         "(Ljava/lang/String;)Ljava/lang/Class;");

@@ -461,6 +461,26 @@ string get_version() {
     }
 }
 
+//! Returns true if the module owns the %Qore classes that it creates for the Java classes of the shared class loader
+/** With a %Qore library that has \c QoreClassOwnerModuleHelper (\c _QORE_HAS_CLASS_OWNER_MODULE_HELPER), the classes
+    that the module creates for the Java classes of the JVM's builtin class loader (the classes of the JDK), which are
+    created once and given to every Program that uses them, are owned by the module (their module is \c "jni"),
+    whatever the module whose code used them first, so that compiled (qcc) modules refer to them independently of the
+    order in which modules are loaded (qore#7858).  Built with an older %Qore library, they have the module of the code
+    that used them first in the process.
+
+    @return @ref True if the module was built with a %Qore library that lets it own the classes that it creates
+
+    @since jni 3.0
+ */
+bool class_owner_module_supported() [flags=CONSTANT] {
+#ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
+    return true;
+#else
+    return false;
+#endif
+}
+
 //! Returns true if the JVM was started with an option that grants native access to all unnamed modules
 /** A return value of @ref False does not mean that native access is refused: without such an option, the JVM's
     default for code of unnamed modules applies (a warning in current Java versions) unless the JVM was started
@@ -936,11 +956,28 @@ auto invoke_nonvirtual(Jni::java::lang::reflect::Method[QoreJniPrivateData] meth
     }
 }
 
+/*
+    Wraps a proxy made by implement_interface() as any Java object: with the Qore class of its runtime class, the proxy
+    class generated for the interface, whose interface methods call the invocation handler; the Qore class of the
+    interface has abstract methods only, so an object of it could only be passed to Java (qore#7739)
+*/
+static QoreValue jni_wrap_interface_proxy(jni::Env& env, LocalReference<jobject>& proxy, QoreProgram* pgm) {
+    LocalReference<jclass> pc = env.getObjectClass(proxy);
+    QoreClass* qc = qjcm.findCreateQoreClass(env, pc, pgm);
+    return new QoreObject(qc, pgm, new QoreJniPrivateData(proxy));
+}
+
 //! Creates a Java object that implements given interface using an invocation handler.
 /**
     @param invocation_handler the invocation handler
     @param interface_class the interface to implement
-    @return a Java object that implements the interface by calling the invocation handler
+    @return a Java object that implements the interface by calling the invocation handler; it is wrapped as any Java
+    object, with the Qore class of its runtime class: the proxy class that the JVM generates for the interface (its
+    @ref Qore::Object::className() "className()" is the name of the generated class with \c "$" replaced by
+    \c "__", such as \c "__Proxy12" for \c "$Proxy12"), which implements the interface, so the object is an instance
+    of the interface's Qore class, and its methods can be called from Qore as from Java: each call runs the invocation
+    handler, including calls of the \c toString() and \c equals() methods and of the default methods of the
+    interface, and an exception raised by the handler is raised to the caller (qore#7739)
 
     @par Example:
     @code{.py}
@@ -963,9 +1000,8 @@ Jni::java::lang::Object implement_interface(Jni::org::qore::jni::QoreInvocationH
         // holds the global context Program, if it is the Program returned (qore#6829)
         JniContextProgramHolder ctx_holder;
         jni_get_create_context(pgm, ctx_holder);
-        QoreClass* qc = qjcm.findCreateQoreClass(env, jc, pgm);
-        return new QoreObject(qc, pgm, new QoreJniPrivateData(
-            jni::Functions::implementInterface(nullptr, *invocation_handler, jc)));
+        LocalReference<jobject> proxy = jni::Functions::implementInterface(nullptr, *invocation_handler, jc);
+        return jni_wrap_interface_proxy(env, proxy, pgm);
     } catch (jni::Exception& e) {
         e.convert(xsink);
         return QoreValue();
@@ -977,7 +1013,13 @@ Jni::java::lang::Object implement_interface(Jni::org::qore::jni::QoreInvocationH
     @param class_loader the class loader that loaded the interface
     @param invocation_handler the invocation handler
     @param interface_class the interface to implement
-    @return a Java object that implements the interface by calling the invocation handler
+    @return a Java object that implements the interface by calling the invocation handler; it is wrapped as any Java
+    object, with the Qore class of its runtime class: the proxy class that the JVM generates for the interface (its
+    @ref Qore::Object::className() "className()" is the name of the generated class with \c "$" replaced by
+    \c "__", such as \c "__Proxy12" for \c "$Proxy12"), which implements the interface, so the object is an instance
+    of the interface's Qore class, and its methods can be called from Qore as from Java: each call runs the invocation
+    handler, including calls of the \c toString() and \c equals() methods and of the default methods of the
+    interface, and an exception raised by the handler is raised to the caller (qore#7739)
 
     @par Example:
     @code{.py}
@@ -1002,9 +1044,9 @@ Jni::java::lang::Object implement_interface(Jni::java::lang::ClassLoader[QoreJni
         // holds the global context Program, if it is the Program returned (qore#6829)
         JniContextProgramHolder ctx_holder;
         jni_get_create_context(pgm, ctx_holder);
-        QoreClass* qc = qjcm.findCreateQoreClass(env, jc, pgm);
-        return new QoreObject(qc, pgm, new QoreJniPrivateData(
-            jni::Functions::implementInterface(class_loader->getObject(), *invocation_handler, jc)));
+        LocalReference<jobject> proxy = jni::Functions::implementInterface(class_loader->getObject(),
+            *invocation_handler, jc);
+        return jni_wrap_interface_proxy(env, proxy, pgm);
     } catch (jni::Exception& e) {
         e.convert(xsink);
         return QoreValue();

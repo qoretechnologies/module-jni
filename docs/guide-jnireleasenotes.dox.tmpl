@@ -6,6 +6,18 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
+      or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
+      root Programs, such as the %Program of a library module that the child %Program loaded first, could not find
+      its classes; the commands now add it to the classpath that every %Program shares, so the classes of such a
+      classpath are now defined by that shared class loader: a jar added this way by a child %Program that depends
+      on classes that only its parent %Program's class loader has (ex: a jar of that %Program's \c add-classpath)
+      must be added there with \c add-classpath instead (qore#8288)
+    - the new @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" class records the classpath entries and
+      the filesystem policy of the code that creates a connection; the connections of JdbcDataProvider and
+      JakartaJmsDataProvider add their classpath options with it, so that the entries are judged by the policy of the
+      connection's creator, also for a borrower that the host lent the connection to, and a connection whose
+      classpath, class option or URL was changed after it was created is refused (qore#7350)
     - with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786),
       a failure to copy the module's data for a child Program (ex: the thread cannot be attached to the JVM) now
       fails the creation of the child Program with the module's exception, instead of being reported on \c stderr
@@ -24,6 +36,43 @@
       lent it but cannot choose them; Kafka client options outside of the options of the connection and the data
       providers are checked as class options; \c Jni::org::qore::jni::check_class_option() has a \c creator_set
       parameter (see "Options that load Java code" in @ref jni_use_java_in_qoreguide; qore#5742).
+    - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
+      shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
+      used them first in the process, so that compiled modules that use them load in any order; see
+      @ref Jni::org::qore::jni::class_owner_module_supported() (qore#7858)
+    - Fixed: the methods of an object returned by \c implement_interface() could not be called from %Qore (no
+      variant was found, as the methods of the %Qore class of an interface are abstract); the object now has the
+      %Qore class of the proxy class that the JVM generates for the interface, as any Java object, so its methods can
+      be called from %Qore, each call running the invocation handler.  <b>Behavior change</b>: the
+      \c className() of the object is now the name of the generated proxy class (ex: \c "__Proxy12"), not the name
+      of the interface; the object is still an instance of the %Qore class of the interface (qore#7739)
+    - Fixed: the %Qore class of a Java class whose parent class or interface is visible only to the class loader of
+      the class (ex: an interface loaded by an isolated class loader) could not be made (\c ClassNotFoundException),
+      as the parent was looked up by name; the parent class itself is now used when it is not found by name
+      (qore#7739)
+    - Fixed: the result of a \c QoreInvocationHandler (ex: of an object returned by \c implement_interface()) is now
+      converted to the return type of the method called, as a value passed for a parameter of that type; before, it
+      was converted as for \c java.lang.Object, so a method returning another type than the one that the %Qore value
+      converts to by default raised a \c ClassCastException, whether it was called from Java or from %Qore (ex: an
+      \c int or \c Integer for a %Qore \c int, as for \c Comparator.compare() or \c hashCode(), a \c float for a
+      %Qore \c float, a \c java.util.List or a \c String[] for a list, a \c java.time.LocalDate for a date).  An int or a
+      number for a method returning \c double, \c float or their boxed types is converted to a float, a Java wrapper
+      object (ex: a \c java.lang.Integer) is accepted for its primitive type, and the result for a \c void method is
+      ignored.  <b>Behavior change</b>: as for a parameter, a list for a method returning
+      \c java.lang.Object is an array of the class of its elements (ex: \c Long[]) instead of \c Object[], and a
+      hash for a method returning a concrete map class (ex: \c java.util.HashMap) is an object of that class
+      (qore#8253)
+    - Fixed: a hash or a list given for an abstract collection class (ex: \c java.util.AbstractMap,
+      \c java.util.AbstractList), as a parameter or as the result of an invocation handler, raised an
+      \c InstantiationException, as an object of the abstract class was created; the default implementation
+      (\c org.qore.jni.Hash, \c java.util.ArrayList) is now used for it, as for an interface (qore#8253)
+    - Fixed: the class handler of a Java namespace now refuses to look up a class for code that may not use
+      uncontrolled APIs (a Program with \c PO_NO_UNCONTROLLED_APIS, or code whose sandbox does not trust it with them)
+      before the class is loaded, so that no Java code of the class runs for such code; the parse raises the error of
+      an unknown name (qore#8238):
+      - <b>Behavior change</b>: such code that names a Java class the Program does not have yet now fails to parse
+        wherever it names it (ex: as a declared type, or in a call or call reference that would have been refused
+        when run), unless trusted code has already given the Program that class
 
     - <b>Behavior change</b>: a Kafka client option that names a class other than Kafka's own defaults is refused to
       every caller, trusted code included, unless an administrator allowed the class (\c QORE_KAFKA_ALLOWED_CLASSES,
@@ -98,6 +147,11 @@
       stops them when qore_cleanup() starts, before anything is torn down: the checks that run end first, and a later
       one uses no Qore API; when the process ends with \c exit() instead, later checks are stopped without waiting for
       the ones that run (qore#7173)
+    - Fixed: the creation of a \c QoreURLClassLoader by a Java thread while the process ended attached the thread to
+      %Qore and used Qore APIs (its access check and the lookup of its Program) without the module's shutdown gate,
+      so it could run while qore_cleanup() tore the library down; it now holds the gate while it does, so that the
+      process end waits for it, and once the process end has started it attaches no thread and the class loader gets
+      no Program (qore#8228)
     - Fixed: AccessDataProvider could not read a database given as \c data for code restricted from the
       \c FILESYSTEM functional domain with a %Qore library whose Util refuses \c tmp_location() to such code
       (qore#6954): the module writes the data to a temporary file of its own with FsUtil::TmpFile, through a
@@ -353,6 +407,10 @@
     - A child process created with \c fork() could wait forever when it ended, if another thread of the parent held
       one of the module's locks on the child's exit path or the global context Program at the time of the fork, as that
       thread does not exist in the child.  The module's cleanup in a child no longer waits for that state (qore#7192)
+    - A child process created with \c fork() could corrupt its heap and abort when it ended, if another thread of the
+      parent was changing a class map or the compilation cache of a Program at the time of the fork, as that change is
+      never completed in the child and the deletion of the Program's Java data walked the half-changed container.  The
+      child no longer destroys these containers (see @ref jni_fork; qore#7287)
     - <b>Security</b>: Kotlin compiler source and class names are validated as Java binary names before anything is
       written, the files that the compiler makes for them stay in its private temporary directory, and the names of
       the classes that it produces are validated.  Java compiler options, and classpaths added to a compiler or a class
@@ -1332,6 +1390,9 @@
       <tt>%module-cmd(jni)</tt> command, or a \c jni import now fails with the Java exception instead.
     - A Program that is being deleted no longer gets a Java context: creating one there fails with an
       exception instead of changing the Program.
+    - A Kotlin compile that is still in progress when the process exits no longer leaves its temporary directory:
+      the JVM's exit removes it, also when the compiler is never closed
+      (<a href="https://github.com/qoretechnologies/qore/issues/7172">issue 7172</a>).
 
     @par JDBC and data providers
 

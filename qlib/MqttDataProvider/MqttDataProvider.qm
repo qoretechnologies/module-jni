@@ -283,6 +283,13 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
+    - fixed a bug where a message send could fail with \c PSEUDO-METHOD-DOES-NOT-EXIST or
+      \c OBJECT-ALREADY-DELETED when the provider's events were stopped during the send (ex: by an observer of the
+      connected event): the send now holds the provider's share of the client while it connects and publishes, so it
+      either publishes the message, or raises \c MQTT-CLIENT-ERROR if the events were stopped before it took the
+      client; when such a send releases the last share of the client, it disconnects the client (before, the stop
+      did), and an error of that disconnect is logged, not raised
+      (<a href="https://github.com/qoretechnologies/qore/issues/8306">issue 8306</a>)
     - <b>Security</b>: the subscription of a data provider's events (the topic filter, which also routes the
       messages of a shared connection, the QoS and the \c no_local, \c retain_as_published and \c retain_handling
       options) is held in \c private:internal members of AbstractMqttDataProvider: a subclass, which code that a

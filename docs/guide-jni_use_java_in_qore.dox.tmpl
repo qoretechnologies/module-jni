@@ -571,9 +571,59 @@ public class Fetcher {
     |\c set-compat-types, \c mark-module-injected|none: they set flags of the Program the command applies to
 
     Code of a library module (a module from the module path) has no parse options, so only a sandbox restricts the
-    commands it issues, also on behalf of a restricted caller: the provider modules of this module, which add
-    classpaths at run time, can be used by a Program restricted only with parse options, and not by sandboxed code.
+    commands it issues, also on behalf of a restricted caller.  The provider modules of this module, which add
+    classpaths at run time, therefore check the calling code themselves before they issue the command: their classpath
+    options are refused to code that its sandbox does not trust with uncontrolled APIs (\c JNI-SANDBOX-ERROR), and
+    code restricted from the \c FILESYSTEM functional domain, also by parse options, cannot give them, also not to a
+    connection or data provider that was lent to it (\c PERMISSION-DENIED, qore#7811).  The classpath values of a
+    connection are the grant of the code that created it, as the \c classpath option of the \c jdbc database driver
+    is the grant of the code that set it (see @ref jdbc_option_classpath): they are added when the connection or its
+    data provider is used, but checked against the filesystem policy of the code that created the connection,
+    recorded when it was created (Jni::org::qore::jni::CreatorClasspath), whoever uses it (qore#7350).  So a
+    borrower that the host lent a connection to uses its classpath also where its own sandbox policy does not allow
+    the files, and a connection that sandboxed code created is refused a file that its creator's policy does not
+    allow (\c FILESYSTEM-ACCESS-DENIED), also when the host or other unrestricted code uses it.  The classpath of a
+    connection is fixed when it is created: a connection whose classpath member differs from the one recorded then
+    (changed by the host, or by code that the connection was lent to) is refused when it is used, before any entry is
+    added (\c CONNECTION-OPTION-ERROR); to use another classpath, create a new connection.  The other members that
+    select the code that a connection loads are fixed in the same way, and checked from the same read of the
+    connection's options before any class is loaded: the class option (\c driver_class of \c jdbc-dp,
+    \c connection_factory_class of \c jakarta-jms) and the URL, whose properties can name classes for the driver or
+    provider to load.  An entry that is not one
+    of the creator's (one that the code that uses a connection gives in data provider or runtime options) is checked
+    against that code's own policy; entries are matched by their text, so one that equals an entry of the creator's
+    is the creator's, whoever gives it.
+    The entries are resolved when they are added, under the creator's policy: a relative entry against the JVM's
+    current directory then, and a wildcard entry (\c dir/\c *) to the jars that its directory holds then, so for a
+    creator with no sandbox policy (the host), the directory of a wildcard entry is part of its grant, also with the
+    jars that are put in it later.
     Restricted code cannot issue a command into another, trusted Program at all (\c RUNTIME-COMMAND-ERROR).
+
+    <b>Classes and resources that trusted module code loads for its callers:</b> a lookup applies the policies of the
+    classpath entries that contain the file, which are the policies of the code that added them (see the operator
+    rules above), never the policy of the code on whose behalf the lookup is made; which class loader the module code
+    uses decides whose entries the lookup sees:
+    - the directives of a library module (\c add-relative-classpath, \c global-add-relative-classpath and \c import in
+      a module from the module path, such as the provider modules of this module) run in the module's initialization,
+      which no sandbox governs: their entries are grants of the module, whoever loads it, also sandboxed code
+    - the provider modules add the classpath options of their callers (the \c classpath option of \c jdbc-dp and the
+      \c provider_classpath option of \c jakarta-jms) to the class loader of the module's own %Program, which every
+      %Program that uses the module shares.  An entry is checked against the filesystem policy of the caller that adds
+      it and carries that policy, or is a grant if no sandbox restricts that caller; an entry of a connection's own
+      classpath option is checked against the policy of the code that created the connection, recorded when it was
+      created, and carries that policy, also when a borrower that the host lent the connection to uses it, as the
+      \c classpath option of the \c jdbc database driver is checked against the policy of the code that set it
+    - the classes and resources that the provider modules look up by a name from their options (a driver or
+      connection factory class, the class options of Kafka, Flyway locations other than directories, Camel
+      components, JasperReports templates) are found in the class loader of the module's %Program: the lookup sees the
+      module's own jars, the classpath that every %Program shares, and the entries that the host and other callers
+      added, each under the policy of the code that added it
+
+    Code that its sandbox does not trust with uncontrolled APIs reaches none of these lookups: the provider modules
+    refuse it before any class is named (\c APP-SANDBOX-ACCESS-DENIED, \c JNI-SANDBOX-ERROR).  For code whose sandbox
+    trusts it with uncontrolled APIs and restricts the filesystem, its policy applies to the entries that it adds,
+    not to the entries of other code in a class loader that a module shares; such code can use Java to read files
+    itself, so a filesystem policy does not confine it.
 
     The commands that change state that every Program shares are process-wide by design, so they are refused to
     every restricted issuer, also to one whose parse options restrict something unrelated (ex: thread or process
@@ -588,8 +638,13 @@ public class Fetcher {
     \c define-pending-class and \c kotlin-eval), so a host issues them before it locks a Program down.  An
     \c import or \c add-classpath that a trusted issuer issues into a Program with \c PO_NO_UNCONTROLLED_APIS is
     allowed: it is the trusted code's decision, and the Program's own code still cannot use the Java classes, which
-    are uncontrolled APIs.  The exported import functions (see below) judge the Program they import into as well,
-    as they can run for code that is not the issuer of a module command.
+    are uncontrolled APIs.  Code that may not use uncontrolled APIs (the code of a Program with
+    \c PO_NO_UNCONTROLLED_APIS, or code whose sandbox does not trust it with them; the code of a library module is
+    restricted only by its sandbox) also does not load a Java class by naming it: a class of a
+    package that a wildcard import (\c import \c pkg.*) gave its Program, or of \c java.lang, that the Program does
+    not have yet is not looked up for its code, which then raises the parse error of an unknown name, so that no Java
+    code of the class (its static initializers) runs for that code.  The exported import functions (see below) judge
+    the Program they import into as well, as they can run for code that is not the issuer of a module command.
 
     These rules apply to the module commands only: code with \c PO_NO_FILESYSTEM or \c PO_NO_EMBEDDED_LOGIC that may
     use Java classes can still change its class loader or the JVM through Java itself; only
@@ -952,6 +1007,9 @@ Jni::org::qore::jni::allow_provider_classpath("/opt/jdbc-drivers");
     - every use of Java, including a Java object created in the parent, raises a \c JNI-FORK-ERROR exception
     - the deletion of a %Qore object or Program that uses Java, and the module's cleanup when the child exits or
       ends its script, neither call Java nor wait for the threads of the JVM
+    - the class maps and the compilation cache of a Program are not destroyed when the Program is deleted, as a
+      thread of the parent can have been changing them when the child was created and never finished the change:
+      their memory is released with the child process
     - %Qore code that Java called and that called \c fork() must end the child with \c exit(): the child cannot
       return to the Java code that called it
 
