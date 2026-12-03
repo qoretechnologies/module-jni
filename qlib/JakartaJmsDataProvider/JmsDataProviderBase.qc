@@ -138,33 +138,37 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
         \c %%module-cmd(jni) add-classpath directives in your code.
     */
     static ConnectionFactory createConnectionFactory(hash<auto> copts) {
-        return JmsDataProviderBase::createConnectionFactoryIntern(copts, True);
+        return JmsDataProviderBase::createConnectionFactoryIntern(copts, True, NOTHING);
     }
 
     #! Creates a JMS ConnectionFactory from the options of a connection's creator (qore#7811)
     /** For the module's connections: the members and options of a connection are confined for code that the host lent
         it to (ConnectionProvider's getLentTargetSource() and getLentDataProviderSource())
-    */
-    /** @param copts the options of the connection's creator
+
+        @param copts the options of the connection's creator
         @param token the module's token
         @param src the connection that the options were taken from: a class option that its creator gave it, when
         that creator may load classes, is not refused to code restricted from the \c UNCONTROLLED_API functional
         domain (JmsConnection::isCreatorClassValue(); qore#5742)
+        @param creator_classpath the entries of the connection's \c provider_classpath option that its creator gave,
+        which are added under the creator's sandbox policy (qore#7350)
     */
     static ConnectionFactory createConnectionFactory(hash<auto> copts, Priv::CreatorOptions token,
-            *JmsConnection src) {
+            *JmsConnection src, *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return JmsDataProviderBase::createConnectionFactoryIntern(copts, False, src);
+        return JmsDataProviderBase::createConnectionFactoryIntern(copts, False, src, creator_classpath);
     }
 
     #! Creates a JMS ConnectionFactory from options
     /** @param copts the connection options
         @param check_caller if the options are the calling code's, so that a \c provider_classpath is checked
         @param src the connection that the options were taken from, if any (see JmsConnection::isCreatorClassValue())
+        @param creator_classpath the provider classpath entries of a connection's creator, if the options are a
+        connection's
     */
     private:internal static ConnectionFactory createConnectionFactoryIntern(hash<auto> copts, bool check_caller,
-            *JmsConnection src) {
+            *JmsConnection src, *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
         # both options make Java load code that the sandbox does not control: before either is used (qore#5742);
@@ -191,15 +195,22 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
         }
 
         # load provider JARs at runtime if specified: they are added to the class loader of the module's own Program,
-        # which every Program that uses the module shares; the command checks each entry against the filesystem
-        # policy of the calling code and binds that policy to it (a grant if no sandbox restricts the calling code),
-        # and the connection factory class is looked up there under the policies of the code that added each entry,
-        # not of the calling code (qore#7350)
+        # which every Program that uses the module shares; the command checks each entry against a filesystem policy
+        # and binds that policy to it (a grant if no sandbox policy restricts the filesystem), and the connection
+        # factory class is looked up there under the policies of the code that added each entry, not of the calling
+        # code (qore#7350).  An entry of the connection's creator is its grant, checked against the policy of the code
+        # that created the connection, also for a borrower that the host lent it to, as the jdbc driver judges its
+        # classpath option by the code that set it; any other entry is checked against the policy of the calling code
         if (copts.provider_classpath) {
             list<string> paths = copts.provider_classpath.split(",");
             foreach string path in (paths) {
                 path = trim(path);
-                if (path.val()) {
+                if (!path.val()) {
+                    continue;
+                }
+                if (creator_classpath && creator_classpath.covers(path)) {
+                    creator_classpath.add(path);
+                } else {
                     Program::issueModuleCmd("jni", "add-classpath " + path);
                 }
             }

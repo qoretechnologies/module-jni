@@ -83,6 +83,10 @@ enum class DbgJniGatePoint {
     //! in JniExternalProgramData::getJavaClassForQoreClass(), while codeGenLock is held, before the generated class
     //! is stored in the compilation cache (qore#6855)
     CodeGenSave,
+    //! in Jni::org::qore::jni::CreatorClasspath::equals(), once the classpath given has been found equal to the
+    //! creator's, before it returns, so that a test can change the connection's member between the check and the
+    //! use (qore#7350)
+    CreatorClasspath,
 };
 
 //! Runs the one-shot gate set with Jni::dbg_jni_set_context_gate() if it was set by the current thread for the point
@@ -158,6 +162,19 @@ DLLLOCAL extern std::atomic<bool> dbg_jni_java_program_ptr_hook_set;
 */
 DLLLOCAL void dbg_jni_run_java_program_ptr_hook() noexcept;
 
+//! True while a hook is set with Jni::dbg_jni_set_class_loader_attach_hook(); checked inline before
+//! dbg_jni_run_class_loader_attach_hook(), so that a call made with no hook set costs only this load
+DLLLOCAL extern std::atomic<bool> dbg_jni_class_loader_attach_hook_set;
+
+//! Runs the java.util.function.BooleanSupplier set with Jni::dbg_jni_set_class_loader_attach_hook(), if any
+/** Called by the natives of the creation of an org.qore.jni.QoreURLClassLoader (its access check and the lookup of
+    its Program) once they hold the shutdown gate and before they attach the thread to %Qore, on any thread, so that a
+    test can hold a check exactly there while the process ends (qore#8228); the hook decides from the thread whether it
+    runs, and returns true if it ran, which clears it.  It is not run while a Java exception is pending or from within
+    a hook; an error running it is reported on \c stderr
+*/
+DLLLOCAL void dbg_jni_run_class_loader_attach_hook() noexcept;
+
 //! Runs the java.lang.Runnable set with Jni::dbg_jni_set_context_program_wait_hook(), if any, once
 /** Called by Globals::clearGlobalContext() once the module's shutdown has started and has seen that another thread
     holds the global context Program, before it waits for it, so that a test can release that thread there, which
@@ -185,7 +202,7 @@ enum class DbgJniFailPoint {
     ProgramCopy,
     //! Globals::stopNativeCleanupThread() fails to attach the thread to the JVM (jni::UnableToAttachException)
     NativeCleanupStop,
-    //! JniExternalProgramData::addClasspath() or addParentClasspath(): the class loader raises a Java exception
+    //! JniExternalProgramData::addClasspath() or addGlobalClasspath(): the class loader raises a Java exception
     Classpath,
     //! JniExternalProgramData::copy(QoreProgram*, ExceptionSink*) makes the copy and raises an exception with it, so
     //! libqore releases the copy without calling its init() (qore#6917); only with QORE_JNI_PROGRAM_DATA_SINK

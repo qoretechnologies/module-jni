@@ -1334,6 +1334,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/CollectionTypes.java
     test/java/src/org/qore/jni/test/ConvertedValueFields.java
     test/java/src/org/qore/jni/test/ConvertedValueReturns.java
+    test/java/src/org/qore/jni/test/HandlerReturnTypes.java
     test/java/src/org/qore/jni/test/InvokeReturnTypes.java
     test/java/src/org/qore/jni/test/Methods.java
     test/java/src/org/qore/jni/test/NullableFields.java
@@ -1403,6 +1404,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/qore/JniClassLoaderAccessFixture.java
     test/java/src/org/qore/jni/test/GeneratedBindings.java
     test/java/src/org/qore/jni/test/CachedProgramPtrProbe.java
+    test/java/src/org/qore/jni/test/ClassLoaderAttachProbe.java
     test/java/src/org/qore/jni/test/ContextProgramLifetimeProbe.java
     test/java/src/org/qore/jni/test/ExceptionWrapperRelease.java
     test/java/src/org/qore/jni/test/GlobalContextTeardownFixture.java
@@ -1427,6 +1429,19 @@ add_custom_command(
     TARGET qore-jni-test
     POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar ${CMAKE_SOURCE_DIR}/test
+)
+
+# an interface in a jar that is on no classpath, which test/jni-implement-interface-call.qtest loads through an
+# isolated class loader (qore#7739)
+add_jar(jni-isolated-iface test/java/isolated/src/org/qore/jni/test/isolated/IsoSupplier.java
+    test/java/isolated/src/org/qore/jni/test/isolated/IsoSupplierImpl.java
+    OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-isolated-jar
+)
+add_custom_command(
+    TARGET jni-isolated-iface
+    POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-isolated-jar/jni-isolated-iface.jar
+        ${CMAKE_SOURCE_DIR}/test
 )
 
 # the jars of the manifest Class-Path tests (test/jni-classpath-manifest-sandbox.qtest): each has one class, and
@@ -1464,7 +1479,8 @@ add_dependencies(jni-classpath-manifest-jars ${CPMAN_JARS})
 # to test/jni-provider-path-jars
 set(PROVPATH_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-path-jars)
 set(PROVPATH_JARS)
-foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent JdbcLibrary JmsLibrary JdbcDatabase)
+foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent JdbcLibrary JmsLibrary JdbcDatabase
+        JdbcLentSandboxed JmsLentSandboxed JdbcCreatorDenied JmsCreatorDenied CreatorHost)
     set(PROVPATH_CLASS ${_provpath_name}Marker)
     set(_provpath_src ${CMAKE_CURRENT_BINARY_DIR}/provpath-src/${_provpath_name}/org/qore/jni/test/provpath)
     configure_file(test/java/provpath/PathMarker.java.in ${_provpath_src}/${PROVPATH_CLASS}.java @ONLY)
@@ -1496,6 +1512,7 @@ set(QPP_SRC
     src/ql_jni.qpp
     src/QC_JavaArray.qpp
     src/QC_QoreInvocationHandler.qpp
+    src/QC_CreatorClasspath.qpp
 )
 
 set(CPP_SRC

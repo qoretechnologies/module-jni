@@ -1,0 +1,27 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# JniGlobalClasspathLib.qm - a library module whose code looks up a class that only global-add-classpath provides
+# (test/jni-global-classpath-library.qtest, qore#8288)
+
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%requires jni
+
+module JniGlobalClasspathLib {
+    version = "1.0";
+    desc = "a library module whose code looks up a class that only global-add-classpath provides";
+    author = "Qore Technologies, s.r.o.";
+    url = "https://qore.org";
+    license = "MIT";
+}
+
+public namespace JniGlobalClasspathLib {
+    #! looks up the class with the given internal name through the module's own Program; returns "found" or the error
+    public string sub lookup(string name) {
+        try {
+            return Jni::org::qore::jni::load_class(name) ? "found" : "none";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+    }
+}
