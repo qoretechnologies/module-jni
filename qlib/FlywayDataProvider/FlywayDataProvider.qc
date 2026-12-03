@@ -148,11 +148,13 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
         DataProviderActionCatalog::checkSandboxAccess(FlywayDataProvider::AppName);
         # the options of the connection's creator for code that was lent the connection (qore#7811); a static
         # method of the connection proves the connection is genuine and confines the options (qore#7944)
-        hash<auto> copts = FlywayConnection::getConfiguredSource(conn, options).getFlywayOptions();
+        FlywayConnection src = FlywayConnection::getConfiguredSource(conn, options);
+        hash<auto> copts = src.getFlywayOptions();
         if (options) {
             copts += options;
         }
-        runner = get_flyway_runner(copts);
+        # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742)
+        runner = get_flyway_runner(copts, src);
     }
 
     string getName() {

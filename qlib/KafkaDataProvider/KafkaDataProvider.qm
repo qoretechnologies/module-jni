@@ -174,6 +174,13 @@ module KafkaDataProvider {
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
 
     @section kafkadataprovider_v2_1 KafkaDataProvider v2.1
+    - <b>Behavior change</b>: client options that name classes are also refused to code restricted from the
+      \c UNCONTROLLED_API functional domain by parse options (\c PO_NO_UNCONTROLLED_APIS, \c PO_LOCKDOWN), except the
+      values that the creator of a connection or parent data provider that may load classes gave it, and client
+      options outside of the options of the connection and the data providers (which can reach the client through a
+      changed or deserialized connection) are checked as class options; see
+      KafkaDataProviderBase::checkClientOptions()
+      (<a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
     - \c KafkaConsumerDataProvider reports \c supports_refusal_redelivery in its provider info, as a record that an
       observer refuses is delivered again (see @ref kafkaconsumerdataprovider_delivery); the module requires
       \c DataProvider 3.13
@@ -253,6 +260,41 @@ public const AppName = "Kafka";
 }
 
 namespace Priv {
+
+#! If the ConnectionProvider module records the classes that the creator of a connection chose (qore#5742)
+/** @ref True if \c ConnectionProvider::AbstractConnection declares the method \c isCreatorClassOption(), which it
+    declares final;
+    with an older ConnectionProvider, no value of a connection's class option counts as its creator's (see
+    the \c isCreatorClassValue() method of the connection classes), so code restricted from the \c UNCONTROLLED_API
+    functional domain is refused every class option that is not built in, also of a connection that the host lent it
+    (fails closed).
+
+    The code of this function is the same in each module that has it.
+*/
+const HaveCreatorClassApi = have_creator_class_api();
+
+#! Returns @ref True if the ConnectionProvider module records the classes that the creator of a connection chose
+bool sub have_creator_class_api() {
+    try {
+        # the method is declared final by the class itself, so a subclass cannot declare a method of its name
+        hash<MethodAccessInfo> m = Class::forName("ConnectionProvider::AbstractConnection")
+            .findMethod("isCreatorClassOption");
+        return m.method.getClass().getName() == "AbstractConnection";
+    } catch (hash<ExceptionInfo> ex) {
+        return False;
+    }
+}
+
+#! Returns @ref True if the calling code may load arbitrary classes (qore#5742)
+/** @ref False if the calling code is restricted from the \c UNCONTROLLED_API functional domain (the domain is never
+    lent, so the code that a lent object was lent to counts), or a sandbox that does not trust it with uncontrolled
+    APIs governs it, exactly as \c ConnectionProvider::AbstractConnection decides for the creator of a connection.
+
+    The code of this function is the same in each module that has it.
+*/
+bool sub caller_may_load_classes() {
+    return !SandboxManager::isCallerRestricted(DOM_UNCONTROLLED_API) && !SandboxManager::isRestricted();
+}
 #! Kafka logo (white version)
 const KafkaLogoWhite = File::readTextFile(get_script_dir() + "/kafka-logo.svg");
 

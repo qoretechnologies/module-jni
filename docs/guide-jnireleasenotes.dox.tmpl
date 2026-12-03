@@ -29,6 +29,13 @@
 
     - MQTT, Kafka, Flyway, JDBC, JMS, and OPC UA connection option labels now use sentence case (qore#8120).
 
+    - <b>Behavior change</b>: the options of the JDBC, Jakarta JMS, Kafka, Flyway, Camel and JasperReports providers
+      that load Java code are also refused to code restricted from the \c UNCONTROLLED_API functional domain by parse
+      options (\c PERMISSION-DENIED), except the values that the creator of a connection (or of a parent Kafka data
+      provider) that may load classes gave it, so that such code can use the classes of a connection that the host
+      lent it but cannot choose them; Kafka client options outside of the options of the connection and the data
+      providers are checked as class options; \c Jni::org::qore::jni::check_class_option() has a \c creator_set
+      parameter (see "Options that load Java code" in @ref jni_use_java_in_qoreguide; qore#5742).
     - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
       shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
       used them first in the process, so that compiled modules that use them load in any order; see

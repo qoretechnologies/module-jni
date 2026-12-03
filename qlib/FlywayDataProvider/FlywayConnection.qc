@@ -174,6 +174,54 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         return cast<FlywayConnection>(getLentDataProviderSource(constructor_options));
     }
 
+    #! Returns @ref True if a value of a class option is its creator's, and that creator may load classes (qore#5742)
+    /** The module's code checks an option that names Java classes or code that it is about to use with
+        \c Jni::org::qore::jni::check_class_option(), which refuses it to code restricted from the \c UNCONTROLLED_API
+        functional domain unless this method returns @ref True for it (see
+        \c ConnectionProvider::AbstractConnection::isCreatorClassOption()): such code can then use the classes of a
+        connection that the host created and lent to it, but cannot choose classes itself.
+
+        The module's code calls it only with a connection that it proved genuine (getConfiguredSource(), or the
+        connection's own methods).  With a ConnectionProvider module that does not record the classes of a
+        connection's creator, it returns @ref False (fails closed).
+
+        @param conn the connection, if any; @ref False is returned without one
+        @param opt the name of the option
+        @param value the value that the module's code is about to use
+
+        @return @ref True if \a value is the value that a creator that may load classes gave the option
+
+        @since FlywayDataProvider 1.0
+    */
+    static bool isCreatorClassValue(*FlywayConnection conn, string opt, auto value) {
+        if (!Priv::HaveCreatorClassApi || !(conn instanceof AbstractConnection)) {
+            return False;
+        }
+        # resolved at run time, so that the module also loads with an older ConnectionProvider; the method is final
+        # in the base class, so no subclass can declare a method that this call selects
+        auto c = conn;
+        return c.isCreatorClassOption(opt, value);
+    }
+
+    #! Returns @ref True if a URL that can name classes is its creator's, who may load classes (qore#5742)
+    /** As isCreatorClassValue(), for the URL that the module's code is about to use (the connection's
+        <tt>real_url ?? url</tt>; see \c ConnectionProvider::AbstractConnection::isCreatorClassUrl())
+
+        @param conn the connection, if any; @ref False is returned without one
+        @param url the URL that the module's code is about to use
+
+        @return @ref True if \a url is the real URL that a creator that may load classes gave the connection
+
+        @since FlywayDataProvider 1.0
+    */
+    static bool isCreatorClassUrlValue(*FlywayConnection conn, auto url) {
+        if (!Priv::HaveCreatorClassApi || !(conn instanceof AbstractConnection)) {
+            return False;
+        }
+        auto c = conn;
+        return c.isCreatorClassUrl(url);
+    }
+
     #! Returns the confined source connection for a data provider, and proves the connection is genuine (qore#7944)
     /** The data providers call this static method instead of getDataProviderSource() on a connection object given to
         them: that method is public and overridable, so an object of a class that other code declares with the name
@@ -219,7 +267,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         if (rtopts) {
             copts += rtopts;
         }
-        return get_flyway_runner(copts);
+        return get_flyway_runner(copts, self);
     }
 }
 }
