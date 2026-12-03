@@ -5,24 +5,145 @@
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %requires QUnit
+%requires Util
 
 %exec-class JniClassOptionsRestrictedLoadTest
 
-#! Pins the load-time rule for Programs restricted only with parse options (qore#5742)
-/** Module code is checked against parse options when the module is loaded; at run time only sandbox restrictions
-    apply to it.  This test loads no provider module itself, so each restricted Program here is the first to load it:
-    the load is refused.  (A restricted Program that uses a module that trusted code loaded runs it with the module's
-    own options; that case is not a run-time boundary and is not tested.)
+#! Pins what a Program restricted only with parse options gets when it loads a provider module first (qore#5742)
+/** This test loads no provider module itself, so each restricted Program here is the first to load it.  How the load
+    goes depends on where the module is found (qore#6874):
+    - a module that is not library code (its directory is not in the process's module path, only added with
+      \%prepend-module-path) inherits the restrictions of the Program that loads it first: the load is refused
+    - a library module (found in a directory of the process's module path, as in CI, which puts the source's \c qlib
+      directory there) is parsed with its own options, whatever Program loads it first: the load succeeds, and the
+      restricted Program has the module as if trusted code had loaded it.  The restriction then applies to the
+      Program's own use of the module: it cannot choose the Java classes, classpath, code or templates that the module
+      loads, nor issue the jni module's commands itself
 */
 class JniClassOptionsRestrictedLoadTest inherits QUnit::Test {
     private:internal {
         const Modules = ("JdbcDataProvider", "JakartaJmsDataProvider", "KafkaDataProvider", "CamelDataProvider",
             "JasperReportsDataProvider", "FlywayDataProvider");
+
+        #! a class that does not exist
+        const OwnClass = "com.example.qoretest.OwnPlaceholder";
+
+        #! the code of the restricted Program: runs a closure, returns \"ok\" or the error
+        const RunCode = "
+string sub run(code c) {
+    try {
+        c();
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+";
+
+        #! for each module, code of the restricted Program that uses a value of its own choice that makes Java load code
+        /** each function returns \"ok\" or the error; no broker or database is contacted: a value that is not refused
+            reaches Java or the client, whose error is not a refusal of the option
+        */
+        const UseCode = {
+            "JdbcDataProvider": "
+string sub jdbc(hash<auto> opts, string url = \"jdbc-dp://x\") {
+    return run(sub () {
+        JdbcDataProvider::JdbcConnection c(\"j\", \"j\", url, {}, {\"user\": \"u\", \"password\": \"p\"} + opts);
+        c.getDataProvider();
+    });
+}
+string sub jdbc_dp(hash<auto> opts) {
+    return run(sub () {
+        new JdbcDataProvider::JdbcDataProvider({\"url\": \"jdbc:qore-none://x\", \"user\": \"u\",
+            \"password\": \"p\"} + opts);
+    });
+}
+",
+            "JakartaJmsDataProvider": "
+string sub jms(hash<auto> opts) {
+    return run(sub () {
+        JakartaJmsDataProvider::JmsConnection c(\"m\", \"m\", \"jms://127.0.0.1:1\", {}, opts);
+        c.get(False);
+    });
+}
+",
+            "KafkaDataProvider": "
+string sub kafka(hash<auto> opts) {
+    return run(sub () {
+        KafkaDataProvider::KafkaConnection c(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, opts);
+        new KafkaDataProvider::KafkaProducerDataProvider(c);
+    });
+}
+",
+            "CamelDataProvider": "
+string sub camel_send(string endpoint) {
+    return run(sub () {
+        CamelDataProvider::CamelDataProvider dp();
+        dp.getChildProvider(\"producer\").doRequest({\"endpoint\": endpoint, \"body\": \"x\"});
+    });
+}
+",
+            "JasperReportsDataProvider": "
+string sub jasper(string template) {
+    return run(sub () {
+        new JasperReportsDataProvider::JasperReportsDataProvider({\"template\": template, \"output_format\": \"pdf\"});
+    });
+}
+",
+            "FlywayDataProvider": "
+string sub flyway(hash<auto> opts) {
+    return run(sub () {
+        FlywayDataProvider::FlywayConnection c(\"f\", \"f\", \"flyway://x\", {}, {\"user\": \"u\", \"password\": \"p\",
+            \"url\": \"jdbc:qore-none://x\"} + opts);
+        c.getDataProvider();
+    });
+}
+",
+        };
+
+        #! the refusal of a value of its own choice to code restricted from the UNCONTROLLED_API domain
+        const Refused = "^PERMISSION-DENIED: .* option '[-a-z._]+' .*which code restricted from the UNCONTROLLED_API "
+            "functional domain cannot choose";
     }
 
     constructor() : QUnit::Test("JNI class options restricted load", "1.0", \ARGV) {
-        addTestCase("a restricted Program that loads a provider module first is refused at load", \loadTest());
+        addTestCase("a restricted Program that loads a provider module first", \loadTest());
         set_return_value(main());
+    }
+
+    #! Returns True if the given module file is in a directory of the process's module path (library code)
+    /** The directories that the process searches for modules: those of the \c QORE_MODULE_DIR environment variable
+        and the default user module directories; not those that a Program adds with \%prepend-module-path
+    */
+    private static bool isLibraryModule(string filename) {
+        hash<auto> info = get_qore_library_info();
+        list<string> dirs = (map $1, (ENV.QORE_MODULE_DIR ?? "").split(PathSep), $1.val());
+        dirs += (map $1, (info.ModuleDir, info.ModuleVerDir, info.UserModuleDir, info.UserModuleVerDir), $1.val());
+        # the paths are compared with symbolic links resolved, as the module's file name has them resolved
+        string dir = realDir(dirname(filename));
+        foreach string d in (dirs) {
+            d = realDir(d);
+            # the module file is in the directory or in a module subdirectory of it (a separated module)
+            if (dir == d || dir.equalPartial(d + DirSep)) {
+                return True;
+            }
+        }
+        return False;
+    }
+
+    #! Returns the normalized directory with symbolic links resolved, or only normalized if it does not exist
+    private static string realDir(string dir) {
+        try {
+            return realpath(dir);
+        } catch (hash<ExceptionInfo> ex) {
+            return normalize_dir(dir);
+        }
+    }
+
+    #! Returns True if the jni module judges a module command by the code that issued it (module API 2.3 and later)
+    private static bool jniJudgesIssuer() {
+        hash<auto> jh = get_module_hash().jni;
+        return jh.api_major > 2 || (jh.api_major == 2 && jh.api_minor >= 3);
     }
 
     loadTest() {
@@ -30,38 +151,93 @@ class JniClassOptionsRestrictedLoadTest inherits QUnit::Test {
             Program p(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
             try {
                 p.loadModule(mod);
-                fail(mod + ": the load was not refused");
             } catch (hash<ExceptionInfo> ex) {
-                # refused when the module's code is parsed, or when its initialization creates a Java object; or the
-                # module's classpath commands are refused first by the jni module: with a jni module built for a
-                # module API before 2.3, which judges a module command by the Program that loads the module
-                # (qore#5699), and with module API 2.3, which judges it by the code that issued it, when the module is
-                # not library code (its directory is not in the module path, only added with %prepend-module-path),
-                # so that its Program has the parse options of the restricted Program that loads it
-                if (ex.err == "JNI-SANDBOX-ERROR") {
-                    hash<auto> jh = get_module_hash().jni;
-                    if (jh.api_major > 2 || (jh.api_major == 2 && jh.api_minor >= 3)) {
-                        assertRegex("^cannot use the \"[-a-z]+\" module command, which .*: the code that issued the "
-                            "command has parse options that forbid it", ex.desc, mod + ": refused at load by the jni "
-                            "module for the parse options of the module's code");
-                    } else {
-                        assertRegex("module command .* cannot be used in a Program that does not allow uncontrolled "
-                            "APIs", ex.desc, mod + ": refused at load by the jni module");
-                    }
-                    continue;
+                assertLoadRefused(mod, ex);
+                continue;
+            }
+            # the load succeeded: only a library module is given to the restricted Program that loads it first
+            string filename = get_module_hash(){mod}.filename;
+            assertTrue(isLibraryModule(filename), mod + ": the module that the restricted Program loaded first is "
+                "library code: " + filename);
+            useTest(mod, p);
+        }
+    }
+
+    #! Asserts the refusal of the first load of a provider module by a restricted Program
+    private assertLoadRefused(string mod, hash<ExceptionInfo> ex) {
+        # refused when the module's code is parsed, or when its initialization creates a Java object; or the
+        # module's classpath commands are refused first by the jni module: with a jni module built for a
+        # module API before 2.3, which judges a module command by the Program that loads the module
+        # (qore#5699), and with module API 2.3, which judges it by the code that issued it, when the module is
+        # not library code (its directory is not in the module path, only added with %prepend-module-path),
+        # so that its Program has the parse options of the restricted Program that loads it
+        if (ex.err == "JNI-SANDBOX-ERROR") {
+            if (jniJudgesIssuer()) {
+                assertRegex("^cannot use the \"[-a-z]+\" module command, which .*: the code that issued the "
+                    "command has parse options that forbid it", ex.desc, mod + ": refused at load by the jni "
+                    "module for the parse options of the module's code");
+            } else {
+                assertRegex("module command .* cannot be used in a Program that does not allow uncontrolled "
+                    "APIs", ex.desc, mod + ": refused at load by the jni module");
+            }
+            return;
+        }
+        # a current core refuses the provider's binary module dependency first when its directory is only
+        # added with %prepend-module-path, as a restricted Program loads native code only from the module path
+        if (ex.desc =~ /can load native code only from the module path/) {
+            assertTrue(inlist(ex.err, ("PARSE-COMMAND-ERROR", "LOAD-MODULE-ERROR")),
+                mod + ": refused at load by the core: " + ex.err);
+            assertRegex("LOAD-MODULE-ERROR: cannot load binary module '[^']*\\.qmod': code that a sandbox "
+                "governs or whose functional domains are restricted can load native code only from the module "
+                "path", ex.err + ": " + ex.desc, mod + ": refused at load by the core");
+            return;
+        }
+        assertTrue(inlist(ex.err, ("PARSE-EXCEPTION", "ILLEGAL-CLASS-INSTANTIATION")),
+            mod + ": refused at load: " + ex.err + ": " + ex.desc);
+    }
+
+    #! Asserts that a restricted Program that loaded a library provider module first cannot make it load Java code
+    private useTest(string mod, Program p) {
+        p.parse(RunCode + UseCode{mod}, "jni-restricted-load-use-" + mod);
+        switch (mod) {
+            case "JdbcDataProvider":
+                foreach hash<auto> opts in ({"classpath": "/nonexistent-qore-test-dir"}, {"driver_class": OwnClass}) {
+                    assertRegex(Refused, p.callFunction("jdbc", opts), sprintf("%s: connection %y", mod, opts));
+                    assertRegex(Refused, p.callFunction("jdbc_dp", opts), sprintf("%s: data provider %y", mod, opts));
                 }
-                # a current core refuses the provider's binary module dependency first when its directory is only
-                # added with %prepend-module-path, as a restricted Program loads native code only from the module path
-                if (ex.desc =~ /can load native code only from the module path/) {
-                    assertTrue(inlist(ex.err, ("PARSE-COMMAND-ERROR", "LOAD-MODULE-ERROR")),
-                        mod + ": refused at load by the core: " + ex.err);
-                    assertRegex("LOAD-MODULE-ERROR: cannot load binary module '[^']*\\.qmod': code that a sandbox "
-                        "governs or whose functional domains are restricted can load native code only from the module "
-                        "path", ex.err + ": " + ex.desc, mod + ": refused at load by the core");
-                    continue;
-                }
-                assertTrue(inlist(ex.err, ("PARSE-EXCEPTION", "ILLEGAL-CLASS-INSTANTIATION")),
-                    mod + ": refused at load: " + ex.err + ": " + ex.desc);
+                # driver properties in the URL
+                assertRegex(Refused, p.callFunction("jdbc", {}, "jdbc-dp://x?a=b"), mod + ": url properties");
+                break;
+            case "JakartaJmsDataProvider":
+                assertRegex(Refused, p.callFunction("jms", {"connection_factory_class": OwnClass}),
+                    mod + ": connection factory class");
+                break;
+            case "KafkaDataProvider":
+                assertRegex(Refused, p.callFunction("kafka", {"sasl.login.class": OwnClass}), mod + ": login class");
+                break;
+            case "CamelDataProvider":
+                assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", p.callFunction("camel_send",
+                    "file:/nonexistent-qore-test-dir"), mod + ": endpoint");
+                break;
+            case "JasperReportsDataProvider":
+                assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", p.callFunction("jasper",
+                    "/nonexistent-qore-test-dir/x.jrxml"), mod + ": template");
+                break;
+            case "FlywayDataProvider":
+                assertRegex(Refused, p.callFunction("flyway", {"locations": ("classpath:qore/test/own",)}),
+                    mod + ": locations");
+                break;
+            default:
+                fail(mod + ": no use case");
+        }
+        # the restricted Program's own module commands are refused: it cannot add to the classpath or import classes
+        if (jniJudgesIssuer()) {
+            foreach string cmd in ("add-classpath /nonexistent-qore-test-dir", "import java.lang.Runtime") {
+                Program cp(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+                cp.loadModule(mod);
+                assertThrows("JNI-SANDBOX-ERROR", "the code that issued the command has parse options that forbid "
+                    "it", \cp.parse(), ("%module-cmd(jni) " + cmd + "\n", "jni-restricted-load-cmd"),
+                    mod + ": " + cmd);
             }
         }
     }
