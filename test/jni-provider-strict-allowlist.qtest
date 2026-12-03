@@ -222,17 +222,24 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         assertValues(unsetenv_res, False, False, False, "fallback: unset before the module is loaded");
     }
 
-    #! The fallback of a process without /proc/self/environ, in a user and mount namespace without /proc (Linux)
+    #! The fallback of a process without /proc/self/environ, in a user and mount namespace (Linux)
     setenvFallbackTest() {
         if (Platform.OS != "Linux") {
             testSkip("the environment of the start is only read from /proc on Linux");
         }
-        # a tmpfs mounted on /proc in a mount namespace of the child, where an unprivileged user can mount one
-        string wrap = "unshare --user --map-root-user --mount sh -c 'mount -t tmpfs none /proc && exec \"$0\" \"$@\"'";
+        # in a mount namespace of the child, where an unprivileged user can mount a tmpfs, a tmpfs on /proc holds only
+        # /proc/self/stat and /proc/self/maps of the child: the JVM, which the jni module creates on the primordial
+        # thread, finds that thread's stack with them, and without them it fails to start at random (SIGSEGV or a
+        # StackOverflowError while its boot layer is initialized).  They are bound from the directory of the shell's
+        # PID, which exec keeps, by paths relative to the shell's current directory, which still reaches it below the
+        # tmpfs
+        string wrap = "unshare --user --map-root-user --mount sh -c 'set -e; w=$PWD; cd \"/proc/$$\"; "
+            "mount -t tmpfs none /proc; mkdir /proc/self; for f in stat maps; do : > \"/proc/self/$f\"; "
+            "mount --bind \"$f\" \"/proc/self/$f\"; done; cd \"$w\"; exec \"$0\" \"$@\"'";
         int rc;
-        string out = backquote(wrap + " test ! -e /proc/self/environ 2>&1", \rc);
+        string out = backquote(wrap + " sh -c 'test ! -e /proc/self/environ && test -r /proc/self/maps' 2>&1", \rc);
         if (rc) {
-            testSkip("cannot run a child without /proc: " + trim(out));
+            testSkip("cannot run a child without /proc/self/environ: " + trim(out));
         }
         hash<string, string> setenv_res = runChild("setenv", NOTHING, wrap);
         assertEq("current", setenv_res."startup-env", "fallback: setenv: the environment when the module is loaded");
