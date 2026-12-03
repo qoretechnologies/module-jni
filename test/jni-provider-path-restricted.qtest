@@ -141,11 +141,14 @@ class JniProviderPathRestrictedTest inherits QUnit::Test {
         #! with driver properties of its own for a lent jdbc connection (see lentJdbcOwnClassOptionTest()): code
         #! restricted only from that domain is refused them by the class option check of the module (qore#5742); code
         #! with PO_LOCKDOWN, which is also restricted from the FILESYSTEM and DATABASE domains of the connection's
-        #! clients, is refused them first by ConnectionProvider, as options that can change the connection's target
+        #! clients, is refused them first by ConnectionProvider, as options that can change the connection's target.
+        #! With a ConnectionProvider module that does not record the classes of a connection's creator ("url_old"),
+        #! the check of the module refuses the host's driver_class, which it checks before the URL (fails closed)
         const OwnClassOptionRestrictions = (
             {"label": "PO_NO_UNCONTROLLED_APIS", "opts": PO_NO_UNCONTROLLED_APIS,
                 "classpath": "^PERMISSION-DENIED: jdbc-dp option 'classpath' .*UNCONTROLLED_API",
-                "url": "^PERMISSION-DENIED: jdbc-dp option 'url' .*UNCONTROLLED_API"},
+                "url": "^PERMISSION-DENIED: jdbc-dp option 'url' .*UNCONTROLLED_API",
+                "url_old": "^PERMISSION-DENIED: jdbc-dp option 'driver_class' .*UNCONTROLLED_API"},
             {"label": "PO_LOCKDOWN", "opts": PO_LOCKDOWN & ~PO_NO_MODULES,
                 "classpath": "^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the FILESYSTEM "
                     "and DATABASE functional domain and may not give a connection that unrestricted code created and "
@@ -2244,7 +2247,9 @@ auto sub attack(object o) { return XKafka::f(o); }
     lentJdbcOwnClassOptionTest() {
         int refused = markerCount("Refused");
         string own_url = "jdbc:qore-provider-path-none://x?a=b";
+        bool api = haveCreatorApi();
         foreach hash<auto> r in (OwnClassOptionRestrictions) {
+            string url_refused = (!api && r.url_old) ? r.url_old : r.url;
             Program p(PO_NEW_STYLE | r.opts);
             map p.loadModule($1), ("jni", "DataProvider", "ConnectionProvider", "JdbcDataProvider");
             p.parse(OwnClassOptionCode, "jni-provider-path-own-class-option");
@@ -2257,9 +2262,9 @@ auto sub attack(object o) { return XKafka::f(o); }
                 l + "its own classpath in data provider options");
             assertRegex(r.classpath, p.callFunction("conn_get", jdbc_conn(), {"classpath": jarOf("Refused")}),
                 l + "its own classpath in runtime options");
-            assertRegex(r.url, p.callFunction("get_dp", jdbc_conn(), {"url": own_url}),
+            assertRegex(url_refused, p.callFunction("get_dp", jdbc_conn(), {"url": own_url}),
                 l + "its own URL with driver properties in data provider options");
-            assertRegex(r.url, p.callFunction("conn_get", jdbc_conn(), {"url": own_url}),
+            assertRegex(url_refused, p.callFunction("conn_get", jdbc_conn(), {"url": own_url}),
                 l + "its own URL with driver properties in runtime options");
         }
         assertEq(refused, markerCount("Refused"), "the class of the borrower's jar did not run");
