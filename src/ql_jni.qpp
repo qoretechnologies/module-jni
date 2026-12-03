@@ -32,6 +32,7 @@
 #include "Method.h"
 #include "QoreJniClassMap.h"
 #include "JavaToQore.h"
+#include "ql_jni_debug.h"
 
 #include <qore/QoreSandboxManager.h>
 
@@ -280,6 +281,16 @@ nothing check_class_option(string provider, string option, *string what, bool sa
             "APIs cannot use", provider->c_str(), option->c_str(), desc);
         return QoreValue();
     }
+#ifdef DEBUG
+    // a test runs code here, between the check of a connection's options and their use (qore#8326)
+    if (dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
+        try {
+            dbg_jni_run_context_gate(DbgJniGatePoint::ClassOption);
+        } catch (jni::Exception& e) {
+            e.convert(xsink);
+        }
+    }
+#endif
     return QoreValue();
 }
 
