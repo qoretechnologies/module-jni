@@ -329,11 +329,12 @@ creates them.  `KafkaDataProvider::getClientConfig()` returns a copy of the prov
 `copy()` keeps `creator_members`), so the code that it returns the connection to cannot change the members of the
 connection that the host and the child providers use; code that holds the same connection object can still change
 its members, which makes every later checked use of that object fail with `CONNECTION-OPTION-ERROR`, but the checked
-uses never load the changed class (`getKafkaOptions()` is unchecked).  A value of a class option that is not a string (a deserialized connection's options are not
-checked against the scheme's types) is never one of Kafka's own classes.  Options that the user of a connection gives in data provider or runtime options are its own and
-are not compared: their class options and classpath are judged by the user's sandbox trust and `UNCONTROLLED_API`
-parse options (`check_class_option()`, qore#8315) and policy, and ConnectionProvider confines them for a borrower
-restricted from a domain of the connection.
+uses never load the changed class (`getKafkaOptions()` is unchecked).  A value of a class option that is not a string
+(a deserialized connection's options are not checked against the scheme's types) is never one of Kafka's own classes.
+Options that the user of a connection gives in data provider or runtime options are its own and are not compared: their
+class options and classpath are judged by the user's sandbox trust and `UNCONTROLLED_API` parse options
+(`check_class_option()`, qore#8315) and policy, and ConnectionProvider confines them for a borrower restricted from a
+domain of the connection.
 
 The options of a connection are read once for the check of its fixed members and for their use (`getImpl()`,
 `getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection, the Kafka data providers): the

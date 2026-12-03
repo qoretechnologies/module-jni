@@ -543,7 +543,6 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
         return rv;
     }
 
-    #! Returns @ref True if the JAAS configuration is a single entry for one of Kafka's own login modules
     #! Returns @ref True if the value of a client option is one of the given built-in values
     /** A value that is not a string is never built in: the options of a deserialized connection are not checked
         against the types of the scheme, and a list would be looked up as a slice of the built-in values (qore#8326)
@@ -552,6 +551,7 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
         return val.typeCode() == NT_STRING && builtin{val};
     }
 
+    #! Returns @ref True if the JAAS configuration is a single entry for one of Kafka's own login modules
     private static bool isBuiltinJaasConfig(string config) {
         *list<*string> m = regex_extract(config, JaasEntryRegex);
         return m && BuiltinLoginModules{m[0]};
