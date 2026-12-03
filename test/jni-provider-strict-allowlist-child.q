@@ -185,10 +185,12 @@ sub out_values(Program p, string cls, string dir) {
             "provider_classpath": i.value}));
         out("cp:" + i.key + ":dbi", p.callFunction("use_dbi", i.value));
     }
-    # a value in another encoding is checked as it is used, in the default encoding
-    out("cpx:utf7-parent:check", p.callFunction("check_classpath", convert_encoding(dir + "/../other/x.jar",
-        "UTF-7")));
-    out("cpx:utf7-allowed:check", p.callFunction("check_classpath", convert_encoding(dir + "/x.jar", "UTF-7")));
+    # a value in another encoding is checked as it is used, in the default encoding; ISO-8859-1 is an encoding that
+    # every iconv has (musl's has no UTF-7)
+    out("cpx:latin1-parent:check", p.callFunction("check_classpath", convert_encoding(dir + "/../other/x.jar",
+        "ISO-8859-1")));
+    out("cpx:latin1-allowed:check", p.callFunction("check_classpath", convert_encoding(dir + "/x.jar",
+        "ISO-8859-1")));
 }
 
 #! Returns "proc" if the jni module reads the environment that the process started with from /proc/self/environ,
@@ -248,20 +250,23 @@ switch (mode) {
     case "setter-encoding": {
         string cdir = dirname(dir) + "/café";
         out("allow-class:utf16", tp.callFunction("allow_class", convert_encoding(cls, "UTF-16LE")));
-        out("allow-classpath:utf7", tp.callFunction("allow_classpath", convert_encoding(cdir, "UTF-7")));
+        out("allow-classpath:latin1", tp.callFunction("allow_classpath", convert_encoding(cdir, "ISO-8859-1")));
         # invalid values stay invalid after the conversion
         out("allow-class:utf16-invalid", tp.callFunction("allow_class", convert_encoding("com..x", "UTF-16LE")));
-        out("allow-classpath:utf7-invalid", tp.callFunction("allow_classpath", convert_encoding(cdir + "/../x",
-            "UTF-7")));
+        out("allow-classpath:latin1-invalid", tp.callFunction("allow_classpath", convert_encoding(cdir + "/../x",
+            "ISO-8859-1")));
         out("enabled", tp.callFunction("enabled"));
         out("class:allowed:check", tp.callFunction("check_class", cls));
         out("class:allowed-utf16:check", tp.callFunction("check_class", convert_encoding(cls, "UTF-16LE")));
         out("class:other:check", tp.callFunction("check_class", cls + "Other"));
         out("class:invalid:check", tp.callFunction("check_class", "com..x"));
         out("cp:allowed:check", tp.callFunction("check_classpath", cdir + "/x.jar"));
-        out("cp:allowed-utf7:check", tp.callFunction("check_classpath", convert_encoding(cdir + "/x.jar", "UTF-7")));
-        # the bytes of the value in the other encoding are not a path that is allowed
-        out("cp:encoded:check", tp.callFunction("check_classpath", dirname(dir) + "/caf+AOk-/x.jar"));
+        out("cp:allowed-latin1:check", tp.callFunction("check_classpath", convert_encoding(cdir + "/x.jar",
+            "ISO-8859-1")));
+        # the bytes of the value in the other encoding, as a string in the default encoding, are not a path that is
+        # allowed
+        out("cp:encoded:check", tp.callFunction("check_classpath",
+            binary_to_string(convert_encoding(cdir + "/x.jar", "ISO-8859-1").toBinary())));
         out("cp:parent:check", tp.callFunction("check_classpath", dirname(dir) + "/x"));
         break;
     }

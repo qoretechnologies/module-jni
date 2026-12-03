@@ -140,14 +140,14 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         # a value in another encoding
         if (strict) {
             if (classpaths_allowed) {
-                assertEq("ok", res."cpx:utf7-allowed:check", label + ": utf-7 allowed");
+                assertEq("ok", res."cpx:latin1-allowed:check", label + ": ISO-8859-1 allowed");
             } else {
-                assertClasspathRefused(res."cpx:utf7-allowed:check", label + ": utf-7 allowed");
+                assertClasspathRefused(res."cpx:latin1-allowed:check", label + ": ISO-8859-1 allowed");
             }
-            assertClasspathRefused(res."cpx:utf7-parent:check", label + ": utf-7 parent");
+            assertClasspathRefused(res."cpx:latin1-parent:check", label + ": ISO-8859-1 parent");
         } else {
-            assertEq("ok", res."cpx:utf7-allowed:check", label + ": utf-7 allowed");
-            assertEq("ok", res."cpx:utf7-parent:check", label + ": utf-7 parent");
+            assertEq("ok", res."cpx:latin1-allowed:check", label + ": ISO-8859-1 allowed");
+            assertEq("ok", res."cpx:latin1-parent:check", label + ": ISO-8859-1 parent");
         }
         foreach string v in (AllowedClasspathValues + RefusedClasspathValues + "comma") {
             foreach string path in (ClasspathPaths) {
@@ -280,12 +280,12 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
     setterEncodingTest() {
         hash<string, string> res = runChild("setter-encoding");
         assertEq("ok", res."allow-class:utf16", "allow_provider_class() with a UTF-16LE string");
-        assertEq("ok", res."allow-classpath:utf7", "allow_provider_classpath() with a UTF-7 string");
+        assertEq("ok", res."allow-classpath:latin1", "allow_provider_classpath() with an ISO-8859-1 string");
         # invalid values are still refused after the conversion
         assertRegex("^JNI-ALLOWLIST-ERROR: a provider class", res."allow-class:utf16-invalid" ?? "",
             "an invalid UTF-16LE class name");
-        assertRegex("^JNI-ALLOWLIST-ERROR: a provider classpath", res."allow-classpath:utf7-invalid" ?? "",
-            "an invalid UTF-7 path");
+        assertRegex("^JNI-ALLOWLIST-ERROR: a provider classpath", res."allow-classpath:latin1-invalid" ?? "",
+            "an invalid ISO-8859-1 path");
         assertEq("True", res.enabled, "enabled");
         # the class and the path are allowed as they are checked, in the default encoding
         assertEq("ok", res."class:allowed:check", "the allowed class");
@@ -293,8 +293,8 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         assertClassRefused(res."class:other:check", "another class");
         assertClassRefused(res."class:invalid:check", "an invalid class");
         assertEq("ok", res."cp:allowed:check", "the allowed path");
-        assertEq("ok", res."cp:allowed-utf7:check", "the allowed path in UTF-7");
-        assertClasspathRefused(res."cp:encoded:check", "the bytes of the path in UTF-7");
+        assertEq("ok", res."cp:allowed-latin1:check", "the allowed path in ISO-8859-1");
+        assertClasspathRefused(res."cp:encoded:check", "the bytes of the path in ISO-8859-1");
         assertClasspathRefused(res."cp:parent:check", "the parent directory");
     }
 
