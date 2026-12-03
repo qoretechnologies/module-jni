@@ -64,7 +64,10 @@ class JniProviderStrictAllowlistTest inherits QUnit::Test {
         @param wrap a command that runs the child, as its arguments
     */
     private hash<string, string> runChild(string mode, *hash<string, string> env, *string wrap) {
-        string cmd = sprintf("%s env -u %s -u %s %s %s -b --enable-debug %s %s %s %s", wrap ?? "", ClassesVar,
+        # the default encoding is UTF-8, whatever the locale: the encoded cases compare bytes of ISO-8859-1 strings
+        # with UTF-8 paths
+        string cmd = sprintf("%s env -u %s -u %s QORE_CHARSET=UTF-8 %s %s -b --enable-debug %s %s %s %s", wrap ?? "",
+            ClassesVar,
             ClasspathsVar,
             (map sprintf("%s=%s", $1.key, shellQuote($1.value)), env.pairIterator()).join(" "),
             shellQuote(QORE_ARGV[0]), shellQuote(get_script_dir() + DirSep + "jni-provider-strict-allowlist-child.q"),

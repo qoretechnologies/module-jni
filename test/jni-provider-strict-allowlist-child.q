@@ -186,7 +186,8 @@ sub out_values(Program p, string cls, string dir) {
         out("cp:" + i.key + ":dbi", p.callFunction("use_dbi", i.value));
     }
     # a value in another encoding is checked as it is used, in the default encoding; ISO-8859-1 is an encoding that
-    # every iconv has (musl's has no UTF-7)
+    # every iconv has (musl's has no UTF-7); these paths are ASCII, so they check the parent and prefix rules of a
+    # converted value: the conversion itself is checked by the "setter-encoding" mode with a non-ASCII path
     out("cpx:latin1-parent:check", p.callFunction("check_classpath", convert_encoding(dir + "/../other/x.jar",
         "ISO-8859-1")));
     out("cpx:latin1-allowed:check", p.callFunction("check_classpath", convert_encoding(dir + "/x.jar",
