@@ -174,6 +174,20 @@ module KafkaDataProvider {
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
 
     @section kafkadataprovider_v2_1 KafkaDataProvider v2.1
+    - <b>Behavior change</b>: the client options of a KafkaConnection that name a class for the Kafka client to load
+      (the \c *.class options, the serializers and deserializers, and \c sasl.jaas.config), and any client option
+      that is neither an option of the connection nor of the data providers (which the Kafka client can use to load
+      classes, ex: \c interceptor.classes), are judged by the code that creates or deserializes the connection: they
+      are checked for that code then (KafkaDataProviderBase::checkClassOptions()), so code that may not load
+      arbitrary classes (sandboxed code, or code restricted by \c PO_NO_UNCONTROLLED_APIS) is refused a connection
+      that names one when it creates it, and they are fixed when the connection is created: a connection whose such
+      member was changed after it was created is refused when it is used (\c CONNECTION-OPTION-ERROR), also for the
+      host; the data providers of a connection that the host lent to such code use the host's classes, and check only
+      the options that that code gives them; a parent KafkaDataProvider checks the options that its creator gives it
+      when it is created, and its child providers use them for any code that it is lent to; added
+      KafkaConnection::getCheckedKafkaOptions(); the command of \c sasl.kerberos.kinit.cmd is still checked for the
+      code that uses the connection each time
+      (<a href="https://github.com/qoretechnologies/qore/issues/8326">issue 8326</a>)
     - \c KafkaConsumerDataProvider reports \c supports_refusal_redelivery in its provider info, as a record that an
       observer refuses is delivered again (see @ref kafkaconsumerdataprovider_delivery); the module requires
       \c DataProvider 3.13
@@ -253,6 +267,35 @@ public const AppName = "Kafka";
 }
 
 namespace Priv {
+#! Refuses a connection whose members that select code differ from the ones recorded when it was created (qore#8326)
+/** The client options of a connection that select the code that the Kafka client loads are its creator's choice, so
+    they are fixed when the connection is created: a member changed afterwards, by the host or by code that the
+    connection was lent to, is refused when the connection is used, before any class is loaded.  To use other values,
+    create a new connection
+
+    @param conn_name the name of the connection, for the error
+    @param recorded the members recorded when the connection was created, by member name
+    @param current the same members as they are now, read with the other options that are used
+
+    @throw CONNECTION-OPTION-ERROR a member differs from the one recorded when the connection was created, or a member
+    that was not recorded is set
+
+    @note As \c check_creator_members() in the JdbcDataProvider and JakartaJmsDataProvider modules, but also a member
+    that is set now and was not recorded is refused, as the members of a Kafka connection that select code include any
+    client option that is not one of the connection's or data providers' options
+*/
+sub check_creator_members(string conn_name, *hash<auto> recorded, hash<auto> current) {
+    foreach string key in (keys (recorded + current)) {
+        auto rec = recorded{key};
+        auto value = current{key};
+        if (exists rec != exists value || (exists value && value !== rec)) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the member '%s' differs from the one recorded "
+                "when the connection was created; the members of a connection that select the code that it loads are "
+                "fixed when it is created: create a new connection for other values", conn_name, key);
+        }
+    }
+}
+
 #! Kafka logo (white version)
 const KafkaLogoWhite = File::readTextFile(get_script_dir() + "/kafka-logo.svg");
 

@@ -132,22 +132,40 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         };
     }
 
+    #! Creates the object and its connection from the options
+    /** @param opts the options of the connection (@ref ConnectionConstructorOptions) and of the child providers
+
+        @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
+        load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
+    */
     constructor(*hash<auto> opts) : KafkaDataProviderBase(
             new KafkaConnection(KafkaDataProvider::makeConnectionConfig(opts))) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         self.opts = opts ? opts - keys ConnectionConstructorOptions : NOTHING;
+        # the child providers use the options of the creator for any code that the object is lent to, so they are
+        # checked for the creator (qore#8326)
+        KafkaDataProviderBase::checkClassOptions(self.opts ?? {});
         @debug {
             LoggerWrapper::debug("KafkaDataProvider::constructor() opts: %y", self.opts);
         }
     }
 
     #! Creates the object from a connection object
+    /** @param conn the connection
+        @param opts the options of the child providers
+
+        @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
+        load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
+    */
     constructor(KafkaConnection conn, *hash<auto> opts)
             # a static method of the connection proves the connection is genuine and confines it (qore#7944)
             : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn, opts)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
+        # the child providers use the options of the creator for any code that the object is lent to, so they are
+        # checked for the creator (qore#8326)
+        KafkaDataProviderBase::checkClassOptions(opts ?? {});
         self.opts = opts;
     }
 

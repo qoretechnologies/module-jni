@@ -18,6 +18,16 @@
       JakartaJmsDataProvider add their classpath options with it, so that the entries are judged by the policy of the
       connection's creator, also for a borrower that the host lent the connection to, and a connection whose
       classpath, class option or URL was changed after it was created is refused (qore#7350)
+    - <b>Behavior change</b>: the class options of a KafkaDataProvider \c KafkaConnection (the \c *.class options,
+      the serializers and deserializers, and \c sasl.jaas.config) and any Kafka client option that is neither an
+      option of the connection nor of the data providers are judged by the code that creates or deserializes the
+      connection, as for the connections of JdbcDataProvider, JakartaJmsDataProvider and FlywayDataProvider: code
+      restricted by \c PO_NO_UNCONTROLLED_APIS is refused them when it creates or deserializes the connection
+      (\c JNI-SANDBOX-ERROR; \c PO_LOCKDOWN code cannot create the connection at all), a connection that the host created and lent is used with the host's
+      classes, the borrower being checked only for the options that it gives itself, and a connection whose such
+      option was changed after it was created is refused when it is used (\c CONNECTION-OPTION-ERROR), also for the
+      host; a parent \c KafkaDataProvider checks the options that its creator gives it when it is created, and its
+      child providers use them for any code that it is lent to (qore#8326)
     - with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786),
       a failure to copy the module's data for a child Program (ex: the thread cannot be attached to the JVM) now
       fails the creation of the child Program with the module's exception, instead of being reported on \c stderr

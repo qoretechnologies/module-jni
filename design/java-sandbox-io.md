@@ -304,16 +304,37 @@ names the member).  The audit of what the connections read when they are used:
 | `JmsConnection` | `url` | yes: given to the connection factory, whose provider can read properties from it that select classes | fixed |
 | `JmsConnection` | `orig_opts.username`, `orig_opts.password` | no: credentials | not fixed |
 | `JmsConnection` | `orig_opts.client_id`, `session_mode`, `connection_timeout_ms`, `max_sessions` | no: settings of the JMS connection and sessions | not fixed |
+| `KafkaConnection` | `opts.ssl.engine.factory.class`, `opts.sasl.client.callback.handler.class`, `opts.sasl.login.callback.handler.class`, `opts.sasl.login.class` | yes: the classes that the client instantiates | fixed, also when the creator did not set them (qore#8326) |
+| `KafkaConnection` | `opts.sasl.jaas.config` | yes: names the login module class that the client instantiates | fixed |
+| `KafkaConnection` | `opts.key.serializer`, `opts.value.serializer`, `opts.key.deserializer`, `opts.value.deserializer` | yes: the classes that the client instantiates; not options of the connection's scheme, but a deserialized connection can have them, and they override the data provider's options | fixed |
+| `KafkaConnection` | any other `opts` key that is not an option of the connection or of the data providers (`KafkaDataProviderBase::KnownClientOptions`) | yes: the client accepts many options that name classes (ex: `interceptor.classes`, `metric.reporters`, `config.providers`); the constructors refuse such keys, so they come from a deserialized connection or a change of `opts` | fixed: a key that was not recorded is refused too |
+| `KafkaConnection` | `opts.sasl.kerberos.kinit.cmd` | yes: a command that the client runs | not fixed: checked for the code that uses the connection each time that a data provider creates a client (qore#5743; `get()` and `getKafkaOptions()` return it unchecked, as they create no client), as the `EXTERNAL_PROCESS` domain is not lent with an object, and administrators allow commands separately (`KafkaDataProviderBase::allowCommand()`) |
+| `KafkaConnection` | the URL (`real_url`) and `opts.bootstrap.servers` | no: broker addresses, which the client only connects to | not fixed |
+| `KafkaConnection` | `opts.ssl.provider`, `ssl.keystore.type`, `ssl.truststore.type`, `ssl.secure.random.implementation`, `ssl.keymanager.algorithm`, `ssl.trustmanager.algorithm`, `sasl.mechanism` | no: select a security provider, algorithm or mechanism by name among those that the JVM has, without loading a class by name | not fixed |
+| `KafkaConnection` | `opts.ssl.keystore.location`, `ssl.truststore.location`, `asyncapi`, `validator`, credentials and the other settings | no: files that are read, schemas, credentials and settings of the client | not fixed (the file options are confined for restricted borrowers by ConnectionProvider) |
 
-The connections have no JNDI, provider-properties or other option that names a class, factory, plugin, script or file
-that the JVM loads.  Options that the user of a connection gives in data provider or runtime options are its own and
+The JDBC and JMS connections have no JNDI, provider-properties or other option that names a class, factory, plugin,
+script or file that the JVM loads.  The Kafka connection has no classpath option: the Kafka client loads the classes of
+its options from the module's class loader (see the lookup rule above), so its fixed members are checked by
+`Priv::check_creator_members()` of the KafkaDataProvider module, which also refuses a member that is set and was not
+recorded, as the members include any client option outside of the known ones.  `KafkaConnection` checks its options
+with `KafkaDataProviderBase::checkClassOptions()` (`check_class_option()` for each class option that is not one of
+Kafka's own, and each unknown option) and records them (`creator_members`) in its constructors and in
+`deserializeMembers()`; its data providers read the options once with `KafkaConnection::getCheckedKafkaOptions()`,
+which checks the record, and check only the options that the calling code gives them (and those of the data context of
+the thread) for that code.  A parent `KafkaDataProvider` checks the options that its creator gives it for its child
+providers when it is created; they are a `private:internal transient` member, which no other code changes, so they are
+not recorded again, and its child providers (created with the module's token) do not check them for the code that
+creates them.  Options that the user of a connection gives in data provider or runtime options are its own and
 are not compared: their class options and classpath are judged by the user's sandbox trust and `UNCONTROLLED_API`
 parse options (`check_class_option()`, qore#8315) and policy, and ConnectionProvider confines them for a borrower
 restricted from a domain of the connection.
 
 The options of a connection are read once for the check of its fixed members and for their use (`getImpl()`,
-`getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection): the classpath that is checked is
-the one in the options that are used.
+`getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection, the Kafka data providers): the classpath
+that is checked is the one in the options that are used.  A debug build runs a test gate at the end of
+`CreatorClasspath::equals()` and at the end of a `check_class_option()` that passes (`dbg_jni_set_context_gate()`,
+points `creator-classpath` and `class-option`), between the check and the use, where the tests change the members.
 
 The constructor refuses code that its sandbox does not trust with uncontrolled APIs, as `check_class_option()` does;
 the connections refuse such creators before (`DataProviderActionCatalog::checkSandboxAccess()`), and code restricted

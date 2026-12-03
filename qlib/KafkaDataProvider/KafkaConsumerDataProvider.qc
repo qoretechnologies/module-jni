@@ -339,11 +339,18 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         @debug {
             LoggerWrapper::debug("KafkaConsumerDataProvider::constructor() options: %y", options);
         }
-        *hash<auto> copts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, ctx + options)
-            + getConnectionIntern(Priv::Token).getKafkaOptions();
-        # before anything else is done with the options: they can name classes for the client to instantiate
-        # (qore#5742)
-        KafkaDataProviderBase::checkClassOptions(copts ?? {});
+        # the connection's client options, read once: its members that select code must be the ones that its creator
+        # set, which were checked for the creator when the connection was created, so they are used for any calling
+        # code (qore#8326)
+        hash<auto> kopts = KafkaConnection::getCheckedKafkaOptions(getConnectionIntern(Priv::Token));
+        *hash<auto> popts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, ctx + options);
+        # before anything else is done with them: the options that the calling code gives (its own and those of the
+        # data context of the thread, which any code can set) can name classes for the client to instantiate; the
+        # options of a parent's creator were checked for it when the parent was created (qore#5742, qore#8326)
+        KafkaDataProviderBase::checkClassOptions(((creator_options && options) ? popts - keys options : popts) ?? {});
+        # the command of the connection is checked for the calling code at each use (qore#5743)
+        KafkaDataProviderBase::checkCommandOptions(kopts);
+        hash<auto> copts = popts + kopts;
         KafkaDataProviderBase::configureAsyncApiOptionsIntern(copts, Priv::Token);
         removeAsyncApiOptions(\copts);
         # add default values automatically

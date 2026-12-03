@@ -91,6 +91,36 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "value.deserializer",
         );
 
+        #! The serializer and deserializer options as a set; see checkClassOptions()
+        /** @since KafkaDataProvider 2.1
+        */
+        const SerdeOptionSet = map {$1: True}, SerdeOptions;
+
+        #! The client options that name a class for the Kafka client to load: @ref ClassOptions, @ref SerdeOptions and
+        #! \c sasl.jaas.config, which names a login module class
+        /** With any client option that is not one of @ref KnownClientOptions, they are the members of a connection
+            that are fixed when it is created (see KafkaConnection; qore#8326)
+
+            @since KafkaDataProvider 2.1
+        */
+        const ClassValuedOptions = keys ClassOptions + SerdeOptions + ("sasl.jaas.config",);
+
+        #! The options of the connection and of the data providers, and the bootstrap servers that the connection sets
+        /** Any other client option is checked as an option that names classes (see checkClassOptions()): the Kafka
+            client accepts many other options that name classes (for example interceptors, metrics reporters and
+            configuration providers), and such an option can reach the client options only through the public \c opts
+            member of a connection, which any code can change, or a deserialized connection (qore#8326)
+
+            @since KafkaDataProvider 2.1
+        */
+        const KnownClientOptions = map {$1: True}, (keys KafkaConnection::ConnectionScheme.options)
+            + (keys KafkaDataProvider::ConstructorOptions) + (keys KafkaConsumerDataProvider::ConstructorOptions)
+            + (keys KafkaProducerDataProvider::ConstructorOptions) + ("bootstrap.servers",);
+
+        #! What a client option that is not one of @ref KnownClientOptions does, for the refusal
+        const UnknownOptionDesc = "is not an option of the connection or of the data providers, and the Kafka "
+            "client can load classes that such an option names";
+
         #! Kafka's own serializers and deserializers, which every caller may use
         const BuiltinSerdeClasses = map {"org.apache.kafka.common.serialization." + $1: True}, (
             "StringSerializer", "StringDeserializer", "ByteArraySerializer", "ByteArrayDeserializer",
@@ -294,13 +324,17 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     }
 
     #! Refuses the client options that make the Kafka client load a class to code that may not load arbitrary classes
-    /** Called with the options of the connection and the provider before the Kafka client is created (qore#5742).
-        For code that a sandbox governs, or that does not allow uncontrolled APIs (see
-        \c Jni::org::qore::jni::check_class_option()):
+    /** Called with the options that the calling code chooses before they are used (qore#5742): by a connection when it
+        is created or deserialized, with its options (see KafkaConnection), by a parent KafkaDataProvider when it is
+        created, with the options that its creator gives it, and by the data providers, with the options that the
+        calling code gives them (qore#8326).  For code that a sandbox governs, or that does not allow uncontrolled APIs
+        (see \c Jni::org::qore::jni::check_class_option()):
         - the options that name a class (@ref ClassOptions) are refused if they are set
         - a serializer or deserializer must be one of Kafka's own (@ref BuiltinSerdeClasses)
         - \c sasl.jaas.config must be a single entry for one of Kafka's own login modules
           (@ref BuiltinLoginModules), as it names the login module class to instantiate
+        - any client option that is neither an option of the connection nor of the data providers
+          (@ref KnownClientOptions) is refused, as the Kafka client can load classes that such an option names
 
         Trusted code is not restricted.  The options that name a command are checked with checkCommandOptions().
 
@@ -309,6 +343,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         @throw JNI-SANDBOX-ERROR the caller may not load arbitrary classes, and an option names a class, or the caller
         is sandboxed, and an option names a command (see checkCommandOptions())
         @throw PERMISSION-DENIED see checkCommandOptions()
+
+        @since KafkaDataProvider 2.1 a client option that is neither an option of the connection nor of the data
+        providers is checked as an option that names a class
     */
     static checkClassOptions(hash<auto> opts) {
         foreach hash<auto> i in (ClassOptions.pairIterator()) {
@@ -324,6 +361,12 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         }
         if (opts."sasl.jaas.config".val() && !KafkaDataProviderBase::isBuiltinJaasConfig(opts."sasl.jaas.config")) {
             Jni::org::qore::jni::check_class_option("kafka", "sasl.jaas.config");
+        }
+        # any other client option can name classes for the client to load (qore#8326)
+        foreach string opt in (keys opts) {
+            if (!KnownClientOptions{opt}) {
+                Jni::org::qore::jni::check_class_option("kafka", opt, UnknownOptionDesc);
+            }
         }
     }
 
@@ -345,7 +388,11 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
           ex: \c QORE_KAFKA_KINIT_COMMANDS) when the process started, or with allowCommand().  The value must be
           one of the allowed paths exactly, as the Kafka client runs the path that it is given
 
-        Called by the connection's constructors and by checkClassOptions(), before the Kafka client is created.
+        Called by checkClassOptions(), so when a connection is created or deserialized, and by the data providers with
+        the connection's options each time they create a Kafka client, before they create it: unlike the options that
+        name a class (see KafkaConnection), the command of a connection is judged for the calling code at each use,
+        as the \c EXTERNAL_PROCESS domain is not lent with an object, and it is not fixed when the connection is
+        created.
 
         @param opts the client options
 
