@@ -395,6 +395,15 @@ string sub own_parent(object conn) {
                 assertRegex("the member 'url'", rv, label + ": changed url: the url check");
             }
         }
+        # unrestricted code is not refused its own class and broker URL in options
+        Program up = getProgram(0, UseCode, "jni-creator-jms-trusted");
+        string own_url = "tcp://127.0.0.1:1?qoretest.class=" + OwnClass;
+        assertUsed(up.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+            {"connection_factory_class": OwnClass}), "trusted: data provider option");
+        assertUsed(up.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+            {"url": own_url}), "trusted: data provider option url");
+        assertUsed(up.callFunction("get_rt", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+            {"url": own_url}), "trusted: runtime option url");
     }
 
     kafkaTest() {
