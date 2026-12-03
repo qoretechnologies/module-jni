@@ -1397,6 +1397,8 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/QoreCallback.java
     test/java/src/org/qore/jni/test/OverloadedMethods.java
     test/java/src/org/qore/jni/test/PartialArgs.java
+    test/java/src/org/qore/jni/test/PartialArgsBase.java
+    test/java/src/org/qore/jni/test/PartialArgsChild.java
     test/java/src/org/qore/jni/test/JvmPrimaryReaperExit.java
     test/java/src/org/qore/jni/test/JvmPrimarySandboxTrust.java
     test/java/src/org/qore/jni/test/ClassLoaderAccessProbe.java

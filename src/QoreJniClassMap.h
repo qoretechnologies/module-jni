@@ -496,9 +496,11 @@ protected:
 
         @return true if the variant was added; false if no public Java method with fixed parameters has the
         parameter types (ex: the parent's variant is one of a varargs method)
+        @param partial_flags the flags of the variant taking the variable arguments as separate arguments that keep a
+        call with partial arguments from matching it (see BaseMethod::getPartialArgsFlags())
     */
     DLLLOCAL bool addInheritedFixedArityVariant(JniQoreClass& qc, Class* jc, const char* name, bool is_static,
-            const type_vec_t& params, QoreProgram* pgm);
+            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags);
 
     DLLLOCAL void doFields(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
 

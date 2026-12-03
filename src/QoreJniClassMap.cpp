@@ -2793,6 +2793,88 @@ static void jni_get_parent_variants(const QoreClass& qc, const char* name, bool 
     }
 }
 
+//! Adds the numbers of arguments that give every parameter without a default value of the public variants of a
+//! method of the parent classes of \a qc, at any depth
+static void jni_get_parent_full_arities(const QoreClass& qc, const char* name, bool is_static,
+        std::set<unsigned>& arities) {
+    QoreParentClassIterator ci(qc);
+    while (ci.next()) {
+        const QoreClass& pc = ci.getParentClass();
+        const QoreMethod* qm = is_static ? pc.findLocalStaticMethod(name) : pc.findLocalMethod(name);
+        if (qm) {
+            QoreExternalFunctionIterator vi(*qm->getFunction());
+            while (vi.next()) {
+                const QoreExternalMethodVariant* v =
+                    reinterpret_cast<const QoreExternalMethodVariant*>(vi.getVariant());
+                if (v->getAccess() != Public) {
+                    continue;
+                }
+                // default values are given only for the last parameters
+                unsigned arity = v->numParams();
+                const arg_vec_t& defaults = v->getDefaultArgList();
+                while (arity && arity <= defaults.size() && defaults[arity - 1]) {
+                    --arity;
+                }
+                arities.insert(arity);
+            }
+        }
+        jni_get_parent_full_arities(pc, name, is_static, arities);
+    }
+}
+
+//! Sets the Java methods or constructors whose variants do not match a call with partial arguments (qore#7990)
+/** A parameter of a Java method accepts no value, to pass a Java \c null, so a call that gives some, but not all, of
+    the parameters of a method matches its variant, the missing parameters given no value.  When the method has an
+    overload that takes fewer arguments, the call could select the method instead of the overload that takes as many
+    parameters as the call gives arguments (ex: \c LinkedList.add(1) called \c add(int, E) with a null element instead
+    of \c add(E)); a method with such an overload has \c QCF_NO_PARTIAL_ARGS, so its variants are not candidates for
+    a call that gives some, but not all, of their parameters.
+
+    A method without such an overload keeps matching a call that leaves out its last parameters, which are given
+    \c null, as code calling Java methods may do (ex: \c QoreJavaCompiler.compile(Map, DiagnosticCollector) called
+    with the map only).  The overloads are the public methods of the class with the name, and, for methods, the public
+    variants of its parent classes, which a call resolves only if the class has no variant for it.  The variable
+    arguments of a varargs method that can be called are not counted, as they have a default value; an abstract
+    varargs method keeps matching any call, as its array is a soft list without a default value.
+
+    @param entries the methods or constructors of the class, all methods or all constructors
+    @param parent_arities adds the numbers of arguments of the overloads that the parent classes have for the name of
+    a method; null for constructors, which are not inherited
+*/
+static void jni_set_no_partial_args(const std::vector<std::unique_ptr<JniMethodEntry>>& entries,
+        std::function<void(const std::string&, bool, std::set<unsigned>&)> parent_arities) {
+#ifdef _QORE_HAS_QCF_NO_PARTIAL_ARGS
+    // the numbers of arguments of the overloads by name and whether they are static
+    std::map<std::pair<std::string, bool>, std::set<unsigned>> arities;
+    for (const auto& entry : entries) {
+        if (entry->meth->getAccess() == Public) {
+            arities[std::make_pair(entry->name, (bool)entry->meth->isStatic())].insert(entry->meth->getFullArity());
+        }
+    }
+    if (parent_arities) {
+        for (auto& i : arities) {
+            parent_arities(i.first.first, i.first.second, i.second);
+        }
+    }
+    for (const auto& entry : entries) {
+        BaseMethod* meth = entry->meth;
+        if (meth->isVarargs() && meth->isAbstract()) {
+            continue;
+        }
+        unsigned n = meth->getFullArity();
+        auto i = arities.find(std::make_pair(entry->name, (bool)meth->isStatic()));
+        if (i == arities.end()) {
+            continue;
+        }
+        // a call without arguments is not a call with partial arguments
+        auto a = i->second.lower_bound(1);
+        if (a != i->second.end() && *a < n) {
+            meth->setNoPartialArgs();
+        }
+    }
+#endif
+}
+
 //! Returns the default arguments of the variant of a Java method or constructor
 /** The variant of a varargs method or constructor that can be called takes the variable arguments as an array (see
     QoreJniClassMap::JavaTypeUse::VarargsArrayParam), which is empty, as Java passes it, when the call gives no value
@@ -2894,12 +2976,12 @@ static void jni_add_loose_varargs_variants(std::vector<JniLooseVariant>& variant
     }
     for (const JniLooseVariant& lv : variants) {
         if (!lv.params.empty() && !exists(lv, lv.params)) {
-            add(lv, lv.params, QCF_USES_EXTRA_ARGS | QORE_JNI_VARIANT_FLAGS);
+            add(lv, lv.params, QCF_USES_EXTRA_ARGS | lv.meth->getPartialArgsFlags());
         }
     }
     for (const auto& i : array_variants) {
         if (!exists(*i.first, i.second)) {
-            add(*i.first, i.second, QORE_JNI_VARIANT_FLAGS);
+            add(*i.first, i.second, i.first->meth->getPartialArgsFlags());
         }
     }
 }
@@ -2931,6 +3013,7 @@ void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgr
         entry->signature = sig.c_str();
         entries.push_back(std::move(entry));
     }
+    jni_set_no_partial_args(entries, nullptr);
 
     // the varargs constructors added
     std::vector<JniLooseVariant> varargs_variants;
@@ -3453,6 +3536,9 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         entry->signature = sig.c_str();
         entries.push_back(std::move(entry));
     }
+    jni_set_no_partial_args(entries, [&qc](const std::string& name, bool is_static, std::set<unsigned>& arities) {
+        jni_get_parent_full_arities(qc, name.c_str(), is_static, arities);
+    });
 
     // the varargs methods added
     std::vector<JniLooseVariant> varargs_variants;
@@ -3464,8 +3550,9 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         BaseMethod* meth = v.entry->meth;
         const char* mname = v.entry->name.c_str();
         const type_vec_t& params = v.getParams();
-        // the variant taking Java objects for list and map arguments has only the flags of every Java variant
-        int64 flags = v.alt ? QORE_JNI_VARIANT_FLAGS : meth->getFlags();
+        // the variant taking Java objects for list and map arguments has only the flags that keep a call with partial
+        // arguments from matching it
+        int64 flags = v.alt ? meth->getPartialArgsFlags() : meth->getFlags();
         // a varargs method of a class that is not abstract implements every abstract variant of its name that the
         // class inherits, as Java requires; the array is declared as a list, while an abstract method declares it as
         // a soft list (see QoreJniClassMap::JavaTypeUse), so the signatures differ; not for a class with a %Qore
@@ -3537,7 +3624,8 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
                     }
                 }
                 if (!known) {
-                    if (addInheritedFixedArityVariant(qc, jc, lv.name, is_static, params, pgm)) {
+                    if (addInheritedFixedArityVariant(qc, jc, lv.name, is_static, params, pgm,
+                            lv.meth->getPartialArgsFlags())) {
                         return true;
                     }
                     no_fixed_arity.emplace_back(lv.name, is_static, params);
@@ -3560,7 +3648,7 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
 }
 
 bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class* jc, const char* name,
-        bool is_static, const type_vec_t& params, QoreProgram* pgm) {
+        bool is_static, const type_vec_t& params, QoreProgram* pgm, int64 partial_flags) {
     // find the public Java methods with fixed parameters that have the parameter types; Class.getMethods() returns
     // the inherited public methods as well
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
@@ -3633,8 +3721,10 @@ bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class
     BaseMethod* meth = v.entry->meth;
     printd(LogLevel, "QoreJniClassMap::addInheritedFixedArityVariant() adding inherited variant %s::%s()\n",
         qc.getName(), name);
-    // the variant taking Java objects for list and map arguments has only the flags of every Java variant
-    int64 flags = v.alt ? QORE_JNI_VARIANT_FLAGS : meth->getFlags();
+    // the variant takes the place of a variant taking the variable arguments as separate arguments, and has its flags
+    // that keep a call with partial arguments from matching it; the variant taking Java objects for list and map
+    // arguments has only those
+    int64 flags = (v.alt ? QCF_NO_FLAGS : meth->getFlags()) | partial_flags;
     if (is_static) {
         qc.addStaticMethod((void*)meth, name, (q_external_static_method_t)exec_java_static_method,
             meth->getAccess(), flags, QDOM_UNCONTROLLED_API, v.entry->return_type, params);

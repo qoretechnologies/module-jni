@@ -8,6 +8,8 @@
 %module-cmd(jni) import java.util.LinkedList
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import org.qore.jni.test.PartialArgs
+%module-cmd(jni) import org.qore.jni.test.PartialArgsChild
+%module-cmd(jni) import java.nio.file.FileSystems
 %requires QUnit
 
 %exec-class JniPartialArgsTest
@@ -15,7 +17,8 @@
 #! a call with fewer arguments than the parameters of a Java method does not select it (qore#7990)
 /** The %Qore variant of a Java method has parameters that accept no value, to pass a Java null; a call with fewer
     arguments matched a variant with more parameters, the missing ones given no value, and could win over the variant
-    with as many parameters as the call has arguments
+    with as many parameters as the call has arguments.  A method that has an overload taking fewer arguments does not
+    match a call that gives some, but not all, of its parameters; a method without one still does.
 */
 class JniPartialArgsTest inherits QUnit::Test {
     constructor() : Test("JniPartialArgsTest", "1.0") {
@@ -26,7 +29,9 @@ class JniPartialArgsTest inherits QUnit::Test {
         addTestCase("constructors", \constructors());
         addTestCase("varargs methods", \varargsMethods());
         addTestCase("a call with no arguments", \noArgs());
-        addTestCase("a method with only more parameters is not called", \moreParamsOnly());
+        addTestCase("a shorter overload that does not take the arguments", \shorterOverloadOnly());
+        addTestCase("a shorter overload in the parent class", \inheritedOverload());
+        addTestCase("a method without a shorter overload", \noShorterOverload());
         set_return_value(main());
     }
 
@@ -88,28 +93,44 @@ class JniPartialArgsTest inherits QUnit::Test {
         assertEq("one(Object): null", a.one());
     }
 
-    moreParamsOnly() {
+    shorterOverloadOnly() {
         PartialArgs p("x");
-        assertEq("twoOnly(int, Object): 1, x", p.twoOnly(1, "x"));
-        # at run time: twoOnly(int, Object) was called with a null second argument
+        assertEq("strPick(int): 1", p.strPick(1));
+        assertEq("strPick(String, String): a, b", p.strPick("a", "b"));
+        # at run time: strPick(String, String) was called with a null second argument
         auto a = p;
-        assertThrows("RUNTIME-OVERLOAD-ERROR", \a.twoOnly(), 1);
+        assertThrows("RUNTIME-OVERLOAD-ERROR", \a.strPick(), "a");
+
         string src = sprintf("%%module-cmd(jni) add-classpath \"%s/qore-jni-test.jar\"\n"
             "%%module-cmd(jni) import org.qore.jni.test.PartialArgs\n", get_script_dir());
-        # at parse time: twoStrings(String, String) takes no value for each parameter (*string), so the call matched
-        # it with a null second argument
+        # at parse time: each parameter of strPick(String, String) takes no value (*string)
         Program pgm(PO_NEW_STYLE);
-        assertThrows("PARSE-TYPE-ERROR", "no variant matching.*twoStrings", \pgm.parse(),
-            (src + "sub f() { PartialArgs p(\"x\"); p.twoStrings(\"a\"); }", "partial-args"));
-        # with both arguments the call parses and is made
+        assertThrows("PARSE-TYPE-ERROR", "no variant matching.*strPick", \pgm.parse(),
+            (src + "sub f() { PartialArgs p(\"x\"); p.strPick(\"a\"); }", "partial-args"));
+        # with every argument the call parses and is made
         Program ok(PO_NEW_STYLE);
-        ok.parse(src + "string sub f() { PartialArgs p(\"x\"); return p.twoStrings(\"a\", \"b\") + \"; \" "
-            "+ p.twoOnly(1, \"y\"); }", "partial-args-ok");
-        assertEq("twoStrings(String, String): a, b; twoOnly(int, Object): 1, y", ok.callFunction("f"));
-        # the variant of twoOnly(int, Object) that takes any value for the object (auto) may match at run time, so
-        # the call is resolved then, and refused
-        Program rt(PO_NEW_STYLE);
-        rt.parse(src + "sub f() { PartialArgs p(\"x\"); p.twoOnly(1); }", "partial-args-rt");
-        assertThrows("RUNTIME-OVERLOAD-ERROR", \rt.callFunction(), "f");
+        ok.parse(src + "string sub f() { PartialArgs p(\"x\"); return p.strPick(\"a\", \"b\"); }", "partial-args-ok");
+        assertEq("strPick(String, String): a, b", ok.callFunction("f"));
+    }
+
+    inheritedOverload() {
+        # the variants of the subclass are resolved before those of its superclass
+        PartialArgsChild c();
+        assertEq("inherited(Object): 1", c.inherited(1));
+        assertEq("inherited(int, Object): 1, x", c.inherited(1, "x"));
+        auto a = c;
+        assertEq("inherited(Object): 1", a.inherited(1));
+        assertEq("inherited(int, Object): 1, x", a.inherited(1, "x"));
+    }
+
+    noShorterOverload() {
+        # a method without an overload taking fewer arguments is called with null for the parameters left out
+        PartialArgs p("x");
+        assertEq("twoOnly(int, Object): 1, null", p.twoOnly(1));
+        auto a = p;
+        assertEq("twoOnly(int, Object): 1, null", a.twoOnly(1));
+        # FileSystem.getPath(String, String...) with the first argument only: an abstract varargs method
+        auto fs = FileSystems::getDefault();
+        assertEq("/tmp", fs.getPath("/tmp").toString());
     }
 }

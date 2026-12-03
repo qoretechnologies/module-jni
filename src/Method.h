@@ -219,9 +219,31 @@ public:
     int64 getFlags() const {
         // NOTE: do not set or return QCF_USES_EXTRA_ARGS when varargs is set; this causes a trailing "softlist auto"
         // param to be created instead; only the variant taking the variable arguments as separate arguments uses
-        // extra arguments (see jni_add_loose_varargs_variants() in QoreJniClassMap.cpp); a call that gives some, but
-        // not all, of the parameters does not match the variant (qore#7990)
-        return QORE_JNI_VARIANT_FLAGS;
+        // extra arguments (see jni_add_loose_varargs_variants() in QoreJniClassMap.cpp)
+        return getPartialArgsFlags();
+    }
+
+    //! Returns the code flags that keep a call with partial arguments from matching the variants of the method
+    /** @see setNoPartialArgs()
+    */
+    int64 getPartialArgsFlags() const {
+        return no_partial_args ? QORE_JNI_VARIANT_FLAGS : QCF_NO_FLAGS;
+    }
+
+    //! Makes the variants of the method not match a call that gives some, but not all, of their parameters
+    /** Set for a method with an overload that takes fewer arguments (qore#7990); see jni_set_no_partial_args() in
+        QoreJniClassMap.cpp
+    */
+    void setNoPartialArgs() {
+        no_partial_args = true;
+    }
+
+    //! Returns the number of arguments that give every parameter that has no default value
+    /** The array of variable arguments of a varargs method that can be called has an empty array as its default value
+        (see jni_get_variant_default_args() in QoreJniClassMap.cpp), so it is not counted
+    */
+    unsigned getFullArity() const {
+        return paramTypes.size() - ((varargs && !isAbstract()) ? 1 : 0);
     }
 
     //! Returns true if the method or constructor takes variable arguments
@@ -298,6 +320,8 @@ protected:
     int mods;
     // varargs flag
     bool varargs;
+    //! true if a call with partial arguments does not match the variants (qore#7990); see setNoPartialArgs()
+    bool no_partial_args = false;
     // reflected executable type
     Kind kind = Kind::Method;
 };

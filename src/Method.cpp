@@ -150,8 +150,9 @@ std::vector<jvalue> BaseMethod::convertArgs(Env& env, const QoreListNode* args, 
             jargs[index].l = getVarargsArray(env, args, arg_offset, argCount, jpc);
             break;
         }
-        assert(!args || args->empty() || (index < argCount));
-        QoreValue qv = args ? args->retrieveEntry(index + arg_offset) : QoreValue();
+        // a call may leave out the last parameters of a method that has no overload taking fewer arguments (see
+        // BaseMethod::setNoPartialArgs()); a missing argument has no value, which is passed as null (qore#7990)
+        QoreValue qv = (args && index < argCount) ? args->retrieveEntry(index + arg_offset) : QoreValue();
 
         switch (paramTypes[index].first) {
             case Type::Boolean:
@@ -230,8 +231,9 @@ LocalReference<jobjectArray> BaseMethod::convertArgsToArray(Env& env, const Qore
             env.setObjectArrayElement(jargs, index + array_offset, array);
             break;
         }
-        assert(!args || args->empty() || (index < argCount));
-        QoreValue qv = args ? args->retrieveEntry(index + arg_offset) : QoreValue();
+        // a call may leave out the last parameters of a method that has no overload taking fewer arguments (see
+        // BaseMethod::setNoPartialArgs()); a missing argument has no value, which is passed as null (qore#7990)
+        QoreValue qv = (args && index < argCount) ? args->retrieveEntry(index + arg_offset) : QoreValue();
         env.setObjectArrayElement(jargs, index + array_offset, QoreToJava::toObject(env, qv, paramTypes[index].second,
             jpc));
     }

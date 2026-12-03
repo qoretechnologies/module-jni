@@ -66,14 +66,19 @@ public class PartialArgs {
         return "varargsPick(int, int, Object...): " + i + ", " + j + ", " + rest.length;
     }
 
-    /** Has only an overload with two parameters */
+    /** Has only an overload with two parameters: a call that leaves out the last one gives it null */
     public String twoOnly(int i, Object o) {
         return "twoOnly(int, Object): " + i + ", " + o;
     }
 
-    /** Has only an overload with two parameters, none of which takes any value ({@code auto}) */
-    public String twoStrings(String a, String b) {
-        return "twoStrings(String, String): " + a + ", " + b;
+    /** An overload with one parameter that does not take a string */
+    public String strPick(int i) {
+        return "strPick(int): " + i;
+    }
+
+    /** An overload with more parameters, none of which takes any value ({@code auto}) */
+    public String strPick(String a, String b) {
+        return "strPick(String, String): " + a + ", " + b;
     }
 
     /** A call without arguments still matches a method with parameters, which are given null */

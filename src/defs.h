@@ -47,12 +47,12 @@
 #define QORE_JNI_PROGRAM_DATA_SINK 1
 #endif
 
-//! The code flags of every %Qore variant of a Java method or constructor
+//! The code flags of the %Qore variants of a Java method or constructor that has an overload taking fewer arguments
 /** A parameter of a Java method accepts no value, to pass a Java \c null, so a call with fewer arguments than the
     parameters matched the variant (with the missing parameters given no value) and could win over the variant with as
     many parameters as the call has arguments (ex: \c LinkedList.add(1) called \c add(int, E); qore#7990).  With
     \c QCF_NO_PARTIAL_ARGS, a variant is not a candidate for a call that gives some, but not all, of its parameters; a
-    call without arguments still matches it.
+    call without arguments still matches it.  See BaseMethod::setNoPartialArgs().
 */
 #ifdef _QORE_HAS_QCF_NO_PARTIAL_ARGS
 #define QORE_JNI_VARIANT_FLAGS QCF_NO_PARTIAL_ARGS
