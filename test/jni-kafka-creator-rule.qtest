@@ -195,6 +195,7 @@ string sub check(hash<auto> opts) {
         addTestCase("the options are read once", \snapshotTest());
         addTestCase("the connection of getClientConfig()", \clientConfigTest());
         addTestCase("class options that are not strings", \nonStringTest());
+        addTestCase("forged members of a deserialized connection", \forgedMembersTest());
         set_return_value(main());
     }
 
@@ -680,5 +681,31 @@ string sub check(hash<auto> opts) {
             assertRefused(rp.callFunction("deserialized", d), i.key, "restricted code deserializes a list: " + i.key);
             assertRefused(rp.callFunction("check", {i.key: i.value}), i.key, "static check of a list: " + i.key);
         }
+    }
+
+    #! Serialized data with members for KafkaConnection, which declares no serialized member, is refused (qore#8326)
+    /** KafkaConnection::deserializeMembers() receives them, as Qore does not assign the members of a class that
+        defines it: assigned with the access of KafkaConnection, they could overwrite members of the base classes
+        after those were deserialized
+    */
+    forgedMembersTest() {
+        KafkaConnection c = kafka({"sasl.login.class": HostClass});
+        # a round trip works
+        KafkaConnection d = Serializable::deserialize(Serializable::serialize(c));
+        assertEq(c.real_url, d.real_url, "round trip: real_url");
+        assertEq(c.opts, d.opts, "round trip: options");
+        assertEq(HostClass, KafkaConnection::getCheckedKafkaOptions(d)."sasl.login.class", "round trip: checked");
+        # forged members under the KafkaConnection entry
+        foreach hash<auto> forged in ({"real_url": "kafka://127.0.0.2:1"}, {"unknown_member": "x"},
+            {"real_url": "kafka://127.0.0.2:1", "unknown_member": "x"}) {
+            hash<SerializationInfo> h = Serializable::serializeToData(c);
+            h._index."0"._class_data."KafkaDataProvider::KafkaConnection" = forged;
+            string label = sprintf("forged %y", keys forged);
+            assertThrows("DESERIALIZATION-ERROR", "unexpected members for class KafkaConnection.*"
+                + (keys forged)[0], \Serializable::deserialize(), h, label);
+        }
+        # the unchanged data of the same connection still deserializes
+        hash<SerializationInfo> h = Serializable::serializeToData(c);
+        assertEq(c.real_url, Serializable::deserialize(h).real_url, "unchanged data");
     }
 }

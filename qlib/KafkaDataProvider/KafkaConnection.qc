@@ -448,13 +448,21 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
 
     #! Checks and records the options of the deserialized connection: the deserializing code creates it (qore#8326)
     /** The base class assigns its members first, so the options are those of the deserialized connection, which can
-        hold any client option.  As this method is defined, %Qore does not assign the members of this class: they are
-        assigned here, as %Qore would assign them, and the record of the creator's members is then taken for the
-        deserializing code, never from the data
+        hold any client option.  The record of the creator's members is taken for the deserializing code, never from
+        the data.
+
+        As this method is defined, %Qore does not assign the members of this class, and gives them in \a members.
+        This class declares no member that is serialized, so any member data for it is forged, and is refused: it
+        would be assigned with the access of this class, so it could overwrite members of the base classes after they
+        were deserialized (ex: \c real_url).  A non-transient member added to this class must be assigned explicitly
+        here.
+
+        @throw DESERIALIZATION-ERROR the data has members for this class
     */
     private:internal deserializeMembers(*hash<auto> members) {
         if (members) {
-            self += members;
+            throw "DESERIALIZATION-ERROR", sprintf("the serialized data of a %s object has unexpected members for "
+                "class KafkaConnection, which declares no serialized member: %y", self.className(), keys members);
         }
         recordCreatorMembers();
     }
