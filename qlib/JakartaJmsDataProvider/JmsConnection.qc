@@ -349,8 +349,9 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         string src_url = src.url;
         checkCreatorMembers(src_opts, src_url);
         hash<auto> copts = src_opts + {"url": src_url} + rtopts;
-        # ConnectionProvider confines the members and runtime options for code that the host lent the connection to
-        # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742), and
+        # ConnectionProvider confines the members and runtime options for code that the host lent the connection to.
+
+        # A class option of the connection's creator is not refused to code that the host lent it to (qore#5742), and
         # the creator's provider classpath entries are added under the creator's sandbox policy (qore#7350)
         ConnectionFactory factory = JmsDataProviderBase::createConnectionFactory(copts, Priv::Token, src,
             creator_classpath);
