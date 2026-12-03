@@ -448,9 +448,14 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
 
     #! Checks and records the options of the deserialized connection: the deserializing code creates it (qore#8326)
     /** The base class assigns its members first, so the options are those of the deserialized connection, which can
-        hold any client option
+        hold any client option.  As this method is defined, %Qore does not assign the members of this class: they are
+        assigned here, as %Qore would assign them, and the record of the creator's members is then taken for the
+        deserializing code, never from the data
     */
     private:internal deserializeMembers(*hash<auto> members) {
+        if (members) {
+            self += members;
+        }
         recordCreatorMembers();
     }
 

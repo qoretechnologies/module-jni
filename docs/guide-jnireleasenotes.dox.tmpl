@@ -23,11 +23,19 @@
       option of the connection nor of the data providers are judged by the code that creates or deserializes the
       connection, as for the connections of JdbcDataProvider, JakartaJmsDataProvider and FlywayDataProvider: code
       restricted by \c PO_NO_UNCONTROLLED_APIS is refused them when it creates or deserializes the connection
-      (\c JNI-SANDBOX-ERROR; \c PO_LOCKDOWN code cannot create the connection at all), a connection that the host created and lent is used with the host's
-      classes, the borrower being checked only for the options that it gives itself, and a connection whose such
-      option was changed after it was created is refused when it is used (\c CONNECTION-OPTION-ERROR), also for the
-      host; a parent \c KafkaDataProvider checks the options that its creator gives it when it is created, and its
-      child providers use them for any code that it is lent to (qore#8326)
+      (\c JNI-SANDBOX-ERROR; \c PO_LOCKDOWN code cannot create the connection at all), a connection that the host
+      created and lent is used with the host's classes, the borrower being checked only for the options that it
+      gives itself, and a connection whose such option was changed after it was created is refused when it is used
+      (\c CONNECTION-OPTION-ERROR), also for the host; a parent \c KafkaDataProvider checks the options that its
+      creator gives it when it is created, and its child providers use them for any code that it is lent to; a value
+      of a class option that is not a string (ex: a list in a deserialized connection) is never one of Kafka's own
+      classes (qore#8326)
+    - <b>Behavior change</b>: \c KafkaDataProvider::getClientConfig() returns a copy of the provider's connection
+      instead of the connection itself, so code that it returns the connection to cannot change the members of the
+      connection that the host and the provider's child providers use (ex: add a client option that names a class
+      to it); the copy keeps the members that the connection's creator set, so a client created from it unchanged
+      uses the creator's classes, and one created from it after such a member was changed is refused
+      (\c CONNECTION-OPTION-ERROR) (qore#8326)
     - with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786),
       a failure to copy the module's data for a child Program (ex: the thread cannot be attached to the JVM) now
       fails the creation of the child Program with the module's exception, instead of being reported on \c stderr

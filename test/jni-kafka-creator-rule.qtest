@@ -155,6 +155,16 @@ string sub own_parent_child(object conn, hash<auto> opts, string name) {
     });
 }
 
+string sub client_config_unchanged(object dp) {
+    return producer(dp.getClientConfig().connection);
+}
+
+string sub client_config_changed(object dp, string opt, auto value) {
+    object c = dp.getClientConfig().connection;
+    c.opts{opt} = value;
+    return producer(c);
+}
+
 string sub check(hash<auto> opts) {
     return run(sub () { KafkaDataProvider::KafkaDataProviderBase::checkClassOptions(opts); });
 }
@@ -163,9 +173,13 @@ string sub check(hash<auto> opts) {
         #! the refusal of an option to restricted code by check_class_option()
         const Refused = "^JNI-SANDBOX-ERROR: kafka option '%s' .*uncontrolled APIs";
 
-        #! a refusal of a changed member of a connection: CONNECTION-OPTION-ERROR, or the refusal of a changed target
-        #! to code restricted from the connection's domains (PO_LOCKDOWN), which ConnectionProvider makes first
-        const Changed = "^(CONNECTION-OPTION-ERROR: connection \"k\": the member 'opts\\.%s' differs|PERMISSION-DENIED: )";
+        #! the refusal of a changed member of a connection
+        const Changed = "^CONNECTION-OPTION-ERROR: connection \"k\": the member 'opts\\.%s' differs";
+
+        #! the refusal of a changed member of a connection to PO_LOCKDOWN code: ConnectionProvider can refuse the
+        #! changed target to code restricted from the connection's domains first (PERMISSION-DENIED)
+        const ChangedLockdown = "^(CONNECTION-OPTION-ERROR: connection \"k\": the member 'opts\\.%s' differs"
+            "|PERMISSION-DENIED: )";
     }
 
     constructor() : QUnit::Test("JNI Kafka connection creator rule", "1.0", \ARGV) {
@@ -179,6 +193,8 @@ string sub check(hash<auto> opts) {
         addTestCase("the host's own code", \hostTest());
         addTestCase("the static check of client options", \staticCheckTest());
         addTestCase("the options are read once", \snapshotTest());
+        addTestCase("the connection of getClientConfig()", \clientConfigTest());
+        addTestCase("class options that are not strings", \nonStringTest());
         set_return_value(main());
     }
 
@@ -224,8 +240,16 @@ string sub check(hash<auto> opts) {
     }
 
     #! Asserts that a result is the refusal of a changed member
-    private assertChanged(string rv, string opt, string label) {
-        assertRegex(sprintf(Changed, quote_regex(opt)), rv, label);
+    /** For PO_LOCKDOWN code, ConnectionProvider can refuse the changed target first, so the assertion is not evidence
+        for the fixed members (qore#8326); for all other code, the error must be CONNECTION-OPTION-ERROR
+    */
+    private assertChanged(string rv, string opt, string label, *string restriction) {
+        if (restriction == "PO_LOCKDOWN") {
+            assertRegex(sprintf(ChangedLockdown, quote_regex(opt)), rv, label
+                + " (PO_LOCKDOWN: ConnectionProvider may refuse first; not evidence for the fixed members)");
+        } else {
+            assertRegex(sprintf(Changed, quote_regex(opt)), rv, label);
+        }
     }
 
     #! Returns a regex for the error of the Kafka client that loaded the host's class of the option, if it loads it
@@ -377,16 +401,17 @@ string sub check(hash<auto> opts) {
             foreach hash<auto> i in (ClassValues.pairIterator()) {
                 c = kafka({i.key: i.value});
                 assertChanged(p.callFunction("changed", c, i.key, replace(i.value, HostClass, OwnClass)), i.key,
-                    r.key + ": borrower changed " + i.key);
+                    r.key + ": borrower changed " + i.key, r.key);
             }
             foreach string opt in (UnknownOptions) {
                 assertChanged(p.callFunction("changed", kafka(), opt, OwnClass), opt, r.key + ": borrower added "
-                    + opt);
+                    + opt, r.key);
             }
             # the parent provider of a connection that the borrower changed
             c = kafka({"sasl.login.class": HostClass});
             c.opts."sasl.login.class" = OwnClass;
-            assertChanged(p.callFunction("child", c, "producer"), "sasl.login.class", r.key + ": child producer");
+            assertChanged(p.callFunction("child", c, "producer"), "sasl.login.class", r.key + ": child producer",
+                r.key);
         }
         # members that do not select code are not fixed
         c = kafka({"sasl.login.class": HostClass});
@@ -405,9 +430,9 @@ string sub check(hash<auto> opts) {
             KafkaConnection c = kafka({"sasl.login.class": HostClass});
             assertUsed(p.callFunction("copy_unchanged", c), r.key + ": unchanged copy", HostClass);
             assertChanged(p.callFunction("copy_changed", c, "sasl.login.class", OwnClass), "sasl.login.class",
-                r.key + ": changed copy");
+                r.key + ": changed copy", r.key);
             assertChanged(p.callFunction("copy_changed", c, "interceptor.classes", OwnClass), "interceptor.classes",
-                r.key + ": copy with an added option");
+                r.key + ": copy with an added option", r.key);
         }
         # the host's changed copy
         KafkaConnection c = kafka({"sasl.login.class": HostClass});
@@ -553,6 +578,11 @@ string sub check(hash<auto> opts) {
         is called for the data provider's own option after the check of the connection's fixed members and before the
         Kafka client is created, where the gate changes the connection's members: the change has no effect, as the
         options were read once, before the check
+
+        The assertions that the changed member was not used also pass without the fixed members (the base of
+        qore#8326), whose data providers read the connection's options once too: they guard against a change that
+        reads the options again after the check of the fixed members; the assertion of the next use is the one that
+        fails without the fixed members
     */
     snapshotTest() {
         # the gate exists only in a debug build of the jni module, which knows the "class-option" point
@@ -585,6 +615,70 @@ string sub check(hash<auto> opts) {
             assertNRegex(OwnClass, rv, who + ": the changed member was not used");
             # the next use sees the change
             assertChanged(p.callFunction("producer", c), "sasl.login.class", who + ": the next use");
+        }
+    }
+
+    #! KafkaDataProvider::getClientConfig() returns a copy of the provider's connection (qore#8326)
+    /** Code that is not restricted from the connection's domains receives the connection of a provider that the host
+        lent it; a change to it must not reach the connection that the host and the provider's child providers use, as
+        host code can create a client from the connection's unchecked options (KafkaConnection::getKafkaOptions())
+    */
+    clientConfigTest() {
+        Program p = getProgram(PO_NO_UNCONTROLLED_APIS);
+        # a client option outside of the scheme, and a class option that the creator set
+        foreach string opt in ("partitioner.class", "sasl.login.class") {
+            KafkaConnection c = kafka({"sasl.login.class": HostClass});
+            KafkaDataProvider dp(c);
+            string label = "borrower changed " + opt;
+            # the borrower's changed copy is refused at a checked use
+            assertChanged(p.callFunction("client_config_changed", dp, opt, OwnClass), opt, label);
+            # the host's connection is unchanged
+            assertEq(HostClass, c.opts."sasl.login.class", label + ": the host's sasl.login.class");
+            assertFalse(c.opts.hasKey("partitioner.class"), label + ": the host's connection has no partitioner.class");
+            hash<auto> kopts = c.getKafkaOptions();
+            assertEq(HostClass, kopts."sasl.login.class", label + ": the host's unchecked options");
+            assertFalse(kopts.hasKey("partitioner.class"), label + ": no partitioner.class in the unchecked options");
+            # and works, for the host and for the provider's child providers
+            assertEq(HostClass, KafkaConnection::getCheckedKafkaOptions(c)."sasl.login.class",
+                label + ": the host's checked options");
+            assertUsed(p.callFunction("producer", c), label + ": the host's connection", HostClass);
+            assertUsed(p.callFunction("parent_child", dp, "producer"), label + ": the provider's child", HostClass);
+        }
+        # the borrower's unchanged copy is used with the creator's classes
+        KafkaConnection c = kafka({"sasl.login.class": HostClass});
+        KafkaDataProvider dp(c);
+        assertUsed(p.callFunction("client_config_unchanged", dp), "borrower's unchanged copy", HostClass);
+        # the host receives a copy too, which keeps the record of the creator's members
+        KafkaConnection cp = dp.getClientConfig().connection;
+        assertFalse(cp == c, "the connection is a copy");
+        assertEq(c.opts, cp.opts, "the copy has the connection's options");
+        assertEq(HostClass, KafkaConnection::getCheckedKafkaOptions(cp)."sasl.login.class",
+            "the copy's checked options");
+        cp.opts."sasl.login.class" = OwnClass;
+        assertThrows("CONNECTION-OPTION-ERROR", "opts\\.sasl\\.login\\.class",
+            \KafkaConnection::getCheckedKafkaOptions(), cp, "the host's changed copy");
+        assertEq(HostClass, c.opts."sasl.login.class", "the host's change to the copy does not reach the connection");
+    }
+
+    #! A class option whose value is not a string is not one of Kafka's own classes (qore#8326)
+    /** The options of a deserialized connection are not checked against the types of the connection's scheme: a list
+        that includes a built-in class must not pass as the built-in class
+    */
+    nonStringTest() {
+        Program rp = getProgram(PO_NO_UNCONTROLLED_APIS);
+        hash<auto> values = {
+            "ssl.engine.factory.class": ("org.apache.kafka.common.security.ssl.DefaultSslEngineFactory", OwnClass),
+            "value.serializer": ("org.apache.kafka.common.serialization.StringSerializer", OwnClass),
+            "key.deserializer": ("org.apache.kafka.common.serialization.StringDeserializer", OwnClass),
+            "sasl.jaas.config": ("org.apache.kafka.common.security.plain.PlainLoginModule required;",
+                OwnClass + " required;"),
+        };
+        foreach hash<auto> i in (values.pairIterator()) {
+            KafkaConnection c = kafka();
+            c.opts{i.key} = i.value;
+            data d = Serializable::serialize(c);
+            assertRefused(rp.callFunction("deserialized", d), i.key, "restricted code deserializes a list: " + i.key);
+            assertRefused(rp.callFunction("check", {i.key: i.value}), i.key, "static check of a list: " + i.key);
         }
     }
 }

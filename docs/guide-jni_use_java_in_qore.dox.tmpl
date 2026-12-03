@@ -825,7 +825,13 @@ public class Fetcher {
     serializer) when it is created, and its child providers use them for any code that it is lent to, which is checked
     only for the data context of its thread (qore#8326).  The Kafka connection's members are checked when its data
     providers or \c get() use them; \c KafkaConnection::getKafkaOptions() returns them unchecked, so code that
-    creates a Kafka client from them itself uses \c KafkaConnection::getCheckedKafkaOptions() instead.  The Kafka
+    creates a Kafka client from them itself uses \c KafkaConnection::getCheckedKafkaOptions() instead.
+    \c KafkaDataProvider::getClientConfig() returns a copy of the provider's connection, which keeps the creator's
+    members, so a change to the copy does not reach the provider's connection.  As the members are fixed for the
+    host too, any code that holds the same connection object (the host, or a borrower that the host lent it to) can
+    change such a member, after which every checked use of that object is refused (\c CONNECTION-OPTION-ERROR) until
+    the host creates the connection again, and the data providers, \c get() and
+    \c KafkaConnection::getCheckedKafkaOptions() never use the changed class.  The Kafka
     \c sasl.kerberos.kinit.cmd command is checked for the caller each time that the data providers create a client
     instead (see below).  For other options and providers, the check is made for the caller:
     these options are trusted configuration, and must not be taken from a less trusted source, such as connection

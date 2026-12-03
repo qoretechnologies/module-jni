@@ -1009,7 +1009,12 @@ string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
         KafkaConnection kafka("c", "c", "kafka://127.0.0.1:1");
         KafkaDataProvider conn_dp(kafka, {"acks": "1"});
         config = conn_dp.getClientConfig();
-        assertTrue(config.connection == kafka, "the provider's connection is the creator's");
+        # a copy of the connection, which keeps the creator's members, so a change to it does not reach the
+        # provider's connection (qore#8326)
+        assertFalse(config.connection == kafka, "the provider's connection is a copy");
+        assertEq(kafka.opts, config.connection.opts, "the copy has the creator's options");
+        config.connection.opts.acks = "all";
+        assertFalse(kafka.opts.hasKey("acks"), "a change to the copy does not reach the provider's connection");
         assertEq({"acks": "1"}, config.options);
         # no options given
         assertEq(NOTHING, new KafkaDataProvider(kafka).getClientConfig().options);

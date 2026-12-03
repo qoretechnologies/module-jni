@@ -186,7 +186,14 @@ module KafkaDataProvider {
       the options that that code gives them; a parent KafkaDataProvider checks the options that its creator gives it
       when it is created, and its child providers use them for any code that it is lent to; added
       KafkaConnection::getCheckedKafkaOptions(); the command of \c sasl.kerberos.kinit.cmd is still checked for the
-      code that uses the connection each time
+      code that uses the connection each time; a value of a class option that is not a string (ex: a list in a
+      deserialized connection) is never one of Kafka's own classes
+      (<a href="https://github.com/qoretechnologies/qore/issues/8326">issue 8326</a>)
+    - <b>Behavior change</b>: KafkaDataProvider::getClientConfig() returns a copy of the provider's connection instead
+      of the connection itself, so code that it returns the connection to cannot change the members of the
+      connection that the host and the provider's child providers use; the copy keeps the members that the
+      connection's creator set, so a client created from it unchanged uses the creator's classes, and one created
+      from it after such a member was changed is refused (\c CONNECTION-OPTION-ERROR)
       (<a href="https://github.com/qoretechnologies/qore/issues/8326">issue 8326</a>)
     - \c KafkaConsumerDataProvider reports \c supports_refusal_redelivery in its provider info, as a record that an
       observer refuses is delivered again (see @ref kafkaconsumerdataprovider_delivery); the module requires

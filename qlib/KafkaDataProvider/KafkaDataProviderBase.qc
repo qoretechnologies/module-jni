@@ -349,17 +349,18 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     */
     static checkClassOptions(hash<auto> opts) {
         foreach hash<auto> i in (ClassOptions.pairIterator()) {
-            if (opts{i.key}.val() && !i.value{opts{i.key}}) {
+            if (opts{i.key}.val() && !KafkaDataProviderBase::isBuiltinValue(opts{i.key}, i.value)) {
                 Jni::org::qore::jni::check_class_option("kafka", i.key);
             }
         }
         KafkaDataProviderBase::checkCommandOptions(opts);
         foreach string opt in (SerdeOptions) {
-            if (opts{opt}.val() && !BuiltinSerdeClasses{opts{opt}}) {
+            if (opts{opt}.val() && !KafkaDataProviderBase::isBuiltinValue(opts{opt}, BuiltinSerdeClasses)) {
                 Jni::org::qore::jni::check_class_option("kafka", opt);
             }
         }
-        if (opts."sasl.jaas.config".val() && !KafkaDataProviderBase::isBuiltinJaasConfig(opts."sasl.jaas.config")) {
+        auto jaas = opts."sasl.jaas.config";
+        if (jaas.val() && (jaas.typeCode() != NT_STRING || !KafkaDataProviderBase::isBuiltinJaasConfig(jaas))) {
             Jni::org::qore::jni::check_class_option("kafka", "sasl.jaas.config");
         }
         # any other client option can name classes for the client to load (qore#8326)
@@ -543,6 +544,14 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
     }
 
     #! Returns @ref True if the JAAS configuration is a single entry for one of Kafka's own login modules
+    #! Returns @ref True if the value of a client option is one of the given built-in values
+    /** A value that is not a string is never built in: the options of a deserialized connection are not checked
+        against the types of the scheme, and a list would be looked up as a slice of the built-in values (qore#8326)
+    */
+    private static bool isBuiltinValue(auto val, hash<auto> builtin) {
+        return val.typeCode() == NT_STRING && builtin{val};
+    }
+
     private static bool isBuiltinJaasConfig(string config) {
         *list<*string> m = regex_extract(config, JaasEntryRegex);
         return m && BuiltinLoginModules{m[0]};

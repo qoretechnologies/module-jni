@@ -25,10 +25,11 @@
 #! Contains all public definitions in the KafkaDataProvider module
 public namespace KafkaDataProvider {
 #! Event- and message-based data provider for KAFKA client-side events
-/** @note getClientConfig() returns the connection and the creator's options of a provider, and refuses them to code
-    restricted from a functional domain of the connection's clients (\c NETWORK, \c FILESYSTEM) and to sandboxed
-    code, also when the host lent the provider to such code, as they can hold the host's credentials and key store
-    and trust store settings.  The creator's options are a \c private:internal member (qore#7811).
+/** @note getClientConfig() returns a copy of the connection and the creator's options of a provider, and refuses them
+    to code restricted from a functional domain of the connection's clients (\c NETWORK, \c FILESYSTEM) and to
+    sandboxed code, also when the host lent the provider to such code, as they can hold the host's credentials and
+    key store and trust store settings.  The creator's options are a \c private:internal member (qore#7811).  A change
+    to the copy does not reach the provider's connection (qore#8326).
 
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the connection and the options
     with the credentials of their creator; the members that hold them are \c transient (qore#7944).
@@ -170,11 +171,16 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
     }
 
     #! Returns the connection and the creator's options of the provider, to make a client of the same cluster
-    /** The connection is the one that the provider's child providers are created with, and the options are the ones
-        that the provider's creator gave it, without the options of the connection.
+    /** The connection is a copy of the one that the provider's child providers are created with, and the options are
+        the ones that the provider's creator gave it, without the options of the connection.
+
+        The copy keeps the members that the connection's creator set (see KafkaConnection), so a client that is
+        created from it unchanged uses the creator's classes, and a client that is created from it after its members
+        that select code were changed is refused (\c CONNECTION-OPTION-ERROR).  A change to the copy does not reach
+        the provider's connection, which the host and the provider's child providers use (qore#8326).
 
         @return a hash with the following keys:
-        - \c connection: the provider's @ref KafkaConnection
+        - \c connection: a copy of the provider's @ref KafkaConnection
         - \c options: the options that the provider's creator gave it without the connection options
           (@ref ConnectionConstructorOptions), or @ref nothing if none were given
 
@@ -192,7 +198,7 @@ KafkaProducerDataProvider producer(config.connection, config.options);
         @note a sandbox that trusts the code with uncontrolled APIs can read the internals of objects with the
         reflection module, so it is not a credential boundary (qore#7944)
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.1 (the connection is a copy since qore#8326)
     */
     final hash<auto> getClientConfig() {
         # the connection and options can hold the host's credentials and key stores (qore#7811)
@@ -206,7 +212,8 @@ KafkaProducerDataProvider producer(config.connection, config.options);
                 "provider, as sandboxed code receives no host credentials";
         }
         return {
-            "connection": getConnectionIntern(Priv::Token),
+            # a copy: a caller that changes it changes neither the host's connection nor the provider's (qore#8326)
+            "connection": getConnectionIntern(Priv::Token).copy(),
             "options": opts,
         };
     }
