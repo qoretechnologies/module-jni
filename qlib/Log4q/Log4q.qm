@@ -1,0 +1,182 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%requires Logger
+%requires jni
+%requires reflection
+
+module Log4q {
+    version = "1.0";
+    desc = "Forwards Log4j 2 Core events to Qore Logger";
+    author = "Qore Technologies, s.r.o.";
+    url = "https://github.com/qoretechnologies/module-jni";
+    license = "MIT";
+}
+
+/** @page log4qintro Forwarding Log4j 2 events to Qore
+
+    Log4q attaches to one named Log4j Core configuration selected by the application. Applications keep their
+    existing configuration, appenders, levels and additivity. Choose the exact LoggerConfig for the category
+    you intend to forward. Log4j's getLoggerConfig(name) can return an ancestor when the name has no exact match.
+    The adapter rejects the root configuration.
+
+    Set the CMake variable \c LOG4Q_LOG4J_CORE_JAR to the path to the application's Log4j 2 Core JAR to build
+    the optional \c qore-log4q.jar. Set \c LOG4Q_LOG4J_API_JAR to the API JAR of the same version
+    (the default is 2.24.3). The adapter installs in \c share/qore/java. Place it on the application's
+    classpath beside its Log4j implementation. The Qore module itself can load with just Logger and jni.
+
+    The Java component that owns the named configuration can expose a registration to Qore:
+    @code{.java}
+    public Log4qAppender.Registration newLogRegistration() {
+        return Log4qAppender.forLogger(ordersConfig);
+    }
+    @endcode
+    In the receiving Qore Program, pass an existing LoggerInterface and the fresh registration:
+    @code{.py}
+    %requires Log4q
+    Log4qRegistration registration(logger, application.newLogRegistration());
+    on_exit registration.close();
+    @endcode
+    A JVM-primary application can also construct the Qore registration itself, after initializing its JNI
+    context and loading Log4q. The example uses a thread-local saved Qore object as described in
+    @ref jni_qore_object_lifecycle_managementguide:
+    @code{.java}
+    QoreObject registration = QoreJavaApi.newObjectSave("Log4q::Log4qRegistration", qoreLogger,
+            Log4qAppender.forLogger(ordersConfig));
+    try {
+        log.info("Order {} completed", orderId);
+    } finally {
+        registration.callMethod("close");
+    }
+    @endcode
+
+    Both the Java logger and the Qore logger filter events. TRACE, DEBUG, INFO, WARN, ERROR and FATAL map
+    by name. Custom levels use Log4j's standard-level band. OFF and ALL act as thresholds. Qore receives
+    the rendered message, Java logger category and logger FQCN, producing thread ID and name, event time
+    to the millisecond, and copies of the mapped and nested diagnostic contexts. For an exception the Qore
+    throwable contains its Java class, message and rendered stack trace with causes. A synchronous recursive
+    call to this appender is suppressed. Delivery errors go to the appender's Log4j error handler.
+
+    Keep the registration for the lifetime of the attachment. Call close() before replacing the Java
+    configuration or unloading the receiving Qore Program. Closing detaches just that registration and
+    waits for admitted deliveries. When called from its own callback, close() detaches immediately and the
+    callback finishes on return. Releasing the last Qore reference also closes the registration.
+*/
+
+public namespace Log4q {
+    #! A Log4j event with a snapshot of the originating Java thread and its diagnostic context
+    public class Log4qEvent inherits LoggerEvent {
+        private {
+            string thread_name;
+            hash<auto> java_context;
+            list<auto> context_stack;
+        }
+
+        constructor(LoggerLevel level, hash<auto> ev, *hash<ExceptionInfo> throwable)
+                : LoggerEvent(ev.fqcn ?? "", ev.category ?? "", level, "%s", (ev.message,), NOTHING,
+                    ev.threadId, 1970-01-01Z + milliseconds(ev.time), throwable) {
+            thread_name = ev.threadName ?? "";
+            java_context = ev."context" ?? {};
+            context_stack = ev.contextStack ?? ();
+        }
+
+        #! Returns the name of the Java thread that created the log event
+        string getJavaThreadName() { return thread_name; }
+
+        #! Returns the event's mapped diagnostic context
+        hash<auto> getJavaContext() { return java_context; }
+
+        #! Returns the event's nested diagnostic context in its original order
+        list<auto> getJavaContextStack() { return context_stack; }
+    }
+
+    # The Java callback can hold this attachment until its last delivery returns. The public registration
+    # stays outside that cycle, so even dropping its last reference during a delivery starts the drain.
+    class Log4qAttachment {
+        private {
+            *object appender;
+            *object handler;
+        }
+
+        constructor(LoggerInterface logger, object java_appender) {
+            # JVM-primary AOT modules resolve the bridge classes in their receiving Program.
+            Reflection::Class handler_class("Jni::org::qore::jni::QoreInvocationHandler");
+            handler = handler_class.newObject(makeCallback(logger));
+            on_error release();
+            auto sink = implement_interface(handler, load_class("java/util/function/Consumer"));
+            # The release proxy has a separate dispatcher, so it can destroy the event handler once
+            # every call has left it. Java discards this proxy after invoking it once.
+            object finalizer = handler_class.newObject(\releaseCallback());
+            on_error finalizer.destroy();
+            auto cleanup = implement_interface(finalizer, load_class("java/lang/Runnable"));
+            appender = java_appender;
+            java_appender.attach(sink, cleanup);
+        }
+
+        close() {
+            *object current = appender;
+            if (current) {
+                current.close();
+            }
+        }
+
+        private releaseCallback(object method, *list<auto> args) {
+            release();
+        }
+
+        private release() {
+            *object h = remove handler;
+            on_exit appender = NOTHING;
+            if (h) {
+                h.destroy();
+            }
+        }
+
+        private static code makeCallback(LoggerInterface logger) {
+            return sub (object method, *list<auto> args) {
+                hash<auto> ev = args[0];
+                LoggerLevel level = LoggerLevel::getLevel(string(ev.level));
+                if (!logger.isEnabledFor(level)) {
+                    return;
+                }
+                *hash<ExceptionInfo> throwable;
+                if (exists ev.exception) {
+                    throwable = <ExceptionInfo>{
+                        "type": "User", "err": ev.exception, "desc": ev.description ?? "",
+                        "arg": ev.stackTrace, "lang": "Java",
+                    };
+                }
+                logger.logEvent(new Log4qEvent(level, ev, throwable));
+            };
+        }
+    }
+
+    #! Owns the attachment of one Java appender to the named configuration supplied by its application
+    public class Log4qRegistration {
+        private {
+            *Log4qAttachment attachment;
+        }
+
+        #! Attaches the unused registration returned by the application's Log4qAppender.forLogger()
+        constructor(LoggerInterface logger, object java_appender) {
+            attachment = new Log4qAttachment(logger, java_appender);
+        }
+
+        copy() {
+            throw "LOG4Q-COPY-ERROR", "a Log4q registration has a single owner";
+        }
+
+        destructor() {
+            close();
+        }
+
+        #! Detaches the appender and waits for admitted deliveries, except when called from the delivery itself
+        close() {
+            if (attachment) {
+                attachment.close();
+            }
+        }
+    }
+
+}
