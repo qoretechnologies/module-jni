@@ -500,8 +500,8 @@ string sub own_parent(object conn) {
                 {"label": "kafka", "conn": hp.callFunction("kafka", {"sasl.login.class": HostClass})},
             ) {
             data d = hp.callFunction("serialize", i.conn);
-            string rv = p.callFunction("deserialized", d);
-            assertRefused(rv, "deserialized " + i.label);
+            string drv = p.callFunction("deserialized", d);
+            assertRefused(drv, "deserialized " + i.label);
             # the host deserializes it: it is the creator
             Program hp2 = getProgram(0, UseCode, "jni-creator-host-deserialize");
             assertUsed(hp2.callFunction("deserialized", d), "host deserialized " + i.label);
