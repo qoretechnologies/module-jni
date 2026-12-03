@@ -1,0 +1,30 @@
+#!/usr/bin/env qore
+# Copyright 2026 Qore Technologies, s.r.o.
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires Logger
+%requires Log4q
+%exec-class Main
+
+class Main inherits Test {
+    constructor() : Test("Log4q event snapshot without a Log4j backend", "1.0", \ARGV) {
+        addTestCase("rendered Java fields use the Qore Logger contract", \snapshot());
+        set_return_value(main());
+    }
+
+    private snapshot() {
+        Log4qEvent ev(LoggerLevel::getLevelInfo(), {
+            "category": "example.checkout", "fqcn": "example.Checkout", "message": "100% %s",
+            "threadName": "producer", "threadId": 18, "time": 1234,
+        }, NOTHING);
+        assertEq("example.Checkout", ev.getFullQualifiedClassname());
+        assertEq("example.checkout", ev.getCategoryName());
+        assertEq("100% %s", ev.getMessage());
+        assertEq(18, ev.getThreadId());
+        assertEq(1234, get_epoch_milliseconds(ev.getTimeStamp()));
+        assertEq("producer", ev.getJavaThreadName());
+        assertEq({}, ev.getJavaContext());
+        assertEq((), ev.getJavaContextStack());
+    }
+}
