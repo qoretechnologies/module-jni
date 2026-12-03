@@ -219,8 +219,9 @@ public:
     int64 getFlags() const {
         // NOTE: do not set or return QCF_USES_EXTRA_ARGS when varargs is set; this causes a trailing "softlist auto"
         // param to be created instead; only the variant taking the variable arguments as separate arguments uses
-        // extra arguments (see jni_add_loose_varargs_variants() in QoreJniClassMap.cpp)
-        return QCF_NO_FLAGS;
+        // extra arguments (see jni_add_loose_varargs_variants() in QoreJniClassMap.cpp); a call that gives some, but
+        // not all, of the parameters does not match the variant (qore#7990)
+        return QORE_JNI_VARIANT_FLAGS;
     }
 
     //! Returns true if the method or constructor takes variable arguments

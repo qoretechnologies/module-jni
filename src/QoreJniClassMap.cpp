@@ -2793,6 +2793,41 @@ static void jni_get_parent_variants(const QoreClass& qc, const char* name, bool 
     }
 }
 
+//! Returns the default arguments of the variant of a Java method or constructor
+/** The variant of a varargs method or constructor that can be called takes the variable arguments as an array (see
+    QoreJniClassMap::JavaTypeUse::VarargsArrayParam), which is empty, as Java passes it, when the call gives no value
+    for it.  The parameter declares an empty array as its default value, so that a call giving every fixed parameter
+    and no variable arguments gives every parameter that has no default value, and is not a call with partial
+    arguments, which a Java variant does not match (\c QCF_NO_PARTIAL_ARGS, qore#7990).  The value is the one
+    that BaseMethod::getVarargsArray() converts to an empty array for no value, so calls are unchanged.
+
+    An abstract method declares the array as a soft list, which a %Qore class implementing it declares as well, and the
+    variant taking Java objects for list and map arguments may take an object for the array; neither has a default
+    value.
+
+    @param meth the Java method or constructor
+    @param params the parameter types of the variant
+    @param alt true for the variant taking Java objects for list and map arguments
+    @param element_type the type of the elements of the array of variable arguments
+
+    @return the default arguments of the variant; empty when the variant has none; the caller owns the values
+*/
+static arg_vec_t jni_get_variant_default_args(BaseMethod* meth, const type_vec_t& params, bool alt,
+        const QoreTypeInfo* element_type) {
+    arg_vec_t rv;
+    if (alt || !meth->isVarargs() || meth->isAbstract() || params.empty()) {
+        return rv;
+    }
+    rv.resize(params.size());
+    // byte[] is declared as binary (see QoreJniClassMap::getQoreType())
+    if (params.back() == binaryOrNothingTypeInfo) {
+        rv.back() = new BinaryNode;
+    } else {
+        rv.back() = new QoreListNode(element_type);
+    }
+    return rv;
+}
+
 //! Returns true if the class or one of its parents is a %Qore class, which is not a Java class
 static bool jni_has_qore_parent(const QoreClass& qc) {
     QoreParentClassIterator ci(qc);
@@ -2859,12 +2894,12 @@ static void jni_add_loose_varargs_variants(std::vector<JniLooseVariant>& variant
     }
     for (const JniLooseVariant& lv : variants) {
         if (!lv.params.empty() && !exists(lv, lv.params)) {
-            add(lv, lv.params, QCF_USES_EXTRA_ARGS);
+            add(lv, lv.params, QCF_USES_EXTRA_ARGS | QORE_JNI_VARIANT_FLAGS);
         }
     }
     for (const auto& i : array_variants) {
         if (!exists(*i.first, i.second)) {
-            add(*i.first, i.second, QCF_NO_FLAGS);
+            add(*i.first, i.second, QORE_JNI_VARIANT_FLAGS);
         }
     }
 }
@@ -2910,12 +2945,13 @@ void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgr
             continue;
         }
         // the variant taking Java objects is an alternative for list and map arguments
+        const QoreTypeInfo* element_type = meth->isVarargs() ? meth->getVarargsElementTypeInfo(*this, pgm) : nullptr;
         qc.addConstructor((void*)meth, (q_external_constructor_t)exec_java_constructor, meth->getAccess(),
-            meth->getFlags(), QDOM_UNCONTROLLED_API, v.getParams());
+            meth->getFlags(), QDOM_UNCONTROLLED_API, v.getParams(),
+            jni_get_variant_default_args(meth, v.getParams(), v.alt, element_type));
         v.entry->setUsed(jc);
         if (meth->isVarargs()) {
-            varargs_variants.push_back(JniLooseVariant{meth, nullptr, v.getParams(),
-                meth->getVarargsElementTypeInfo(*this, pgm), nullptr});
+            varargs_variants.push_back(JniLooseVariant{meth, nullptr, v.getParams(), element_type, nullptr});
         }
     }
 
@@ -3428,8 +3464,8 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         BaseMethod* meth = v.entry->meth;
         const char* mname = v.entry->name.c_str();
         const type_vec_t& params = v.getParams();
-        // the variant taking Java objects for list and map arguments has no flags
-        int64 flags = v.alt ? QCF_NO_FLAGS : meth->getFlags();
+        // the variant taking Java objects for list and map arguments has only the flags of every Java variant
+        int64 flags = v.alt ? QORE_JNI_VARIANT_FLAGS : meth->getFlags();
         // a varargs method of a class that is not abstract implements every abstract variant of its name that the
         // class inherits, as Java requires; the array is declared as a list, while an abstract method declares it as
         // a soft list (see QoreJniClassMap::JavaTypeUse), so the signatures differ; not for a class with a %Qore
@@ -3437,6 +3473,7 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         if (meth->isVarargs() && !abstract_class && !meth->isStatic() && !qore_parent) {
             flags |= QCF_ABSTRACT_OVERRIDE_ALL;
         }
+        const QoreTypeInfo* element_type = meth->isVarargs() ? meth->getVarargsElementTypeInfo(*this, pgm) : nullptr;
 
         if (meth->isStatic()) {
             // check for duplicate signature
@@ -3447,7 +3484,8 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
                 continue;
             }
             qc.addStaticMethod((void*)meth, mname, (q_external_static_method_t)exec_java_static_method,
-                meth->getAccess(), flags, QDOM_UNCONTROLLED_API, v.entry->return_type, params);
+                meth->getAccess(), flags, QDOM_UNCONTROLLED_API, v.entry->return_type, params,
+                jni_get_variant_default_args(meth, params, v.alt, element_type));
         } else {
             // check for duplicate signature
             const QoreMethod* qm = qc.findLocalMethod(mname);
@@ -3461,13 +3499,13 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
                 qc.addAbstractMethod(mname, meth->getAccess(), flags, v.entry->return_type, params);
             } else {
                 qc.addMethod((void*)meth, mname, (q_external_method_t)exec_java_method, meth->getAccess(), flags,
-                    QDOM_UNCONTROLLED_API, v.entry->return_type, params);
+                    QDOM_UNCONTROLLED_API, v.entry->return_type, params,
+                    jni_get_variant_default_args(meth, params, v.alt, element_type));
             }
         }
         v.entry->setUsed(jc);
         if (meth->isVarargs()) {
-            JniLooseVariant lv{meth, mname, params, meth->getVarargsElementTypeInfo(*this, pgm),
-                v.entry->return_type};
+            JniLooseVariant lv{meth, mname, params, element_type, v.entry->return_type};
             lv.abstract_method = abstract_class && meth->isAbstract();
             varargs_variants.push_back(std::move(lv));
         }
@@ -3595,8 +3633,8 @@ bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class
     BaseMethod* meth = v.entry->meth;
     printd(LogLevel, "QoreJniClassMap::addInheritedFixedArityVariant() adding inherited variant %s::%s()\n",
         qc.getName(), name);
-    // the variant taking Java objects for list and map arguments has no flags
-    int64 flags = v.alt ? QCF_NO_FLAGS : meth->getFlags();
+    // the variant taking Java objects for list and map arguments has only the flags of every Java variant
+    int64 flags = v.alt ? QORE_JNI_VARIANT_FLAGS : meth->getFlags();
     if (is_static) {
         qc.addStaticMethod((void*)meth, name, (q_external_static_method_t)exec_java_static_method,
             meth->getAccess(), flags, QDOM_UNCONTROLLED_API, v.entry->return_type, params);

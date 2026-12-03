@@ -1,0 +1,115 @@
+#!/usr/bin/env qore
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import java.util.LinkedList
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import org.qore.jni.test.PartialArgs
+%requires QUnit
+
+%exec-class JniPartialArgsTest
+
+#! a call with fewer arguments than the parameters of a Java method does not select it (qore#7990)
+/** The %Qore variant of a Java method has parameters that accept no value, to pass a Java null; a call with fewer
+    arguments matched a variant with more parameters, the missing ones given no value, and could win over the variant
+    with as many parameters as the call has arguments
+*/
+class JniPartialArgsTest inherits QUnit::Test {
+    constructor() : Test("JniPartialArgsTest", "1.0") {
+        addTestCase("LinkedList.add(1) calls add(E)", \linkedListAdd());
+        addTestCase("ArrayList.add(1) calls add(E)", \arrayListAdd());
+        addTestCase("methods", \methods());
+        addTestCase("static methods", \staticMethods());
+        addTestCase("constructors", \constructors());
+        addTestCase("varargs methods", \varargsMethods());
+        addTestCase("a call with no arguments", \noArgs());
+        addTestCase("a method with only more parameters is not called", \moreParamsOnly());
+        set_return_value(main());
+    }
+
+    linkedListAdd() {
+        LinkedList l();
+        # add(int, E) was called with a null element: IndexOutOfBoundsException (Index: 1, Size: 0)
+        assertTrue(l.add(1));
+        assertEq(1, l.size());
+        assertEq(1, l.getFirst());
+        # with both arguments, add(int, E) is called
+        l.add(0, 2);
+        assertEq((2, 1), l.toArray());
+    }
+
+    arrayListAdd() {
+        ArrayList l();
+        assertTrue(l.add(1));
+        assertEq(1, l.size());
+        assertEq(1, l.get(0));
+        l.add(0, 2);
+        assertEq((2, 1), l.toArray());
+    }
+
+    methods() {
+        PartialArgs p("x");
+        assertEq("pick(Object): 1", p.pick(1));
+        assertEq("pick(int, Object): 1, x", p.pick(1, "x"));
+        # an argument given as NOTHING counts as given
+        assertEq("pick(int, Object): 1, null", p.pick(1, NOTHING));
+        # the same at run time, for an object of a type that is not known when the call is parsed
+        auto a = p;
+        assertEq("pick(Object): 1", a.pick(1));
+        assertEq("pick(int, Object): 1, x", a.pick(1, "x"));
+    }
+
+    staticMethods() {
+        assertEq("staticPick(Object): 1", PartialArgs::staticPick(1));
+        assertEq("staticPick(int, Object): 1, x", PartialArgs::staticPick(1, "x"));
+    }
+
+    constructors() {
+        assertEq("PartialArgs(Object): 1", new PartialArgs(1).getCreated());
+        assertEq("PartialArgs(int, Object): 1, x", new PartialArgs(1, "x").getCreated());
+    }
+
+    varargsMethods() {
+        PartialArgs p("x");
+        # the variant taking the variable arguments as separate arguments has two parameters before them
+        assertEq("varargsPick(Object): 1", p.varargsPick(1));
+        assertEq("varargsPick(int, int, Object...): 1, 2, 0", p.varargsPick(1, 2));
+        assertEq("varargsPick(int, int, Object...): 1, 2, 2", p.varargsPick(1, 2, "a", "b"));
+    }
+
+    noArgs() {
+        PartialArgs p("x");
+        # a call without arguments gives each parameter no value, as before
+        assertEq("one(Object): null", p.one());
+        auto a = p;
+        assertEq("one(Object): null", a.one());
+    }
+
+    moreParamsOnly() {
+        PartialArgs p("x");
+        assertEq("twoOnly(int, Object): 1, x", p.twoOnly(1, "x"));
+        # at run time: twoOnly(int, Object) was called with a null second argument
+        auto a = p;
+        assertThrows("RUNTIME-OVERLOAD-ERROR", \a.twoOnly(), 1);
+        string src = sprintf("%%module-cmd(jni) add-classpath \"%s/qore-jni-test.jar\"\n"
+            "%%module-cmd(jni) import org.qore.jni.test.PartialArgs\n", get_script_dir());
+        # at parse time: twoStrings(String, String) takes no value for each parameter (*string), so the call matched
+        # it with a null second argument
+        Program pgm(PO_NEW_STYLE);
+        assertThrows("PARSE-TYPE-ERROR", "no variant matching.*twoStrings", \pgm.parse(),
+            (src + "sub f() { PartialArgs p(\"x\"); p.twoStrings(\"a\"); }", "partial-args"));
+        # with both arguments the call parses and is made
+        Program ok(PO_NEW_STYLE);
+        ok.parse(src + "string sub f() { PartialArgs p(\"x\"); return p.twoStrings(\"a\", \"b\") + \"; \" "
+            "+ p.twoOnly(1, \"y\"); }", "partial-args-ok");
+        assertEq("twoStrings(String, String): a, b; twoOnly(int, Object): 1, y", ok.callFunction("f"));
+        # the variant of twoOnly(int, Object) that takes any value for the object (auto) may match at run time, so
+        # the call is resolved then, and refused
+        Program rt(PO_NEW_STYLE);
+        rt.parse(src + "sub f() { PartialArgs p(\"x\"); p.twoOnly(1); }", "partial-args-rt");
+        assertThrows("RUNTIME-OVERLOAD-ERROR", \rt.callFunction(), "f");
+    }
+}
