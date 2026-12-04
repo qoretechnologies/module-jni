@@ -48,7 +48,7 @@ public class SpreadsheetWorksheetListRequestDataType inherits HashDataType {
                 "display_name": "Maximum Size",
                 "short_desc": "The largest spreadsheet read, in bytes",
                 "type": IntOrNothingType,
-                "desc": "The largest spreadsheet read, in bytes (default 32 MiB, at most 256 MiB); a larger one is "
+                "desc": "The largest spreadsheet read, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); a larger one is "
                     "refused with `SPREADSHEET-LIMIT-ERROR`",
                 "example_value": 33554432,
             },
@@ -57,7 +57,7 @@ public class SpreadsheetWorksheetListRequestDataType inherits HashDataType {
                 "short_desc": "The most bytes a compressed part of a spreadsheet may expand to",
                 "type": IntOrNothingType,
                 "desc": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand "
-                    "to when it is read (default 256 MiB, at most 1 GiB); a spreadsheet that expands to more is "
+                    "to when it is read (default 256 MiB; at most its ceiling, which is the default unless the host raises it); a spreadsheet that expands to more is "
                     "refused with `SPREADSHEET-LIMIT-ERROR`",
                 "example_value": 268435456,
             },
@@ -190,7 +190,7 @@ public class SpreadsheetWriteWorkbookRequestDataType inherits HashDataType {
                 "display_name": "Maximum Size",
                 "short_desc": "The largest spreadsheet written, in bytes",
                 "type": IntOrNothingType,
-                "desc": "The largest spreadsheet written, in bytes (default 32 MiB, at most 256 MiB); writing a "
+                "desc": "The largest spreadsheet written, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); writing a "
                     "larger one raises `SPREADSHEET-LIMIT-ERROR`",
                 "example_value": 33554432,
             },
@@ -313,13 +313,13 @@ public class SpreadsheetListWorksheetsDataProvider inherits AbstractDataProvider
     private hash<auto> doRequestImpl(auto req, *hash<auto> request_options) {
         SpreadsheetOptions::checkFormat(req.format);
         hash<auto> limits = SpreadsheetOptions::getLimits(req);
-        object reader = SpreadsheetBridge::call("open-reader", NOTHING, {
+        object reader = bridge("open-reader", NOTHING, {
             "data": SpreadsheetOptions::getData(req.data),
             "format": req.format,
             "limits": limits,
         });
-        on_exit SpreadsheetBridge::call("close-reader", reader);
-        return SpreadsheetBridge::call("worksheets", reader);
+        on_exit bridge("close-reader", reader);
+        return bridge("worksheets", reader);
     }
 
     #! Returns the request type
@@ -330,6 +330,11 @@ public class SpreadsheetListWorksheetsDataProvider inherits AbstractDataProvider
     #! Returns the response type
     private *AbstractDataProviderType getResponseTypeImpl() {
         return ResponseType;
+    }
+
+    #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
+    private auto bridge(string op, *object obj, *hash<auto> args) {
+        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, obj, args);
     }
 }
 
@@ -398,11 +403,11 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
             throw "SPREADSHEET-WRITE-ERROR", "no worksheet is given in \"sheets\"";
         }
         bool write_headers = req.write_headers ?? True;
-        object writer = SpreadsheetBridge::call("open-writer", NOTHING, {
+        object writer = bridge("open-writer", NOTHING, {
             "format": format,
             "limits": limits,
         });
-        on_exit SpreadsheetBridge::call("close-writer", writer);
+        on_exit bridge("close-writer", writer);
         hash<string, int> sheet_counts = {};
         int count = 0;
         foreach hash<auto> sheet in (req.sheets) {
@@ -414,7 +419,7 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
                 }
                 headers = keys sheet.records[0];
             }
-            SpreadsheetBridge::call("add-worksheet", writer, {
+            bridge("add-worksheet", writer, {
                 "name": sheet.name,
                 "headers": headers,
                 "write_headers": write_headers,
@@ -424,18 +429,18 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
             foreach hash<auto> rec in (sheet.records) {
                 rows += (SpreadsheetWriteDataProvider::getRow(headers, rec, ++n),);
                 if (rows.size() >= SpreadsheetWriteDataProvider::BatchSize) {
-                    SpreadsheetBridge::call("write-rows", writer, {"rows": rows});
+                    bridge("write-rows", writer, {"rows": rows});
                     rows = ();
                 }
             }
             if (rows) {
-                SpreadsheetBridge::call("write-rows", writer, {"rows": rows});
+                bridge("write-rows", writer, {"rows": rows});
             }
             sheet_counts{sheet.name} = n;
             count += n;
         }
         return <SpreadsheetWorkbookInfo>{
-            "data": SpreadsheetBridge::call("finish", writer),
+            "data": bridge("finish", writer),
             "record_count": count,
             "sheet_counts": sheet_counts,
         };
@@ -449,6 +454,11 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
     #! Returns the response type
     private *AbstractDataProviderType getResponseTypeImpl() {
         return ResponseType;
+    }
+
+    #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
+    private auto bridge(string op, *object obj, *hash<auto> args) {
+        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, obj, args);
     }
 }
 }

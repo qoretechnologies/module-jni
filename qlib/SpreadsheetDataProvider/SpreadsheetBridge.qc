@@ -55,7 +55,59 @@ final class SpreadsheetBridge {
         @param args the arguments of the operation
     */
     static auto call(string op, *object obj, *hash<auto> args) {
+        SpreadsheetBridge::checkData(args, op);
         return call_function(cap, op, obj, args);
+    }
+
+    # checks that a value is plain data, so that no object or callback of the caller runs in the capability
+    /*  @throw SPREADSHEET-OPTION-ERROR the value is or holds a value that is not plain data
+    */
+    static checkData(auto v, string op) {
+        switch (v.typeCode()) {
+            case NT_NOTHING:
+            case NT_NULL:
+            case NT_STRING:
+            case NT_INT:
+            case NT_FLOAT:
+            case NT_NUMBER:
+            case NT_BOOLEAN:
+            case NT_DATE:
+            case NT_BINARY:
+                return;
+            case NT_LIST:
+                map SpreadsheetBridge::checkData($1, op), v;
+                return;
+            case NT_HASH:
+                map SpreadsheetBridge::checkData($1, op), v.iterator();
+                return;
+        }
+        throw "SPREADSHEET-OPTION-ERROR", sprintf("a value of type %y cannot be given to spreadsheet operation %y; "
+            "only strings, numbers, booleans, dates, binary data, and lists and hashes of them are accepted",
+            v.type(), op);
+    }
+
+    # runs a Java operation for a provider, and logs a workbook refused for a limit with the provider's logger
+    /*  The refusal is raised as SPREADSHEET-LIMIT-ERROR, and logged at error level so that the host sees it also when
+        the caller handles the exception; the message names the provider class, the operation and the limit only, as
+        the exception's description can hold values of the workbook.
+
+        @param log the provider's logCaughtError() method
+        @param cls the provider's class name
+        @param op the operation
+        @param obj the Java reader or writer of the operation
+        @param args the arguments of the operation
+    */
+    static auto callLogged(code log, string cls, string op, *object obj, *hash<auto> args) {
+        try {
+            return SpreadsheetBridge::call(op, obj, args);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err == "SPREADSHEET-LIMIT-ERROR") {
+                *string limit = (ex.desc =~ x/\((max_[a-z_]+)/)[0];
+                call_function(log, "%s: a spreadsheet was refused in operation %y because it exceeds the %s limit "
+                    "(SPREADSHEET-LIMIT-ERROR)", cls, op, limit ?? "format's");
+            }
+            rethrow;
+        }
     }
 
     # the operations
@@ -161,28 +213,57 @@ final class SpreadsheetBridge {
     }
 }
 
+# The ceilings of the limit options, which only trusted code may change; not exported
+class SpreadsheetCeilings {
+    private:internal {
+        # the ceilings
+        static hash<SpreadsheetLimitInfo> ceilings = <SpreadsheetLimitInfo>{
+            "max_size": DefaultMaxSize,
+            "max_uncompressed_size": DefaultMaxUncompressedSize,
+            "max_rows": MaxRowsLimit,
+        };
+        static Mutex lck();
+    }
+
+    # returns the ceilings
+    static hash<SpreadsheetLimitInfo> get() {
+        lck.lock();
+        on_exit lck.unlock();
+        return ceilings;
+    }
+
+    # sets the ceilings; the caller has checked the values and that the calling code may
+    static set(hash<SpreadsheetLimitInfo> h) {
+        lck.lock();
+        on_exit lck.unlock();
+        ceilings = h;
+    }
+}
+
 # The limits and options of the module's providers; not exported
 class SpreadsheetOptions {
     # returns the limits of the options, checked: the defaults for those that are not set
-    /*  @throw SPREADSHEET-OPTION-ERROR a limit is less than 1 or more than the most it may be
+    /*  @throw SPREADSHEET-OPTION-ERROR a limit is less than 1 or more than its ceiling
     */
     static hash<auto> getLimits(*hash<auto> opts) {
+        hash<SpreadsheetLimitInfo> c = SpreadsheetCeilings::get();
         return {
-            "max_size": SpreadsheetOptions::getLimit(opts, "max_size", DefaultMaxSize, MaxSizeLimit),
+            "max_size": SpreadsheetOptions::getLimit(opts, "max_size", DefaultMaxSize, c.max_size),
             "max_uncompressed_size": SpreadsheetOptions::getLimit(opts, "max_uncompressed_size",
-                DefaultMaxUncompressedSize, MaxUncompressedSizeLimit),
-            "max_rows": SpreadsheetOptions::getLimit(opts, "max_rows", MaxRowsLimit, MaxRowsLimit),
+                DefaultMaxUncompressedSize, c.max_uncompressed_size),
+            "max_rows": SpreadsheetOptions::getLimit(opts, "max_rows", MaxRowsLimit, c.max_rows),
         };
     }
 
-    # returns a limit
-    private static int getLimit(*hash<auto> opts, string name, int default_value, int most) {
+    # returns a limit; the default is the ceiling if the ceiling is lower
+    private static int getLimit(*hash<auto> opts, string name, int default_value, int ceiling) {
         if (!exists opts{name}) {
-            return default_value;
+            return min(default_value, ceiling);
         }
         int v = opts{name};
-        if (v < 1 || v > most) {
-            throw "SPREADSHEET-OPTION-ERROR", sprintf("option %y must be between 1 and %d; got %d", name, most, v);
+        if (v < 1 || v > ceiling) {
+            throw "SPREADSHEET-OPTION-ERROR", sprintf("option %y must be between 1 and %d; got %d", name, ceiling,
+                v);
         }
         return v;
     }

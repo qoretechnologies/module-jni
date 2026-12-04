@@ -55,6 +55,8 @@ final class OdsSink extends SheetSink {
     private final ZipOutputStream zip;
     private XMLStreamWriter xw;
     private boolean in_table;
+    // the rows written to the current table
+    private long table_rows;
 
     OdsSink(SpreadsheetLimits limits) throws IOException, XMLStreamException {
         super(limits);
@@ -149,17 +151,36 @@ final class OdsSink extends SheetSink {
     }
 
     @Override
-    void startSheet(String name) throws XMLStreamException {
-        if (in_table) {
-            xw.writeEndElement();
-        }
+    void startSheet(String name, int columns) throws XMLStreamException {
+        endTable();
         xw.writeStartElement(OdsSource.NS_TABLE, "table");
         xw.writeAttribute(OdsSource.NS_TABLE, "name", Xml.xmlText(name));
+        // ODF requires a table to declare its columns before its rows
+        xw.writeEmptyElement(OdsSource.NS_TABLE, "table-column");
+        if (columns > 1) {
+            xw.writeAttribute(OdsSource.NS_TABLE, "number-columns-repeated", Integer.toString(columns));
+        }
         in_table = true;
+        table_rows = 0;
+    }
+
+    // ends the current table, if any; ODF requires a table to have a row
+    private void endTable() throws XMLStreamException {
+        if (!in_table) {
+            return;
+        }
+        if (table_rows == 0) {
+            xw.writeStartElement(OdsSource.NS_TABLE, "table-row");
+            xw.writeEmptyElement(OdsSource.NS_TABLE, "table-cell");
+            xw.writeEndElement();
+        }
+        xw.writeEndElement();
+        in_table = false;
     }
 
     @Override
     void writeRow(Object[] values) throws XMLStreamException {
+        ++table_rows;
         xw.writeStartElement(OdsSource.NS_TABLE, "table-row");
         // trailing empty cells are not written
         int end = values.length;
@@ -260,10 +281,7 @@ final class OdsSink extends SheetSink {
 
     @Override
     byte[] finish() throws IOException, XMLStreamException {
-        if (in_table) {
-            xw.writeEndElement();
-            in_table = false;
-        }
+        endTable();
         // spreadsheet, body, document-content
         xw.writeEndElement();
         xw.writeEndElement();

@@ -366,16 +366,25 @@ hash<auto> rv = dp.doRequest({
 binary xlsx = rv.data;
     @endcode
 
-    @section spreadsheetdataprovider_limits Limits
+    @section spreadsheetdataprovider_limits Memory-Safety Limits
 
     Reading and writing a workbook use memory bounded by these options, and a workbook that exceeds one is refused with
-    \c SPREADSHEET-LIMIT-ERROR, a clear error naming the limit, before the memory is used:
+    \c SPREADSHEET-LIMIT-ERROR, a clear error naming the limit, before the memory is used; the refusal is also logged
+    at error level with the provider's logger, or with the global data provider logger if the provider has none
+    (with the provider class, the operation and the name of the limit only, not values of the workbook), so that a
+    host can raise an alert for it.  These limits protect the memory of the process; they are not quotas of the
+    storage or the data that a caller may use, which a host accounts for separately.
 
-    |!Option|!Default|!Most|!Limits
+    |!Option|!Default and ceiling|!Hard maximum|!Limits
     |\c max_size|32 MiB|256 MiB|the size of the workbook read or written, in bytes
-    |\c max_uncompressed_size|256 MiB|1 GiB|the bytes that each compressed part of an \c .xlsx or \c .ods workbook \
-may expand to when it is read; all parts read together may expand to four times the value
+    |\c max_uncompressed_size|256 MiB|1 GiB|the bytes that each compressed part of an \c .xlsx or \c .ods \
+workbook may expand to when it is read; all parts read together may expand to four times the value
     |\c max_rows|1048576|1048576|the data rows read from or written to a worksheet
+
+    A caller may set an option to any value up to its ceiling, which is its default until a trusted host raises it
+    with @ref SpreadsheetDataProvider::SpreadsheetLimitCeilings::set() "SpreadsheetLimitCeilings::set()", up to the
+    hard maximum and never past it; a value above the ceiling raises \c SPREADSHEET-OPTION-ERROR.  Code that a
+    sandbox governs, and code restricted from process control, cannot change the ceilings.
 
     A row may have at most 16384 columns.  The formats limit worksheets as well: an \c .xlsx or \c .ods worksheet
     written holds at most 1048576 rows and 16384 columns, and an \c .xls worksheet 65536 rows and 256 columns, the
@@ -420,7 +429,12 @@ may expand to when it is read; all parts read together may expand to four times 
     the data provider catalog offers it to sandboxed callers, and sandboxed code can create the module's providers
     itself.  A sandboxed caller needs no file system, network or external process access to use it.
 
-    The limits are options, which the caller may set up to the most given in @ref spreadsheetdataprovider_limits.
+    The limits are options, which the caller may set up to their ceilings; only trusted code can raise the ceilings
+    (see @ref spreadsheetdataprovider_limits).
+
+    The capability runs only the module's own code and Java classes: the values that a caller gives are checked to be
+    plain data (strings, numbers, booleans, dates, binary data and lists and hashes of them) before they are passed
+    to it, so no object or callback of the caller runs in it, and an operation that cannot be checked is refused.
 */
 
 /** @page spreadsheetdataproviderreleasenotes SpreadsheetDataProvider Release Notes
@@ -436,19 +450,13 @@ public namespace SpreadsheetDataProvider {
 #! The data provider app name
 public const AppName = "Spreadsheet";
 
-#! The default of the \c max_size option: 32 MiB
+#! The default of the \c max_size option, and its default ceiling: 32 MiB
 public const DefaultMaxSize = 32 * 1024 * 1024;
 
-#! The most that the \c max_size option may be: 256 MiB
-public const MaxSizeLimit = 256 * 1024 * 1024;
-
-#! The default of the \c max_uncompressed_size option: 256 MiB
+#! The default of the \c max_uncompressed_size option, and its default ceiling: 256 MiB
 public const DefaultMaxUncompressedSize = 256 * 1024 * 1024;
 
-#! The most that the \c max_uncompressed_size option may be: 1 GiB
-public const MaxUncompressedSizeLimit = 1024 * 1024 * 1024;
-
-#! The default and the most of the \c max_rows option: the rows of an Excel worksheet
+#! The default of the \c max_rows option, its default ceiling and its hard maximum: the rows of an Excel worksheet
 public const MaxRowsLimit = 1048576;
 
 #! The most columns of a row: the columns of an Excel worksheet
@@ -456,6 +464,77 @@ public const MaxColumns = 16384;
 
 #! The spreadsheet formats
 public const Formats = ("xlsx", "xls", "ods");
+
+#! The hard maximum of the \c max_size option: a trusted host may raise its ceiling up to 256 MiB, never past it
+public const MaxSizeCeiling = 256 * 1024 * 1024;
+
+#! The hard maximum of the \c max_uncompressed_size option: a trusted host may raise its ceiling up to 1 GiB, never
+#! past it
+public const MaxUncompressedSizeCeiling = 1024 * 1024 * 1024;
+
+#! The hard maximum of the \c max_rows option
+public const MaxRowsCeiling = MaxRowsLimit;
+
+#! The ceilings of the limit options (see @ref spreadsheetdataprovider_limits)
+public hashdecl SpreadsheetLimitInfo {
+    #! the most that the \c max_size option may be, in bytes
+    int max_size;
+    #! the most that the \c max_uncompressed_size option may be, in bytes
+    int max_uncompressed_size;
+    #! the most that the \c max_rows option may be
+    int max_rows;
+}
+
+#! The ceilings of the limit options, which only trusted code may change
+/** The limit options of the module's providers (\c max_size, \c max_uncompressed_size, \c max_rows) may be set up
+    to their ceilings, which are process-wide and are the defaults of the options until a trusted host raises them,
+    up to the hard maximums (@ref MaxSizeCeiling, @ref MaxUncompressedSizeCeiling, @ref MaxRowsCeiling), never past
+    them; see @ref spreadsheetdataprovider_limits.  Only trusted code may change them, so that the code that a host
+    serves (the interfaces of a tenant, for example) cannot raise the memory that the host spends for it.
+
+    @par Example
+    @code{.py}
+# during the host's startup: allow workbooks of up to 128 MiB
+SpreadsheetLimitCeilings::set(cast<hash<SpreadsheetLimitInfo>>(SpreadsheetLimitCeilings::get()
+    + {"max_size": 128 * 1024 * 1024}));
+    @endcode
+*/
+public class SpreadsheetLimitCeilings {
+    #! Returns the ceilings
+    static hash<SpreadsheetLimitInfo> get() {
+        return SpreadsheetCeilings::get();
+    }
+
+    #! Sets the ceilings
+    /** @param ceilings the new ceilings; each must be positive and at most its hard maximum (@ref MaxSizeCeiling,
+        @ref MaxUncompressedSizeCeiling and @ref MaxRowsCeiling respectively); a ceiling below the default of its
+        option lowers the default too
+
+        @throw SANDBOX-REGISTRATION-ERROR the calling code is sandboxed or acts for sandboxed code
+        @throw SPREADSHEET-SETTING-DENIED the calling code is restricted from process control
+        (@ref Qore::PO_NO_PROCESS_CONTROL "PO_NO_PROCESS_CONTROL")
+        @throw SPREADSHEET-OPTION-ERROR a ceiling is not positive or is larger than it may be
+    */
+    static set(hash<SpreadsheetLimitInfo> ceilings) {
+        SandboxManager::checkProcessWideRegistration("set the ceilings of the spreadsheet limits");
+        if (SandboxManager::isCallerRestricted(DOM_PROCESS_CONTROL)) {
+            throw "SPREADSHEET-SETTING-DENIED", "code that is restricted from process control cannot set the "
+                "ceilings of the spreadsheet limits, which apply to every Program of the process";
+        }
+        foreach hash<auto> i in ({
+                "max_size": MaxSizeCeiling,
+                "max_uncompressed_size": MaxUncompressedSizeCeiling,
+                "max_rows": MaxRowsCeiling,
+            }.pairIterator()) {
+            int v = ceilings{i.key};
+            if (v < 1 || v > i.value) {
+                throw "SPREADSHEET-OPTION-ERROR", sprintf("the ceiling of %y must be between 1 and its hard maximum "
+                    "%d; got %d", i.key, i.value, v);
+            }
+        }
+        SpreadsheetCeilings::set(ceilings);
+    }
+}
 }
 
 # the logo of the app, an SVG image

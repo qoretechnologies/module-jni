@@ -92,7 +92,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
                 "display_name": "Maximum Size",
                 "short_desc": "The largest spreadsheet written, in bytes",
                 "type": AbstractDataProviderType::get(IntOrNothingType),
-                "desc": "The largest spreadsheet written, in bytes (default 32 MiB, at most 256 MiB); writing a "
+                "desc": "The largest spreadsheet written, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); writing a "
                     "larger one raises `SPREADSHEET-LIMIT-ERROR`",
                 "example_value": 33554432,
             },
@@ -140,7 +140,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
         opts.write_headers = opts.write_headers ?? True;
         SpreadsheetOptions::getLimits(opts);
         headers = opts.headers;
-        writer = SpreadsheetBridge::call("open-writer", NOTHING, {
+        writer = bridge("open-writer", NOTHING, {
             "format": opts.format,
             "limits": SpreadsheetOptions::getLimits(opts),
         });
@@ -202,7 +202,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
         flush();
         binary data;
         try {
-            data = SpreadsheetBridge::call("finish", writer);
+            data = bridge("finish", writer);
         } catch (hash<ExceptionInfo> ex) {
             fail(ex);
             rethrow;
@@ -226,6 +226,11 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
         return ProviderInfo;
     }
 
+    #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
+    private auto bridge(string op, *object obj, *hash<auto> args) {
+        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, obj, args);
+    }
+
     #! Returns the values of a record in the order of the headers
     /** @param headers the column names
         @param rec the record
@@ -244,7 +249,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
     # starts the worksheet
     private startWorksheet() {
         try {
-            SpreadsheetBridge::call("add-worksheet", writer, {
+            bridge("add-worksheet", writer, {
                 "name": opts.worksheet,
                 "headers": headers,
                 "write_headers": opts.write_headers,
@@ -263,7 +268,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
         list<list<auto>> r = rows;
         rows = ();
         try {
-            SpreadsheetBridge::call("write-rows", writer, {"rows": r});
+            bridge("write-rows", writer, {"rows": r});
         } catch (hash<ExceptionInfo> ex) {
             fail(ex);
             rethrow;
@@ -292,7 +297,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
         if (writer) {
             object w = remove writer;
             rows = ();
-            SpreadsheetBridge::call("close-writer", w);
+            bridge("close-writer", w);
         }
     }
 }

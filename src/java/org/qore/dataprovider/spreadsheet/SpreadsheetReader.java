@@ -564,7 +564,9 @@ public class SpreadsheetReader implements Closeable {
      *
      * Each record has every column; rows without a value are not records.
      *
-     * @throws QoreException {@code SPREADSHEET-LIMIT-ERROR} the worksheet has more data rows than {@code max_rows};
+     * @throws QoreException {@code SPREADSHEET-LIMIT-ERROR} the worksheet has more data rows than {@code max_rows}:
+     * raised by the call that would return the first row past the limit, so a caller that stops before it is not
+     * refused;
      * {@code SPREADSHEET-COLUMN-TYPE-ERROR} a value does not have the type of its column;
      * {@code SPREADSHEET-CELL-ERROR} a cell holds an error and {@code error_cells} is {@code "fail"}
      */
@@ -580,6 +582,11 @@ public class SpreadsheetReader implements Closeable {
                 break;
             }
             if (count == limits.max_rows) {
+                if (!rv.isEmpty()) {
+                    // the records up to the limit are returned; the next call raises the error
+                    pending.addFirst(r);
+                    break;
+                }
                 throw SpreadsheetLimits.limitError(String.format("worksheet \"%s\" has more than %d data rows "
                     + "(max_rows)", sheet_name, limits.max_rows));
             }

@@ -134,7 +134,7 @@ public class SpreadsheetWriter implements Closeable {
         }
         names.add(key);
         Poi.call(() -> {
-            sink.startSheet(name);
+            sink.startSheet(name, headers.length);
             return null;
         }, "SPREADSHEET-WRITE-ERROR", "worksheet \"" + name + "\" cannot be created");
         sheet_name = name;

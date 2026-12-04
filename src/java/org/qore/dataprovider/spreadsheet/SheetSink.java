@@ -44,8 +44,13 @@ abstract class SheetSink implements Closeable {
     /** Returns the most columns of a worksheet in the format */
     abstract int maxColumns();
 
-    /** Starts a worksheet */
-    abstract void startSheet(String name) throws Exception;
+    /**
+     * Starts a worksheet
+     *
+     * @param name the worksheet name
+     * @param columns the number of columns of the worksheet
+     */
+    abstract void startSheet(String name, int columns) throws Exception;
 
     /** Writes a row of the current worksheet */
     abstract void writeRow(Object[] values) throws Exception;

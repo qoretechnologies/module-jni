@@ -190,7 +190,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
                 "display_name": "Maximum Size",
                 "short_desc": "The largest spreadsheet read, in bytes",
                 "type": AbstractDataProviderType::get(IntOrNothingType),
-                "desc": "The largest spreadsheet read, in bytes (default 32 MiB, at most 256 MiB); a larger one is "
+                "desc": "The largest spreadsheet read, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); a larger one is "
                     "refused with `SPREADSHEET-LIMIT-ERROR`",
                 "example_value": 33554432,
             },
@@ -199,7 +199,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
                 "short_desc": "The most bytes a compressed part of a spreadsheet may expand to",
                 "type": AbstractDataProviderType::get(IntOrNothingType),
                 "desc": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand "
-                    "to when it is read (default 256 MiB, at most 1 GiB); all parts together may expand to four "
+                    "to when it is read (default 256 MiB; at most its ceiling, which is the default unless the host raises it); all parts together may expand to four "
                     "times the value.  A spreadsheet that expands to more is refused with `SPREADSHEET-LIMIT-ERROR`.",
                 "example_value": 268435456,
             },
@@ -256,7 +256,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
         }
         data = SpreadsheetOptions::getData(opts.data);
         remove opts.data;
-        hash<auto> info = SpreadsheetReadDataProvider::openWorksheet(data, opts, \columns);
+        hash<auto> info = openWorksheet(\columns);
         worksheet = info.worksheet;
     }
 
@@ -266,24 +266,22 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
     }
 
     #! Opens a reader of the worksheet of the options
-    /** @param data the spreadsheet
-        @param opts the options
-        @param columns returns the columns of the worksheet
+    /** @param columns returns the columns of the worksheet
 
         @return the reader and the name of the worksheet: \c reader and \c worksheet; the reader is closed if
         \a columns is given
     */
-    private static hash<auto> openWorksheet(binary data, hash<auto> opts, *reference<list<hash<auto>>> columns) {
-        object reader = SpreadsheetBridge::call("open-reader", NOTHING, {
+    private hash<auto> openWorksheet(*reference<list<hash<auto>>> columns) {
+        object reader = bridge("open-reader", NOTHING, {
             "data": data,
             "format": opts.format,
             "limits": SpreadsheetOptions::getLimits(opts),
         });
         bool ok;
         on_exit if (!ok || exists columns) {
-            SpreadsheetBridge::call("close-reader", reader);
+            bridge("close-reader", reader);
         }
-        hash<auto> info = SpreadsheetBridge::call("open-worksheet", reader, {
+        hash<auto> info = bridge("open-worksheet", reader, {
             "worksheet": opts.worksheet,
             "worksheet_index": opts.worksheet_index,
             "header_row": opts.header_row ?? True,
@@ -309,13 +307,14 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
             return ();
         }
         if (!exists worksheet_names) {
-            object reader = SpreadsheetBridge::call("open-reader", NOTHING, {
+            object reader = bridge("open-reader", NOTHING, {
                 "data": data,
                 "format": opts.format,
                 "limits": SpreadsheetOptions::getLimits(opts),
             });
-            on_exit SpreadsheetBridge::call("close-reader", reader);
-            worksheet_names = map $1.name, SpreadsheetBridge::call("worksheets", reader).worksheets;
+            on_exit bridge("close-reader", reader);
+            hash<auto> info = bridge("worksheets", reader);
+            worksheet_names = map $1.name, info.worksheets;
         }
         return worksheet_names;
     }
@@ -328,7 +327,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
     */
     private AbstractDataProviderRecordIterator searchRecordsImpl(*hash<auto> where_cond, *hash<auto> search_options) {
         AbstractIterator i = data
-            ? new SpreadsheetRecordIterator(SpreadsheetReadDataProvider::openWorksheet(data, opts).reader)
+            ? new SpreadsheetRecordIterator(openWorksheet().reader, \logCaughtError(), self.className())
             : new ListIterator();
         return new DefaultRecordIterator(i, where_cond, search_options, getRecordType());
     }
@@ -372,6 +371,11 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
     private hash<DataProviderInfo> getStaticInfoImpl() {
         return ProviderInfo;
     }
+
+    #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
+    private auto bridge(string op, *object obj, *hash<auto> args) {
+        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, obj, args);
+    }
 }
 
 # Iterates the records of a worksheet, read from the Java reader in batches; not exported
@@ -382,10 +386,15 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
         # the current batch and the position in it
         list<hash<auto>> batch = ();
         int pos = -1;
+        # the provider's logCaughtError() method and class name
+        code log;
+        string cls;
     }
 
-    constructor(object reader) {
+    constructor(object reader, code log, string cls) {
         self.reader = reader;
+        self.log = log;
+        self.cls = cls;
     }
 
     destructor() {
@@ -406,7 +415,8 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
         on_exit if (!ok) {
             close();
         }
-        batch = SpreadsheetBridge::call("next", reader, {"count": SpreadsheetReadDataProvider::BatchSize});
+        batch = SpreadsheetBridge::callLogged(log, cls, "next", reader,
+            {"count": SpreadsheetReadDataProvider::BatchSize});
         ok = True;
         if (!batch) {
             close();
@@ -433,7 +443,7 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
     private close() {
         if (reader) {
             object r = remove reader;
-            SpreadsheetBridge::call("close-reader", r);
+            SpreadsheetBridge::callLogged(log, cls, "close-reader", r);
         }
     }
 }

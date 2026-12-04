@@ -75,7 +75,7 @@ final class XlsSink extends SheetSink {
     }
 
     @Override
-    void startSheet(String name) {
+    void startSheet(String name, int columns) {
         sheet = wb.createSheet(name);
         rownum = 0;
     }
