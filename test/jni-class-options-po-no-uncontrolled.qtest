@@ -139,7 +139,7 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
         {
             string child_cmd = sprintf("QORE_JNI_PROVIDER_ALLOWED_CLASSES=com.example.Allowed '%s' -b -e '%s' 2>&1",
                 replace(QORE_ARGV[0], "'", "'\\''"),
-                "%modern; %requires JdbcDataProvider; "
+                "%modern\n%requires JdbcDataProvider\n"
                 "foreach hash<auto> c in (({\"opt\": \"driver_class\", \"val\": \"0\"}, "
                 "{\"opt\": \"classpath\", \"val\": \"0\"})) { "
                 "try { new JdbcDataProvider::JdbcDataProvider({\"url\": \"jdbc:qore-none://x\", "
