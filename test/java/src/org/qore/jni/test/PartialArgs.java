@@ -58,6 +58,24 @@ public class PartialArgs {
         return "staticPick(int, Object): " + i + ", " + o;
     }
 
+    /** A static method whose name a normal method has, which %Qore renames (java_copy) */
+    public static String copy(Object o) {
+        return "static copy(Object): " + o;
+    }
+
+    public String copy(Object a, Object b) {
+        return "copy(Object, Object): " + a + ", " + b;
+    }
+
+    /** A static overload with fewer parameters than a normal method, which a call on an object can call */
+    public static String st(Object o) {
+        return "static st(Object): " + o;
+    }
+
+    public String st(int i, Object o) {
+        return "st(int, Object): " + i + ", " + o;
+    }
+
     public String varargsPick(Object o) {
         return "varargsPick(Object): " + o;
     }

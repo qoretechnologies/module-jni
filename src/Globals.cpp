@@ -192,6 +192,7 @@ jmethodID Globals::methodJavaCollectionTypesIsStringKeyMap;
 jmethodID Globals::methodJavaCollectionTypesMayBeListOrMap;
 jmethodID Globals::methodJavaCollectionTypesGetDepth;
 jmethodID Globals::methodJavaCollectionTypesGetAbstractImplementingDefaults;
+jmethodID Globals::methodJavaCollectionTypesGetMinOverloadArities;
 
 GlobalReference<jclass> Globals::classQoreExceptionWrapper;
 jmethodID Globals::ctorQoreExceptionWrapper;
@@ -4940,6 +4941,8 @@ bool Globals::init() {
         "(Ljava/lang/reflect/Executable;)I");
     methodJavaCollectionTypesGetAbstractImplementingDefaults = env.getStaticMethod(classJavaCollectionTypes,
         "getAbstractImplementingDefaults", "(Ljava/lang/Class;)[Ljava/lang/reflect/Method;");
+    methodJavaCollectionTypesGetMinOverloadArities = env.getStaticMethod(classJavaCollectionTypes,
+        "getMinOverloadArities", "(Ljava/lang/Class;[Ljava/lang/String;)[I");
 
     classProxy = env.findClass("java/lang/reflect/Proxy").makeGlobal();
     methodProxyNewProxyInstance = env.getStaticMethod(classProxy, "newProxyInstance",

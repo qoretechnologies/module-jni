@@ -220,22 +220,32 @@ public:
         // NOTE: do not set or return QCF_USES_EXTRA_ARGS when varargs is set; this causes a trailing "softlist auto"
         // param to be created instead; only the variant taking the variable arguments as separate arguments uses
         // extra arguments (see jni_add_loose_varargs_variants() in QoreJniClassMap.cpp)
-        return getPartialArgsFlags();
+        return getPartialArgsFlags(getFullArity());
     }
 
-    //! Returns the code flags that keep a call with partial arguments from matching the variants of the method
-    /** @see setNoPartialArgs()
+    //! Returns the code flags that keep a call with partial arguments from matching a variant of the method
+    /** A variant has \c QCF_NO_PARTIAL_ARGS when an overload of the method takes fewer arguments than the variant
+        has parameters without a default value (qore#7990), so that a call giving some, but not all, of them calls
+        the overload instead of the variant with no value for the missing parameters.
+
+        @param arity the number of parameters of the variant that have no default value
+
+        @see setMinOverloadArity()
     */
-    int64 getPartialArgsFlags() const {
-        return no_partial_args ? QORE_JNI_VARIANT_FLAGS : QCF_NO_FLAGS;
+    int64 getPartialArgsFlags(unsigned arity) const {
+        return (min_overload_arity && min_overload_arity < arity) ? QORE_JNI_VARIANT_FLAGS : QCF_NO_FLAGS;
     }
 
-    //! Makes the variants of the method not match a call that gives some, but not all, of their parameters
-    /** Set for a method with an overload that takes fewer arguments (qore#7990); see jni_set_no_partial_args() in
-        QoreJniClassMap.cpp
+    //! Sets the smallest number of arguments, from 1, that an overload of the method takes (qore#7990)
+    /** @param arity the smallest number of arguments, from 1, that an overload of the method that a call can select
+        takes, including the method itself; 0 for none, which makes no variant of the method have
+        \c QCF_NO_PARTIAL_ARGS
+
+        @see getPartialArgsFlags(), jni_set_method_min_overload_arities() and
+        jni_set_constructor_min_overload_arities() in QoreJniClassMap.cpp
     */
-    void setNoPartialArgs() {
-        no_partial_args = true;
+    void setMinOverloadArity(unsigned arity) {
+        min_overload_arity = arity;
     }
 
     //! Returns the number of arguments that give every parameter that has no default value
@@ -320,8 +330,8 @@ protected:
     int mods;
     // varargs flag
     bool varargs;
-    //! true if a call with partial arguments does not match the variants (qore#7990); see setNoPartialArgs()
-    bool no_partial_args = false;
+    //! the smallest number of arguments, from 1, that an overload takes; 0 for none (qore#7990)
+    unsigned min_overload_arity = 0;
     // reflected executable type
     Kind kind = Kind::Method;
 };

@@ -7,12 +7,38 @@
 %module-cmd(jni) add-relative-classpath qore-jni-test.jar
 %module-cmd(jni) import java.util.LinkedList
 %module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import org.qore.jni.test.PartialArgsFactory
 %module-cmd(jni) import org.qore.jni.test.PartialArgs
+%module-cmd(jni) import org.qore.jni.test.PartialArgsVarargsOnly
 %module-cmd(jni) import org.qore.jni.test.PartialArgsChild
+%module-cmd(jni) import org.qore.jni.test.PartialArgsVarargs
+%module-cmd(jni) import org.qore.jni.test.PartialArgsDefaultImpl
+%module-cmd(jni) import org.qore.jni.test.PartialArgsProtected
 %module-cmd(jni) import java.nio.file.FileSystems
 %requires QUnit
 
 %exec-class JniPartialArgsTest
+
+#! overrides the overload of its parent class that takes more parameters
+class PartialArgsOverride inherits PartialArgs {
+    constructor() : PartialArgs("x") {
+    }
+
+    string pick(int i, auto o) {
+        return sprintf("Qore pick(int, auto): %d, %y", i, o);
+    }
+}
+
+#! calls the protected overload of its parent class
+class PartialArgsProtectedSub inherits PartialArgsProtected {
+    string callQ1(auto v) {
+        return q(v);
+    }
+
+    string callQ2(int i, auto v) {
+        return q(i, v);
+    }
+}
 
 #! a call with fewer arguments than the parameters of a Java method does not select it (qore#7990)
 /** The %Qore variant of a Java method has parameters that accept no value, to pass a Java null; a call with fewer
@@ -32,6 +58,15 @@ class JniPartialArgsTest inherits QUnit::Test {
         addTestCase("a shorter overload that does not take the arguments", \shorterOverloadOnly());
         addTestCase("a shorter overload in the parent class", \inheritedOverload());
         addTestCase("a method without a shorter overload", \noShorterOverload());
+        addTestCase("varargs with a Java list argument", \varargsJavaList());
+        addTestCase("varargs of primitive values", \varargsPrimitive());
+        addTestCase("a static shorter overload", \staticShorterOverload());
+        addTestCase("an inherited default method", \defaultMethod());
+        addTestCase("a protected shorter overload", \protectedOverload());
+        addTestCase("a varargs overload without fixed parameters", \varargsOnly());
+        addTestCase("a parent class that mentions its subclass", \parentCreatedFirst());
+        addTestCase("a method renamed in Qore", \renamedMethod());
+        addTestCase("a Qore class overriding the longer overload", \qoreOverride());
         set_return_value(main());
     }
 
@@ -132,5 +167,127 @@ class JniPartialArgsTest inherits QUnit::Test {
         # FileSystem.getPath(String, String...) with the first argument only: an abstract varargs method
         auto fs = FileSystems::getDefault();
         assertEq("/tmp", fs.getPath("/tmp").toString());
+    }
+
+    varargsJavaList() {
+        # a Java list for the List parameter selects the variant taking Java objects, which takes no variable
+        # arguments as an empty array, as the main variant does
+        ArrayList jl();
+        jl.add("z");
+        PartialArgsVarargs v(1);
+        assertEq("PartialArgsVarargs(int): 1", v.getCreated());
+        assertEq("f(int): 1", v.f(1));
+        assertEq("f(int, List, String...): 1, [z], 0", v.f(1, jl));
+        assertEq("f(int, List, String...): 1, [z], 1", v.f(1, jl, "x"));
+        assertEq("f(int, List, String...): 1, [q], 0", v.f(1, ("q",)));
+        auto a = v;
+        assertEq("f(int): 1", a.f(1));
+        assertEq("f(int, List, String...): 1, [z], 0", a.f(1, jl));
+        assertEq("f(int, List, String...): 1, [z], 1", a.f(1, jl, "x"));
+        assertEq("f(int, List, String...): 1, [q], 0", a.f(1, ("q",)));
+
+        assertEq("PartialArgsVarargs(int, List, String...): 1, [z], 0", (new PartialArgsVarargs(1, jl)).getCreated());
+        assertEq("PartialArgsVarargs(int, List, String...): 1, [z], 1",
+            (new PartialArgsVarargs(1, jl, "x")).getCreated());
+        assertEq("PartialArgsVarargs(int, List, String...): 1, [q], 0",
+            (new PartialArgsVarargs(1, ("q",))).getCreated());
+    }
+
+    varargsPrimitive() {
+        PartialArgsVarargs v(1);
+        auto a = v;
+        # byte... is declared as binary
+        assertEq("b(int): 1", a.b(1));
+        assertEq("b(String, byte...): a, 0", a.b("a"));
+        assertEq("b(String, byte...): a, 0", a.b("a", NOTHING));
+        assertEq("b(String, byte...): a, 2", a.b("a", <0102>));
+        assertEq("b(String, byte...): a, 2", a.b("a", 1, 2));
+        assertEq("b(String, byte...): a, 0", v.b("a"));
+        # int... is declared as a list
+        assertEq("p(int): 1", a.p(1));
+        assertEq("p(String, int...): a, 0", a.p("a"));
+        assertEq("p(String, int...): a, 0", a.p("a", NOTHING));
+        assertEq("p(String, int...): a, 2", a.p("a", 1, 2));
+        assertEq("p(String, int...): a, 2", a.p("a", (1, 2)));
+        assertEq("p(String, int...): a, 0", v.p("a"));
+    }
+
+    staticShorterOverload() {
+        # Java calls the static st(Object) for a call on an object with one argument; a %Qore call on an object
+        # does not consider the static variants of a method that has normal ones, so it fails instead of calling
+        # st(int, Object) with a null second argument
+        PartialArgs p("x");
+        assertEq("st(int, Object): 1, x", p.st(1, "x"));
+        auto a = p;
+        assertThrows("RUNTIME-OVERLOAD-ERROR", "no variant matching.*st\\(integer\\)", \a.st(), 1);
+        assertEq("st(int, Object): 1, x", a.st(1, "x"));
+        assertEq("static st(Object): 1", PartialArgs::st(1));
+    }
+
+    defaultMethod() {
+        # the default method of the interface is added after the methods of the class, which has h(Object)
+        PartialArgsDefaultImpl d();
+        assertEq("h(Object): 1", d.h(1));
+        assertEq("default h(int, Object): 1, x", d.h(1, "x"));
+        auto a = d;
+        assertEq("h(Object): 1", a.h(1));
+        assertEq("default h(int, Object): 1, x", a.h(1, "x"));
+    }
+
+    protectedOverload() {
+        # a subclass can call the protected q(Object): q(int, Object) was called with a null second argument
+        PartialArgsProtectedSub s();
+        assertEq("q(Object): 1", s.callQ1(1));
+        assertEq("q(int, Object): 1, x", s.callQ2(1, "x"));
+        # outside of the class, only q(int, Object) can be called, which does not take one argument
+        PartialArgsProtected p();
+        assertEq("q(int, Object): 1, x", p.q(1, "x"));
+        auto a = p;
+        assertThrows("RUNTIME-OVERLOAD-ERROR", \a.q(), 1);
+    }
+
+    varargsOnly() {
+        # m(Object...) takes one argument: m(int, Object) was called with a null second argument
+        PartialArgsVarargsOnly v(1, "x");
+        assertEq("PartialArgsVarargsOnly(int, Object): 1, x", v.getCreated());
+        assertEq("m(Object...): 1", v.m(1));
+        assertEq("m(int, Object): 1, x", v.m(1, "x"));
+        assertEq("m(Object...): 0", v.m());
+        auto a = v;
+        assertEq("m(Object...): 1", a.m(1));
+        assertEq("m(int, Object): 1, x", a.m(1, "x"));
+        assertEq("PartialArgsVarargsOnly(Object...): 1", (new PartialArgsVarargsOnly(1)).getCreated());
+        assertEq("PartialArgsVarargsOnly(Object...): 0", (new PartialArgsVarargsOnly()).getCreated());
+    }
+
+    parentCreatedFirst() {
+        # PartialArgsFactory is imported first; its class is still being created when PartialArgsFactoryChild's is,
+        # for the return type of child(); the overloads are found from the Java classes, so make(int, Object) is not
+        # called with a null second argument
+        PartialArgsFactory f();
+        auto c = f.child();
+        assertEq("make(int, Object): 1, x", c.make(1, "x"));
+        # the methods of the parent class are not found on the subclass in this order (qore#8439), so no variant
+        # matches; Java calls make(Object)
+        assertThrows("RUNTIME-OVERLOAD-ERROR", "no variant matching.*make\\(integer\\)", \c.make(), 1);
+        assertEq("make(Object): 1", f.make(1));
+    }
+
+    renamedMethod() {
+        # the normal copy(Object, Object) is java_copy() in Qore; the static copy(Object) does not count for it
+        PartialArgs p("x");
+        assertEq("copy(Object, Object): 1, null", p.java_copy(1));
+        assertEq("copy(Object, Object): 1, 2", p.java_copy(1, 2));
+        assertEq("static copy(Object): 1", PartialArgs::copy(1));
+    }
+
+    qoreOverride() {
+        # a variant that a Qore class declares has no QCF_NO_PARTIAL_ARGS, so it still takes a call with partial
+        # arguments, also through a reference typed as the Java class; Java calls pick(Object)
+        PartialArgsOverride o();
+        assertEq("Qore pick(int, auto): 1, null", o.pick(1));
+        PartialArgs p = o;
+        assertEq("Qore pick(int, auto): 1, null", p.pick(1));
+        assertEq("Qore pick(int, auto): 1, \"x\"", p.pick(1, "x"));
     }
 }

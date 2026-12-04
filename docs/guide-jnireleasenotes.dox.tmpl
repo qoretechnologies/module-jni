@@ -6,6 +6,19 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a call with fewer arguments than the parameters of a Java method or constructor could call it with
+      \c null for the missing arguments instead of an overload that takes as many parameters as the call gives
+      arguments (ex: \c LinkedList.add(1) called \c add(int, E) with a \c null element, which threw
+      \c IndexOutOfBoundsException, instead of \c add(E)); with a %Qore library that has \c QCF_NO_PARTIAL_ARGS,
+      a method or constructor with an overload taking fewer arguments no longer matches a call that gives some, but
+      not all, of its parameters; a method without such an overload still takes a call that leaves out its last
+      parameters, which are passed as \c null (qore#7990).  <b>Behavior change</b>: such a call to a method or
+      constructor with an overload taking fewer arguments that does not accept the arguments now fails
+      (\c PARSE-TYPE-ERROR, \c RUNTIME-OVERLOAD-ERROR, or, without \c %strict-args, \c JNI-ERROR when a variant
+      with fewer parameters takes the call) instead of passing \c null for the missing arguments, as it fails in
+      Java (ex: \c QoreJavaCompiler(loader), as \c QoreJavaCompiler(Iterable) and \c QoreJavaCompiler(String[])
+      take one argument; give every argument: \c QoreJavaCompiler(loader, NOTHING)); a method that a %Qore class
+      declares, which may override a Java method, still takes such a call
     - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
       or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
       root Programs, such as the %Program of a library module that the child %Program loaded first, could not find

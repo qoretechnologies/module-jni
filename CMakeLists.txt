@@ -1399,6 +1399,14 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/PartialArgs.java
     test/java/src/org/qore/jni/test/PartialArgsBase.java
     test/java/src/org/qore/jni/test/PartialArgsChild.java
+    test/java/src/org/qore/jni/test/PartialArgsDefault.java
+    test/java/src/org/qore/jni/test/PartialArgsDefaultImpl.java
+    test/java/src/org/qore/jni/test/PartialArgsFactory.java
+    test/java/src/org/qore/jni/test/PartialArgsFactoryChild.java
+    test/java/src/org/qore/jni/test/PartialArgsIface.java
+    test/java/src/org/qore/jni/test/PartialArgsProtected.java
+    test/java/src/org/qore/jni/test/PartialArgsVarargs.java
+    test/java/src/org/qore/jni/test/PartialArgsVarargsOnly.java
     test/java/src/org/qore/jni/test/JvmPrimaryReaperExit.java
     test/java/src/org/qore/jni/test/JvmPrimarySandboxTrust.java
     test/java/src/org/qore/jni/test/ClassLoaderAccessProbe.java

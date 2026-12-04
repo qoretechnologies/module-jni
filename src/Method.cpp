@@ -151,7 +151,7 @@ std::vector<jvalue> BaseMethod::convertArgs(Env& env, const QoreListNode* args, 
             break;
         }
         // a call may leave out the last parameters of a method that has no overload taking fewer arguments (see
-        // BaseMethod::setNoPartialArgs()); a missing argument has no value, which is passed as null (qore#7990)
+        // BaseMethod::getPartialArgsFlags()); a missing argument has no value, which is passed as null (qore#7990)
         QoreValue qv = (args && index < argCount) ? args->retrieveEntry(index + arg_offset) : QoreValue();
 
         switch (paramTypes[index].first) {
@@ -232,7 +232,7 @@ LocalReference<jobjectArray> BaseMethod::convertArgsToArray(Env& env, const Qore
             break;
         }
         // a call may leave out the last parameters of a method that has no overload taking fewer arguments (see
-        // BaseMethod::setNoPartialArgs()); a missing argument has no value, which is passed as null (qore#7990)
+        // BaseMethod::getPartialArgsFlags()); a missing argument has no value, which is passed as null (qore#7990)
         QoreValue qv = (args && index < argCount) ? args->retrieveEntry(index + arg_offset) : QoreValue();
         env.setObjectArrayElement(jargs, index + array_offset, QoreToJava::toObject(env, qv, paramTypes[index].second,
             jpc));
