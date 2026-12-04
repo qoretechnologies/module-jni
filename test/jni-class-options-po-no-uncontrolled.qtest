@@ -137,19 +137,32 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             "classpath", "jdbc dp: classpath '0'");
         # string "0" must also be refused by the strict provider allowlist before any load or classpath add
         {
-            string child_cmd = sprintf("QORE_JNI_PROVIDER_ALLOWED_CLASSES=com.example.Allowed '%s' -b -e '%s' 2>&1",
+            string mod_build = get_script_dir() + "/../build";
+            string mod_qlib = get_script_dir() + "/../qlib";
+            string child_cmd = sprintf(
+                "env -u QORE_JNI_PROVIDER_ALLOWED_CLASSES -u QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS "
+                "QORE_JNI_PROVIDER_ALLOWED_CLASSES=com.example.Allowed '%s' -b --enable-debug -e '%s' 2>&1",
                 replace(QORE_ARGV[0], "'", "'\\''"),
-                "%modern\n%requires JdbcDataProvider\n"
-                "foreach hash<auto> c in (({\"opt\": \"driver_class\", \"val\": \"0\"}, "
-                "{\"opt\": \"classpath\", \"val\": \"0\"})) { "
-                "try { new JdbcDataProvider::JdbcDataProvider({\"url\": \"jdbc:qore-none://x\", "
-                "\"user\": \"u\", \"password\": \"p\", c.opt: c.val}); printf(\"%s=ok\\n\", c.opt); } "
-                "catch (hash<ExceptionInfo> ex) { printf(\"%s=%s: %s\\n\", c.opt, ex.err, ex.desc); } }");
+                sprintf("%%modern\n%%prepend-module-path \"%s\"\n%%prepend-module-path \"%s\"\n"
+                    "%%requires JdbcDataProvider\n"
+                    "foreach hash<auto> c in (({\"opt\": \"driver_class\", \"val\": \"0\"}, "
+                    "{\"opt\": \"classpath\", \"val\": \"0\"})) { "
+                    "try { new JdbcDataProvider::JdbcDataProvider({\"url\": \"jdbc:qore-none://x\", "
+                    "\"user\": \"u\", \"password\": \"p\", c.opt: c.val}); printf(\"%%s=ok\\n\", c.opt); } "
+                    "catch (hash<ExceptionInfo> ex) { printf(\"%%s=%%s: %%s\\n\", c.opt, ex.err, ex.desc); } }",
+                    replace(mod_build, "\"", "\\\""), replace(mod_qlib, "\"", "\\\"")));
             int rc;
             string out = backquote(child_cmd, \rc);
             assertEq(0, rc, "strict allowlist '0' child: " + out);
             assertRegex("driver_class=PERMISSION-DENIED: ", out, "jdbc dp strict allowlist: driver_class '0'");
             assertRegex("classpath=PERMISSION-DENIED: ", out, "jdbc dp strict allowlist: classpath '0'");
+        }
+        # mutating classpath from unset to falsy non-empty string "0" after creation must trip the member lock
+        {
+            JdbcConnection locked("j", "j", "jdbc-dp://x", {}, {"user": "u", "password": "p"});
+            locked.opts.classpath = "0";
+            assertThrows("CONNECTION-OPTION-ERROR", "classpath member", \locked.get(), NOTHING,
+                "jdbc conn: mutated classpath to '0' trips member lock");
         }
 
         # direct JdbcDataProvider creation WITHOUT class/classpath/url-properties is not refused by check_class_option

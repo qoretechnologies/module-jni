@@ -612,7 +612,7 @@ sub check_host_secrets(string what) {
 */
 Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpath) {
     list<string> entries = ();
-    if (classpath) {
+    if (classpath.val()) {
         foreach string path in (classpath.split(",")) {
             path = trim(path);
             if (path.val()) {
@@ -645,7 +645,7 @@ sub check_creator_classpath(string conn_name, string member, *string classpath,
         return;
     }
     list<string> entries = ();
-    if (classpath) {
+    if (classpath.val()) {
         foreach string path in (classpath.split(",")) {
             path = trim(path);
             if (path.val()) {
