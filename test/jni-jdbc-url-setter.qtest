@@ -155,10 +155,21 @@ DatasourcePool sub new_pool(string url) {
         return info.sandbox_restricts_api ?? False;
     }
 
+    #! grants raw datasources to a test sandbox (qore#8320, qore#8455); returns the sandbox
+    /** the tests check the refusals of the jdbc driver and the jni module, which the default raw datasource policy of
+        the sandbox would otherwise preempt with DATASOURCE-ACCESS-DENIED; only that policy is changed
+    */
+    private static SandboxManager allowRaw(SandboxManager sm) {
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+        sm.setRawDatasourcePolicy(True);
+%endif
+        return sm;
+    }
+
     #! returns a Program with the sandbox given that sets the values of a datasource
     private static Program getSetter(SandboxManager sm) {
         Program p(PO_NEW_STYLE);
-        p.setSandboxManager(sm);
+        p.setSandboxManager(allowRaw(sm));
         p.parse(SetterSource, "jni-jdbc-url-setter");
         return p;
     }

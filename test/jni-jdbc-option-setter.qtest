@@ -189,12 +189,23 @@ list<string> sub loader_urls() {
         }
     }
 
+    #! grants raw datasources to a test sandbox (qore#8320, qore#8455); returns the sandbox
+    /** the tests check the refusals of the jdbc driver and the jni module, which the default raw datasource policy of
+        the sandbox would otherwise preempt with DATASOURCE-ACCESS-DENIED; only that policy is changed
+    */
+    private static SandboxManager allowRaw(SandboxManager sm) {
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+        sm.setRawDatasourcePolicy(True);
+%endif
+        return sm;
+    }
+
     #! Returns a Program of the kind of code given
     private Program getProgram(string kind) {
         int po = Kinds{kind};
         Program p(PO_NEW_STYLE | (po > 0 ? po : 0));
         if (po == -1) {
-            p.setSandboxManager(new SandboxManager());
+            p.setSandboxManager(allowRaw(new SandboxManager()));
         } else if (po == -2) {
             # a sandbox that a host attaches to trusted code for its limits and interrupts: it allows uncontrolled
             # APIs, and its filesystem policy allows only one directory (its code loads no module)
