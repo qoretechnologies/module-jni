@@ -227,10 +227,10 @@ string sub own_parent(object conn) {
             changed member before that by ConnectionProvider's lent-target rule (PERMISSION-DENIED)
         */
         const MemberRefused = {
-            "PO_NO_UNCONTROLLED_APIS": "^CONNECTION-OPTION-ERROR: connection \"[jm]\": the member '(url|"
-                "opts\\.driver_class|orig_opts\\.connection_factory_class)' differs from the one recorded when the "
-                "connection was created",
-            "PO_LOCKDOWN": "^PERMISSION-DENIED: connection \"[jm]\": the calling code is restricted from the .* "
+            "PO_NO_UNCONTROLLED_APIS": "^CONNECTION-OPTION-ERROR: connection \"[jmf]\": the member '(url|"
+                "opts\\.driver_class|orig_opts\\.connection_factory_class|opts\\.locations)' differs from the one "
+                "recorded when the connection was created",
+            "PO_LOCKDOWN": "^PERMISSION-DENIED: connection \"[jmf]\": the calling code is restricted from the .* "
                 "functional domain and may use a connection that unrestricted code created and lent to it only with "
                 "the target that its creator gave it",
         };
