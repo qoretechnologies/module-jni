@@ -131,10 +131,6 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             + (keys KafkaDataProvider::ConstructorOptions) + (keys KafkaConsumerDataProvider::ConstructorOptions)
             + (keys KafkaProducerDataProvider::ConstructorOptions) + ("bootstrap.servers",);
 
-        #! What a client option that is not one of @ref KnownClientOptions or @ref PlainClientOptions does
-        const UnknownOptionDesc = "is not an option of the connection or of the data provider, and the Kafka "
-            "client can load classes that such an option names";
-
         #! The Kafka client options that take only plain values and never name a class, as a set; see namesClass()
         /** The producer, consumer and admin client options of the Kafka client (3.9) whose values are strings,
             numbers, booleans or lists of plain values that the client never loads as classes, so every caller may
@@ -397,17 +393,20 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         not built in is the calling code's choice.
 
         @param opts the client options
-        @param check_allowlist if @ref True (default), also enforce the administrator class allowlist and command
-        checks; pass @ref False when recording creator options at connection or parent-provider creation so the
-        allowlist and command checks run when a client is created (qore#8326)
+        @param caller_only if @ref True, run only \c Jni::org::qore::jni::check_class_option() for the calling code
+        and skip the administrator class allowlist and command checks (used when recording creator options in
+        KafkaConnection::recordCreatorMembers() — which runs checkCommandOptions() separately — and in the
+        KafkaDataProvider constructors; the allowlist and command checks run in checkClientOptions() when a client is
+        created; qore#8326).  When @ref False (default), delegates to checkClientOptions(opts).
 
-        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or a
-        command (see checkCommandOptions())
+        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or (when
+        @p caller_only is @ref False) a command (see checkCommandOptions())
         @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and an
-        option names a class that is not built in; see also checkAllowedClasses() and checkCommandOptions()
+        option names a class that is not built in; when @p caller_only is @ref False, see also checkAllowedClasses()
+        and checkCommandOptions()
     */
-    static checkClassOptions(hash<auto> opts, bool check_allowlist = True) {
-        if (!check_allowlist) {
+    static checkClassOptions(hash<auto> opts, bool caller_only = False) {
+        if (caller_only) {
             foreach hash<auto> i in (opts.pairIterator()) {
                 *string what;
                 if (!KafkaDataProviderBase::namesClass(i.key, i.value, \what)) {
@@ -896,14 +895,6 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
             }
         }
         return rv;
-    }
-
-    #! Returns @ref True if the value of a client option is one of the given built-in values
-    /** A value that is not a string is never built in: the options of a deserialized connection are not checked
-        against the types of the scheme, and a list would be looked up as a slice of the built-in values (qore#8326)
-    */
-    private static bool isBuiltinValue(auto val, hash<auto> builtin) {
-        return val.typeCode() == NT_STRING && builtin{val};
     }
 
     #! Returns @ref True if the JAAS configuration is a single entry for one of Kafka's own login modules

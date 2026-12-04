@@ -422,6 +422,22 @@ string sub check(hash<auto> opts) {
             assertChanged(p.callFunction("child", c, "producer"), "sasl.login.class", r.key + ": child producer",
                 r.key);
         }
+        # falsy string values ("0" and "") must not evade the member lock on set/add or remove (qore#8326)
+        foreach string opt in (("partitioner.class", "interceptor.classes", "value.serializer")) {
+            foreach string falsy in (("0", "")) {
+                # set/add from unset by host and by restricted borrower
+                assertChanged(getProgram(0).callFunction("changed", kafka(), opt, falsy), opt,
+                    sprintf("host added %s=%y", opt, falsy));
+                assertChanged(getProgram(PO_NO_UNCONTROLLED_APIS).callFunction("changed", kafka(), opt, falsy), opt,
+                    sprintf("borrower added %s=%y", opt, falsy));
+                # remove a falsy value that the creator recorded (via deserialization for non-scheme options)
+                c = kafka();
+                c.opts{opt} = falsy;
+                c = Serializable::deserialize(Serializable::serialize(c));
+                assertChanged(getProgram(0).callFunction("removed", c, opt), opt,
+                    sprintf("host removed %s=%y", opt, falsy));
+            }
+        }
         # members that do not select code are not fixed
         c = kafka({"sasl.login.class": HostClass});
         c.opts."batch.size" = 100;

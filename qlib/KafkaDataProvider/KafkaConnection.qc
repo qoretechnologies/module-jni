@@ -474,7 +474,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         hash<auto> kopts = getKafkaOptions();
         # the options that name classes, any client option outside of the connection's, data providers' and plain
         # client options, and the options that name a command (qore#5742, qore#5743, qore#8326)
-        KafkaDataProviderBase::checkClassOptions(kopts, False);
+        KafkaDataProviderBase::checkClassOptions(kopts, True);
         KafkaDataProviderBase::checkCommandOptions(kopts);
         creator_members = KafkaConnection::getCodeMembers(kopts);
     }
@@ -574,9 +574,12 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     #! Returns the connection's client options, read once, if its members that select code are its creator's
     /** The data providers of the module create their Kafka clients with the options returned, which are read once for
         this check and for their use: the options of @ref KafkaDataProviderBase::ClassValuedOptions and any client
-        option that is not one of @ref KafkaDataProviderBase::KnownClientOptions must be the ones that the
-        connection's creator set (they are fixed when the connection is created); they were checked for the creator
-        then, so they are not checked again for the code that uses the connection (qore#8326).  A static method, as
+        option that is neither in @ref KafkaDataProviderBase::KnownClientOptions nor in
+        @ref KafkaDataProviderBase::PlainClientOptions must be the ones that the connection's creator set (they are
+        fixed when the connection is created; qore#8326).  The data providers then pass the combined options through
+        @ref KafkaDataProviderBase::checkClientOptions(), which judges the connection's creator-set values via
+        @ref isCreatorClassValue() (failing closed on an older \c ConnectionProvider), enforces the administrator class
+        allowlist for every caller, and checks any command options for the caller.  A static method, as
         getConfiguredSource(), so that no method of an object of a look-alike class that other code declares is
         called; the data providers call it only for a connection that getConfiguredSource() has proven genuine
 

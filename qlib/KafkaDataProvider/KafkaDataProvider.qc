@@ -153,7 +153,7 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         self.opts = opts ? opts - keys ConnectionConstructorOptions : NOTHING;
         # the child providers use the options of the creator for any code that the object is lent to, so they are
         # checked for the creator (qore#8326)
-        KafkaDataProviderBase::checkClassOptions(self.opts ?? {}, False);
+        KafkaDataProviderBase::checkClassOptions(self.opts ?? {}, True);
         @debug {
             LoggerWrapper::debug("KafkaDataProvider::constructor() opts: %y", self.opts);
         }
@@ -173,7 +173,7 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         # the child providers use the options of the creator for any code that the object is lent to, so they are
         # checked for the creator (qore#8326)
-        KafkaDataProviderBase::checkClassOptions(opts ?? {}, False);
+        KafkaDataProviderBase::checkClassOptions(opts ?? {}, True);
         self.opts = opts;
     }
 

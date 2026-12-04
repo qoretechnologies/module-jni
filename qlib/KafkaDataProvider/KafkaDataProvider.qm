@@ -178,17 +178,16 @@ module KafkaDataProvider {
       (the \c *.class options, the serializers and deserializers, and \c sasl.jaas.config), and any client option
       that is neither an option of the connection nor of the data providers nor a plain Kafka client option
       (KafkaDataProviderBase::PlainClientOptions; which the Kafka client can use to load classes, ex:
-      \c interceptor.classes), are judged by the code that creates or deserializes the connection: they are checked
-      for that code then (KafkaDataProviderBase::checkClassOptions()), so code that may not load arbitrary classes
-      (sandboxed code, or code restricted by \c PO_NO_UNCONTROLLED_APIS) is refused a connection that names one when
-      it creates it, and they are fixed when the connection is created: a connection whose such member was changed
-      after it was created is refused when it is used (\c CONNECTION-OPTION-ERROR), also for the host; the data
-      providers of a connection that the host lent to such code use the host's classes, and check only the options
-      that that code gives them; a parent KafkaDataProvider checks the options that its creator gives it when it is
-      created, and its child providers use them for any code that it is lent to; added
-      KafkaConnection::getCheckedKafkaOptions(); the command of \c sasl.kerberos.kinit.cmd is still checked for the
-      code that uses the connection each time; a value of a class option that is not a string (ex: a list in a
-      deserialized connection) is never one of Kafka's own classes
+      \c interceptor.classes), are checked for the creating or deserializing code when the connection is created or
+      deserialized (KafkaDataProviderBase::checkClassOptions()), so code that may not load arbitrary classes
+      (sandboxed code, or code restricted by \c PO_NO_UNCONTROLLED_APIS) is refused a connection that names one at
+      creation, and those members are fixed at creation: a connection whose such member was changed after creation is
+      refused when used (\c CONNECTION-OPTION-ERROR), also for the host; at use, the data providers read the
+      connection's options once via the new KafkaConnection::getCheckedKafkaOptions() and pass the combined options
+      through KafkaDataProviderBase::checkClientOptions(), which allows a lent connection's creator-set classes via
+      KafkaConnection::isCreatorClassValue() (failing closed on an older \c ConnectionProvider), enforces the
+      administrator class allowlist for every caller, and checks \c sasl.kerberos.kinit.cmd for the caller; a parent
+      KafkaDataProvider checks the options that its creator gives it at creation
       (<a href="https://github.com/qoretechnologies/qore/issues/8326">issue 8326</a>)
     - <b>Behavior change</b>: KafkaDataProvider::getClientConfig() returns a copy of the provider's connection instead
       of the connection itself, so code that it returns the connection to cannot change the members of the

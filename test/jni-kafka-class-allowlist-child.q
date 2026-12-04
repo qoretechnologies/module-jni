@@ -337,6 +337,7 @@ switch (mode) {
         out("check:trusted", tp.callFunction("check", opt, cls));
         Program rp = get_program(PO_NO_UNCONTROLLED_APIS);
         out("restricted:check", rp.callFunction("check", opt, cls));
+        # restricted code creating its own connection (mutating a connection is covered by jni-kafka-creator-rule)
         out("restricted:use", rp.callFunction("use", opt, cls, "conn"));
         # the host's connection with the allowed class, lent to restricted code
         object c = tp.callFunction("conn_with", opt, cls);
