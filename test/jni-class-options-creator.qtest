@@ -294,7 +294,7 @@ string sub own_parent(object conn) {
         assertRegex(Refused, rv, label);
     }
 
-    #! Asserts that a result is the refusal of a changed member of a jdbc-dp or jakarta-jms connection
+    #! Asserts that a result is the refusal of a changed member of a jdbc-dp, jakarta-jms or flyway connection
     private assertMemberRefused(string rv, string label, string restriction) {
         assertRegex(MemberRefused{restriction}, rv, label);
     }
@@ -480,8 +480,8 @@ string sub own_parent(object conn) {
             assertUsed(p.callFunction("use", hp.callFunction("flyway", classpath)), label + ": lent locations");
             assertUsed(p.callFunction("use", hp.callFunction("flyway", {"url": "jdbc:qore-none://x;a=b"})),
                 label + ": lent url properties");
-            assertRefused(p.callFunction("changed", hp.callFunction("flyway", {"url": "jdbc:qore-none://x"}),
-                "locations", ("classpath:qore/test/own",)), label + ": changed locations");
+            assertMemberRefused(p.callFunction("changed", hp.callFunction("flyway", {"url": "jdbc:qore-none://x"}),
+                "locations", ("classpath:qore/test/own",)), label + ": changed locations", r.key);
         }
     }
 
