@@ -219,7 +219,7 @@ module SpreadsheetDataProvider {
 
     The %SpreadsheetDataProvider module reads and writes Excel (\c .xlsx, Excel 2007+, and \c .xls, Excel
     97-2003) and OpenDocument (\c .ods) spreadsheets through the @ref dataproviderintro "DataProvider" API.  A
-    workbook is given as data (a @ref binary_type "binary" value) and a workbook written is returned as data: the
+    workbook is given as data (a \c binary value) and a workbook written is returned as data: the
     module never opens a file or a network connection, so code that a sandbox restricts from the file system and the
     network can use it; see @ref spreadsheetdataprovider_sandbox.
 
@@ -239,8 +239,7 @@ module SpreadsheetDataProvider {
     The data provider app is \c Spreadsheet, with the actions \c read, \c list-worksheets, \c write and
     \c write-workbook.
 
-    The @ref ExcelDataProvider::ExcelReadDataProvider "ExcelDataProvider" and
-    @ref OdsDataProvider::OdsReadDataProvider "OdsDataProvider" modules read and write spreadsheets at file locations
+    The \c ExcelDataProvider and \c OdsDataProvider modules read and write spreadsheets at file locations
     and streams, with more options for the layout of a worksheet, templates and profiles; their Java code does I/O
     that the sandbox does not see, so sandboxed callers are refused their apps.
 
