@@ -227,10 +227,12 @@ string sub own_parent(object conn) {
             changed member before that by ConnectionProvider's lent-target rule (PERMISSION-DENIED)
         */
         const MemberRefused = {
-            "PO_NO_UNCONTROLLED_APIS": "^CONNECTION-OPTION-ERROR: connection \"[jmf]\": the member '(url|"
-                "opts\\.driver_class|orig_opts\\.connection_factory_class|opts\\.locations)' differs from the one "
-                "recorded when the connection was created",
-            "PO_LOCKDOWN": "^PERMISSION-DENIED: connection \"[jmf]\": the calling code is restricted from the .* "
+            "PO_NO_UNCONTROLLED_APIS": "^CONNECTION-OPTION-ERROR: connection \"[jmfk]\": the member '(url|"
+                "opts\\.driver_class|orig_opts\\.connection_factory_class|opts\\.locations|"
+                "opts\\.sasl\\.login\\.class|opts\\.sasl\\.client\\.callback\\.handler\\.class|"
+                "opts\\.interceptor\\.classes|opts\\.metric\\.reporters|opts\\.config\\.providers)' differs from the "
+                "one recorded when the connection was created",
+            "PO_LOCKDOWN": "^PERMISSION-DENIED: connection \"[jmfk]\": the calling code is restricted from the .* "
                 "functional domain and may use a connection that unrestricted code created and lent to it only with "
                 "the target that its creator gave it",
         };
@@ -422,10 +424,10 @@ string sub own_parent(object conn) {
             foreach string opt in ("sasl.login.class", "sasl.client.callback.handler.class") {
                 object c = hp.callFunction("kafka", {opt: HostClass});
                 assertUsed(p.callFunction("use", c), label + ": lent " + opt);
-                assertRefused(p.callFunction("changed", hp.callFunction("kafka", {opt: HostClass}), opt, OwnClass),
-                    label + ": changed " + opt);
-                assertRefused(p.callFunction("copy_changed", hp.callFunction("kafka", {opt: HostClass}), opt,
-                    OwnClass), label + ": changed copy " + opt);
+                assertMemberRefused(p.callFunction("changed", hp.callFunction("kafka", {opt: HostClass}), opt,
+                    OwnClass), label + ": changed " + opt, r.key);
+                assertMemberRefused(p.callFunction("copy_changed", hp.callFunction("kafka", {opt: HostClass}), opt,
+                    OwnClass), label + ": changed copy " + opt, r.key);
             }
             # a serializer of the restricted code's own
             assertRefused(p.callFunction("use_opts", hp.callFunction("kafka", {}),
@@ -442,8 +444,8 @@ string sub own_parent(object conn) {
         foreach string opt in ("interceptor.classes", "metric.reporters", "config.providers") {
             foreach hash<auto> r in (Restricted.pairIterator()) {
                 Program p = getProgram(r.value, UseCode, "jni-creator-kafka-extra");
-                assertRefused(p.callFunction("changed", hp.callFunction("kafka", {}), opt, OwnClass),
-                    sprintf("%s %s: changed", opt, r.key));
+                assertMemberRefused(p.callFunction("changed", hp.callFunction("kafka", {}), opt, OwnClass),
+                    sprintf("%s %s: changed", opt, r.key), r.key);
             }
             # a static check of the client options judges the caller only
             Program rp = getProgram(PO_NO_UNCONTROLLED_APIS, UseCode, "jni-creator-kafka-extra-check");
@@ -452,9 +454,10 @@ string sub own_parent(object conn) {
             assertEq("ok", rp.callFunction("run", sub () {
                 KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({opt: OwnClass});
             }), opt + ": host code");
-            # trusted code is not refused
+            # a changed class-selecting member is refused to trusted code too, as it is fixed at creation (qore#8326)
             Program up = getProgram(0, UseCode, "jni-creator-kafka-extra-trusted");
-            assertUsed(up.callFunction("changed", hp.callFunction("kafka", {}), opt, OwnClass), opt + ": trusted");
+            assertRegex("^CONNECTION-OPTION-ERROR: ", up.callFunction("changed", hp.callFunction("kafka", {}), opt,
+                OwnClass), opt + ": trusted");
         }
         # the options of the connection and the providers are not refused
         Program rp = getProgram(PO_NO_UNCONTROLLED_APIS, UseCode, "jni-creator-kafka-known");

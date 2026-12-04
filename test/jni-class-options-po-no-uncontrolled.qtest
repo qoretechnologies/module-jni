@@ -363,6 +363,13 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             "new JakartaJmsDataProvider::JmsConnection(\"m\", \"m\", \"jms://127.0.0.1:1\", {}, "
             "{\"connection_factory_class\": \"0\"});"),
             "connection_factory_class", "jms conn: connection_factory_class '0'");
+        # mutating provider_classpath from unset to falsy non-empty string "0" after creation must trip the member lock
+        {
+            JmsConnection locked("m", "m", "jms://127.0.0.1:1", {}, {"connection_factory_class": "java.lang.Object"});
+            locked.orig_opts.provider_classpath = "0";
+            assertThrows("CONNECTION-OPTION-ERROR", "classpath member", \locked.get(), NOTHING,
+                "jms conn: mutated provider_classpath to '0' trips member lock");
+        }
 
         # deserializing a host-created JmsConnection inside PO_NO_UNCONTROLLED_APIS is refused
         JmsConnection host_conn("m", "m", "jms://127.0.0.1:1", {},

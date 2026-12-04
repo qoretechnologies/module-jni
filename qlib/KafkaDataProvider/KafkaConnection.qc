@@ -25,6 +25,17 @@
 #! Contains all public definitions in the KafkaDataProvider module
 public namespace KafkaDataProvider {
 #! Class for Kafka connections
+/** The connection's options that name a class for the Kafka client to load (@ref KafkaDataProviderBase::ClassOptions,
+    the serializers and deserializers, \c sasl.jaas.config) and any client option that is neither an option of the
+    connection nor of the data providers (@ref KafkaDataProviderBase::KnownClientOptions) are the choice of the code
+    that creates the connection: they are checked for that code when the connection is created or deserialized
+    (@ref KafkaDataProviderBase::checkClassOptions()), and the data providers of the connection use them for any code
+    that uses the connection, also for code that the host lent it to, which is checked only for the options that it
+    gives itself.  They are fixed when the connection is created: a connection whose such member differs from the one
+    recorded then is refused when it is used (\c CONNECTION-OPTION-ERROR), whoever changed it; create a new connection
+    for other values (qore#8326).  The command of \c sasl.kerberos.kinit.cmd is not fixed: it is checked for the code
+    that uses the connection each time (see @ref KafkaDataProviderBase::checkCommandOptions())
+*/
 public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWithInfo {
     #! Returns the functional domains of the connection's clients (qoretechnologies/qore#7096)
     /** The clients connect to a Kafka broker and read the AsyncAPI schema of the \c asyncapi option, which can be a
@@ -380,17 +391,30 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         });
     }
 
+    private:internal {
+        #! The connection's client options that select the code that the client loads, as its creator set them
+        /** Taken when the connection is created, also when it is deserialized, by member name (\c "opts." and the
+            option): the options of @ref KafkaDataProviderBase::ClassValuedOptions, also when they are not set, and
+            any client option that is not one of @ref KafkaDataProviderBase::KnownClientOptions; the connection's
+            options must have these values, and no other such option, when the connection is used (see
+            getCheckedKafkaOptions(); qore#8326)
+        */
+        transient *hash<auto> creator_members;
+    }
+
     #! Creates the object from the arguments
-    /** @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the
+    /** @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
+        load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
+        @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the
         default, and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
     */
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
-        # an option can name a command that the Kafka client runs outside of Qore's process controls (qore#5743)
-        KafkaDataProviderBase::checkCommandOptions(self.opts);
         setRealUrl(url);
+        # the creator's options that name classes or a command are checked for it, and recorded (qore#8326)
+        recordCreatorMembers();
     }
 
     #! Creates the object from the arguments
@@ -410,14 +434,49 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         - tags (optional hash): tags for the connection; no default value
 
         @throw CONNECTION-OPTION-ERROR missing or invalid connection option or attribute
+        @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
+        load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
         @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the default,
         and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
     */
     constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
-        # an option can name a command that the Kafka client runs outside of Qore's process controls (qore#5743)
-        KafkaDataProviderBase::checkCommandOptions(self.opts);
+        # the creator's options that name classes or a command are checked for it, and recorded (qore#8326)
+        recordCreatorMembers();
+    }
+
+    #! Checks and records the options of the deserialized connection: the deserializing code creates it (qore#8326)
+    /** The base class assigns its members first, so the options are those of the deserialized connection, which can
+        hold any client option.  The record of the creator's members is taken for the deserializing code, never from
+        the data.
+
+        As this method is defined, %Qore does not assign the members of this class, and gives them in \a members.
+        This class declares no member that is serialized, so any member data for it is forged, and is refused: it
+        would be assigned with the access of this class, so it could overwrite members of the base classes after they
+        were deserialized (ex: \c real_url).  A non-transient member added to this class must be assigned explicitly
+        here.
+
+        @throw DESERIALIZATION-ERROR the data has members for this class
+    */
+    private:internal deserializeMembers(*hash<auto> members) {
+        if (members) {
+            throw "DESERIALIZATION-ERROR", sprintf("the serialized data of a %s object has unexpected members for "
+                "class KafkaConnection, which declares no serialized member: %y", self.className(), keys members);
+        }
+        recordCreatorMembers();
+    }
+
+    #! Checks the creator's options that name classes or a command, and records the ones that select code (qore#8326)
+    /** The options are read once for the check and the record
+    */
+    private:internal recordCreatorMembers() {
+        hash<auto> kopts = getKafkaOptions();
+        # the options that name classes, any client option outside of the connection's, data providers' and plain
+        # client options, and the options that name a command (qore#5742, qore#5743, qore#8326)
+        KafkaDataProviderBase::checkClassOptions(kopts, True);
+        KafkaDataProviderBase::checkCommandOptions(kopts);
+        creator_members = KafkaConnection::getCodeMembers(kopts);
     }
 
     #! returns the string type name for the connection object
@@ -512,6 +571,54 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return cast<KafkaConnection>(conn.getLentDataProviderSource(constructor_options));
     }
 
+    #! Returns the connection's client options, read once, if its members that select code are its creator's
+    /** The data providers of the module create their Kafka clients with the options returned, which are read once for
+        this check and for their use: the options of @ref KafkaDataProviderBase::ClassValuedOptions and any client
+        option that is neither in @ref KafkaDataProviderBase::KnownClientOptions nor in
+        @ref KafkaDataProviderBase::PlainClientOptions must be the ones that the connection's creator set (they are
+        fixed when the connection is created; qore#8326).  The data providers then pass the combined options through
+        @ref KafkaDataProviderBase::checkClientOptions(), which judges the connection's creator-set values via
+        @ref isCreatorClassValue() (failing closed on an older \c ConnectionProvider), enforces the administrator class
+        allowlist for every caller, and checks any command options for the caller.  A static method, as
+        getConfiguredSource(), so that no method of an object of a look-alike class that other code declares is
+        called; the data providers call it only for a connection that getConfiguredSource() has proven genuine
+
+        @param conn the connection (the connection itself, or the private copy of it that ConnectionProvider makes for
+        a restricted borrower)
+
+        @return the client options of the connection, as getKafkaOptions() returns them
+
+        @throw CONNECTION-OPTION-ERROR a member that selects code differs from the one recorded when the connection
+        was created, or an option that selects code was added
+
+        @since KafkaDataProvider 2.1
+    */
+    static hash<auto> getCheckedKafkaOptions(KafkaConnection conn) {
+        hash<auto> kopts = conn.getKafkaOptions();
+        Priv::check_creator_members(conn.name, conn.creator_members, KafkaConnection::getCodeMembers(kopts));
+        return kopts;
+    }
+
+    #! Returns the client options that select the code that the client loads, by member name (qore#8326)
+    /** @param kopts the options as getKafkaOptions() returns them
+
+        @return the options of @ref KafkaDataProviderBase::ClassValuedOptions, also when they are not set, and any
+        client option that is not one of @ref KafkaDataProviderBase::KnownClientOptions, with \c "opts." before the
+        name of each option
+    */
+    private:internal static hash<auto> getCodeMembers(hash<auto> kopts) {
+        hash<auto> rv = {};
+        foreach string opt in (KafkaDataProviderBase::ClassValuedOptions) {
+            rv{"opts." + opt} = kopts{opt};
+        }
+        foreach string opt in (keys kopts) {
+            if (!KafkaDataProviderBase::KnownClientOptions{opt} && !KafkaDataProviderBase::PlainClientOptions{opt}) {
+                rv{"opts." + opt} = kopts{opt};
+            }
+        }
+        return rv;
+    }
+
     #! Returns options that can be used to create Kafka data providers
     /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
@@ -558,7 +665,8 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         @return the connection object
     */
     private KafkaConnectionWrapper getImpl(bool connect = True, *hash<auto> rtopts) {
-        return new KafkaConnectionWrapper(getKafkaOptions());
+        # the options are read once, and the members that select code must be the creator's (qore#8326)
+        return new KafkaConnectionWrapper(KafkaConnection::getCheckedKafkaOptions(self));
     }
 
     #! Called by the constructor to set the real URL

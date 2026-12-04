@@ -109,13 +109,26 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         );
 
         #! The serializer and deserializer options as a set; see checkClientOptions()
+        /** @since KafkaDataProvider 2.1
+        */
         const SerdeOptionSet = map {$1: True}, SerdeOptions;
+
+        #! The client options that name a class for the Kafka client to load: @ref ClassOptions, @ref SerdeOptions and
+        #! \c sasl.jaas.config, which names a login module class
+        /** With any client option that is not one of @ref KnownClientOptions or @ref PlainClientOptions, they are the
+            members of a connection that are fixed when it is created (see KafkaConnection; qore#8326)
+
+            @since KafkaDataProvider 2.1
+        */
+        const ClassValuedOptions = keys ClassOptions + SerdeOptions + ("sasl.jaas.config",);
 
         #! The options of the connection and of the data providers, and the bootstrap servers that the connection
         #! sets; any other client option that is not in @ref PlainClientOptions is checked as an option that names
         #! classes (see checkClientOptions())
+        /** @since KafkaDataProvider 2.1
+        */
         const KnownClientOptions = map {$1: True}, (keys KafkaConnection::ConnectionScheme.options)
-            + (keys KafkaConsumerDataProvider::ConstructorOptions)
+            + (keys KafkaDataProvider::ConstructorOptions) + (keys KafkaConsumerDataProvider::ConstructorOptions)
             + (keys KafkaProducerDataProvider::ConstructorOptions) + ("bootstrap.servers",);
 
         #! The Kafka client options that take only plain values and never name a class, as a set; see namesClass()
@@ -380,13 +393,29 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         not built in is the calling code's choice.
 
         @param opts the client options
+        @param caller_only if @ref True, run only \c Jni::org::qore::jni::check_class_option() for the calling code
+        and skip the administrator class allowlist and command checks (used when recording creator options in
+        KafkaConnection::recordCreatorMembers() — which runs checkCommandOptions() separately — and in the
+        KafkaDataProvider constructors; the allowlist and command checks run in checkClientOptions() when a client is
+        created; qore#8326).  When @ref False (default), delegates to checkClientOptions(opts).
 
-        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or a
-        command (see checkCommandOptions())
+        @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or (when
+        @p caller_only is @ref False) a command (see checkCommandOptions())
         @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and an
-        option names a class that is not built in; see also checkCommandOptions()
+        option names a class that is not built in; when @p caller_only is @ref False, see also checkAllowedClasses()
+        and checkCommandOptions()
     */
-    static checkClassOptions(hash<auto> opts) {
+    static checkClassOptions(hash<auto> opts, bool caller_only = False) {
+        if (caller_only) {
+            foreach hash<auto> i in (opts.pairIterator()) {
+                *string what;
+                if (!KafkaDataProviderBase::namesClass(i.key, i.value, \what)) {
+                    continue;
+                }
+                Jni::org::qore::jni::check_class_option("kafka", i.key, what);
+            }
+            return;
+        }
         KafkaDataProviderBase::checkClientOptions(opts);
     }
 
@@ -714,7 +743,11 @@ KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.exam
           ex: \c QORE_KAFKA_KINIT_COMMANDS) when the process started, or with allowCommand().  The value must be
           one of the allowed paths exactly, as the Kafka client runs the path that it is given
 
-        Called by the connection's constructors and by checkClassOptions(), before the Kafka client is created.
+        Called by checkClassOptions(), so when a connection is created or deserialized, and by the data providers with
+        the connection's options each time they create a Kafka client, before they create it: unlike the options that
+        name a class (see KafkaConnection), the command of a connection is judged for the calling code at each use,
+        as the \c EXTERNAL_PROCESS domain is not lent with an object, and it is not fixed when the connection is
+        created.
 
         @param opts the client options
 

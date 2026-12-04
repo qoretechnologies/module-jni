@@ -102,6 +102,8 @@ string sub use(string opt, auto cls, string how, string type = \"producer\") {
             case \"changed\": {
                 KafkaDataProvider::KafkaConnection c = conn();
                 c.opts{opt} = val;
+                # deserialize so the creator records the extra client option (qore#8326)
+                c = Serializable::deserialize(Serializable::serialize(c));
                 if (type == \"consumer\") {
                     new KafkaDataProvider::KafkaConsumerDataProvider(c, {\"topics\": (\"t\",)});
                 } else {
@@ -113,6 +115,7 @@ string sub use(string opt, auto cls, string how, string type = \"producer\") {
             case \"child\": {
                 KafkaDataProvider::KafkaConnection c = conn();
                 c.opts{opt} = val;
+                c = Serializable::deserialize(Serializable::serialize(c));
                 c.getDataProvider().getChildProviderEx(type);
                 break;
             }
@@ -334,7 +337,8 @@ switch (mode) {
         out("check:trusted", tp.callFunction("check", opt, cls));
         Program rp = get_program(PO_NO_UNCONTROLLED_APIS);
         out("restricted:check", rp.callFunction("check", opt, cls));
-        out("restricted:use", rp.callFunction("use", opt, cls, "changed"));
+        # restricted code creating its own connection (mutating a connection is covered by jni-kafka-creator-rule)
+        out("restricted:use", rp.callFunction("use", opt, cls, "conn"));
         # the host's connection with the allowed class, lent to restricted code
         object c = tp.callFunction("conn_with", opt, cls);
         out("restricted:lent", rp.callFunction("use_conn", c));

@@ -217,11 +217,15 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
             LoggerWrapper::debug("KafkaProducerDataProvider::constructor() options: %y", options);
         }
         KafkaConnection src = getConnectionIntern(Priv::Token);
-        *hash<auto> copts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, ctx + options)
-            + src.getKafkaOptions();
+        # the connection's client options, read once: its members that select code must be the ones that its creator
+        # set, which were checked for the creator when the connection was created (qore#8326)
+        hash<auto> kopts = KafkaConnection::getCheckedKafkaOptions(src);
+        *hash<auto> popts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, ctx + options);
+        hash<auto> copts = popts + kopts;
         # before anything else is done with the options: they can name classes for the client to instantiate; a
         # class that the creator of the connection or of the parent provider chose, if it may load classes, is not
-        # refused to the code that it was lent to (qore#5742)
+        # refused to the code that it was lent to, and the administrator's allowlist applies to every caller
+        # (qore#5742, qore#8326)
         KafkaDataProviderBase::checkClientOptions(copts ?? {}, src, creator_options ? options : NOTHING,
             creator_options && creator_may_load_classes);
         KafkaDataProviderBase::configureAsyncApiOptionsIntern(copts, Priv::Token);

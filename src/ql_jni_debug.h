@@ -87,6 +87,10 @@ enum class DbgJniGatePoint {
     //! creator's, before it returns, so that a test can change the connection's member between the check and the
     //! use (qore#7350)
     CreatorClasspath,
+    //! in Jni::org::qore::jni::check_class_option(), once the option has passed every check, before it returns, so
+    //! that a test can change a connection's member between the check of the connection's options and their use
+    //! (qore#8326)
+    ClassOption,
 };
 
 //! Runs the one-shot gate set with Jni::dbg_jni_set_context_gate() if it was set by the current thread for the point
