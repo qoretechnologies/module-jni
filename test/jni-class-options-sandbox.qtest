@@ -529,6 +529,11 @@ string sub get_context(object c) {
             "jni-class-options-trusted-sandbox-kafka");
         if (restrictsApi()) {
             p.callFunction("run");
+            # a Kafka class that an administrator did not allow is refused to every caller (qore#5742): the host
+            # allows the placeholder, so that the sandbox's trust is what is checked here
+            load_module("KafkaDataProvider");
+            call_static_method("KafkaDataProvider::KafkaDataProviderBase", "allowClass", "value.serializer",
+                "com.example.Placeholder");
             kp.callFunction("run");
         } else {
             # without the restriction API, any governing sandbox refuses the options, also one that trusts the code

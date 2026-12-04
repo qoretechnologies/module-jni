@@ -194,6 +194,24 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
                 JmsConnection::isCreatorClassUrlValue(src, copts.url));
         }
 
+        # the provider classpath entries as they are added
+        list<string> paths = ();
+        if (copts.provider_classpath) {
+            foreach string path in (copts.provider_classpath.split(",")) {
+                path = trim(path);
+                if (path.val()) {
+                    paths += path;
+                }
+            }
+        }
+        # the administrator's strict provider allowlist, if it is enabled, for every caller, trusted code included:
+        # before anything is added or loaded (qore#5742)
+        map Jni::org::qore::jni::check_provider_classpath("jakarta-jms", "provider_classpath", $1), paths;
+        if (exists copts.connection_factory_class) {
+            Jni::org::qore::jni::check_provider_class("jakarta-jms", "connection_factory_class",
+                copts.connection_factory_class);
+        }
+
         # load provider JARs at runtime if specified: they are added to the class loader of the module's own Program,
         # which every Program that uses the module shares; the command checks each entry against a filesystem policy
         # and binds that policy to it (a grant if no sandbox policy restricts the filesystem), and the connection
@@ -201,18 +219,11 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
         # code (qore#7350).  An entry of the connection's creator is its grant, checked against the policy of the code
         # that created the connection, also for a borrower that the host lent it to, as the jdbc driver judges its
         # classpath option by the code that set it; any other entry is checked against the policy of the calling code
-        if (copts.provider_classpath) {
-            list<string> paths = copts.provider_classpath.split(",");
-            foreach string path in (paths) {
-                path = trim(path);
-                if (!path.val()) {
-                    continue;
-                }
-                if (creator_classpath && creator_classpath.covers(path)) {
-                    creator_classpath.add(path);
-                } else {
-                    Program::issueModuleCmd("jni", "add-classpath " + path);
-                }
+        foreach string path in (paths) {
+            if (creator_classpath && creator_classpath.covers(path)) {
+                creator_classpath.add(path);
+            } else {
+                Program::issueModuleCmd("jni", "add-classpath " + path);
             }
         }
 

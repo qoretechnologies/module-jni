@@ -237,6 +237,13 @@ string sub own_parent(object conn) {
     }
 
     constructor() : QUnit::Test("JNI class options of the host for restricted code", "1.0", \ARGV) {
+        # a Kafka class that an administrator did not allow is refused to every caller (qore#5742; see
+        # jni-kafka-class-allowlist.qtest): the placeholder classes are allowed, so that this test checks the rules
+        # of the calling code alone; a class that restricted code chose is refused also when it is allowed
+        foreach string opt in ("sasl.login.class", "sasl.client.callback.handler.class", "value.serializer",
+                "interceptor.classes", "metric.reporters", "config.providers") {
+            map KafkaDataProviderBase::allowClass(opt, $1), (HostClass, OwnClass);
+        }
         addTestCase("the check", \checkTest());
         addTestCase("jdbc connections", \jdbcTest());
         addTestCase("jms connections", \jmsTest());

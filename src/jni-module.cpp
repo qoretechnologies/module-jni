@@ -738,6 +738,9 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
         return;
     }
     printd(5, "jni_module_init()\n");
+    // the administrator's strict provider allowlist, from the environment, as the module's other settings
+    // (qore#5742)
+    jni_provider_allowlist_init();
 #ifdef DEBUG
     // a test fail point that is reached before Jni::dbg_jni_fail_point() can be called
     {

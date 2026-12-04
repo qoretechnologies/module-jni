@@ -1023,6 +1023,11 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
             }
         }
 #endif
+        // the administrator's strict provider allowlist, if it is enabled, for every setter, trusted code included
+        // (qore#5742): the value as it was given, so that no '$' is substituted after the check
+        if (jni_provider_check_classpath("jdbc", JDBC_OPT_CLASSPATH, cp_str->c_str(), cp_str->size(), xsink)) {
+            return -1;
+        }
 
         try {
             // the entries are read by this Program's class loader, as with the "add-classpath" module command, so they
