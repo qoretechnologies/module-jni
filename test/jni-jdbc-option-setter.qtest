@@ -328,8 +328,9 @@ string sub open_desc() {
     #! connection
     /** A Qore library with \c QORE_HAVE_DBI_DESTINATION_OPTIONS (qore#8343) counts the setters of the options that
         choose the connection target as choosers of the connection: the options that a driver with
-        \c DBI_CAP_DESTINATION_OPTIONS declares (the jdbc driver declares \c classpath, which chooses the driver code
-        that is loaded), and every option of a driver without it; with one that also checks the destinations of
+        \c DBI_CAP_DESTINATION_OPTIONS declares, and every option of a driver without it; \c classpath, which
+        chooses the driver code that is loaded, counts either way (the jdbc driver declares it once it has the
+        capability, module-jni#336); with one that also checks the destinations of
         connections against the sandbox of the code that chose them (coreChecksTargets()), it refuses the jdbc driver
         for a connection whose classpath option was set by code whose sandbox restricts network or filesystem access
         (see optionSetterRefused())

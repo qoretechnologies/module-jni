@@ -256,8 +256,8 @@ string sub open_desc(string url) {
     #! Returns True if the Qore library counts the setter of the jdbc \c url option as code that chose the connection
     /** A Qore library with \c QORE_HAVE_DBI_DESTINATION_OPTIONS (qore#8343) counts the setters of the options that
         choose the connection target as choosers of the connection: the options that a driver with
-        \c DBI_CAP_DESTINATION_OPTIONS declares (the jdbc driver declares \c url), and every option of a driver
-        without it; with one that also checks the destinations of connections against the sandbox of the code that
+        \c DBI_CAP_DESTINATION_OPTIONS declares, and every option of a driver without it; \c url counts either way
+        (the jdbc driver declares it once it has the capability, module-jni#336); with one that also checks the destinations of connections against the sandbox of the code that
         chose them (coreChecksTargets()), a \c url option set by code whose sandbox restricts network or filesystem
         access is refused by the Qore library before the jni module judges its setter
     */
