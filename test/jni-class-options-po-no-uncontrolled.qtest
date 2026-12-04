@@ -126,6 +126,31 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
             "new JdbcDataProvider::JdbcDataProvider({\"url\": \"jdbc:qore-none://x;a=b\", \"user\": \"u\", "
             "\"password\": \"p\"});"),
             "url", "jdbc dp: url properties");
+        # string "0" falsiness must not bypass classpath / driver_class checks in standalone JdbcDataProvider
+        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
+            "new JdbcDataProvider::JdbcDataProvider({\"url\": \"jdbc:qore-none://x\", \"user\": \"u\", "
+            "\"password\": \"p\", \"driver_class\": \"0\"});"),
+            "driver_class", "jdbc dp: driver_class '0'");
+        assertRefused(runInProgram(PO_NO_UNCONTROLLED_APIS,
+            "new JdbcDataProvider::JdbcDataProvider({\"url\": \"jdbc:qore-none://x\", \"user\": \"u\", "
+            "\"password\": \"p\", \"classpath\": \"0\"});"),
+            "classpath", "jdbc dp: classpath '0'");
+        # string "0" must also be refused by the strict provider allowlist before any load or classpath add
+        {
+            string child_cmd = sprintf("QORE_JNI_PROVIDER_ALLOWED_CLASSES=com.example.Allowed '%s' -b -e '%s' 2>&1",
+                replace(QORE_ARGV[0], "'", "'\\''"),
+                "%modern; %requires JdbcDataProvider; "
+                "foreach hash<auto> c in (({\"opt\": \"driver_class\", \"val\": \"0\"}, "
+                "{\"opt\": \"classpath\", \"val\": \"0\"})) { "
+                "try { new JdbcDataProvider::JdbcDataProvider({\"url\": \"jdbc:qore-none://x\", "
+                "\"user\": \"u\", \"password\": \"p\", c.opt: c.val}); printf(\"%s=ok\\n\", c.opt); } "
+                "catch (hash<ExceptionInfo> ex) { printf(\"%s=%s: %s\\n\", c.opt, ex.err, ex.desc); } }");
+            int rc;
+            string out = backquote(child_cmd, \rc);
+            assertEq(0, rc, "strict allowlist '0' child: " + out);
+            assertRegex("driver_class=PERMISSION-DENIED: ", out, "jdbc dp strict allowlist: driver_class '0'");
+            assertRegex("classpath=PERMISSION-DENIED: ", out, "jdbc dp strict allowlist: classpath '0'");
+        }
 
         # direct JdbcDataProvider creation WITHOUT class/classpath/url-properties is not refused by check_class_option
         assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver",
