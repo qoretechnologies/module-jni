@@ -508,6 +508,32 @@ public const AppName = "JakartaJMS";
 }
 
 namespace Priv {
+#! Checks the class, classpath and optional URL options against the calling code's restrictions (qore#5742, qore#8315)
+/** @param copts connection or override options; supports optional \c provider_classpath, \c connection_factory_class
+    and \c url keys
+    @param check_url if @ref True, also refuse a caller-supplied \c url override, as JMS connection factories can
+    interpret URL parameters to configure or instantiate classes
+
+    @throw JNI-SANDBOX-ERROR the calling code is sandboxed
+    @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain
+*/
+sub checkJmsClassOptions(*hash<auto> copts, bool check_url = False) {
+    if (!copts) {
+        return;
+    }
+    # use .val() so string "0" is not treated as false
+    if (copts.provider_classpath.val()) {
+        Jni::org::qore::jni::check_class_option("jakarta-jms", "provider_classpath");
+    }
+    if (copts.connection_factory_class.val()) {
+        Jni::org::qore::jni::check_class_option("jakarta-jms", "connection_factory_class");
+    }
+    # JMS broker URLs select the transport/connector scheme as well as query parameters (e.g. vm://localhost?...)
+    if (check_url && copts.url.val()) {
+        Jni::org::qore::jni::check_class_option("jakarta-jms", "url", "sets the JMS broker URL, whose scheme or "
+            "parameters can configure or load Java classes");
+    }
+}
 
 #! If the ConnectionProvider module records the classes that the creator of a connection chose (qore#5742)
 /** @ref True if \c ConnectionProvider::AbstractConnection declares the method \c isCreatorClassOption(), which it
@@ -586,7 +612,7 @@ sub check_host_secrets(string what) {
 */
 Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpath) {
     list<string> entries = ();
-    if (classpath) {
+    if (classpath.val()) {
         foreach string path in (classpath.split(",")) {
             path = trim(path);
             if (path.val()) {
@@ -619,7 +645,7 @@ sub check_creator_classpath(string conn_name, string member, *string classpath,
         return;
     }
     list<string> entries = ();
-    if (classpath) {
+    if (classpath.val()) {
         foreach string path in (classpath.split(",")) {
             path = trim(path);
             if (path.val()) {

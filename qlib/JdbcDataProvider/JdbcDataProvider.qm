@@ -341,6 +341,32 @@ sub check_creator() {
     }
 }
 
+#! Checks the class, classpath and URL-property options against the calling code's restrictions (qore#5742, qore#8315)
+/** @param copts connection or override options; supports optional \c classpath, \c driver_class and \c url keys
+
+    @throw JNI-SANDBOX-ERROR the calling code is sandboxed
+    @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain
+*/
+sub checkJdbcClassOptions(*hash<auto> copts) {
+    if (!copts) {
+        return;
+    }
+    # both options make Java load code that the sandbox does not control: before either is used (qore#5742, qore#8315);
+    # use .val() so string "0" is not treated as false
+    if (copts.classpath.val()) {
+        Jni::org::qore::jni::check_class_option("jdbc-dp", "classpath");
+    }
+    if (copts.driver_class.val()) {
+        Jni::org::qore::jni::check_class_option("jdbc-dp", "driver_class");
+    }
+    # driver properties in the URL ("?name=value", ";name=value", or key-value forms such as "(name=value)") are
+    # interpreted by the driver, and some name classes for it to load
+    if (copts.url.val() && copts.url =~ /[?;=(&]/) {
+        Jni::org::qore::jni::check_class_option("jdbc-dp", "url", "sets JDBC driver properties, which can name "
+            "Java classes for the driver to load");
+    }
+}
+
 #! Adds JDBC driver classpath entries and optionally instantiates the driver class
 /** @param copts connection options; supports optional \c classpath and \c driver_class keys
     @param src the connection that the options were taken from, if any: a value that its creator gave it, when that
@@ -356,24 +382,25 @@ sub check_creator() {
 sub prepareJdbcDriver(hash<auto> copts, *JdbcConnection src,
         *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
     # both options make Java load code that neither the sandbox nor the caller's parse options control: before
-    # either is used (qore#5742); the values checked are the values used
-    if (copts.classpath) {
+    # either is used (qore#5742, qore#8315); the values checked are the values used; use .val() consistently so
+    # string "0" is never treated as false on a check and true on use
+    if (copts.classpath.val()) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "classpath", NOTHING,
             JdbcConnection::isCreatorClassValue(src, "classpath", copts.classpath));
     }
-    if (copts.driver_class) {
+    if (copts.driver_class.val()) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "driver_class", NOTHING,
             JdbcConnection::isCreatorClassValue(src, "driver_class", copts.driver_class));
     }
     # driver properties in the URL ("?name=value", ";name=value", or key-value forms such as "(name=value)") are
     # interpreted by the driver, and some name classes for it to load
-    if (copts.url =~ /[?;=(&]/) {
+    if (copts.url.val() && copts.url =~ /[?;=(&]/) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "url", "sets JDBC driver properties, which can name "
             "Java classes for the driver to load", JdbcConnection::isCreatorClassUrlValue(src, copts.url));
     }
     # the classpath entries as they are added
     list<string> paths = ();
-    if (copts.classpath) {
+    if (copts.classpath.val()) {
         foreach string path in (copts.classpath.split(",")) {
             path = trim(path);
             if (path.val()) {
@@ -384,7 +411,7 @@ sub prepareJdbcDriver(hash<auto> copts, *JdbcConnection src,
     # the administrator's strict provider allowlist, if it is enabled, for every caller, trusted code included:
     # before anything is added or loaded (qore#5742)
     map Jni::org::qore::jni::check_provider_classpath("jdbc-dp", "classpath", $1), paths;
-    if (copts.driver_class) {
+    if (copts.driver_class.val()) {
         Jni::org::qore::jni::check_provider_class("jdbc-dp", "driver_class", copts.driver_class);
     }
     # the entries are added to the class loader of the module's own Program, which every Program that uses the
@@ -402,7 +429,7 @@ sub prepareJdbcDriver(hash<auto> copts, *JdbcConnection src,
         }
     }
 
-    if (copts.driver_class) {
+    if (copts.driver_class.val()) {
         load_class(copts.driver_class).getConstructor().newInstance();
     }
 }
@@ -422,7 +449,7 @@ sub prepareJdbcDriver(hash<auto> copts, *JdbcConnection src,
 */
 Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpath) {
     list<string> entries = ();
-    if (classpath) {
+    if (classpath.val()) {
         foreach string path in (classpath.split(",")) {
             path = trim(path);
             if (path.val()) {
@@ -455,7 +482,7 @@ sub check_creator_classpath(string conn_name, string member, *string classpath,
         return;
     }
     list<string> entries = ();
-    if (classpath) {
+    if (classpath.val()) {
         foreach string path in (classpath.split(",")) {
             path = trim(path);
             if (path.val()) {

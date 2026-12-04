@@ -242,13 +242,13 @@ filesystem; such code can read files through Java itself, so the policy of the c
 policy bound to an entry describes what the code that added the entry may read.  A library module's class loader is
 shared by every caller of the module: an entry that one caller adds there serves every other caller, under the policy
 of the caller that added it.  This follows the owner model: the classpath options that a caller gives itself are
-refused to code that its sandbox does not trust with uncontrolled APIs (`check_class_option()`, which judges only
-the sandbox) and to code restricted from the `FILESYSTEM` domain (qore#7811), so an entry that a caller adds is its
-own, under its own policy; the classpath of a connection is its creator's grant, judged by the creator's policy
-whoever uses the connection, so a connection that the host created and lent adds the host's entries for any borrower,
-also for code whose sandbox policy does not allow them or that only parse options restrict (ex:
-`PO_NO_FILESYSTEM | PO_NO_UNCONTROLLED_APIS`).  Trusted module code that adds entries for callers that it must keep
-apart from each other adds them to a class loader of each caller, not to its own.
+refused to code that its sandbox does not trust with uncontrolled APIs or that is restricted from `UNCONTROLLED_API`
+by its parse options (`check_class_option()`, qore#8315) and to code restricted from the `FILESYSTEM` domain
+(qore#7811), so an entry that a caller adds is its own, under its own policy; the classpath of a connection is its
+creator's grant, judged by the creator's policy whoever uses the connection, so a connection that the host created and
+lent adds the host's entries for any borrower, also for code whose sandbox policy does not allow them or that only
+parse options restrict (ex: `PO_NO_FILESYSTEM | PO_NO_UNCONTROLLED_APIS`).  Trusted module code that adds entries for
+callers that it must keep apart from each other adds them to a class loader of each caller, not to its own.
 
 ### The creator's classpath of a connection (qore#7350)
 
@@ -279,11 +279,10 @@ module, records:
 
 A creator with no sandbox policy records a grant, so the constructor is in the `FILESYSTEM` and `UNCONTROLLED_API`
 functional domains, the restrictions of the `add-classpath` module command: code restricted from either by its parse
-options cannot create one directly.  It can still create a connection of these modules, whose own code creates the
-object: the policy recorded is the creator's sandbox policy, and parse options are not part of it, so such a creator
-without a sandbox records a grant, as it can give a classpath through the runtime options of these modules
-(`check_class_option()` judges sandbox trust, not parse options).  `add()` is not in the `FILESYSTEM` domain: it adds
-the creator's entries for any user.
+options cannot create one directly.  The connections of these modules also check `check_class_option()` at creation
+and deserialization (qore#8315), so code restricted by `PO_NO_UNCONTROLLED_APIS` cannot create a connection with a
+class, classpath, or URL-property option either; `CreatorClasspath` itself records the creator's sandbox policy, and
+`add()` is not in the `FILESYSTEM` domain: it adds the creator's entries for any user.
 An entry is resolved when `add()` adds it, under the creator's policy (`jni_check_classpath_policy()` resolves a
 relative entry against the JVM's `user.dir` and a wildcard entry to the jars that its directory holds then), so for a
 creator with no policy the directory of a wildcard entry is part of the grant, with the jars put in it later.
@@ -308,8 +307,9 @@ names the member).  The audit of what the connections read when they are used:
 
 The connections have no JNDI, provider-properties or other option that names a class, factory, plugin, script or file
 that the JVM loads.  Options that the user of a connection gives in data provider or runtime options are its own and
-are not compared: their class options and classpath are judged by the user's sandbox trust (`check_class_option()`)
-and policy, and ConnectionProvider confines them for a borrower restricted from a domain of the connection.
+are not compared: their class options and classpath are judged by the user's sandbox trust and `UNCONTROLLED_API`
+parse options (`check_class_option()`, qore#8315) and policy, and ConnectionProvider confines them for a borrower
+restricted from a domain of the connection.
 
 The options of a connection are read once for the check of its fixed members and for their use (`getImpl()`,
 `getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection): the classpath that is checked is

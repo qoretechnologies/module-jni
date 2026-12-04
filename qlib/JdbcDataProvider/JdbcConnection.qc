@@ -114,9 +114,12 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
+        # check the creator's class, classpath and URL-property options at creation (qore#8315)
+        hash<auto> jdbc_opts = getJdbcOptions();
+        Priv::checkJdbcClassOptions(jdbc_opts);
         # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
-        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
-        creator_members = JdbcConnection::getCodeMembers(getJdbcOptions());
+        creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
+        creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
     }
 
     #! Creates the object from the arguments
@@ -140,17 +143,22 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JdbcDataProvider::AppName);
+        # check the creator's class, classpath and URL-property options at creation (qore#8315)
+        hash<auto> jdbc_opts = getJdbcOptions();
+        Priv::checkJdbcClassOptions(jdbc_opts);
         # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
-        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
-        creator_members = JdbcConnection::getCodeMembers(getJdbcOptions());
+        creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
+        creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
     }
 
     #! Takes the creator's classpath after deserialization: the deserializing code creates the connection (qore#7350)
     /** The base class assigns its members first, so the options are those of the deserialized connection
     */
     private:internal deserializeMembers(*hash<auto> members) {
-        creator_classpath = Priv::get_creator_classpath(self.opts.classpath);
-        creator_members = JdbcConnection::getCodeMembers(getJdbcOptions());
+        hash<auto> jdbc_opts = getJdbcOptions();
+        Priv::checkJdbcClassOptions(jdbc_opts);
+        creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
+        creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
     }
 
     #! Returns the string type name for the connection object
@@ -345,6 +353,8 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         hash<auto> copts = getJdbcOptions();
         JdbcConnection::checkCreatorMembers(self, copts);
         if (rtopts) {
+            # check any caller-supplied runtime options that select a class, classpath or URL properties (qore#8315)
+            Priv::checkJdbcClassOptions(rtopts);
             copts += rtopts;
         }
         # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742), and

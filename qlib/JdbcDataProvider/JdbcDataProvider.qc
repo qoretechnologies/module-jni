@@ -166,6 +166,8 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
         # created (qore#7350)
         *Jni::org::qore::jni::CreatorClasspath creator_classpath = JdbcConnection::getCreatorClasspath(conn, copts);
         if (options) {
+            # check any caller-supplied constructor options that select a class, classpath or URL properties (qore#8315)
+            Priv::checkJdbcClassOptions(options);
             copts += options;
         }
         # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742)

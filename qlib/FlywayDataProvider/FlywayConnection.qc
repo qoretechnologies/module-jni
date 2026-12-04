@@ -94,11 +94,17 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         });
     }
 
+    private:internal {
+        #! The code-selecting members (\c url and normalized \c locations) recorded at creation/deserialization (qore#8315)
+        transient *hash<auto> creator_code_members;
+    }
+
     #! Creates the object from the arguments
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(FlywayDataProvider::AppName);
+        recordCreatorCodeMembers();
     }
 
     #! Creates the object from the arguments
@@ -122,6 +128,66 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
     constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(FlywayDataProvider::AppName);
+        recordCreatorCodeMembers();
+    }
+
+    #! Checks and records the creator's code-selecting members on deserialization (qore#8315)
+    private:internal deserializeMembers(*hash<auto> members) {
+        recordCreatorCodeMembers();
+    }
+
+    #! Checks the creator's URL-property and location options and records them (qore#8315)
+    private:internal recordCreatorCodeMembers() {
+        hash<auto> copts = getFlywayOptions();
+        list<string> locations = Priv::get_flyway_locations(copts.locations);
+        Priv::checkFlywayClassOptionsNormalized(copts.url, locations);
+        creator_code_members = {
+            "url": copts.url,
+            "locations": locations,
+        };
+    }
+
+    #! Reads, normalizes once, and checks the connection options and any caller overrides (qore#8315)
+    /** Reads getFlywayOptions() once and normalizes locations once (avoiding TOCTOU races and stateful toString()
+        double-evaluation); returns a hash whose \c locations key is the exact normalized \c list<string> to pass to
+        QoreFlywayRunner
+    */
+    private:internal hash<auto> getCheckedFlywayOptions(*hash<auto> override_opts) {
+        hash<auto> src_opts = getFlywayOptions();
+        list<string> src_locs = Priv::get_flyway_locations(src_opts.locations);
+        hash<auto> copts = src_opts;
+        copts.locations = src_locs;
+        *list<string> ov_locs;
+        if (override_opts) {
+            if (exists override_opts.locations) {
+                ov_locs = Priv::get_flyway_locations(override_opts.locations);
+            }
+            copts += override_opts;
+            if (exists override_opts.locations) {
+                copts.locations = ov_locs;
+            }
+        }
+        if (creator_code_members) {
+            if (creator_code_members.url !== src_opts.url) {
+                throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the member 'url' differs from the one "
+                    "recorded when the connection was created; the members of a connection that select the code that "
+                    "it loads are fixed when it is created: create a new connection for other values", name);
+            }
+            if (creator_code_members.locations !== src_locs) {
+                throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the member 'opts.locations' differs from the "
+                    "one recorded when the connection was created; the members of a connection that select the code "
+                    "that it loads are fixed when it is created: create a new connection for other values", name);
+            }
+            if (override_opts) {
+                Priv::checkFlywayClassOptionsNormalized(override_opts.url, ov_locs);
+            }
+            # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742);
+            # sandboxed borrowers and older ConnectionProvider modules without isCreatorClassOption() are still checked
+            Priv::checkFlywayClassOptionsNormalized(src_opts.url, src_locs, self, src_opts.locations);
+        } else {
+            Priv::checkFlywayClassOptionsNormalized(copts.url, copts.locations);
+        }
+        return copts;
     }
 
     #! Returns the string type name for the connection object
@@ -234,6 +300,14 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         return cast<FlywayConnection>(conn.getLentDataProviderSource(constructor_options));
     }
 
+    #! Returns the single-read, normalized and validated Flyway options for a genuine connection (qore#8315)
+    static hash<auto> getCheckedOptions(FlywayConnection conn, *hash<auto> constructor_options,
+            Priv::CreatorOptions token) {
+        Priv::check_token(token);
+        FlywayConnection src = cast<FlywayConnection>(conn.getLentDataProviderSource(constructor_options));
+        return src.getCheckedFlywayOptions(constructor_options);
+    }
+
     #! Returns options that can be used to create Flyway data providers
     /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
@@ -263,11 +337,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         @return the connection object
     */
     private object getImpl(bool connect = True, *hash<auto> rtopts) {
-        hash<auto> copts = getFlywayOptions();
-        if (rtopts) {
-            copts += rtopts;
-        }
-        return get_flyway_runner(copts, self);
+        return get_flyway_runner(getCheckedFlywayOptions(rtopts), False);
     }
 }
 }

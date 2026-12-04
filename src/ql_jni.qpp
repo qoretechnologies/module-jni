@@ -572,18 +572,20 @@ nothing check_network_bind(string address, int port, *object owner) [flags=NAMED
 
     A module passes @p creator_set @ref True for a value of a connection's option that the code that created the
     connection set, when that code may load classes itself
-    (\c ConnectionProvider::AbstractConnection::isCreatorClassOption()), so that restricted code can use the classes
-    of a connection that the host created and lent to it, but cannot choose them itself; the sandbox check is still
-    made then.
+    (\c ConnectionProvider::AbstractConnection::isCreatorClassOption()), or when a caller enforces another domain
+    check (such as \c DOM_FILESYSTEM or \c DOM_EXTERNAL_PROCESS) between the sandbox check and the \c UNCONTROLLED_API
+    parse-options check; the sandbox check is still made then.
 
     The same applies to a value that makes Java load or compile code in another way (a report template that is
     compiled, an endpoint URI that selects a component that loads classes); @p what then describes it.
+    Trusted code is not refused.
 
     @param provider the data provider, connection or app that uses the option, for the error
     @param option the name of the option, for the error
     @param what what the option does, for the error; by default, that it names a Java class or classpath to load
-    @param creator_set @ref True if the value was set by the creator of a connection that may load classes, so the
-    parse options of the calling code are not checked
+    @param creator_set @ref True if the value was set by the creator of a connection that may load classes (or to run
+    only the governing sandbox check before another domain check), so the parse options of the calling code are not
+    checked
 
     @throw JNI-SANDBOX-ERROR the caller is sandboxed
     @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and
@@ -623,16 +625,14 @@ nothing check_class_option(string provider, string option, *string what, bool cr
     if (creator_set) {
         return QoreValue();
     }
-    // the parse options of the calling code (qore#5742): module code runs with its own Program's options, and the
-    // UNCONTROLLED_API domain is never lent, so the code that a lent object was lent to counts
+    // the parse options of the calling code (qore#5742, qore#8315): module code runs with its own Program's options,
+    // and the UNCONTROLLED_API domain is never lent, so the code that a lent object was lent to counts
 #if defined(QORE_HAVE_CALLER_AMBIENT_PREDICATES)
     bool restricted = qore_caller_lent_to_restricts_domain(QDOM_UNCONTROLLED_API);
 #elif defined(QORE_HAVE_CALLER_RESTRICTS_DOMAIN)
     bool restricted = qore_caller_restricts_domain(QDOM_UNCONTROLLED_API);
 #else
-    // without a caller restriction API, the parse options of the calling code cannot be judged; the sandbox check
-    // above applies
-    bool restricted = false;
+#error "module-jni requires Qore with QORE_HAVE_CALLER_RESTRICTS_DOMAIN (qore#8315)"
 #endif
     if (restricted) {
         xsink->raiseException("PERMISSION-DENIED", "%s option '%s' %s, which code restricted from the "

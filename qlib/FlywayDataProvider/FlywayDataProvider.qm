@@ -351,31 +351,63 @@ list<string> sub get_flyway_locations(*softlist<auto> locations) {
     return rv;
 }
 
-#! Returns a Flyway runner for the given options
-/** @param copts the options: \c url, \c user and \c password, and the optional \c locations, \c schemas and
-    \c table
+#! A token of the module's own code for internal connection option helpers (qore#8315)
+class CreatorOptions {
+}
 
+#! The module's own token
+const Token = new CreatorOptions();
+
+#! Refuses a token other than the module's own
+sub check_token(CreatorOptions token) {
+    if (token !== Token) {
+        throw "PERMISSION-DENIED", "the calling code may not use the token-gated code of the flyway module, as "
+            "the token given is not the module's own";
+    }
+}
+
+#! Checks already-normalized URL and locations against the calling code's restrictions (qore#5742, qore#8315)
+/** @param url optional JDBC URL to check for driver properties
+    @param locations optional already-normalized locations from get_flyway_locations()
     @param src the connection that the options were taken from, if any: a value that its creator gave it, when that
     creator may load classes, is not refused to code restricted from the \c UNCONTROLLED_API functional domain
     (FlywayConnection::isCreatorClassValue(); qore#5742)
+    @param raw_locations the unnormalized \c locations option from \a src, for FlywayConnection::isCreatorClassValue()
 
-    @return a Flyway runner configured with all options
+    @throw JNI-SANDBOX-ERROR the calling code is sandboxed
+    @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain
 */
-QoreFlywayRunner sub get_flyway_runner(hash<auto> copts, *FlywayConnection src) {
-    # prefix locations with "filesystem:" if no prefix is present
-    list<string> locations = get_flyway_locations(copts.locations);
-    # both checks are made before Flyway is configured (qore#5742)
+sub checkFlywayClassOptionsNormalized(*string url, *list<string> locations, *FlywayConnection src, auto raw_locations) {
     # driver properties in the JDBC URL ("?name=value", ";name=value", or key-value forms such as "(name=value)") can
     # name classes for the driver to load
-    if (copts.url =~ /[?;=(&]/) {
+    if (url.val() && url =~ /[?;=(&]/) {
         Jni::org::qore::jni::check_class_option("flyway", "url", "sets JDBC driver properties, which can name Java "
-            "classes for the driver to load", FlywayConnection::isCreatorClassUrlValue(src, copts.url));
+            "classes for the driver to load", src ? FlywayConnection::isCreatorClassUrlValue(src, url) : False);
     }
     # a location other than a directory (ex: "classpath:") makes Flyway load the Java migration classes that it finds
     # there
-    if (map 1, locations, $1 !~ /^filesystem:/i) {
+    if (locations && (map 1, locations, $1 !~ /^filesystem:/i)) {
         Jni::org::qore::jni::check_class_option("flyway", "locations", "names a location from which Flyway loads "
-            "Java migration classes", FlywayConnection::isCreatorClassValue(src, "locations", copts.locations));
+            "Java migration classes", src ? FlywayConnection::isCreatorClassValue(src, "locations", raw_locations) : False);
+    }
+}
+
+#! Returns a Flyway runner for the given options
+/** @param copts the options: \c url, \c user and \c password, and the optional \c locations, \c schemas and
+    \c table
+    @param check_options if @ref True, check \c url and \c locations against the calling code's restrictions; pass
+    @ref False only when \c copts was produced by FlywayConnection::getCheckedOptions(), which already read, normalized
+    and validated \c url and \c locations once (qore#8315)
+
+    @return a Flyway runner configured with all options
+*/
+QoreFlywayRunner sub get_flyway_runner(hash<auto> copts, bool check_options = True) {
+    # prefix locations with "filesystem:" if no prefix is present (when check_options is False, copts.locations is
+    # already a list<string> of plain normalized strings from getCheckedOptions(), so no caller toString() runs)
+    list<string> locations = check_options ? get_flyway_locations(copts.locations) : copts.locations;
+    # both checks are made on the exact normalized list before Flyway is configured (qore#5742, qore#8315)
+    if (check_options) {
+        checkFlywayClassOptionsNormalized(copts.url, locations);
     }
     list<string> schemas = map $1.toString(), copts.schemas ?? ();
     return copts.table

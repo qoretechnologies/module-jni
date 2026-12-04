@@ -130,7 +130,7 @@ public class CamelProducerDataProvider inherits DataProvider::AbstractDataProvid
         if (!scheme || !InMemorySchemes{scheme}) {
             string what = "selects a Camel component that can load classes, run code or access files";
             # the sandbox first (JNI-SANDBOX-ERROR), then the file system restriction, then the parse options of the
-            # calling code, which always choose the endpoint of a request (qore#5742)
+            # calling code, which always choose the endpoint of a request (qore#5742, qore#8315)
             Jni::org::qore::jni::check_class_option("camel", "endpoint", what, True);
             # a component can access local files; the code that the provider was lent to counts (qore#7811)
             if (SandboxManager::isLentToRestricted(DOM_FILESYSTEM)) {

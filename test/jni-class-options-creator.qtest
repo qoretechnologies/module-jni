@@ -227,10 +227,10 @@ string sub own_parent(object conn) {
             changed member before that by ConnectionProvider's lent-target rule (PERMISSION-DENIED)
         */
         const MemberRefused = {
-            "PO_NO_UNCONTROLLED_APIS": "^CONNECTION-OPTION-ERROR: connection \"[jm]\": the member '(url|"
-                "opts\\.driver_class|orig_opts\\.connection_factory_class)' differs from the one recorded when the "
-                "connection was created",
-            "PO_LOCKDOWN": "^PERMISSION-DENIED: connection \"[jm]\": the calling code is restricted from the .* "
+            "PO_NO_UNCONTROLLED_APIS": "^CONNECTION-OPTION-ERROR: connection \"[jmf]\": the member '(url|"
+                "opts\\.driver_class|orig_opts\\.connection_factory_class|opts\\.locations)' differs from the one "
+                "recorded when the connection was created",
+            "PO_LOCKDOWN": "^PERMISSION-DENIED: connection \"[jmf]\": the calling code is restricted from the .* "
                 "functional domain and may use a connection that unrestricted code created and lent to it only with "
                 "the target that its creator gave it",
         };
@@ -294,7 +294,7 @@ string sub own_parent(object conn) {
         assertRegex(Refused, rv, label);
     }
 
-    #! Asserts that a result is the refusal of a changed member of a jdbc-dp or jakarta-jms connection
+    #! Asserts that a result is the refusal of a changed member of a jdbc-dp, jakarta-jms or flyway connection
     private assertMemberRefused(string rv, string label, string restriction) {
         assertRegex(MemberRefused{restriction}, rv, label);
     }
@@ -480,8 +480,8 @@ string sub own_parent(object conn) {
             assertUsed(p.callFunction("use", hp.callFunction("flyway", classpath)), label + ": lent locations");
             assertUsed(p.callFunction("use", hp.callFunction("flyway", {"url": "jdbc:qore-none://x;a=b"})),
                 label + ": lent url properties");
-            assertRefused(p.callFunction("changed", hp.callFunction("flyway", {"url": "jdbc:qore-none://x"}),
-                "locations", ("classpath:qore/test/own",)), label + ": changed locations");
+            assertMemberRefused(p.callFunction("changed", hp.callFunction("flyway", {"url": "jdbc:qore-none://x"}),
+                "locations", ("classpath:qore/test/own",)), label + ": changed locations", r.key);
         }
     }
 
