@@ -189,12 +189,23 @@ list<string> sub loader_urls() {
         }
     }
 
+    #! grants raw datasources to a test sandbox (qore#8320, qore#8455); returns the sandbox
+    /** the tests check the refusals of the jdbc driver and the jni module, which the default raw datasource policy of
+        the sandbox would otherwise preempt with DATASOURCE-ACCESS-DENIED; only that policy is changed
+    */
+    private static SandboxManager allowRaw(SandboxManager sm) {
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+        sm.setRawDatasourcePolicy(True);
+%endif
+        return sm;
+    }
+
     #! Returns a Program of the kind of code given
     private Program getProgram(string kind) {
         int po = Kinds{kind};
         Program p(PO_NEW_STYLE | (po > 0 ? po : 0));
         if (po == -1) {
-            p.setSandboxManager(new SandboxManager());
+            p.setSandboxManager(allowRaw(new SandboxManager()));
         } else if (po == -2) {
             # a sandbox that a host attaches to trusted code for its limits and interrupts: it allows uncontrolled
             # APIs, and its filesystem policy allows only one directory (its code loads no module)
@@ -324,6 +335,41 @@ string sub open_desc() {
         return core_checks_targets = (rv =~ /^NETWORK-ACCESS-DENIED:.*cannot report the destinations/);
     }
 
+    #! Returns True if the Qore library counts the setter of the jdbc \c classpath option as code that chose the
+    #! connection
+    /** A Qore library with \c QORE_HAVE_DBI_DESTINATION_OPTIONS (qore#8343) counts the setters of the options that
+        choose the connection target as choosers of the connection: the options that a driver with
+        \c DBI_CAP_DESTINATION_OPTIONS declares, and every option of a driver without it; \c classpath, which
+        chooses the driver code that is loaded, counts either way (the jdbc driver declares it once it has the
+        capability, module-jni#336); with one that also checks the destinations of
+        connections against the sandbox of the code that chose them (coreChecksTargets()), it refuses the jdbc driver
+        for a connection whose classpath option was set by code whose sandbox restricts network or filesystem access
+        (see optionSetterRefused())
+    */
+    private static bool optionSettersChoose() {
+%ifdef QORE_HAVE_DBI_DESTINATION_OPTIONS
+        return coreChecksTargets();
+%else
+        return False;
+%endif
+    }
+
+    #! Returns True if the Qore library refuses a connection whose classpath option the code of the kind given set
+    /** the sandboxes of the sandboxed code (a default sandbox, which restricts everything) and of the trusted-sandbox
+        code (which restricts filesystem access) restrict network or filesystem access, so a Qore library that counts
+        the setter of the option as code that chose the connection (optionSettersChoose()) refuses the jdbc driver,
+        which cannot report its destinations, before the jni module judges the setter, whoever opens the connection
+    */
+    private static bool optionSetterRefused(string kind) {
+        return (kind == "sandboxed" || kind == "trusted-sandbox") && optionSettersChoose();
+    }
+
+    #! Returns the result that trusted code that opens a datasource gets, whose classpath option the code of the
+    #! kind given set with the entry given
+    private string expectedSet(string kind, string entry) {
+        return optionSetterRefused(kind) ? "NETWORK-ACCESS-DENIED" : expectedFor(kind, entry);
+    }
+
     #! Returns the result of a connection that the code of the kind \a connecting chose and opens, with the option
     #! set by \a setter
     private string expectedConnect(string connecting, string setter, string entry) {
@@ -372,7 +418,7 @@ string sub open_desc() {
                 # trusted code creates the datasource, the code of the kind sets the option, trusted code opens it
                 Datasource ds("jdbc:u/p@jdbc:qore-none://x");
                 pgms{kind}.callFunction("set_classpath", ds, entry);
-                assertEq(expectedFor(kind, entry), open(ds), kind + ": setOption(): " + entry);
+                assertEq(expectedSet(kind, entry), open(ds), kind + ": setOption(): " + entry);
                 # the last setter decides: trusted code sets the option again
                 ds.setOption("classpath", NoSuchEntry);
                 assertEq("JNI-ERROR", open(ds), kind + ": set again by trusted code");
@@ -400,7 +446,8 @@ string sub open_desc() {
             foreach string entry in (entries()) {
                 Datasource ds("jdbc:u/p@jdbc:qore-none://x");
                 pgms{kind}.callFunction("set_classpath", ds, entry);
-                assertEq(expectedFor(kind, entry), open(ds.copy()), kind + ": a trusted copy of its setting: " + entry);
+                assertEq(expectedSet(kind, entry), open(ds.copy()), kind + ": a trusted copy of its setting: "
+                    + entry);
             }
             # the code of the kind copies a datasource that trusted code configured
             Datasource trusted("jdbc:u/p@jdbc:qore-none://x{classpath=" + NoSuchEntry + "}");
@@ -519,8 +566,10 @@ string sub open_desc() {
         string entry = allowed + DirSep + "open-connection.jar";
         assertEq("ok", pgms."trusted-sandbox".callFunction("try_set_classpath", ds, entry),
             "trusted-sandbox: an allowed entry when open");
-        # the copy keeps the trusted sandbox as the setter: its policy allows the entry for trusted code too
-        assertEq("ok", open(ds.copy()), "trusted-sandbox: a copy with an allowed entry");
+        # the copy keeps the trusted sandbox as the setter: its policy allows the entry for trusted code too, unless
+        # the Qore library refuses the connection for the setter, whose sandbox restricts filesystem access
+        assertEq(optionSetterRefused("trusted-sandbox") ? "NETWORK-ACCESS-DENIED" : "ok", open(ds.copy()),
+            "trusted-sandbox: a copy with an allowed entry");
     }
 
     #! Sets the option as this trusted code; returns "ok" or the error

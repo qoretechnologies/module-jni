@@ -129,9 +129,8 @@ public class CamelProducerDataProvider inherits DataProvider::AbstractDataProvid
         *string scheme = (req.endpoint =~ x/^([a-z]+):[A-Za-z0-9_.\-]+\z/)[0];
         if (!scheme || !InMemorySchemes{scheme}) {
             string what = "selects a Camel component that can load classes, run code or access files";
-            # the sandbox first (JNI-SANDBOX-ERROR), then the file system restriction (PERMISSION-DENIED), then the
-            # UNCONTROLLED_API parse options of the calling code, which always chooses the request endpoint (qore#5742,
-            # qore#8315)
+            # the sandbox first (JNI-SANDBOX-ERROR), then the file system restriction, then the parse options of the
+            # calling code, which always choose the endpoint of a request (qore#5742, qore#8315)
             Jni::org::qore::jni::check_class_option("camel", "endpoint", what, True);
             # a component can access local files; the code that the provider was lent to counts (qore#7811)
             if (SandboxManager::isLentToRestricted(DOM_FILESYSTEM)) {

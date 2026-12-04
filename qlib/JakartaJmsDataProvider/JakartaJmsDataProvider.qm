@@ -468,6 +468,10 @@ module JakartaJmsDataProvider {
 
     @section JakartaJmsDataProvider_v1_0 JakartaJmsDataProvider Module Version 1.0
     - initial release
+    - with the opt-in strict provider allowlist of the jni module, the \c connection_factory_class and
+      \c provider_classpath options accept only the classes and classpath entries that an administrator allowed, from
+      every caller (see \c Jni::org::qore::jni::enable_provider_allowlist();
+      <a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
     - \c JmsPollingDataProvider reports \c supports_refusal_redelivery in its provider info, as a message that an
       observer refuses is rolled back and redelivered by the broker, up to the broker's redelivery limit; the module
       requires \c DataProvider 3.13
@@ -510,7 +514,8 @@ namespace Priv {
     @param check_url if @ref True, also refuse a caller-supplied \c url override, as JMS connection factories can
     interpret URL parameters to configure or instantiate classes
 
-    @throw JNI-SANDBOX-ERROR the calling code is sandboxed or does not allow uncontrolled APIs
+    @throw JNI-SANDBOX-ERROR the calling code is sandboxed
+    @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain
 */
 sub checkJmsClassOptions(*hash<auto> copts, bool check_url = False) {
     if (!copts) {
@@ -527,6 +532,30 @@ sub checkJmsClassOptions(*hash<auto> copts, bool check_url = False) {
     if (check_url && copts.url.val()) {
         Jni::org::qore::jni::check_class_option("jakarta-jms", "url", "sets the JMS broker URL, whose scheme or "
             "parameters can configure or load Java classes");
+    }
+}
+
+#! If the ConnectionProvider module records the classes that the creator of a connection chose (qore#5742)
+/** @ref True if \c ConnectionProvider::AbstractConnection declares the method \c isCreatorClassOption(), which it
+    declares final;
+    with an older ConnectionProvider, no value of a connection's class option counts as its creator's (see
+    the \c isCreatorClassValue() method of the connection classes), so code restricted from the \c UNCONTROLLED_API
+    functional domain is refused every class option that is not built in, also of a connection that the host lent it
+    (fails closed).
+
+    The code of this function is the same in each module that has it.
+*/
+const HaveCreatorClassApi = have_creator_class_api();
+
+#! Returns @ref True if the ConnectionProvider module records the classes that the creator of a connection chose
+bool sub have_creator_class_api() {
+    try {
+        # the method is declared final by the class itself, so a subclass cannot declare a method of its name
+        hash<MethodAccessInfo> m = Class::forName("ConnectionProvider::AbstractConnection")
+            .findMethod("isCreatorClassOption");
+        return m.method.getClass().getName() == "AbstractConnection";
+    } catch (hash<ExceptionInfo> ex) {
+        return False;
     }
 }
 

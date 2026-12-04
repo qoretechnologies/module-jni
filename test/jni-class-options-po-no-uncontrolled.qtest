@@ -57,9 +57,9 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
     }
 
     private assertRefused(string rv, string opt, string label) {
-        assertRegex("^JNI-SANDBOX-ERROR: ", rv, label + ": error code");
+        assertRegex("^PERMISSION-DENIED: ", rv, label + ": error code");
         assertRegex(opt, rv, label + ": names option " + opt);
-        assertRegex("uncontrolled APIs", rv, label + ": names uncontrolled APIs");
+        assertRegex("UNCONTROLLED_API", rv, label + ": names UNCONTROLLED_API");
     }
 
     directCheckTest() {
@@ -106,8 +106,8 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
         p.loadModule("jni");
         p.parse("code sub make() { return sub () { " + check + " }; }", "jni-class-options-po-closure");
         code c = p.callFunction("make");
-        assertThrows("JNI-SANDBOX-ERROR", "uncontrolled APIs", c, NOTHING, "closure provenance");
-        assertThrows("JNI-SANDBOX-ERROR", "uncontrolled APIs", sub () {
+        assertThrows("PERMISSION-DENIED", "UNCONTROLLED_API", c, NOTHING, "closure provenance");
+        assertThrows("PERMISSION-DENIED", "UNCONTROLLED_API", sub () {
             SandboxManager::callWithSystemPolicy(c);
         }, NOTHING, "PO_NO_UNCONTROLLED_APIS closure inside callWithSystemPolicy");
     }
@@ -580,8 +580,12 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
                     opt, sprintf("kafka (%s): %s", r.key, opt));
             }
         }
+        KafkaDataProvider::KafkaDataProviderBase::allowClass("value.serializer",
+            "com.example.AllowedHostPlaceholder");
         code host_kafka_check = sub () {
-            KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({"value.serializer": "com.example.Placeholder"});
+            KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({
+                "value.serializer": "com.example.AllowedHostPlaceholder",
+            });
         };
         assertEq("ok", runInProgram(PO_NO_UNCONTROLLED_APIS, "f();", NOTHING, (host_kafka_check,), "code f"),
             "kafka: host closure answers for itself");

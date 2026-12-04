@@ -222,24 +222,28 @@ public class JmsDataProvider inherits JmsDataProviderBase {
 
         @param options the options
         @param token the module's token
+        @param src the connection that the options were taken from: a class option that its creator gave it, when
+        that creator may load classes, is not refused to code restricted from the \c UNCONTROLLED_API functional
+        domain (qore#5742)
         @param creator_classpath the entries of the connection's \c provider_classpath option that its creator gave,
         which are added under the creator's sandbox policy (qore#7350)
     */
-    constructor(*hash<auto> options, Priv::CreatorOptions token,
+    constructor(*hash<auto> options, Priv::CreatorOptions token, *JmsConnection src,
             *Jni::org::qore::jni::CreatorClasspath creator_classpath) : JmsDataProviderBase(options ?? {}) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JakartaJmsDataProvider::AppName);
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        init(options, True, creator_classpath);
+        init(options, True, src, creator_classpath);
     }
 
     #! Creates the object from the options
     /** @param options the options of the calling code, or of a connection's creator
         @param creator_options if the options are those of a connection's creator
+        @param src the connection that the options were taken from, if any
         @param creator_classpath the provider classpath entries of a connection's creator
     */
-    private:internal init(*hash<auto> options, bool creator_options,
+    private:internal init(*hash<auto> options, bool creator_options, *JmsConnection src,
             *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
@@ -250,7 +254,7 @@ public class JmsDataProvider inherits JmsDataProviderBase {
 
         # create connection factory
         factory = creator_options
-            ? JmsDataProviderBase::createConnectionFactory(copts, Priv::Token, creator_classpath)
+            ? JmsDataProviderBase::createConnectionFactory(copts, Priv::Token, src, creator_classpath)
             : JmsDataProviderBase::createConnectionFactory(copts);
 
         # create JMS connection
