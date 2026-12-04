@@ -370,13 +370,69 @@ class JniModuleCmdIssuerTest inherits QUnit::Test {
         }
         # the option that library code sets for a sandboxed caller is refused also when trusted code opens the
         # connection, as the jdbc driver judges it by the code that set it (qore#5741)
+        # With a Qore library that counts the setters of the options that choose the connection target as code that
+        # chose the connection (qore#8343), the library code that set the option chose the connection for its caller:
+        # for a caller restricted by parse options, the jdbc driver then limits the connection to the allow-listed
+        # drivers (qore#7867, qore#7910), as in libraryJdbcOptionTest(), and for a sandboxed caller, whose sandbox
+        # restricts network and filesystem access, the Qore library refuses the jdbc driver, which cannot report its
+        # destinations, before the jni module judges the setter
+        bool limited = optionSettersChoose() && (get_module_hash().jni.info.jdbc_chooser_caller_domains ?? False);
         foreach hash<auto> c in ({"kind": "trusted", "expected": "JNI-ERROR"},
-                {"kind": "no-filesystem", "expected": "JNI-ERROR"},
-                {"kind": "no-uncontrolled", "expected": "JNI-ERROR"},
-                {"kind": "sandboxed", "expected": "JNI-SANDBOX-ERROR"}) {
-            assertEq(c.expected, runLibrary(c.kind, "jdbc-set").split(":")[0], c.kind + " first loader: set for "
-                "trusted code to open");
+                {"kind": "no-filesystem", "expected": limited ? "JNI-SANDBOX-ERROR" : "JNI-ERROR"},
+                {"kind": "no-uncontrolled", "expected": limited ? "JNI-SANDBOX-ERROR" : "JNI-ERROR"},
+                {"kind": "sandboxed", "expected": optionSettersChoose() && coreChecksTargets()
+                    ? "NETWORK-ACCESS-DENIED"
+                    : "JNI-SANDBOX-ERROR"}) {
+            string rv = runLibrary(c.kind, "jdbc-set");
+            assertEq(c.expected, rv.split(":")[0], c.kind + " first loader: set for trusted code to open: " + rv);
+            if (c.kind != "sandboxed" && c.expected == "JNI-SANDBOX-ERROR") {
+                assertRegex("allow-listed client/server driver", rv, c.kind + ": refused by the driver check");
+                assertFalse(rv =~ /classpath/, c.kind + ": the classpath option was accepted");
+            }
         }
+    }
+
+    #! Returns True if the Qore library counts the setters of the options that choose the connection target as code
+    #! that chose the connection (qore#8343)
+    /** for a driver that declares \c DBI_CAP_DESTINATION_OPTIONS, the options that it declares (the jdbc driver
+        declares \c classpath), and for a driver without it, every option
+    */
+    private static bool optionSettersChoose() {
+%ifdef QORE_HAVE_DBI_DESTINATION_OPTIONS
+        return True;
+%else
+        return False;
+%endif
+    }
+
+    #! Returns True if the Qore library checks the destinations of connections against the sandbox of the code that
+    #! chose them
+    /** Such a library refuses a driver that cannot report its destinations, such as the jdbc driver, for a
+        connection chosen by code whose sandbox restricts network or filesystem access, whatever the sandbox trusts
+    */
+    private static bool coreChecksTargets() {
+        SandboxManager sm();
+        if (!sm.hasCallableMethod("setUncontrolledApiPolicy")) {
+            return False;
+        }
+        sm.setNetworkDefaultPolicy(False);
+        sm.setFilesystemDefaultPolicy(True);
+        call_object_method(sm, "setUncontrolledApiPolicy", True);
+        Program p(PO_NEW_STYLE);
+        p.setSandboxManager(sm);
+        p.parse("
+string sub open_desc() {
+    try {
+        Datasource ds(\"jdbc:u/p@jdbc:qore-none://x\");
+        ds.open();
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+", "jni-module-cmd-issuer-core-check");
+        string rv = p.callFunction("open_desc");
+        return rv =~ /^NETWORK-ACCESS-DENIED:.*cannot report the destinations/;
     }
 
     libraryDirectiveTest() {
