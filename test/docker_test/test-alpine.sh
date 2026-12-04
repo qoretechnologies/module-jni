@@ -86,6 +86,8 @@ mkdir -p ${MODULE_SRC_DIR}/qlib/PowerPointDataProvider/jar
 cp ${MODULE_SRC_DIR}/build/qore-dataprovider-powerpoint.jar ${MODULE_SRC_DIR}/qlib/PowerPointDataProvider/jar/
 cp ${MODULE_SRC_DIR}/build/qore-dataprovider-kafka.jar ${MODULE_SRC_DIR}/qlib/KafkaDataProvider/jar/
 cp ${MODULE_SRC_DIR}/build/qore-dataprovider-ods.jar ${MODULE_SRC_DIR}/qlib/OdsDataProvider/jar/
+mkdir -p ${MODULE_SRC_DIR}/qlib/SpreadsheetDataProvider/jar
+cp ${MODULE_SRC_DIR}/build/qore-dataprovider-spreadsheet.jar ${MODULE_SRC_DIR}/qlib/SpreadsheetDataProvider/jar/
 mkdir -p ${MODULE_SRC_DIR}/qlib/OdtDataProvider/jar
 cp ${MODULE_SRC_DIR}/build/qore-dataprovider-odt.jar ${MODULE_SRC_DIR}/qlib/OdtDataProvider/jar/
 mkdir -p ${MODULE_SRC_DIR}/qlib/OdpDataProvider/jar

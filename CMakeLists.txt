@@ -645,6 +645,51 @@ add_custom_target(qore-ods-jar
 # install the ODS jar file manually
 install(FILES ${ODS_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/OdsDataProvider/jar)
 
+# Spreadsheet data provider jar: reads and writes .xlsx, .xls and .ods workbooks in memory (sandbox-safe); it uses
+# the Apache POI jars of the ExcelDataProvider module, and the JDK only for .ods workbooks
+set(SPREADSHEET_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-spreadsheet.jar)
+set(SPREADSHEET_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/commons-compress-1.28.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/commons-io-2.20.0.jar)
+set(SPREADSHEET_ROOT ${CMAKE_SOURCE_DIR}/src/java)
+set(SPREADSHEET_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/)
+set(SPREADSHEET_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/BoundedOutputStream.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/InMemoryZip.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/OdsSink.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/OdsSource.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/Poi.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/SheetSink.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/SheetSource.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/SpreadsheetLimits.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/SpreadsheetReader.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/SpreadsheetWriter.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/XlsSink.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/XlsSource.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/XlsxSink.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/XlsxSource.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/Xml.java
+)
+
+add_custom_command(
+    OUTPUT ${SPREADSHEET_JAR}
+    COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
+        --root=${SPREADSHEET_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-spreadsheet ${SPREADSHEET_JAR}
+        ${SPREADSHEET_SOURCES_DIR} ${SPREADSHEET_FORMAT_SOURCES} -cp ${SPREADSHEET_CLASSPATH}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/SpreadsheetDataProvider/jar
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SPREADSHEET_JAR} ${CMAKE_SOURCE_DIR}/qlib/SpreadsheetDataProvider/jar/
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/SpreadsheetDataProvider/jar
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SPREADSHEET_JAR} ${QORE_AOT_QMOD_DIR}/SpreadsheetDataProvider/jar/
+    DEPENDS ${module_name} ${SPREADSHEET_SOURCES} ${SPREADSHEET_FORMAT_SOURCES}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    VERBATIM
+)
+
+add_custom_target(qore-spreadsheet-jar
+    DEPENDS ${SPREADSHEET_JAR}
+)
+
+# install the spreadsheet jar file manually
+install(FILES ${SPREADSHEET_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/SpreadsheetDataProvider/jar)
+
 # ODT data provider jar
 set(ODT_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-odt.jar)
 set(ODT_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/serializer-2.7.3.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar)
@@ -1253,7 +1298,7 @@ add_custom_target(qore-jni-jar
 )
 
 # build and install this jar file so that java code using native classes can be compiled
-add_custom_target(qore-jni ALL DEPENDS qore-jni-jar qore-jni-compiler.jar qore-excel-jar qore-kafka-jar qore-word-jar qore-powerpoint-jar qore-ods-jar qore-odt-jar qore-odp-jar qore-email-jar qore-ics-jar qore-vcf-jar qore-visio-jar qore-access-jar qore-avro-jar qore-jasper-jar qore-flyway-jar qore-tika-jar qore-jdbc-dp-jar qore-camel-jar qore-opcua-jar)
+add_custom_target(qore-jni ALL DEPENDS qore-jni-jar qore-jni-compiler.jar qore-excel-jar qore-kafka-jar qore-word-jar qore-powerpoint-jar qore-ods-jar qore-spreadsheet-jar qore-odt-jar qore-odp-jar qore-email-jar qore-ics-jar qore-vcf-jar qore-visio-jar qore-access-jar qore-avro-jar qore-jasper-jar qore-flyway-jar qore-tika-jar qore-jdbc-dp-jar qore-camel-jar qore-opcua-jar)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar DESTINATION ${CMAKE_INSTALL_PREFIX}/share/qore/java)
 
 if (HAVE_KOTLIN_COMPILER)
@@ -1568,6 +1613,7 @@ set(QMOD
     qlib/EmailDataProvider
     qlib/PowerPointDataProvider
     qlib/OdsDataProvider
+    qlib/SpreadsheetDataProvider
     qlib/OdtDataProvider
     qlib/OdpDataProvider
     qlib/VcfDataProvider
@@ -1661,6 +1707,7 @@ set(QORE_DOXYGEN_IMAGES
     "${CMAKE_SOURCE_DIR}/qlib/OdtDataProvider/odt-logo.svg"
     "${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/opc-ua-logo.svg"
     "${CMAKE_SOURCE_DIR}/qlib/PowerPointDataProvider/powerpoint-logo.svg"
+    "${CMAKE_SOURCE_DIR}/qlib/SpreadsheetDataProvider/spreadsheet-logo.svg"
     "${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/tika-logo.svg"
     "${CMAKE_SOURCE_DIR}/qlib/VcfDataProvider/vcf-logo.svg"
     "${CMAKE_SOURCE_DIR}/qlib/VisioDataProvider/visio-logo.svg"
@@ -1694,6 +1741,7 @@ qore_external_user_module("qlib/AccessDataProvider" "")
 qore_external_user_module("qlib/EmailDataProvider" "ExcelDataProvider")
 qore_external_user_module("qlib/PowerPointDataProvider" "ExcelDataProvider")
 qore_external_user_module("qlib/OdsDataProvider" "")
+qore_external_user_module("qlib/SpreadsheetDataProvider" "ExcelDataProvider")
 qore_external_user_module("qlib/OdtDataProvider" "OdsDataProvider")
 qore_external_user_module("qlib/OdpDataProvider" "OdsDataProvider")
 qore_external_user_module("qlib/VcfDataProvider" "")
@@ -1724,6 +1772,7 @@ qore_java_provider_profile(OdsDataProvider slf4j-nop)
 qore_java_provider_profile(OdtDataProvider slf4j-nop)
 qore_java_provider_profile(OpcUaDataProvider slf4j-nop)
 qore_java_provider_profile(PowerPointDataProvider slf4j-nop)
+qore_java_provider_profile(SpreadsheetDataProvider slf4j-nop)
 qore_java_provider_profile(TikaDataProvider slf4j-nop)
 qore_java_provider_profile(VcfDataProvider none)
 qore_java_provider_profile(VisioDataProvider slf4j-nop)
@@ -1758,6 +1807,7 @@ add_jni_qlib_jar_dependency(AccessDataProvider qore-access-jar)
 add_jni_qlib_jar_dependency(EmailDataProvider qore-email-jar)
 add_jni_qlib_jar_dependency(PowerPointDataProvider qore-powerpoint-jar)
 add_jni_qlib_jar_dependency(OdsDataProvider qore-ods-jar)
+add_jni_qlib_jar_dependency(SpreadsheetDataProvider qore-spreadsheet-jar)
 add_jni_qlib_jar_dependency(OdtDataProvider qore-odt-jar)
 add_jni_qlib_jar_dependency(OdpDataProvider qore-odp-jar)
 add_jni_qlib_jar_dependency(VcfDataProvider qore-vcf-jar)

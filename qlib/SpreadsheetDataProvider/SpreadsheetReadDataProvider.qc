@@ -1,0 +1,440 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+#! Qore SpreadsheetReadDataProvider class definition
+
+/*  SpreadsheetReadDataProvider.qc Copyright 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+*/
+
+#! Contains all public definitions in the SpreadsheetDataProvider module
+public namespace SpreadsheetDataProvider {
+#! Reads the records of a worksheet of an Excel (.xlsx, .xls) or OpenDocument (.ods) spreadsheet given as data
+/** The record type has a field for each column of the worksheet, with the type inferred from its first values (see
+    @ref spreadsheetdataprovider_reading_types); the worksheets of the workbook are the provider's children.
+
+    The workbook is read in memory only; see @ref spreadsheetdataprovider_sandbox and
+    @ref spreadsheetdataprovider_limits.
+
+    @par Example
+    @code{.py}
+SpreadsheetReadDataProvider dp({"data": data, "worksheet": "Orders"});
+list<hash<auto>> orders = map $1, dp.searchRecords();
+    @endcode
+*/
+public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProvider {
+    public {
+        #! Provider info
+        const ProviderInfo = <DataProviderInfo>{
+            "type": "SpreadsheetReadDataProvider",
+            "supports_read": True,
+            "has_record": True,
+            "supports_children": True,
+            "constructor_options": ConstructorOptions,
+            "search_options": SearchOptions,
+            "children_can_support_records": True,
+        };
+
+        #! Search options
+        const SearchOptions = GenericRecordSearchOptions{"requires_result", "max_records"} + {
+            "limit": <DataProviderOptionInfo>{
+                "display_name": "Record Limit",
+                "short_desc": "The maximum number of records to return",
+                "type": AbstractDataProviderType::get(IntType),
+                "desc": "The maximum number of records to return",
+            },
+        };
+
+        #! The field type of each column type
+        const ColumnTypes = {
+            "string": AbstractDataProviderType::get(StringOrNothingType),
+            "int": AbstractDataProviderType::get(IntOrNothingType),
+            "float": AbstractDataProviderType::get(FloatOrNothingType),
+            "number": AbstractDataProviderType::get(NumberOrNothingType),
+            "bool": AbstractDataProviderType::get(BoolOrNothingType),
+            "date": AbstractDataProviderType::get(DateOrNothingType),
+            "any": AbstractDataProviderType::anyDataType,
+        };
+
+        #! The number of records read from the workbook at a time
+        const BatchSize = 500;
+
+        #! Constructor options
+        const ConstructorOptions = {
+            "data": <DataProviderOptionInfo>{
+                "display_name": "Spreadsheet Data",
+                "short_desc": "The spreadsheet to read",
+                "type": AbstractDataProviderTypeMap."*base64binary",
+                "desc": "The Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet to read, as bytes or as "
+                    "a Base64 string",
+            },
+            "format": <DataProviderOptionInfo>{
+                "display_name": "Spreadsheet Format",
+                "short_desc": "The format of the spreadsheet; detected from the data if not set",
+                "type": AbstractDataProviderType::get(StringOrNothingType),
+                "desc": "The format of the spreadsheet; detected from the data if not set.  Data of another format "
+                    "is refused with `SPREADSHEET-FORMAT-ERROR`.",
+                "allowed_values": SpreadsheetReadDataProvider::FormatValues,
+            },
+            "worksheet": <DataProviderOptionInfo>{
+                "display_name": "Worksheet",
+                "short_desc": "The name of the worksheet to read; the first worksheet if not set",
+                "type": AbstractDataProviderType::get(StringOrNothingType),
+                "desc": "The name of the worksheet to read; the first worksheet if not set; conflicts with "
+                    "`worksheet_index`",
+                "example_value": "Orders",
+            },
+            "worksheet_index": <DataProviderOptionInfo>{
+                "display_name": "Worksheet Index",
+                "short_desc": "The 0-based index of the worksheet to read",
+                "type": AbstractDataProviderType::get(IntOrNothingType),
+                "desc": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet`",
+            },
+            "header_row": <DataProviderOptionInfo>{
+                "display_name": "Header Row",
+                "short_desc": "Whether the first row with a value holds the column names",
+                "type": AbstractDataProviderType::get(SoftBoolType),
+                "desc": "If `True` (the default), the first row with a value (at or after `start_row`) holds the "
+                    "column names; otherwise the columns are named by their letters (`A`, `B`, ...) unless "
+                    "`headers` names them",
+                "default_value": True,
+            },
+            "headers": <DataProviderOptionInfo>{
+                "display_name": "Column Names",
+                "short_desc": "The names of the columns, in order",
+                "type": AbstractDataProviderType::get(new Type("*softlist<string>")),
+                "desc": "The names of the columns, in order from the first column; with a header row, they replace "
+                    "its names",
+                "example_value": ("Order No", "Item", "Quantity"),
+            },
+            "start_row": <DataProviderOptionInfo>{
+                "display_name": "Start Row",
+                "short_desc": "The 1-based number of the first row read",
+                "type": AbstractDataProviderType::get(IntOrNothingType),
+                "desc": "The 1-based number of the first row read; rows above it, such as titles above a table, "
+                    "are not read",
+                "example_value": 3,
+            },
+            "column_types": <DataProviderOptionInfo>{
+                "display_name": "Column Types",
+                "short_desc": "The type of columns whose type is not inferred from their values",
+                "type": AbstractDataProviderType::get(AutoHashOrNothingType),
+                "desc": "The type of each column whose type is set rather than inferred from the first rows (see "
+                    "`type_sample_rows`), by column name: `string`, `int`, `float`, `number`, `bool`, `date` or "
+                    "`any`.  Values are converted to the column's type: `string` converts numbers, booleans and "
+                    "dates to text; `any` returns every value as stored.  A value that the type does not accept "
+                    "raises `SPREADSHEET-COLUMN-TYPE-ERROR`.",
+                "example_value": {"Order No": "string", "Amount": "number"},
+            },
+            "type_sample_rows": <DataProviderOptionInfo>{
+                "display_name": "Type Sample Rows",
+                "short_desc": "The number of data rows read to infer the type of each column",
+                "type": AbstractDataProviderType::get(IntOrNothingType),
+                "desc": "The number of data rows read to infer the type of each column (default 100, at most "
+                    "10000); `0` reads every value as stored",
+                "example_value": 100,
+            },
+            "error_cells": <DataProviderOptionInfo>{
+                "display_name": "Error Cells",
+                "short_desc": "How cells with an error such as #DIV/0! are read",
+                "type": AbstractDataProviderType::get(StringOrNothingType),
+                "desc": "How cells with an error, such as `#DIV/0!` or `#N/A`, are read: `fail` (the default) "
+                    "raises `SPREADSHEET-CELL-ERROR`, `null` reads no value, and `text` reads the error's text",
+                "allowed_values": (
+                    <AllowedValueInfo>{"value": "fail", "display_name": "Fail",
+                        "short_desc": "Raise an error"},
+                    <AllowedValueInfo>{"value": "null", "display_name": "No Value",
+                        "short_desc": "Read no value"},
+                    <AllowedValueInfo>{"value": "text", "display_name": "Error Text",
+                        "short_desc": "Read the text of the error"},
+                ),
+            },
+            "timezone": <DataProviderOptionInfo>{
+                "display_name": "Time Zone",
+                "short_desc": "The time zone of the dates read",
+                "type": AbstractDataProviderType::get(StringOrNothingType),
+                "desc": "The time zone of the dates read, as a region such as `Europe/Prague` or an offset such as "
+                    "`+01:00`; the current time zone if not set, as the dates of a spreadsheet have no time zone",
+                "example_value": "Europe/Prague",
+            },
+        } + SpreadsheetReadDataProvider::ReadLimitOptions;
+
+        #! The values of a format option
+        const FormatValues = (
+            <AllowedValueInfo>{"value": "xlsx", "display_name": "Excel (.xlsx)",
+                "short_desc": "Excel 2007 and later"},
+            <AllowedValueInfo>{"value": "xls", "display_name": "Excel 97-2003 (.xls)",
+                "short_desc": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet"},
+            <AllowedValueInfo>{"value": "ods", "display_name": "OpenDocument (.ods)",
+                "short_desc": "OpenDocument Spreadsheet"},
+        );
+
+        #! The limit options of reading a workbook
+        const ReadLimitOptions = {
+            "max_size": <DataProviderOptionInfo>{
+                "display_name": "Maximum Size",
+                "short_desc": "The largest spreadsheet read, in bytes",
+                "type": AbstractDataProviderType::get(IntOrNothingType),
+                "desc": "The largest spreadsheet read, in bytes (default 32 MiB, at most 256 MiB); a larger one is "
+                    "refused with `SPREADSHEET-LIMIT-ERROR`",
+                "example_value": 33554432,
+            },
+            "max_uncompressed_size": <DataProviderOptionInfo>{
+                "display_name": "Maximum Uncompressed Size",
+                "short_desc": "The most bytes a compressed part of a spreadsheet may expand to",
+                "type": AbstractDataProviderType::get(IntOrNothingType),
+                "desc": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand "
+                    "to when it is read (default 256 MiB, at most 1 GiB); all parts together may expand to four "
+                    "times the value.  A spreadsheet that expands to more is refused with `SPREADSHEET-LIMIT-ERROR`.",
+                "example_value": 268435456,
+            },
+            "max_rows": <DataProviderOptionInfo>{
+                "display_name": "Maximum Rows",
+                "short_desc": "The most data rows read from a worksheet",
+                "type": AbstractDataProviderType::get(IntOrNothingType),
+                "desc": "The most data rows read from a worksheet (default and most 1048576); reading a worksheet "
+                    "with more raises `SPREADSHEET-LIMIT-ERROR` when the next row is read",
+                "example_value": 100000,
+            },
+        };
+    }
+
+    private {
+        #! The options
+        hash<auto> opts;
+
+        #! The spreadsheet data; no value for a provider that only describes itself
+        *binary data;
+
+        #! The name of the worksheet read
+        string worksheet;
+
+        #! The columns of the worksheet: name, column letters, type and example
+        list<hash<auto>> columns = ();
+
+        #! The worksheet names, read when first needed
+        *list<string> worksheet_names;
+    }
+
+    #! Creates the provider
+    /** @param options the options; see @ref spreadsheetdataprovider_reading_options
+
+        @throw SPREADSHEET-OPTION-ERROR an option is not valid
+        @throw SPREADSHEET-FORMAT-ERROR the data is not a spreadsheet of a supported format, or not of the format
+        given
+        @throw SPREADSHEET-LIMIT-ERROR the spreadsheet exceeds a limit
+        @throw SPREADSHEET-WORKSHEET-ERROR the spreadsheet has no such worksheet
+        @throw SPREADSHEET-READ-ERROR the spreadsheet cannot be read
+    */
+    constructor(*hash<auto> options) {
+        opts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options) ?? {};
+        if (exists opts.worksheet && exists opts.worksheet_index) {
+            throw "SPREADSHEET-OPTION-ERROR", "the \"worksheet\" and \"worksheet_index\" options conflict; give only "
+                "one of them";
+        }
+        SpreadsheetOptions::checkFormat(opts.format);
+        # check the limits before the data is read
+        SpreadsheetOptions::getLimits(opts);
+        if (!exists opts.data) {
+            # a provider that describes itself
+            return;
+        }
+        data = SpreadsheetOptions::getData(opts.data);
+        remove opts.data;
+        hash<auto> info = SpreadsheetReadDataProvider::openWorksheet(data, opts, \columns);
+        worksheet = info.worksheet;
+    }
+
+    #! Returns the data provider name
+    string getName() {
+        return worksheet ?? "spreadsheet";
+    }
+
+    #! Opens a reader of the worksheet of the options
+    /** @param data the spreadsheet
+        @param opts the options
+        @param columns returns the columns of the worksheet
+
+        @return the reader and the name of the worksheet: \c reader and \c worksheet; the reader is closed if
+        \a columns is given
+    */
+    private static hash<auto> openWorksheet(binary data, hash<auto> opts, *reference<list<hash<auto>>> columns) {
+        object reader = SpreadsheetBridge::call("open-reader", NOTHING, {
+            "data": data,
+            "format": opts.format,
+            "limits": SpreadsheetOptions::getLimits(opts),
+        });
+        bool ok;
+        on_exit if (!ok || exists columns) {
+            SpreadsheetBridge::call("close-reader", reader);
+        }
+        hash<auto> info = SpreadsheetBridge::call("open-worksheet", reader, {
+            "worksheet": opts.worksheet,
+            "worksheet_index": opts.worksheet_index,
+            "header_row": opts.header_row ?? True,
+            "headers": opts.headers,
+            "start_row": opts.start_row,
+            "column_types": opts.column_types,
+            "type_sample_rows": opts.type_sample_rows,
+            "error_cells": opts.error_cells,
+            "timezone": opts.timezone ?? TimeZone::get().region(),
+        });
+        if (exists columns) {
+            columns = info.columns;
+        }
+        ok = True;
+        return info + {"reader": reader};
+    }
+
+    #! Returns the names of the worksheets of the spreadsheet
+    /** @return the names of the worksheets in workbook order
+    */
+    list<string> getWorksheetNames() {
+        if (!data) {
+            return ();
+        }
+        if (!exists worksheet_names) {
+            object reader = SpreadsheetBridge::call("open-reader", NOTHING, {
+                "data": data,
+                "format": opts.format,
+                "limits": SpreadsheetOptions::getLimits(opts),
+            });
+            on_exit SpreadsheetBridge::call("close-reader", reader);
+            worksheet_names = map $1.name, SpreadsheetBridge::call("worksheets", reader).worksheets;
+        }
+        return worksheet_names;
+    }
+
+    #! Returns an iterator for zero or more records matching the search options
+    /** Each call reads the worksheet from its start.
+
+        @param where_cond the search criteria
+        @param search_options the search options after processing by validateSearchOptions()
+    */
+    private AbstractDataProviderRecordIterator searchRecordsImpl(*hash<auto> where_cond, *hash<auto> search_options) {
+        AbstractIterator i = data
+            ? new SpreadsheetRecordIterator(SpreadsheetReadDataProvider::openWorksheet(data, opts).reader)
+            : new ListIterator();
+        return new DefaultRecordIterator(i, where_cond, search_options, getRecordType());
+    }
+
+    #! Returns the description of the record type: a field for each column of the worksheet
+    private *hash<string, AbstractDataField> getRecordTypeImpl(*hash<auto> search_options) {
+        hash<string, AbstractDataField> rv = {};
+        foreach hash<auto> col in (columns) {
+            hash<auto> field = {
+                "name": col.name,
+                "display_name": col.name,
+                "desc": sprintf("Column %s (%y) of worksheet %y; type %s", col.column, col.name, worksheet,
+                    col.type),
+                "type": ColumnTypes{col.type},
+            };
+            if (exists col.example) {
+                field.example_value = col.example;
+            }
+            rv{col.name} = new QoreDataField(field);
+        }
+        return rv;
+    }
+
+    #! Returns the names of the worksheets of the spreadsheet as the names of the child providers
+    private *list<string> getChildProviderNamesImpl() {
+        return getWorksheetNames();
+    }
+
+    #! Returns a provider that reads the given worksheet, or @ref nothing if the spreadsheet has no such worksheet
+    private *AbstractDataProvider getChildProviderImpl(string child_name) {
+        if (!inlist(child_name, getWorksheetNames())) {
+            return;
+        }
+        return new SpreadsheetReadDataProvider(opts - "worksheet_index" + {
+            "data": data,
+            "worksheet": child_name,
+        });
+    }
+
+    #! Returns data provider static info
+    private hash<DataProviderInfo> getStaticInfoImpl() {
+        return ProviderInfo;
+    }
+}
+
+# Iterates the records of a worksheet, read from the Java reader in batches; not exported
+class SpreadsheetRecordIterator inherits AbstractIterator {
+    private {
+        # the Java reader; no value once the worksheet has been read
+        *object reader;
+        # the current batch and the position in it
+        list<hash<auto>> batch = ();
+        int pos = -1;
+    }
+
+    constructor(object reader) {
+        self.reader = reader;
+    }
+
+    destructor() {
+        close();
+    }
+
+    # moves to the next record; returns False at the end of the worksheet
+    bool next() {
+        if (++pos < batch.size()) {
+            return True;
+        }
+        batch = ();
+        pos = -1;
+        if (!reader) {
+            return False;
+        }
+        bool ok;
+        on_exit if (!ok) {
+            close();
+        }
+        batch = SpreadsheetBridge::call("next", reader, {"count": SpreadsheetReadDataProvider::BatchSize});
+        ok = True;
+        if (!batch) {
+            close();
+            return False;
+        }
+        pos = 0;
+        return True;
+    }
+
+    # returns the current record
+    hash<auto> getValue() {
+        if (pos < 0 || pos >= batch.size()) {
+            throw "ITERATOR-ERROR", sprintf("the %s is not on a valid record", self.className());
+        }
+        return batch[pos];
+    }
+
+    # returns True if the iterator is on a record
+    bool valid() {
+        return pos >= 0 && pos < batch.size();
+    }
+
+    # closes the Java reader
+    private close() {
+        if (reader) {
+            object r = remove reader;
+            SpreadsheetBridge::call("close-reader", r);
+        }
+    }
+}
+}
