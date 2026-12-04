@@ -122,6 +122,13 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         /** They can hold credentials (such as key store passwords), so they are not serialized (qore#7944)
         */
         transient *hash<auto> opts;
+
+        #! If the code that created the object may load classes (qore#5742)
+        /** The options of the creator can name classes for the Kafka client of a child provider to load; they are
+            not refused to the code that the object is lent to if its creator may load classes
+            (see KafkaDataProviderBase::checkClientOptions())
+        */
+        transient bool creator_may_load_classes = Priv::caller_may_load_classes();
     }
 
     private static hash<auto> makeConnectionConfig(*hash<auto> opts) {
@@ -146,7 +153,7 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         self.opts = opts ? opts - keys ConnectionConstructorOptions : NOTHING;
         # the child providers use the options of the creator for any code that the object is lent to, so they are
         # checked for the creator (qore#8326)
-        KafkaDataProviderBase::checkClassOptions(self.opts ?? {});
+        KafkaDataProviderBase::checkClassOptions(self.opts ?? {}, False);
         @debug {
             LoggerWrapper::debug("KafkaDataProvider::constructor() opts: %y", self.opts);
         }
@@ -166,7 +173,7 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         # the child providers use the options of the creator for any code that the object is lent to, so they are
         # checked for the creator (qore#8326)
-        KafkaDataProviderBase::checkClassOptions(opts ?? {});
+        KafkaDataProviderBase::checkClassOptions(opts ?? {}, False);
         self.opts = opts;
     }
 
@@ -248,7 +255,7 @@ KafkaProducerDataProvider producer(config.connection, config.options);
         if (*Class cls = ChildMap{name}) {
             # the options of this object's creator (qore#7811)
             Priv::CreatorOptions token = Priv::Token;
-            return cls.newObject(getConnectionIntern(token), opts, token);
+            return cls.newObject(getConnectionIntern(token), opts, token, creator_may_load_classes);
         }
     }
 }

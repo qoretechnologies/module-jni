@@ -1,0 +1,55 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+%modern
+%requires jni
+%requires KafkaDataProvider
+
+#! A library module of the allowlist tests (jni-kafka-class-allowlist.qtest, jni-provider-strict-allowlist.qtest)
+module AllowlistLentLibrary {
+    version = "1.0";
+    desc = "test library whose objects change administrator allowlists for the code that they are lent to";
+    author = "Qore Technologies, s.r.o.";
+    url = "https://qore.org";
+}
+
+#! Library code that changes the administrator allowlists of the jni module and the Kafka data provider
+public namespace AllowlistLentLibrary {
+#! An object that the host creates and lends to other code, whose methods change the allowlists for their caller
+/** Each method returns "ok" or "<error>: <description>"; the setters are resolved at run time, so that the module
+    also loads with modules that have none
+*/
+public class AllowlistAdmin {
+    #! Allows a class for a Kafka option
+    string allowKafkaClass(string opt, string class_name) {
+        return AllowlistAdmin::run(sub () {
+            call_static_method("KafkaDataProvider::KafkaDataProviderBase", "allowClass", opt, class_name);
+        });
+    }
+
+    #! Allows a provider class in the jni module's strict provider allowlist
+    string allowProviderClass(string class_name) {
+        return AllowlistAdmin::run(sub () { call_function("Jni::org::qore::jni::allow_provider_class", class_name); });
+    }
+
+    #! Allows a provider classpath in the jni module's strict provider allowlist
+    string allowProviderClasspath(string path) {
+        return AllowlistAdmin::run(sub () { call_function("Jni::org::qore::jni::allow_provider_classpath", path); });
+    }
+
+    #! Enables the jni module's strict provider allowlist
+    string enableProviderAllowlist() {
+        return AllowlistAdmin::run(sub () { call_function("Jni::org::qore::jni::enable_provider_allowlist"); });
+    }
+
+    #! Runs the code and returns "ok" or the error
+    private static string run(code c) {
+        try {
+            c();
+            return "ok";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err + ": " + ex.desc;
+        }
+    }
+}
+}

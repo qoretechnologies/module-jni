@@ -472,9 +472,10 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     */
     private:internal recordCreatorMembers() {
         hash<auto> kopts = getKafkaOptions();
-        # the options that name classes, any client option outside of the connection's and data providers' options,
-        # and the options that name a command (qore#5742, qore#5743)
-        KafkaDataProviderBase::checkClassOptions(kopts);
+        # the options that name classes, any client option outside of the connection's, data providers' and plain
+        # client options, and the options that name a command (qore#5742, qore#5743, qore#8326)
+        KafkaDataProviderBase::checkClassOptions(kopts, False);
+        KafkaDataProviderBase::checkCommandOptions(kopts);
         creator_members = KafkaConnection::getCodeMembers(kopts);
     }
 
@@ -528,6 +529,35 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return cast<KafkaConnection>(getLentDataProviderSource(constructor_options));
     }
 
+    #! Returns @ref True if a value of a class option is its creator's, and that creator may load classes (qore#5742)
+    /** The module's code checks an option that names Java classes or code that it is about to use with
+        \c Jni::org::qore::jni::check_class_option(), which refuses it to code restricted from the \c UNCONTROLLED_API
+        functional domain unless this method returns @ref True for it (see
+        \c ConnectionProvider::AbstractConnection::isCreatorClassOption()): such code can then use the classes of a
+        connection that the host created and lent to it, but cannot choose classes itself.
+
+        The module's code calls it only with a connection that it proved genuine (getConfiguredSource(), or the
+        connection's own methods).  With a ConnectionProvider module that does not record the classes of a
+        connection's creator, it returns @ref False (fails closed).
+
+        @param conn the connection, if any; @ref False is returned without one
+        @param opt the name of the option
+        @param value the value that the module's code is about to use
+
+        @return @ref True if \a value is the value that a creator that may load classes gave the option
+
+        @since KafkaDataProvider 2.1
+    */
+    static bool isCreatorClassValue(*KafkaConnection conn, string opt, auto value) {
+        if (!Priv::HaveCreatorClassApi || !(conn instanceof AbstractConnection)) {
+            return False;
+        }
+        # resolved at run time, so that the module also loads with an older ConnectionProvider; the method is final
+        # in the base class, so no subclass can declare a method that this call selects
+        auto c = conn;
+        return c.isCreatorClassOption(opt, value);
+    }
+
     #! Returns the confined source connection for a data provider, and proves the connection is genuine (qore#7944)
     /** The data providers call this static method instead of getDataProviderSource() on a connection object given to
         them: that method is public and overridable, so an object of a class that other code declares with the name
@@ -579,7 +609,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             rv{"opts." + opt} = kopts{opt};
         }
         foreach string opt in (keys kopts) {
-            if (!KafkaDataProviderBase::KnownClientOptions{opt}) {
+            if (!KafkaDataProviderBase::KnownClientOptions{opt} && !KafkaDataProviderBase::PlainClientOptions{opt}) {
                 rv{"opts." + opt} = kopts{opt};
             }
         }

@@ -171,7 +171,7 @@ string sub check(hash<auto> opts) {
 ";
 
         #! the refusal of an option to restricted code by check_class_option()
-        const Refused = "^JNI-SANDBOX-ERROR: kafka option '%s' .*uncontrolled APIs";
+        const Refused = "^PERMISSION-DENIED: kafka option '%s' .*UNCONTROLLED_API";
 
         #! the refusal of a changed member of a connection
         const Changed = "^CONNECTION-OPTION-ERROR: connection \"k\": the member 'opts\\.%s' differs";
@@ -183,6 +183,14 @@ string sub check(hash<auto> opts) {
     }
 
     constructor() : QUnit::Test("JNI Kafka connection creator rule", "1.0", \ARGV) {
+        # allow the test placeholder classes through the default-on Kafka class allowlist (qore#5742) so this test
+        # exercises the creator rule and member lock directly; restricted callers are still refused by
+        # check_class_option() before the allowlist
+        foreach string opt in (keys ClassValues + SerdeOptions + UnknownOptions) {
+            KafkaDataProviderBase::allowClass(opt, HostClass);
+            KafkaDataProviderBase::allowClass(opt, OwnClass);
+        }
+        KafkaDataProviderBase::allowClass("value.serializer", "org.apache.kafka.common.serialization.ListSerializer");
         addTestCase("restricted code creates a connection", \creationTest());
         addTestCase("the host lends a connection", \lentTest());
         addTestCase("the borrower's own options", \borrowerOptionsTest());

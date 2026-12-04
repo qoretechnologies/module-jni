@@ -280,6 +280,31 @@ public const AppName = "Flyway";
 }
 
 namespace Priv {
+
+#! If the ConnectionProvider module records the classes that the creator of a connection chose (qore#5742)
+/** @ref True if \c ConnectionProvider::AbstractConnection declares the method \c isCreatorClassOption(), which it
+    declares final;
+    with an older ConnectionProvider, no value of a connection's class option counts as its creator's (see
+    the \c isCreatorClassValue() method of the connection classes), so code restricted from the \c UNCONTROLLED_API
+    functional domain is refused every class option that is not built in, also of a connection that the host lent it
+    (fails closed).
+
+    The code of this function is the same in each module that has it.
+*/
+const HaveCreatorClassApi = have_creator_class_api();
+
+#! Returns @ref True if the ConnectionProvider module records the classes that the creator of a connection chose
+bool sub have_creator_class_api() {
+    try {
+        # the method is declared final by the class itself, so a subclass cannot declare a method of its name
+        hash<MethodAccessInfo> m = Class::forName("ConnectionProvider::AbstractConnection")
+            .findMethod("isCreatorClassOption");
+        return m.method.getClass().getName() == "AbstractConnection";
+    } catch (hash<ExceptionInfo> ex) {
+        return False;
+    }
+}
+
 #! Flyway logo
 const FlywayLogo = File::readTextFile(get_script_dir() + "/flyway-logo.svg");
 
@@ -344,21 +369,26 @@ sub check_token(CreatorOptions token) {
 #! Checks already-normalized URL and locations against the calling code's restrictions (qore#5742, qore#8315)
 /** @param url optional JDBC URL to check for driver properties
     @param locations optional already-normalized locations from get_flyway_locations()
+    @param src the connection that the options were taken from, if any: a value that its creator gave it, when that
+    creator may load classes, is not refused to code restricted from the \c UNCONTROLLED_API functional domain
+    (FlywayConnection::isCreatorClassValue(); qore#5742)
+    @param raw_locations the unnormalized \c locations option from \a src, for FlywayConnection::isCreatorClassValue()
 
-    @throw JNI-SANDBOX-ERROR the calling code is sandboxed or does not allow uncontrolled APIs
+    @throw JNI-SANDBOX-ERROR the calling code is sandboxed
+    @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain
 */
-sub checkFlywayClassOptionsNormalized(*string url, *list<string> locations) {
+sub checkFlywayClassOptionsNormalized(*string url, *list<string> locations, *FlywayConnection src, auto raw_locations) {
     # driver properties in the JDBC URL ("?name=value", ";name=value", or key-value forms such as "(name=value)") can
     # name classes for the driver to load
     if (url.val() && url =~ /[?;=(&]/) {
         Jni::org::qore::jni::check_class_option("flyway", "url", "sets JDBC driver properties, which can name Java "
-            "classes for the driver to load");
+            "classes for the driver to load", src ? FlywayConnection::isCreatorClassUrlValue(src, url) : False);
     }
     # a location other than a directory (ex: "classpath:") makes Flyway load the Java migration classes that it finds
     # there
     if (locations && (map 1, locations, $1 !~ /^filesystem:/i)) {
         Jni::org::qore::jni::check_class_option("flyway", "locations", "names a location from which Flyway loads "
-            "Java migration classes");
+            "Java migration classes", src ? FlywayConnection::isCreatorClassValue(src, "locations", raw_locations) : False);
     }
 }
 

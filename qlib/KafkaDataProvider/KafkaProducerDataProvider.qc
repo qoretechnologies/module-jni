@@ -171,6 +171,12 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         transient QoreKafkaProducer prod;
     }
 
+    private:internal {
+        #! If the creator of the parent provider whose options the object was created with may load classes
+        #! (qore#5742)
+        transient bool creator_may_load_classes;
+    }
+
     #! Creates the object from constructor options
     constructor(KafkaConnection conn, *hash<auto> options)
             # a static method of the connection proves the connection is genuine and confines it (qore#7944)
@@ -184,13 +190,15 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
     /** The parent's connection is confined to the members that its creator set for code that it was lent to, and
         the options are those that the parent's creator gave it
     */
-    constructor(KafkaConnection conn, *hash<auto> options, Priv::CreatorOptions token)
+    constructor(KafkaConnection conn, *hash<auto> options, Priv::CreatorOptions token,
+            bool creator_may_load_classes = False)
             # a static method of the connection proves the connection is genuine (qore#7944)
             : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
+        self.creator_may_load_classes = creator_may_load_classes;
         init(options, True);
     }
 
@@ -208,18 +216,18 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         @debug {
             LoggerWrapper::debug("KafkaProducerDataProvider::constructor() options: %y", options);
         }
+        KafkaConnection src = getConnectionIntern(Priv::Token);
         # the connection's client options, read once: its members that select code must be the ones that its creator
-        # set, which were checked for the creator when the connection was created, so they are used for any calling
-        # code (qore#8326)
-        hash<auto> kopts = KafkaConnection::getCheckedKafkaOptions(getConnectionIntern(Priv::Token));
+        # set, which were checked for the creator when the connection was created (qore#8326)
+        hash<auto> kopts = KafkaConnection::getCheckedKafkaOptions(src);
         *hash<auto> popts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, ctx + options);
-        # before anything else is done with them: the options that the calling code gives (its own and those of the
-        # data context of the thread, which any code can set) can name classes for the client to instantiate; the
-        # options of a parent's creator were checked for it when the parent was created (qore#5742, qore#8326)
-        KafkaDataProviderBase::checkClassOptions(((creator_options && options) ? popts - keys options : popts) ?? {});
-        # the command of the connection is checked for the calling code at each use (qore#5743)
-        KafkaDataProviderBase::checkCommandOptions(kopts);
         hash<auto> copts = popts + kopts;
+        # before anything else is done with the options: they can name classes for the client to instantiate; a
+        # class that the creator of the connection or of the parent provider chose, if it may load classes, is not
+        # refused to the code that it was lent to, and the administrator's allowlist applies to every caller
+        # (qore#5742, qore#8326)
+        KafkaDataProviderBase::checkClientOptions(copts ?? {}, src, creator_options ? options : NOTHING,
+            creator_options && creator_may_load_classes);
         KafkaDataProviderBase::configureAsyncApiOptionsIntern(copts, Priv::Token);
         removeAsyncApiOptions(\copts);
         # add default values automatically

@@ -119,6 +119,82 @@ final class JavaCollectionTypes {
     }
 
     /**
+     * Returns the smallest numbers of arguments, from 1, that the methods with the given names take, which a call on
+     * the class can select (qore#7990)
+     *
+     * The methods are the methods of the class, its superclasses and its interfaces, at any depth, that are not
+     * private and not synthetic (except for bridge methods), as the jni module adds them to the %Qore classes (also
+     * the static methods of the interfaces, which a %Qore call on the class can call, while Java does not); a
+     * varargs method takes its fixed parameters, and at least one argument.  The methods are found from the Java
+     * classes, so that the result does not depend on the order in which the %Qore classes are created.  The methods
+     * of a class that cannot be listed (ex: a NoClassDefFoundError for a class mentioned by one of them) are not
+     * counted, as the jni module cannot create them.
+     *
+     * @param cls the class
+     * @param names the Java names of the methods
+     *
+     * @return two numbers for each name: the smallest number of arguments of the static methods, then that of the
+     * normal methods; 0 if there is no such method
+     */
+    static int[] getMinOverloadArities(Class<?> cls, String[] names) {
+        HashMap<String, Integer> index = new HashMap<String, Integer>();
+        for (int i = 0; i < names.length; ++i) {
+            index.put(names[i], i);
+        }
+        int[] rv = new int[names.length * 2];
+        ArrayDeque<Class<?>> todo = new ArrayDeque<Class<?>>();
+        HashSet<Class<?>> seen = new HashSet<Class<?>>();
+        todo.add(cls);
+        while (!todo.isEmpty()) {
+            Class<?> c = todo.poll();
+            if (!seen.add(c)) {
+                continue;
+            }
+            Method[] methods;
+            try {
+                methods = c.getDeclaredMethods();
+            } catch (LinkageError e) {
+                methods = new Method[0];
+            }
+            for (Method m : methods) {
+                int mods = m.getModifiers();
+                if (Modifier.isPrivate(mods) || (m.isSynthetic() && !m.isBridge())) {
+                    continue;
+                }
+                Integer i = index.get(m.getName());
+                if (i == null) {
+                    continue;
+                }
+                int n = m.getParameterCount();
+                if (m.isVarArgs()) {
+                    n = Math.max(n - 1, 1);
+                }
+                if (n == 0) {
+                    continue;
+                }
+                setMin(rv, i * 2 + (Modifier.isStatic(mods) ? 0 : 1), n);
+            }
+            Class<?> sc = c.getSuperclass();
+            if (sc != null) {
+                todo.add(sc);
+            }
+            for (Class<?> ic : c.getInterfaces()) {
+                todo.add(ic);
+            }
+        }
+        return rv;
+    }
+
+    /**
+     * Sets an element of the array to the number when it is 0 or greater
+     */
+    private static void setMin(int[] a, int i, int n) {
+        if (a[i] == 0 || n < a[i]) {
+            a[i] = n;
+        }
+    }
+
+    /**
      * Returns the name and parameter types of the abstract methods that the supertypes of the class declare
      */
     private static HashSet<List<Object>> getAbstractDeclarations(Class<?> cls) {

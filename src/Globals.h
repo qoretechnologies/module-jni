@@ -188,6 +188,7 @@ public:
     DLLLOCAL static jmethodID methodJavaCollectionTypesMayBeListOrMap;            // boolean mayBeListOrMap(Class)
     DLLLOCAL static jmethodID methodJavaCollectionTypesGetDepth;                  // int getDepth(Executable)
     DLLLOCAL static jmethodID methodJavaCollectionTypesGetAbstractImplementingDefaults; // Method[] getAbstractImplementingDefaults(Class)
+    DLLLOCAL static jmethodID methodJavaCollectionTypesGetMinOverloadArities;     // int[] getMinOverloadArities(Class, String[])
 
     DLLLOCAL static GlobalReference<jclass> classQoreExceptionWrapper;            // org.qore.jni.QoreExceptionWrapper
     DLLLOCAL static jmethodID ctorQoreExceptionWrapper;                           // QoreExceptionWrapper(long)

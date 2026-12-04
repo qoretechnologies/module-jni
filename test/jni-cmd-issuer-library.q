@@ -39,7 +39,12 @@ if (!Kinds.hasKey(kind)) {
 int po = Kinds{kind};
 Program p(PO_NEW_STYLE | (po > 0 ? po : 0));
 if (po < 0) {
-    p.setSandboxManager(new SandboxManager());
+    SandboxManager sm();
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+    # allow raw datasources (qore#8320, qore#8455): the cases check the jni module's judgement of the classpath option
+    sm.setRawDatasourcePolicy(True);
+%endif
+    p.setSandboxManager(sm);
 }
 
 try {

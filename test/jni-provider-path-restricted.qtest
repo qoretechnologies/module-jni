@@ -137,6 +137,47 @@ class JniProviderPathRestrictedTest inherits QUnit::Test {
                 "opts": PO_NO_FILESYSTEM | PO_NO_UNCONTROLLED_APIS},
         );
 
+        #! code restricted from the UNCONTROLLED_API functional domain, with the refusal of a classpath and of a URL
+        #! with driver properties of its own for a lent jdbc connection (see lentJdbcOwnClassOptionTest()): code
+        #! restricted only from that domain is refused them by the class option check of the module (qore#5742); code
+        #! with PO_LOCKDOWN, which is also restricted from the FILESYSTEM and DATABASE domains of the connection's
+        #! clients, is refused them first by ConnectionProvider, as options that can change the connection's target.
+        #! With a ConnectionProvider module that does not record the classes of a connection's creator ("url_old"),
+        #! the check of the module refuses the host's driver_class, which it checks before the URL (fails closed)
+        const OwnClassOptionRestrictions = (
+            {"label": "PO_NO_UNCONTROLLED_APIS", "opts": PO_NO_UNCONTROLLED_APIS,
+                "classpath": "^PERMISSION-DENIED: jdbc-dp option 'classpath' .*UNCONTROLLED_API",
+                "url": "^PERMISSION-DENIED: jdbc-dp option 'url' .*UNCONTROLLED_API",
+                "url_old": "^PERMISSION-DENIED: jdbc-dp option 'driver_class' .*UNCONTROLLED_API"},
+            {"label": "PO_LOCKDOWN", "opts": PO_LOCKDOWN & ~PO_NO_MODULES,
+                "classpath": "^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the FILESYSTEM "
+                    "and DATABASE functional domain and may not give a connection that unrestricted code created and "
+                    "lent to it the (data provider|runtime) option\\(s\\) \\[\"classpath\"\\], which can change its "
+                    "target",
+                "url": "^PERMISSION-DENIED: connection \"c\": the calling code is restricted from the FILESYSTEM "
+                    "and DATABASE functional domain and may not give a connection that unrestricted code created and "
+                    "lent to it the (data provider|runtime) option\\(s\\) \\[\"url\"\\], which can change its target"},
+        );
+
+        #! the code of the borrowers of lentJdbcOwnClassOptionTest(), which PO_LOCKDOWN can parse
+        const OwnClassOptionCode = "
+string sub res(code c) {
+    try {
+        return sprintf(\"ok: %y\", c());
+    } catch (hash<ExceptionInfo> ex) {
+        return sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+}
+
+string sub get_dp(object conn, hash<auto> opts) {
+    return res(sub () { conn.getDataProvider(opts); return \"created\"; });
+}
+
+string sub conn_get(object conn, *hash<auto> rtopts) {
+    return res(sub () { conn.get(True, rtopts); return \"connected\"; });
+}
+";
+
         #! the name of the worksheet of the spreadsheets of the test
         const Sheet = "ProviderPathSheet";
         #! the worksheets of the spreadsheets of the test
@@ -548,6 +589,8 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("the members of a connection that select code are fixed at creation", \codeMemberFixedTest());
         addTestCase("the classpath of a connection is checked and used from one read of its options",
             \classpathSnapshotTest());
+        addTestCase("a borrower restricted from uncontrolled APIs is refused its own jdbc classpath and URL",
+            \lentJdbcOwnClassOptionTest());
         addTestCase("CreatorClasspath adds only its creator's entries, under its creator's policy",
             \creatorClasspathTest());
         addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
@@ -610,14 +653,8 @@ string sub kafka_own_client_config(object conn) {
             assertRegex("^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot create "
                 "connection", p.callFunction("jdbc_conn", jarOf("Refused"), classOf("Refused")),
                 l + "jdbc connection classpath");
-            if (r.opts & PO_NO_UNCONTROLLED_APIS) {
-                # check_class_option() refuses PO_NO_UNCONTROLLED_APIS before the FILESYSTEM check (qore#8315)
-                assertRegex("^JNI-SANDBOX-ERROR: jakarta-jms option 'provider_classpath'.*uncontrolled APIs",
-                    p.callFunction("jms", jarOf("Refused"), classOf("Refused")), l + "jms provider_classpath");
-            } else {
-                assertDenied(p.callFunction("jms", jarOf("Refused"), classOf("Refused")), "provider_classpath",
-                    l + "jms provider_classpath");
-            }
+            assertDenied(p.callFunction("jms", jarOf("Refused"), classOf("Refused")), "provider_classpath",
+                l + "jms provider_classpath");
             assertDenied(p.callFunction("access_opts", accdb), "path", l + "access table path option");
             assertDenied(p.callFunction("access_table", accdb), "path", l + "access table path argument");
             assertDenied(p.callFunction("access_read", accdb), "path", l + "access read path option");
@@ -830,6 +867,30 @@ string sub kafka_own_client_config(object conn) {
         assertRegex(FlywayConfigured, p.callFunction("flyway_from_conn", fw), "new FlywayDataProvider(lent conn)");
     }
 
+    #! Asserts the result of restricted code that used a class or classpath that the host gave a connection
+    /** Code restricted from the \c UNCONTROLLED_API functional domain may use the classes of a connection that the
+        host created, if the ConnectionProvider module records the classes of a connection's creator (qore#5742);
+        with an older ConnectionProvider, the module refuses them (fails closed)
+    */
+    private assertHostClass(string expected, string rv, string label, hash<auto> r) {
+        if ((r.opts & PO_NO_UNCONTROLLED_APIS) && !haveCreatorApi()) {
+            assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", rv, label + ": refused, as the ConnectionProvider "
+                "module does not record the classes of a connection's creator");
+            return;
+        }
+        assertRegex(expected, rv, label);
+    }
+
+    #! Returns True if the ConnectionProvider module records the classes of a connection's creator (qore#5742)
+    private static bool haveCreatorApi() {
+        try {
+            Class cls = Class::forName("ConnectionProvider::AbstractConnection");
+            return exists cls.findMethod("isCreatorClassOption");
+        } catch (hash<ExceptionInfo> ex) {
+            return False;
+        }
+    }
+
     #! Library code that creates the data provider of a host's connection for a restricted caller
     /** Library code that acts on an object lends nothing (as DataProvider's symbol checks do), so the data provider
         is created from the connection's creator's members and with no options of the caller
@@ -848,16 +909,16 @@ string sub kafka_own_client_config(object conn) {
         foreach hash<auto> r in (Restrictions) {
             Program p = restricted{r.label};
             string l = r.label + ": library: ";
-            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("lib_dp", jdbc),
-                l + "jdbc connection data provider with the host's classpath");
+            assertHostClass("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("lib_dp", jdbc),
+                l + "jdbc connection data provider with the host's classpath", r);
             assertRegex("^(ok|JNI-ERROR: org.flywaydb.core.api.FlywayException: No database found)",
                 p.callFunction("lib_dp", fw), l + "flyway connection data provider with the host's locations");
             assertEq("ok", p.callFunction("lib_dp", kafka), l + "kafka connection data provider");
             assertEq("ok", p.callFunction("lib_dp", mqtt), l + "mqtt connection data provider with the host's "
                 "keystore");
             # the host's classpath is added and the connection factory class loaded, which has no URL setter
-            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
-                p.callFunction("lib_dp", jms), l + "jms connection data provider with the host's classpath");
+            assertHostClass("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("lib_dp", jms), l + "jms connection data provider with the host's classpath", r);
             assertEq("ok", p.callFunction("lib_dp", busylight), l + "busylight connection data provider with the "
                 "host's keystore");
             assertEq(sprintf("ok: %y", AccessNames), p.callFunction("lib_child_search", access, "Users"),
@@ -1742,22 +1803,22 @@ auto sub attack(object o) { return XKafka::f(o); }
             assertEq(sprintf("ok: %y", AccessNames), p.callFunction("child_search", access, "Users"),
                 l + "access provider with the host's path");
             # the host's classpath is added and the driver class loaded, and the URL then has no driver
-            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("conn_get", jdbc),
-                l + "jdbc connection with the host's classpath");
-            assertRegex("^JNI-ERROR: java.sql.SQLException: No suitable driver", p.callFunction("get_dp", jdbc, {}),
-                l + "jdbc connection data provider with the host's classpath");
+            assertHostClass("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+                p.callFunction("conn_get", jdbc), l + "jdbc connection with the host's classpath", r);
+            assertHostClass("^JNI-ERROR: java.sql.SQLException: No suitable driver",
+                p.callFunction("get_dp", jdbc, {}), l + "jdbc connection data provider with the host's classpath", r);
             # the host's classpath is added and the connection factory class loaded, which has no URL setter
-            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
-                p.callFunction("conn_get", jms), l + "jms connection with the host's classpath");
-            assertRegex("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
-                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath");
+            assertHostClass("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("conn_get", jms), l + "jms connection with the host's classpath", r);
+            assertHostClass("^JMS-CONNECTION-ERROR: cannot set URL on connection factory class",
+                p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the host's classpath", r);
             # the host's locations are given to Flyway
             assertRegex(FlywayConfigured, p.callFunction("conn_get", fw), l + "flyway connection with the host's "
                 "locations");
             assertRegex(FlywayConfigured, p.callFunction("get_dp", fw, {}), l + "flyway connection data provider "
                 "with the host's locations");
-            assertRegex(FlywayConfigured, p.callFunction("get_dp", fw_cp, {}), l + "flyway connection data provider "
-                "with the host's classpath: location");
+            assertHostClass(FlywayConfigured, p.callFunction("get_dp", fw_cp, {}), l + "flyway connection data "
+                "provider with the host's classpath: location", r);
             # the data providers of the connections of other modules are created from the host's members
             map assertEq("ok: \"created\"", p.callFunction("get_dp", $1.value, {}),
                 l + $1.key + " connection data provider"), network.pairIterator();
@@ -1821,15 +1882,18 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertRegex(no_driver, sandboxed.callFunction("get_dp", jdbc_spaced, {}), "sandboxed: lent jdbc connection "
             "data provider with spaces in the host's classpath");
 
-        # the host and the borrowers that only parse options restrict use the same connections
+        # the host and the borrowers that only parse options restrict use the same connections (code restricted from
+        # the UNCONTROLLED_API domain only with a ConnectionProvider module that records the classes of a connection's
+        # creator: assertHostClass())
         assertRegex(no_driver, hostGet(jdbc), "host: jdbc connection with its classpath");
         assertRegex(no_setter, hostGet(jms), "host: jms connection with its classpath");
         foreach hash<auto> r in (Restrictions) {
             Program p = restricted{r.label};
             string l = r.label + ": lent ";
-            assertRegex(no_driver, p.callFunction("conn_get", jdbc), l + "jdbc connection with the host's classpath");
-            assertRegex(no_setter, p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the "
-                "host's classpath");
+            assertHostClass(no_driver, p.callFunction("conn_get", jdbc), l + "jdbc connection with the host's "
+                "classpath", r);
+            assertHostClass(no_setter, p.callFunction("get_dp", jms, {}), l + "jms connection data provider with the "
+                "host's classpath", r);
         }
 
         # a connection that the host deserialized is the host's
@@ -2176,6 +2240,39 @@ auto sub attack(object o) { return XKafka::f(o); }
 
         # nothing of the changed members was added or loaded
         assertEq(refused, markerCount("Refused"), "the class of the jar of the changed members did not run");
+    }
+
+    #! A borrower restricted from uncontrolled APIs is refused its own classpath and URL for a lent jdbc connection
+    /** The members of a connection that select code are fixed at creation (qore#7350), but the data provider and
+        runtime options that a borrower gives are not members: code restricted from the \c UNCONTROLLED_API functional
+        domain by its parse options is refused a classpath or a URL with driver properties of its own given in them by
+        the class option check of the module (qore#5742), before any entry is added.  The host's connection names the
+        class of the borrower's jar, so that the class would run if the borrower's jar were added
+    */
+    lentJdbcOwnClassOptionTest() {
+        int refused = markerCount("Refused");
+        string own_url = "jdbc:qore-provider-path-none://x?a=b";
+        bool api = haveCreatorApi();
+        foreach hash<auto> r in (OwnClassOptionRestrictions) {
+            string url_refused = (!api && r.url_old) ? r.url_old : r.url;
+            Program p(PO_NEW_STYLE | r.opts);
+            map p.loadModule($1), ("jni", "DataProvider", "ConnectionProvider", "JdbcDataProvider");
+            p.parse(OwnClassOptionCode, "jni-provider-path-own-class-option");
+            string l = r.label + ": lent jdbc connection: ";
+            code jdbc_conn = JdbcConnection sub () {
+                return new JdbcConnection("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u",
+                    "password": "p", "driver_class": classOf("Refused")});
+            };
+            assertRegex(r.classpath, p.callFunction("get_dp", jdbc_conn(), {"classpath": jarOf("Refused")}),
+                l + "its own classpath in data provider options");
+            assertRegex(r.classpath, p.callFunction("conn_get", jdbc_conn(), {"classpath": jarOf("Refused")}),
+                l + "its own classpath in runtime options");
+            assertRegex(url_refused, p.callFunction("get_dp", jdbc_conn(), {"url": own_url}),
+                l + "its own URL with driver properties in data provider options");
+            assertRegex(url_refused, p.callFunction("conn_get", jdbc_conn(), {"url": own_url}),
+                l + "its own URL with driver properties in runtime options");
+        }
+        assertEq(refused, markerCount("Refused"), "the class of the borrower's jar did not run");
     }
 
     #! Jni::org::qore::jni::CreatorClasspath records its creator's entries, filesystem policy and Program (qore#7350)

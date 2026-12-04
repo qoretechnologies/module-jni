@@ -6,6 +6,19 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a call with fewer arguments than the parameters of a Java method or constructor could call it with
+      \c null for the missing arguments instead of an overload that takes as many parameters as the call gives
+      arguments (ex: \c LinkedList.add(1) called \c add(int, E) with a \c null element, which threw
+      \c IndexOutOfBoundsException, instead of \c add(E)); with a %Qore library that has \c QCF_NO_PARTIAL_ARGS,
+      a method or constructor with an overload taking fewer arguments no longer matches a call that gives some, but
+      not all, of its parameters; a method without such an overload still takes a call that leaves out its last
+      parameters, which are passed as \c null (qore#7990).  <b>Behavior change</b>: such a call to a method or
+      constructor with an overload taking fewer arguments that does not accept the arguments now fails
+      (\c PARSE-TYPE-ERROR, \c RUNTIME-OVERLOAD-ERROR, or, without \c %strict-args, \c JNI-ERROR when a variant
+      with fewer parameters takes the call) instead of passing \c null for the missing arguments, as it fails in
+      Java (ex: \c QoreJavaCompiler(loader), as \c QoreJavaCompiler(Iterable) and \c QoreJavaCompiler(String[])
+      take one argument; give every argument: \c QoreJavaCompiler(loader, NOTHING)); a method that a %Qore class
+      declares, which may override a Java method, still takes such a call
     - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
       or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
       root Programs, such as the %Program of a library module that the child %Program loaded first, could not find
@@ -47,6 +60,13 @@
 
     - MQTT, Kafka, Flyway, JDBC, JMS, and OPC UA connection option labels now use sentence case (qore#8120).
 
+    - <b>Behavior change</b>: the options of the JDBC, Jakarta JMS, Kafka, Flyway, Camel and JasperReports providers
+      that load Java code are also refused to code restricted from the \c UNCONTROLLED_API functional domain by parse
+      options (\c PERMISSION-DENIED), except the values that the creator of a connection (or of a parent Kafka data
+      provider) that may load classes gave it, so that such code can use the classes of a connection that the host
+      lent it but cannot choose them; Kafka client options outside of the options of the connection and the data
+      providers are checked as class options; \c Jni::org::qore::jni::check_class_option() has a \c creator_set
+      parameter (see "Options that load Java code" in @ref jni_use_java_in_qoreguide; qore#5742).
     - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
       shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
       used them first in the process, so that compiled modules that use them load in any order; see
@@ -84,6 +104,15 @@
       - <b>Behavior change</b>: such code that names a Java class the Program does not have yet now fails to parse
         wherever it names it (ex: as a declared type, or in a call or call reference that would have been refused
         when run), unless trusted code has already given the Program that class
+
+    - <b>Behavior change</b>: a Kafka client option that names a class other than Kafka's own defaults is refused to
+      every caller, trusted code included, unless an administrator allowed the class (\c QORE_KAFKA_ALLOWED_CLASSES,
+      \c KafkaDataProviderBase::allowClass(); see @ref jni_kafka_classes; qore#5742).
+
+    - new opt-in strict provider allowlist: when an administrator enables it (\c QORE_JNI_PROVIDER_ALLOWED_CLASSES,
+      \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS, \c Jni::org::qore::jni::enable_provider_allowlist() and the related
+      functions), the JDBC and Jakarta JMS providers and the \c classpath option of the \c jdbc driver accept only the
+      allowed classes and classpath entries, from every caller (see @ref jni_provider_allowlist; qore#5742).
 
     - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
       each other in their method signatures, imported by two threads at the same time) could wait for each other
