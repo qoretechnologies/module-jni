@@ -454,9 +454,11 @@ object sub f() { return new OnlyVarargs(); }
         # Java calls the Qore method with the array of the separate arguments
         assertEq("qore.join:j:[\"x\", \"y\"]", VarargsImpl::callJoin(q));
 
-        # without strict arguments, the Qore method taking the soft list is called and the further separate arguments
-        # are ignored, as for any Qore method, also when the class declares a variant for separate arguments, as the
-        # soft list ranks higher; with strict arguments, that variant gets them all
+        # a variant that would ignore an argument ranks below every variant that takes all the arguments without
+        # strict arguments, and does not match with them (qore#8433): the Qore method taking the soft list is not
+        # called with further separate arguments, so the class's variant for separate arguments gets them all, or,
+        # when the class has none, the Java variant for separate arguments is chosen, which needs the Java object of
+        # the Qore object; a further argument without a value is not ignored, so the soft list method is called
         string src = sprintf("
 %%requires jni
 %%module-cmd(jni) add-classpath %s
@@ -478,17 +480,43 @@ string sub impl() { Impl q(); return q.join(\"p\", 1, 2); }
 string sub impl_loose() { ImplLoose q(); return q.join(\"p\", 1, 2); }
 string sub impl_loose_list() { ImplLoose q(); return q.join(\"p\", (1, 2)); }
 ", get_script_dir() + "qore-jni-test.jar");
+        # calls of Impl with an excess argument, which are parse errors with strict arguments
+        string impl_src = "
+string sub impl_runtime(auto v) { Impl q(); return q.join(\"p\", 1, v); }
+string sub impl_nothing() { Impl q(); return q.join(\"p\", 1, NOTHING); }
+";
+        # the same calls of ImplLoose, which has a variant for them
+        string loose_src = "
+string sub impl_loose_runtime(auto v) { ImplLoose q(); return q.join(\"p\", 1, v); }
+string sub impl_loose_nothing() { ImplLoose q(); return q.join(\"p\", 1, NOTHING); }
+";
         Program ns(PO_NEW_STYLE);
-        ns.parse(src, "non-strict");
-        assertEq("array:p:[1]", ns.callFunction("impl"));
-        assertEq("array:p:[1]", ns.callFunction("impl_loose"));
+        ns.parse(src + impl_src + loose_src, "non-strict");
+        assertThrows("OBJECT-INCOMPATIBLE", "'Impl'.*expected builtin class", \ns.callFunction(), "impl");
+        assertEq("loose:p:[1, 2]", ns.callFunction("impl_loose"));
         assertEq("array:p:[1, 2]", ns.callFunction("impl_loose_list"));
+        # the variant is found at run time for an argument whose type is not known when parsing
+        assertThrows("OBJECT-INCOMPATIBLE", "'Impl'.*expected builtin class", \ns.callFunction(), ("impl_runtime", 2));
+        assertEq("loose:p:[1, 2]", ns.callFunction("impl_loose_runtime", 2));
+        assertEq("array:p:[1]", ns.callFunction("impl_runtime"));
+        assertEq("array:p:[1]", ns.callFunction("impl_loose_runtime"));
+        assertEq("array:p:[1]", ns.callFunction("impl_nothing"));
+        assertEq("array:p:[1]", ns.callFunction("impl_loose_nothing"));
 
         Program st(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
-        st.parse(src, "strict");
+        st.parse(src + loose_src, "strict");
         assertThrows("OBJECT-INCOMPATIBLE", \st.callFunction(), "impl");
         assertEq("loose:p:[1, 2]", st.callFunction("impl_loose"));
         assertEq("array:p:[1, 2]", st.callFunction("impl_loose_list"));
+        assertEq("loose:p:[1, 2]", st.callFunction("impl_loose_runtime", 2));
+        assertEq("array:p:[1]", st.callFunction("impl_loose_runtime"));
+        assertEq("array:p:[1]", st.callFunction("impl_loose_nothing"));
+
+        # with strict arguments, Impl's method taking the soft list is not called with an excess argument, also
+        # without a value
+        Program st_impl(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        assertThrows("CALL-WITH-TYPE-ERRORS", "Impl::join.*excess argument", \st_impl.parse(),
+            (src + impl_src, "strict-impl"));
     }
 
     #! a public Java method with fixed parameters inherited from a parent class, at any depth, is called for its
