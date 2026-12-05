@@ -653,6 +653,7 @@ set(SPREADSHEET_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(SPREADSHEET_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/)
 set(SPREADSHEET_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/BoundedOutputStream.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/FormulaText.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/InMemoryZip.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/OdsSink.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/OdsSource.java
@@ -1618,6 +1619,7 @@ set(QMOD
     qlib/EmailDataProvider
     qlib/PowerPointDataProvider
     qlib/OdsDataProvider
+    qlib/SpreadsheetJavaBridge
     qlib/SpreadsheetDataProvider
     qlib/OdtDataProvider
     qlib/OdpDataProvider
@@ -1746,7 +1748,8 @@ qore_external_user_module("qlib/AccessDataProvider" "")
 qore_external_user_module("qlib/EmailDataProvider" "ExcelDataProvider")
 qore_external_user_module("qlib/PowerPointDataProvider" "ExcelDataProvider")
 qore_external_user_module("qlib/OdsDataProvider" "")
-qore_external_user_module("qlib/SpreadsheetDataProvider" "ExcelDataProvider")
+qore_external_user_module("qlib/SpreadsheetJavaBridge" "ExcelDataProvider")
+qore_external_user_module("qlib/SpreadsheetDataProvider" "ExcelDataProvider;SpreadsheetJavaBridge")
 qore_external_user_module("qlib/OdtDataProvider" "OdsDataProvider")
 qore_external_user_module("qlib/OdpDataProvider" "OdsDataProvider")
 qore_external_user_module("qlib/VcfDataProvider" "")
@@ -1777,7 +1780,7 @@ qore_java_provider_profile(OdsDataProvider slf4j-nop)
 qore_java_provider_profile(OdtDataProvider slf4j-nop)
 qore_java_provider_profile(OpcUaDataProvider slf4j-nop)
 qore_java_provider_profile(PowerPointDataProvider slf4j-nop)
-qore_java_provider_profile(SpreadsheetDataProvider slf4j-nop)
+qore_java_provider_profile(SpreadsheetJavaBridge slf4j-nop)
 qore_java_provider_profile(TikaDataProvider slf4j-nop)
 qore_java_provider_profile(VcfDataProvider none)
 qore_java_provider_profile(VisioDataProvider slf4j-nop)
@@ -1812,6 +1815,7 @@ add_jni_qlib_jar_dependency(AccessDataProvider qore-access-jar)
 add_jni_qlib_jar_dependency(EmailDataProvider qore-email-jar)
 add_jni_qlib_jar_dependency(PowerPointDataProvider qore-powerpoint-jar)
 add_jni_qlib_jar_dependency(OdsDataProvider qore-ods-jar)
+add_jni_qlib_jar_dependency(SpreadsheetJavaBridge qore-spreadsheet-jar)
 add_jni_qlib_jar_dependency(SpreadsheetDataProvider qore-spreadsheet-jar)
 add_jni_qlib_jar_dependency(OdtDataProvider qore-odt-jar)
 add_jni_qlib_jar_dependency(OdpDataProvider qore-odp-jar)

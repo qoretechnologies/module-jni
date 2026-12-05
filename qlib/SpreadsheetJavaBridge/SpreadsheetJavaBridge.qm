@@ -1,0 +1,608 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+#! Qore SpreadsheetJavaBridge module definition
+
+/*  SpreadsheetJavaBridge.qm Copyright 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+*/
+
+%requires qore >= 3.0
+%modern
+
+# the module's Java classes, and Apache POI and its dependencies from the ExcelDataProvider module
+%module-cmd(jni) add-relative-classpath ../SpreadsheetDataProvider/jar/qore-dataprovider-spreadsheet.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/poi-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/xmlbeans-5.3.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-compress-1.28.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-io-2.20.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-codec-1.19.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-collections4-4.5.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-lang3-3.18.0.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-math3-3.6.1.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/SparseBitSet-1.3.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/log4j-api-2.24.3.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/log4j-to-slf4j-2.24.3.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/slf4j-api-2.0.16.jar
+%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
+
+%module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetLimits
+%module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetReader
+%module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetWriter
+
+module SpreadsheetJavaBridge {
+    version = "1.0";
+    desc = "user module providing the fixed Java operations of the SpreadsheetDataProvider module";
+    author = "David Nichols <david@qore.org>";
+    url = "http://qore.org";
+    license = "MIT";
+    init = sub () {
+        # the capabilities of the operations, registered while no sandbox governs the module
+        SpreadsheetJavaBridge::init();
+    };
+    # UNCONTROLLED_API: the module calls Java, and declares the capability-domain relief of qore#8624 for its fixed
+    # operations, which a module may do only when it declares the domain; the module holds nothing else, as the
+    # relief of a module that declares the domain applies to all of its code
+    # PROCESS_CONTROL: the ceilings of the limits are process-wide settings
+    domains = "PROCESS_CONTROL,UNCONTROLLED_API";
+}
+
+/** @mainpage SpreadsheetJavaBridge Module
+
+    @tableofcontents
+
+    @section spreadsheetjavabridgeintro Introduction to the SpreadsheetJavaBridge Module
+
+    The SpreadsheetJavaBridge module holds the Java operations of the
+    @ref spreadsheetdataproviderintro "SpreadsheetDataProvider" module, which uses it; it is not meant to be used
+    directly.  It is a module of its own because it declares the \c UNCONTROLLED_API functional domain, which relieves
+    every function of the module for every caller: it therefore holds only fixed operations, each a system-policy
+    capability (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()"):
+
+    - reading a spreadsheet given as data: open, list the worksheets, open a worksheet, read records, read the raw
+      grid of every worksheet, close
+    - writing a spreadsheet to data: open, add a worksheet, write rows, finish, close
+    - the ceilings of the limits, which only trusted code may change
+
+    No operation is selected by a name that a caller gives, and no class, method, file, path or URL is taken from a
+    caller: the arguments are plain data (strings, numbers, booleans, dates, binary data, and lists and hashes of
+    them), checked before any Java code runs, and they only tune how a spreadsheet is read or written.  Nothing of the
+    module's Program leaves an operation: a reader or writer is held by the module, and its caller holds a random
+    handle (a string of 32 hexadecimal digits) that names it; the results are plain data; and every error is raised
+    again with a string description and plain data only, without the original error chained.
+
+    The Java code opens no file, makes no connection, starts no thread and loads no class by a name from the data;
+    see the design note of the SpreadsheetDataProvider module.
+*/
+
+#! Contains all public definitions in the SpreadsheetJavaBridge module
+public namespace SpreadsheetJavaBridge {
+#! The default of the \c max_size limit: 32 MiB
+public const DefaultMaxSize = 32 * 1024 * 1024;
+#! The default of the \c max_uncompressed_size limit: 256 MiB
+public const DefaultMaxUncompressedSize = 256 * 1024 * 1024;
+#! The default and the hard maximum of the \c max_rows limit
+public const MaxRowsLimit = 1048576;
+#! The hard maximum of the \c max_size limit
+public const MaxSizeCeiling = 256 * 1024 * 1024;
+#! The hard maximum of the \c max_uncompressed_size limit
+public const MaxUncompressedSizeCeiling = 1024 * 1024 * 1024;
+#! The most columns of a row
+public const MaxColumns = 16384;
+
+#! The fixed Java operations of the SpreadsheetDataProvider module
+/** Each operation is a system-policy capability with the capability-domain relief of qore#8624, where the Qore
+    library has it; see @ref spreadsheetjavabridgeintro.
+
+    @throw SPREADSHEET-OPTION-ERROR an argument is not plain data, or a limit is not valid
+    @throw SPREADSHEET-BRIDGE-ERROR a handle does not name a reader or writer of the module
+*/
+public final class SpreadsheetJavaBridge {
+    private:internal {
+        # the capabilities of the operations
+        static code cap_open_reader;
+        static code cap_worksheets;
+        static code cap_open_worksheet;
+        static code cap_next;
+        static code cap_grid;
+        static code cap_close_reader;
+        static code cap_open_writer;
+        static code cap_add_worksheet;
+        static code cap_write_rows;
+        static code cap_finish;
+        static code cap_close_writer;
+        static code cap_format_code_issue;
+
+        # the Java readers and writers by handle, and the lock of the handles
+        static hash<string, object> handles = {};
+        static Mutex handle_lck();
+
+        # the ceilings of the limits and their lock
+        static hash<auto> ceilings = {
+            "max_size": DefaultMaxSize,
+            "max_uncompressed_size": DefaultMaxUncompressedSize,
+            "max_rows": MaxRowsLimit,
+        };
+        static Mutex ceiling_lck();
+    }
+
+    #! Registers the capabilities; called once, by the module's initialization
+    static init() {
+        if (cap_open_reader) {
+            throw "SPREADSHEET-BRIDGE-ERROR", "the spreadsheet capabilities are already registered";
+        }
+        cap_open_reader = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenReader());
+        cap_worksheets = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runWorksheets());
+        cap_open_worksheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenWorksheet());
+        cap_next = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runNext());
+        cap_grid = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runGrid());
+        cap_close_reader = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runCloseReader());
+        cap_open_writer = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenWriter());
+        cap_add_worksheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runAddWorksheet());
+        cap_write_rows = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runWriteRows());
+        cap_finish = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runFinish());
+        cap_close_writer = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runCloseWriter());
+        cap_format_code_issue = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runFormatCodeIssue());
+    }
+
+    #! Opens a reader of a spreadsheet given as data and returns its handle
+    /** @param data the spreadsheet
+        @param format \c xlsx, \c xls or \c ods, or no value to detect it
+        @param limits \c max_size, \c max_uncompressed_size and \c max_rows, each at most its ceiling
+    */
+    static string openReader(binary data, *string format, hash<auto> limits) {
+        SpreadsheetJavaBridge::checkData(limits);
+        return call_function(cap_open_reader, data, format, limits);
+    }
+
+    #! Returns the \c format of a reader's spreadsheet and its \c worksheets (\c name, \c index, \c hidden)
+    static hash<auto> worksheets(string handle) {
+        return call_function(cap_worksheets, handle);
+    }
+
+    #! Opens a worksheet of a reader and returns its name (\c worksheet) and its \c columns
+    /** @param handle the reader
+        @param opts \c worksheet_index, \c header_names, \c headers, \c header_cells, \c data_cells,
+        \c ignore_empty, \c preserve_empty_rows, \c formula_field, \c error_cells, \c column_types,
+        \c type_sample_rows and \c timezone
+    */
+    static hash<auto> openWorksheet(string handle, hash<auto> opts) {
+        SpreadsheetJavaBridge::checkData(opts);
+        return call_function(cap_open_worksheet, handle, opts);
+    }
+
+    #! Returns the next records of a reader's worksheet, at most \a count; an empty list at its end
+    static list<hash<auto>> next(string handle, int count) {
+        return call_function(cap_next, handle, count);
+    }
+
+    #! Returns the raw grid of every worksheet of a reader's spreadsheet, up to \a max_rows rows of each
+    static hash<auto> grid(string handle, int max_rows) {
+        return call_function(cap_grid, handle, max_rows);
+    }
+
+    #! Closes a reader
+    static closeReader(string handle) {
+        call_function(cap_close_reader, handle);
+    }
+
+    #! Opens a writer of a spreadsheet and returns its handle
+    /** @param format \c xlsx, \c xls or \c ods
+        @param limits \c max_size, \c max_uncompressed_size and \c max_rows, each at most its ceiling
+    */
+    static string openWriter(string format, hash<auto> limits) {
+        SpreadsheetJavaBridge::checkData(limits);
+        return call_function(cap_open_writer, format, limits);
+    }
+
+    #! Starts a worksheet of a writer
+    /** @param handle the writer
+        @param opts \c name, \c headers, \c write_headers, \c column_headers, \c column_formats (display format
+        codes by column) and \c header_row
+    */
+    static addWorksheet(string handle, hash<auto> opts) {
+        SpreadsheetJavaBridge::checkData(opts);
+        call_function(cap_add_worksheet, handle, opts);
+    }
+
+    #! Writes rows to the current worksheet of a writer
+    static writeRows(string handle, list<auto> rows) {
+        SpreadsheetJavaBridge::checkData(rows);
+        call_function(cap_write_rows, handle, rows);
+    }
+
+    #! Ends a writer's spreadsheet and returns it
+    static binary finish(string handle) {
+        return call_function(cap_finish, handle);
+    }
+
+    #! Closes a writer
+    static closeWriter(string handle) {
+        call_function(cap_close_writer, handle);
+    }
+
+    #! Returns why a display format code cannot be used in a column, or no value if it can
+    static *string formatCodeIssue(string code) {
+        return call_function(cap_format_code_issue, code);
+    }
+
+    #! Returns the ceilings of the limits: \c max_size, \c max_uncompressed_size and \c max_rows
+    static hash<auto> getLimitCeilings() {
+        ceiling_lck.lock();
+        on_exit ceiling_lck.unlock();
+        return ceilings;
+    }
+
+    #! Sets the ceilings of the limits
+    /** @param h \c max_size, \c max_uncompressed_size and \c max_rows, each positive and at most its hard maximum
+
+        @throw SANDBOX-REGISTRATION-ERROR the calling code is sandboxed or acts for sandboxed code
+        @throw SPREADSHEET-SETTING-DENIED the calling code is restricted from process control
+        @throw SPREADSHEET-OPTION-ERROR a ceiling is not positive or is larger than it may be
+    */
+    static setLimitCeilings(hash<auto> h) {
+        SandboxManager::checkProcessWideRegistration("set the ceilings of the spreadsheet limits");
+        if (SandboxManager::isCallerRestricted(DOM_PROCESS_CONTROL)) {
+            throw "SPREADSHEET-SETTING-DENIED", "code that is restricted from process control cannot set the "
+                "ceilings of the spreadsheet limits, which apply to every Program of the process";
+        }
+        hash<auto> c = {};
+        foreach hash<auto> i in ({
+                "max_size": MaxSizeCeiling,
+                "max_uncompressed_size": MaxUncompressedSizeCeiling,
+                "max_rows": MaxRowsLimit,
+            }.pairIterator()) {
+            auto v = h{i.key};
+            if (v.typeCode() != NT_INT || v < 1 || v > i.value) {
+                throw "SPREADSHEET-OPTION-ERROR", sprintf("the ceiling of %y must be between 1 and its hard maximum "
+                    "%d; got %y", i.key, i.value, v);
+            }
+            c{i.key} = v;
+        }
+        ceiling_lck.lock();
+        on_exit ceiling_lck.unlock();
+        ceilings = c;
+    }
+
+    #! Checks that a value is plain data, so that no object or callback of a caller runs in an operation
+    /** @throw SPREADSHEET-OPTION-ERROR the value is or holds a value that is not plain data
+    */
+    static checkData(auto v) {
+        switch (v.typeCode()) {
+            case NT_LIST:
+                map SpreadsheetJavaBridge::checkData($1), v;
+                return;
+            case NT_HASH:
+                map SpreadsheetJavaBridge::checkData($1), v.iterator();
+                return;
+        }
+        if (SpreadsheetJavaBridge::isPlainData(v)) {
+            return;
+        }
+        throw "SPREADSHEET-OPTION-ERROR", sprintf("a value of type %y cannot be given to a spreadsheet operation; "
+            "only strings, numbers, booleans, dates, binary data, and lists and hashes of them are accepted",
+            v.type());
+    }
+
+    #! Returns True if a value is plain data: strings, numbers, booleans, dates, binary, and lists and hashes of them
+    static bool isPlainData(auto v) {
+        switch (v.typeCode()) {
+            case NT_NOTHING:
+            case NT_NULL:
+            case NT_STRING:
+            case NT_INT:
+            case NT_FLOAT:
+            case NT_NUMBER:
+            case NT_BOOLEAN:
+            case NT_DATE:
+            case NT_BINARY:
+                return True;
+            case NT_LIST:
+                foreach auto e in (v) {
+                    if (!SpreadsheetJavaBridge::isPlainData(e)) {
+                        return False;
+                    }
+                }
+                return True;
+            case NT_HASH:
+                foreach auto e in (v.iterator()) {
+                    if (!SpreadsheetJavaBridge::isPlainData(e)) {
+                        return False;
+                    }
+                }
+                return True;
+        }
+        return False;
+    }
+
+    # creates the capability of an operation; the only place where capabilities are created: with the relief of
+    # qore#8624, a caller's PO_NO_UNCONTROLLED_APIS is lifted for the capability's own code, and the restriction
+    # classes that qore#7832 step 1 implies for the Java classes that it calls; the class bits relieve nothing on a
+    # Qore without step 1
+    private:internal static code capability(code call) {
+%ifdef HAVE_SYSTEM_POLICY_CALL_RELIEF
+        return SandboxManager::createSystemPolicyCall(call, QDOM_UNCONTROLLED_API | QDOM_FILESYSTEM | QDOM_NETWORK
+            | QDOM_EXTERNAL_PROCESS);
+%else
+        return SandboxManager::createSystemPolicyCall(call);
+%endif
+    }
+
+    # the operations; each raises its errors with plain data only, outside the handler, so that an error does not
+    # chain the original one, which can hold Java objects
+    private:internal static string runOpenReader(binary data, *string format, hash<auto> limits) {
+        hash<ExceptionInfo> err;
+        try {
+            return SpreadsheetJavaBridge::addHandle(new SpreadsheetReader(data, format,
+                SpreadsheetJavaBridge::getLimits(limits)));
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static hash<auto> runWorksheets(string handle) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetReader r = SpreadsheetJavaBridge::reader(handle);
+            return SpreadsheetJavaBridge::plain({
+                "format": r.getFormat(),
+                "worksheets": r.getSheets() ?? (),
+            });
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static hash<auto> runOpenWorksheet(string handle, hash<auto> opts) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetReader r = SpreadsheetJavaBridge::reader(handle);
+            if (exists opts.timezone) {
+                r.setTimeZone(opts.timezone);
+            }
+            if (exists opts.header_names) {
+                r.setHeaderNames(opts.header_names);
+            }
+            if (opts.headers) {
+                r.setHeaders(opts.headers);
+            }
+            if (exists opts.header_cells) {
+                r.setHeaderCells(opts.header_cells);
+            }
+            if (exists opts.data_cells) {
+                r.setDataCells(opts.data_cells);
+            }
+            r.setIgnoreEmpty(opts.ignore_empty ?? False);
+            r.setPreserveEmptyRows(opts.preserve_empty_rows ?? False);
+            if (exists opts.formula_field) {
+                r.setFormulaField(opts.formula_field);
+            }
+            if (exists opts.error_cells) {
+                r.setErrorCells(opts.error_cells);
+            }
+            if (opts.column_types) {
+                r.setColumnTypes(opts.column_types);
+            }
+            if (exists opts.type_sample_rows) {
+                r.setTypeSampleRows(opts.type_sample_rows);
+            }
+            r.openSheetIndex(opts.worksheet_index ?? 0);
+            return SpreadsheetJavaBridge::plain({
+                "worksheet": r.getSheetName(),
+                "columns": r.getColumns() ?? (),
+            });
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static list<hash<auto>> runNext(string handle, int count) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetReader r = SpreadsheetJavaBridge::reader(handle);
+            return SpreadsheetJavaBridge::plain(r.next(count) ?? ());
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static hash<auto> runGrid(string handle, int max_rows) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetReader r = SpreadsheetJavaBridge::reader(handle);
+            return SpreadsheetJavaBridge::plain(r.getGrid(max_rows));
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static runCloseReader(string handle) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetReader r = SpreadsheetJavaBridge::reader(handle);
+            SpreadsheetJavaBridge::removeHandle(handle);
+            r.close();
+            return;
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static string runOpenWriter(string format, hash<auto> limits) {
+        hash<ExceptionInfo> err;
+        try {
+            return SpreadsheetJavaBridge::addHandle(new SpreadsheetWriter(format,
+                SpreadsheetJavaBridge::getLimits(limits)));
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static runAddWorksheet(string handle, hash<auto> opts) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetWriter w = SpreadsheetJavaBridge::writer(handle);
+            if (opts.column_headers) {
+                w.setColumnHeaders(opts.column_headers);
+            }
+            if (opts.column_formats) {
+                w.setColumnFormats(opts.column_formats);
+            }
+            if (exists opts.header_row) {
+                w.setHeaderRow(opts.header_row);
+            }
+            w.addSheet(opts.name, opts.headers, opts.write_headers ?? True);
+            return;
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static runWriteRows(string handle, list<auto> rows) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetWriter w = SpreadsheetJavaBridge::writer(handle);
+            w.writeRows(rows);
+            return;
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static binary runFinish(string handle) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetWriter w = SpreadsheetJavaBridge::writer(handle);
+            return SpreadsheetJavaBridge::plain(w.finish());
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static runCloseWriter(string handle) {
+        hash<ExceptionInfo> err;
+        try {
+            SpreadsheetWriter w = SpreadsheetJavaBridge::writer(handle);
+            SpreadsheetJavaBridge::removeHandle(handle);
+            w.close();
+            return;
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static *string runFormatCodeIssue(string code) {
+        hash<ExceptionInfo> err;
+        try {
+            return SpreadsheetWriter::formatCodeIssue(code);
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    # returns a result that is plain data, or raises an error
+    private:internal static auto plain(auto rv) {
+        if (!SpreadsheetJavaBridge::isPlainData(rv)) {
+            throw "SPREADSHEET-BRIDGE-ERROR", "a spreadsheet operation returned a value that is not plain data";
+        }
+        return rv;
+    }
+
+    # raises an error again with plain data only
+    private:internal static raise(hash<ExceptionInfo> err) {
+        string errcode = (err.err.typeCode() == NT_STRING && err.err =~ /^SPREADSHEET-/)
+            ? err.err
+            : "SPREADSHEET-ERROR";
+        string desc = err.desc.typeCode() == NT_STRING ? err.desc : "";
+        if (errcode != err.err) {
+            desc = sprintf("%s: %s", err.err.typeCode() == NT_STRING ? err.err : "error", desc);
+        }
+        throw errcode, desc, SpreadsheetJavaBridge::isPlainData(err.arg) ? err.arg : NOTHING;
+    }
+
+    # registers a Java reader or writer and returns its handle: a random string, so that a handle cannot be guessed
+    private:internal static string addHandle(object obj) {
+        string h = make_hex_string(get_random_bytes(16));
+        handle_lck.lock();
+        on_exit handle_lck.unlock();
+        handles{h} = obj;
+        return h;
+    }
+
+    # removes a handle
+    private:internal static removeHandle(string handle) {
+        handle_lck.lock();
+        on_exit handle_lck.unlock();
+        remove handles{handle};
+    }
+
+    # returns the Java reader of a handle
+    private:internal static SpreadsheetReader reader(string handle) {
+        *object obj;
+        {
+            handle_lck.lock();
+            on_exit handle_lck.unlock();
+            obj = handles{handle};
+        }
+        if (!(obj instanceof SpreadsheetReader)) {
+            throw "SPREADSHEET-BRIDGE-ERROR", "the handle does not name a spreadsheet reader";
+        }
+        return obj;
+    }
+
+    # returns the Java writer of a handle
+    private:internal static SpreadsheetWriter writer(string handle) {
+        *object obj;
+        {
+            handle_lck.lock();
+            on_exit handle_lck.unlock();
+            obj = handles{handle};
+        }
+        if (!(obj instanceof SpreadsheetWriter)) {
+            throw "SPREADSHEET-BRIDGE-ERROR", "the handle does not name a spreadsheet writer";
+        }
+        return obj;
+    }
+
+    # returns the Java limits of the limit values, each checked against its ceiling
+    private:internal static SpreadsheetLimits getLimits(hash<auto> limits) {
+        hash<auto> c = SpreadsheetJavaBridge::getLimitCeilings();
+        foreach string k in ("max_size", "max_uncompressed_size", "max_rows") {
+            auto v = limits{k};
+            if (v.typeCode() != NT_INT || v < 1 || v > c{k}) {
+                throw "SPREADSHEET-OPTION-ERROR", sprintf("limit %y must be between 1 and %d; got %y", k, c{k}, v);
+            }
+        }
+        return new SpreadsheetLimits(limits.max_size, limits.max_uncompressed_size, limits.max_rows, MaxColumns);
+    }
+}
+}

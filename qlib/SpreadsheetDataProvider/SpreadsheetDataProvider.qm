@@ -28,29 +28,11 @@
 
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
+# column masks are converted to display format codes as the ExcelDataProvider module converts them
+%requires ValueMask
 
-# the module's own classes, and Apache POI and its dependencies from the ExcelDataProvider module; .ods workbooks are
-# read and written with the JDK only
-%module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-spreadsheet.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/poi-5.5.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/xmlbeans-5.3.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-compress-1.28.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-io-2.20.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-codec-1.19.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-collections4-4.5.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-lang3-3.18.0.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/commons-math3-3.6.1.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/SparseBitSet-1.3.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/log4j-api-2.24.3.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/log4j-to-slf4j-2.24.3.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/slf4j-api-2.0.16.jar
-%module-cmd(jni) add-relative-classpath ../ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
-
-%module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetLimits
-%module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetReader
-%module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetWriter
+# the fixed Java operations, in a module of their own (see SpreadsheetBridge)
+%requires SpreadsheetJavaBridge
 
 module SpreadsheetDataProvider {
     version = "1.0";
@@ -60,9 +42,6 @@ module SpreadsheetDataProvider {
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
-        # the capability that runs the module's Java operations, registered while no sandbox governs the module
-        SpreadsheetBridge::init();
-
         # register the data provider factories
         DataProvider::registerFactory(new SpreadsheetReadDataProviderFactory());
         DataProvider::registerFactory(new SpreadsheetWriteDataProviderFactory());
@@ -95,15 +74,47 @@ module SpreadsheetDataProvider {
         DataProviderActionCatalog::registerAction(<DataProviderActionInfo>{
             "app": SpreadsheetDataProvider::AppName,
             "path": "/",
+            "action": "profile",
+            "display_name": "Profile Spreadsheet",
+            "short_desc": "Describe the layout and columns of every worksheet of a spreadsheet given as data",
+            "desc": "Describes how every worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) "
+                "spreadsheet given as data is laid out, so it can be read correctly before an integration is built "
+                "around it, as the `Excel` app's `profile` action does for a file.\n\n"
+                "**Detects:**\n"
+                "- hidden worksheets, named ranges, merged cells, and formulas\n"
+                "- the header row, title rows and banners above it, and the data region\n"
+                "- totals and subtotal rows and blank-row gaps\n"
+                "- each column's type with a confidence and counter-examples\n"
+                "- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\n"
+                "Sample values are redacted to their shape by default (`redact`), so a profile can be shared "
+                "without the data itself.  The spreadsheet is given as `data`; `path` is refused.",
+            "action_code": DPAT_API,
+            "cls": "SpreadsheetDataProvider::SpreadsheetProfileDataProvider",
+            "output_type": TabularWorkbookProfileDataType,
+            "options": DataProviderActionCatalog::getActionOptionFromFields(
+                TabularProfileRequestDataType::Fields{"data",}, {
+                    "preselected": True,
+                    "required": True,
+                }
+            ) + DataProviderActionCatalog::getActionOptionFromFields(
+                TabularProfileRequestDataType::Fields - ("path", "data")
+            ),
+        });
+        DataProviderActionCatalog::registerAction(<DataProviderActionInfo>{
+            "app": SpreadsheetDataProvider::AppName,
+            "path": "/",
             "action": "read",
             "display_name": "Read Spreadsheet Records",
             "short_desc": "Read the records of a worksheet of a spreadsheet given as data",
             "desc": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) "
                 "spreadsheet given as data; the format is detected from the data unless `format` is set.\n\n"
-                "The first row with a value holds the column names unless `header_row` is `False`, and the type "
-                "of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` "
-                "sets it.  A formula cell has the value calculated when the workbook was last saved, and rows "
-                "without a value are not records.\n\n"
+                "The column names are read from the first row with `header_names` (or from `header_cells`), or "
+                "given with `headers`, or else are the column letters; the data follows the header row unless "
+                "`data_cells` gives it, and ends at the first empty row unless `ignore_empty` or "
+                "`preserve_empty_rows` is set.  The type of each column is inferred from the first data rows "
+                "(`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when "
+                "the workbook was last saved; `formula_field` returns the formulas too.  The options have the names "
+                "and meaning of the options of the `Excel` app's `read` action.\n\n"
                 "Workbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or "
                 "whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
             "action_code": DPAT_FIND,
@@ -115,12 +126,12 @@ module SpreadsheetDataProvider {
                     "loc": "constructor",
                 }
             ) + DataProviderActionCatalog::getActionOptionFromFields(
-                SpreadsheetReadDataProvider::ConstructorOptions{"worksheet", "header_row"}, {
+                SpreadsheetReadDataProvider::ConstructorOptions{"worksheet", "header_names"}, {
                     "preselected": True,
                     "loc": "constructor",
                 }
             ) + DataProviderActionCatalog::getActionOptionFromFields(
-                SpreadsheetReadDataProvider::ConstructorOptions - ("data", "worksheet", "header_row"), {
+                SpreadsheetReadDataProvider::ConstructorOptions - ("data", "worksheet", "header_names"), {
                     "loc": "constructor",
                 }
             ),
@@ -206,9 +217,8 @@ module SpreadsheetDataProvider {
     };
     # PROCESS_CONTROL: its init registers data provider factories (process-wide registrations)
     # (a Program restricted like a Qorus interface can load the module only when it declares them; Qore #5803)
-    # UNCONTROLLED_API: its capability calls Java, and declares the relief of qore#8624, which the module may do only
-    # when it declares the domain itself
-    domains = "PROCESS_CONTROL,UNCONTROLLED_API";
+    # the module does not declare UNCONTROLLED_API: its Java operations are in the SpreadsheetJavaBridge module
+    domains = "PROCESS_CONTROL";
 }
 
 /** @mainpage SpreadsheetDataProvider Module
@@ -234,16 +244,28 @@ module SpreadsheetDataProvider {
       writes a workbook with several worksheets and returns it (the \c write-workbook action)
     - @ref SpreadsheetDataProvider::SpreadsheetListWorksheetsDataProvider "SpreadsheetListWorksheetsDataProvider" -
       lists the worksheets of a workbook (the \c list-worksheets action)
+    - @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider "SpreadsheetProfileDataProvider" - profiles a
+      workbook: the layout and the column types of each worksheet (the \c profile action)
     - @ref SpreadsheetDataProvider::SpreadsheetReadDataProviderFactory "SpreadsheetReadDataProviderFactory" and
       @ref SpreadsheetDataProvider::SpreadsheetWriteDataProviderFactory "SpreadsheetWriteDataProviderFactory" - the
       factories (\c spreadsheetread and \c spreadsheetwrite)
 
-    The data provider app is \c Spreadsheet, with the actions \c read, \c list-worksheets, \c write and
-    \c write-workbook.
+    The data provider app is \c Spreadsheet, with the actions \c read, \c list-worksheets, \c write,
+    \c write-workbook and \c profile.
 
-    The \c ExcelDataProvider and \c OdsDataProvider modules read and write spreadsheets at file locations
-    and streams, with more options for the layout of a worksheet, templates and profiles; their Java code does I/O
-    that the sandbox does not see, so sandboxed callers are refused their apps.
+    The options of the \c read, \c write and \c profile actions have the names and the meaning of the options of
+    the ExcelDataProvider module's actions (\c worksheet, \c worksheet_pattern, \c header_names, \c header_cells,
+    \c headers, \c data_cells, \c ignore_empty, \c preserve_empty_rows, \c formula_field, \c column_types,
+    \c type_sample_rows, \c error_cells and \c timezone for reading; \c header_row, \c column_headers,
+    \c column_formats, \c column_masks, \c write_headers and \c timezone for writing; and the profile request),
+    applied to data given
+    and returned rather than to files, for all three formats.  The \c ExcelDataProvider and \c OdsDataProvider modules
+    read and write spreadsheets at file locations and streams, with more options for templates, merged cells and
+    routing records to worksheets; their Java code does I/O that the sandbox does not see, so sandboxed callers are
+    refused their apps.
+
+    The module's Java operations are in the SpreadsheetJavaBridge module, which it loads; see
+    @ref spreadsheetdataprovidersandbox.
 
     @section spreadsheetdataproviderdocumentation Documentation
 
@@ -278,14 +300,36 @@ foreach hash<auto> rec in (dp.searchRecords()) {
     - \c data: the workbook (required for reading; a provider created without it has no records and an empty record
       type, which describes the provider)
     - \c format: \c xlsx, \c xls or \c ods; detected from the data if not set
-    - \c worksheet: the name of the worksheet to read; the first worksheet if not set
-    - \c worksheet_index: the 0-based index of the worksheet to read; conflicts with \c worksheet
-    - \c header_row: if \c True (the default), the first row with a value holds the column names; otherwise the
-      columns are named by their letters (\c A, \c B, ...)
-    - \c headers: the column names; they replace the names of the header row, or name the columns of a worksheet
-      without one
-    - \c start_row: the 1-based number of the first row read; rows above it (such as titles above a table) are not
-      read
+    The options have the names and the meaning of the read options of the ExcelDataProvider module, applied to data
+    given rather than a file:
+    - \c worksheet: the name of the worksheet to read, matched exactly or else without regard to case; a name only,
+      also a name such as \c 0 or \c 2024 (the ExcelDataProvider module also takes a 0-based position as a string,
+      which is ambiguous with such names); the first worksheet if not set
+    - \c worksheet_index: the 0-based index of the worksheet to read; conflicts with \c worksheet and
+      \c worksheet_pattern
+    - \c worksheet_pattern: a regular expression that the name of exactly one worksheet must match; no match raises
+      \c SPREADSHEET-WORKSHEET-ERROR and more than one \c SPREADSHEET-WORKSHEET-AMBIGUOUS; conflicts with
+      \c worksheet
+    - \c header_names: if \c True, the column names are read from the header row: the first row, or the row of
+      \c header_cells; \c False by default; without names, the columns are named by their letters (\c A, \c B,
+      ...), where the ExcelDataProvider module names the fields of each row by the references of its cells
+    - \c header_cells: the header cells: a row number (\c 3), a cell (\c b3) or a range (\c b3:f3); the names are
+      read from its first row, from its first column up to its last column or the first cell without a value
+    - \c headers: the column names, in order from the first data column; the data then starts in the first row
+      unless \c data_cells gives it; conflicts with \c header_names set to \c True
+    - \c data_cells: the data cells: a row number (\c 5), the first data cell (\c b5) or a range (\c b5:f100); the
+      records are read from its first row and only from its columns, up to its last row; without it, the data
+      starts in the first column of the header cells (the ExcelDataProvider module starts it in column \c A), below
+      the header row
+    - \c ignore_empty: if \c True, empty rows are skipped; if \c False (the default), the data ends at the first
+      empty row
+    - \c preserve_empty_rows: if \c True, empty rows up to the last row that the worksheet stores are returned as
+      records whose fields have no value; takes precedence over \c ignore_empty
+    - \c formula_field: the name of a field added to each record with the formulas of the record's cells: a hash of
+      the formula text (without \c =, in A1 notation) by cell reference (\c B5), or no value if the record has no
+      formula; a cell of a shared formula has the formula of the shared formula's first cell with its relative
+      references moved to the cell; the formulas of an \c .ods spreadsheet are converted from ODF to A1 notation, as
+      the OdsDataProvider module converts them
     - \c column_types: the type of columns by name: \c string, \c int, \c float, \c number, \c bool, \c date or
       \c any; see @ref spreadsheetdataprovider_reading_types
     - \c type_sample_rows: the number of data rows read to infer the column types (default 100; \c 0 reads every
@@ -349,8 +393,24 @@ binary ods = rv.data;
     - \c format: \c xlsx (the default), \c xls or \c ods
     - \c worksheet: the name of the worksheet (default \c Sheet1)
     - \c headers: the column names
-    - \c write_headers: if \c True (the default), the column names are written as the first row
+    - \c write_headers: if \c True (the default), the column names are written as the header row
+    - \c header_row: the 1-based row of the header row (default 1); the rows above it are empty, and the records
+      follow it; a row after row 1 requires \c write_headers
+    - \c column_headers: the header text of columns by name, for columns whose header is not their name
+    - \c column_formats: the display format codes of columns by name, such as \c dd.mm.yyyy or <tt>\#,\#\#0.00</tt>,
+      as the ExcelDataProvider module takes them; a column cannot have both a format code and a mask
+    - \c column_masks: the display format of columns by name as masks of the ValueMask module, such as
+      \c DD.MM.YYYY or <tt>\#.\#\#0,00</tt>; each mask becomes the display format code of its column, as the
+      ExcelDataProvider module converts it (\c ValueMask::toSpreadsheetFormat()), so the cells keep their values and
+      are shown as the mask describes; a value that the mask does not show, such as a string in a number column, is
+      written without it; in an \c .ods spreadsheet, the format is a data style, as the OdsDataProvider module writes
+      it
+    - \c timezone: the time zone whose wall-clock time dates are written in; without it, a date is written as its
+      own wall-clock time
     - \c max_size, \c max_rows: see @ref spreadsheetdataprovider_limits
+
+    A mask without a display format, a column option for a column that is not written, an invalid header row or an
+    invalid time zone raises \c SPREADSHEET-OPTION-ERROR.
 
     A workbook with several worksheets is written with the \c write-workbook action
     (@ref SpreadsheetDataProvider::SpreadsheetWriteWorkbookDataProvider "SpreadsheetWriteWorkbookDataProvider"):
@@ -365,6 +425,30 @@ hash<auto> rv = dp.doRequest({
     ),
 });
 binary xlsx = rv.data;
+    @endcode
+
+    Each worksheet of the \c sheets of the request may also have \c column_formats, \c column_masks,
+    \c column_headers and
+    \c header_row, and the request a \c timezone, as the options of the \c write action.
+
+    @section spreadsheetdataprovider_profile Profiling Spreadsheets
+
+    The \c profile action
+    (@ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider "SpreadsheetProfileDataProvider") describes how
+    every worksheet of a workbook given as \c data is laid out, with the request and the response of the
+    ExcelDataProvider module's \c profile action (@ref DataProvider::TabularProfileRequestDataType and
+    @ref DataProvider::TabularWorkbookProfileDataType): \c max_rows, \c sample_rows, \c header_row and \c redact
+    (samples redacted to their shape by default).  Each worksheet is read as raw cells, with hidden worksheets, merged
+    ranges, the formula text of the cells and the named ranges, and profiled with
+    @ref DataProvider::TabularProfiler "TabularProfiler", so an \c .xlsx or \c .xls workbook has the profile that the
+    ExcelDataProvider module gives it.  A cell with an error has no value, as in the ExcelDataProvider module's
+    profile, also in an \c .ods spreadsheet (the OdsDataProvider module's profile reads such a cell's stored value).
+    The \c path option of the request is refused with \c SPREADSHEET-OPTION-ERROR; the cells kept for all worksheets
+    are at most 10000000, and more raise \c SPREADSHEET-LIMIT-ERROR.
+
+    @code{.py}
+SpreadsheetProfileDataProvider dp();
+hash<auto> profile = dp.doRequest({"data": xlsx, "max_rows": 1000});
     @endcode
 
     @section spreadsheetdataprovider_limits Memory-Safety Limits
@@ -425,12 +509,22 @@ workbook may expand to when it is read; all parts read together may expand to fo
       refused with \c SPREADSHEET-LIMIT-ERROR, not an out-of-memory error
 
     Java classes are uncontrolled APIs, which a sandbox that refuses them (the default) refuses to the code that it
-    governs, also when library code calls them for it.  The module therefore runs every Java operation through a
-    capability that it registers in its initialization
-    (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()"): the capability
-    runs only the module's fixed operations (read a workbook given as data, write one to data) with arguments that it
-    checks, and it is held where no other code can read it.  Sandboxed code cannot reach the module's Java classes
-    themselves, which are not exported.
+    governs, also when library code calls them for it.  The module's Java operations are therefore in a module of
+    their own, SpreadsheetJavaBridge, which declares the \c UNCONTROLLED_API functional domain and holds nothing but
+    fixed operations: open a reader of a workbook given as data, list its worksheets, open a worksheet, read records,
+    read the raw grid of the worksheets, open a writer, add a worksheet, write rows, finish, close.  Each operation is
+    a capability that the bridge module registers in its initialization
+    (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()"), with the
+    capability-domain relief of the uncontrolled APIs (and of the restriction classes that the Java classes imply)
+    where the Qore library has it (\c HAVE_SYSTEM_POLICY_CALL_RELIEF), so that a caller restricted from uncontrolled
+    APIs (\c PO_NO_UNCONTROLLED_APIS) can use the module while the Java classes themselves stay refused to it.  The
+    SpreadsheetDataProvider module itself declares no such domain, so none of its own code is relieved.
+
+    No operation is selected by a name that a caller gives, and no class, method, file, path or URL is taken from a
+    caller; the arguments only tune how a workbook is read or written.  A Java reader or writer stays in the bridge
+    module, which names it by a random handle; the results are plain data; and an error, also one that Java raises, is
+    raised again as a \c SPREADSHEET-* error with a string description and plain data only, so no Java object leaves
+    an operation.  The module's Java classes are not exported.
 
     The app does not declare @ref DataProvider::DataProviderAppInfo::external_io "external_io", as it does no I/O, so
     the data provider catalog offers it to sandboxed callers, and sandboxed code can create the module's providers
@@ -450,6 +544,11 @@ workbook may expand to when it is read; all parts read together may expand to fo
     - initial release: a sandbox-safe data provider that reads and writes Excel (\c .xlsx, \c .xls) and OpenDocument
       (\c .ods) spreadsheets given and returned as data, with typed records and bounded memory
       (<a href="https://github.com/qoretechnologies/qore/issues/8486">issue 8486</a>)
+    - the options of the \c read and \c write actions and the \c profile action have the names and the meaning of
+      those of the ExcelDataProvider module (\c data_cells, \c worksheet_pattern, \c ignore_empty,
+      \c preserve_empty_rows, \c formula_field, \c header_names, \c header_row, \c column_masks,
+      \c column_headers, \c timezone; see @ref spreadsheetdataprovider_reading_options and
+      @ref spreadsheetdataprovider_writing)
 */
 
 #! Contains all public definitions in the SpreadsheetDataProvider module
@@ -509,7 +608,7 @@ SpreadsheetLimitCeilings::set(cast<hash<SpreadsheetLimitInfo>>(SpreadsheetLimitC
 public class SpreadsheetLimitCeilings {
     #! Returns the ceilings
     static hash<SpreadsheetLimitInfo> get() {
-        return SpreadsheetCeilings::get();
+        return cast<hash<SpreadsheetLimitInfo>>(SpreadsheetJavaBridge::SpreadsheetJavaBridge::getLimitCeilings());
     }
 
     #! Sets the ceilings
@@ -523,23 +622,8 @@ public class SpreadsheetLimitCeilings {
         @throw SPREADSHEET-OPTION-ERROR a ceiling is not positive or is larger than it may be
     */
     static set(hash<SpreadsheetLimitInfo> ceilings) {
-        SandboxManager::checkProcessWideRegistration("set the ceilings of the spreadsheet limits");
-        if (SandboxManager::isCallerRestricted(DOM_PROCESS_CONTROL)) {
-            throw "SPREADSHEET-SETTING-DENIED", "code that is restricted from process control cannot set the "
-                "ceilings of the spreadsheet limits, which apply to every Program of the process";
-        }
-        foreach hash<auto> i in ({
-                "max_size": MaxSizeCeiling,
-                "max_uncompressed_size": MaxUncompressedSizeCeiling,
-                "max_rows": MaxRowsCeiling,
-            }.pairIterator()) {
-            int v = ceilings{i.key};
-            if (v < 1 || v > i.value) {
-                throw "SPREADSHEET-OPTION-ERROR", sprintf("the ceiling of %y must be between 1 and its hard maximum "
-                    "%d; got %d", i.key, i.value, v);
-            }
-        }
-        SpreadsheetCeilings::set(ceilings);
+        # the bridge module, which holds the ceilings, checks the calling code and the values
+        SpreadsheetJavaBridge::SpreadsheetJavaBridge::setLimitCeilings(ceilings);
     }
 }
 }
