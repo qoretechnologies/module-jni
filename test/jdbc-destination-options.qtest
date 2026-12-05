@@ -28,11 +28,11 @@ class JdbcDestinationOptionsTest inherits QUnit::Test {
         #! the options whose values are sensitive (also destination options); every other option is not
         const Sensitive = {"url": True};
 
-        #! the names that choose the connection target, as the driver registers them and in another case
-        const Destination = ("url", "URL", "classpath", "CLASSPATH");
+        #! the options that choose the connection target, as the driver registers them
+        const Destination = ("url", "classpath");
 
-        #! options that do not choose the connection target, with values
-        const Harmless = {"string-numbers": True, "lob-max-size": 1024};
+        #! values for the options that do not choose the connection target; another option is set to True
+        const Values = {"lob-max-size": 1024};
 
         #! the code of the sandboxed Program
         const Source = "%modern
@@ -86,8 +86,11 @@ nothing sub set_option(Datasource ds, string opt, auto val) {
 
     #! sandboxed code that may not choose the connection target may not set a destination option (the set-time rule)
     /** A sandbox that denies raw datasources (SandboxManager::setRawDatasourcePolicy(False)) refuses the setter of an
-        option that the driver registers with QDBI_OPT_DESTINATION at once, in any case of its name: this fails if the
-        driver drops the flag from one of them.  No database is needed: the datasource is never opened.
+        option that the driver registers with QDBI_OPT_DESTINATION at once: this fails if the driver drops the flag
+        from one of them.  The same names in upper case test Qore's case-insensitive lookup of the option; only the
+        names as the driver registers them prove its flags.  Every other option of the driver
+        (dbi_get_driver_options()) is set: this fails if the driver flags one of them as a destination option.  No
+        database is needed: the datasource is never opened.
     */
     testSetTime() {
         SandboxManager sm();
@@ -96,15 +99,22 @@ nothing sub set_option(Datasource ds, string opt, auto val) {
         p.loadModule("jni");
         p.parse(Source, "jni-destination-options");
         p.setSandboxManager(sm);
-        foreach string opt in (Destination) {
+        foreach string opt in (Destination + (map $1.upr(), Destination)) {
             Datasource ds({"type": Driver, "db": "x"});
             assertThrows("DATASOURCE-ACCESS-DENIED", \p.callFunction(), ("set_option", ds, opt, "x"),
                 sprintf("%y chooses the connection target", opt));
         }
-        foreach hash<auto> i in (Harmless.pairIterator()) {
+        list<string> others = select keys dbi_get_driver_options(Driver), !inlist($1, Destination);
+        assertTrue(others.size() > 0, "the driver has options that do not choose the target");
+        foreach string opt in (others) {
             Datasource ds({"type": Driver, "db": "x"});
-            p.callFunction("set_option", ds, i.key, i.value);
-            assertTrue(True, sprintf("%y does not choose the connection target", i.key));
+            string err = "NONE";
+            try {
+                p.callFunction("set_option", ds, opt, Values{opt} ?? True);
+            } catch (hash<ExceptionInfo> ex) {
+                err = sprintf("%s: %s", ex.err, ex.desc);
+            }
+            assertEq("NONE", err, sprintf("%y does not choose the connection target", opt));
         }
     }
 }
