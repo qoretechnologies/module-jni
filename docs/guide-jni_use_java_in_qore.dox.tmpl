@@ -1117,6 +1117,10 @@ System::out.println("testing...");
     member are taken by the run-time variant search of a call only once its package is open; while it is not, the
     call takes another variant that matches it, such as a public overload taking a more general type.  A call that
     only a marked member matches still calls it, and Java raises a \c java.lang.IllegalAccessException, as before.
+    The parse-time errors of a call that no variant matches, and the run-time overload errors
+    (\c RUNTIME-OVERLOAD-ERROR), still list the variants of marked members among the variants tested, also while
+    they cannot be called.  An abstract package-private method has no Java member to call, so its abstract variant
+    is not marked: a call that it matches at parse time has its return type, as the call of any abstract variant.
     The code that calls a member, and so the module that its package must be open to, is:
     - for a class of a class loader of a %Program (ex: a jar added to the %Program's classpath, or a class loader
       created by its code), the unnamed module of the %Program's class loader: \c Module.addOpens() with
