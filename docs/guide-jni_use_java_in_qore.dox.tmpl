@@ -752,6 +752,13 @@ public class Fetcher {
     themselves (failover hosts, replicas, server redirects) or that have a syntax of their own for each driver (ex:
     Oracle TNS descriptors).
 
+    <b>The options of the jdbc driver:</b> in a %Qore version with DBI destination options
+    (\c QORE_HAVE_DBI_DESTINATION_OPTIONS), the driver declares that its \c url and \c classpath options choose the
+    connection target (\c DBI_CAP_DESTINATION_OPTIONS): code that sets one of them has chosen the connection, and
+    the connection is checked against its sandbox as above, also when trusted code opens it; code that only sets
+    another option of a datasource that other code configured has not.  With an older %Qore version, the setter of
+    any option counts as code that chose the connection.
+
     <b>System-policy calls and caller provenance:</b> as with other policy checks, trusted code that connects under a
     policy barrier (\c SandboxManager::callWithSystemPolicy()) or from a capability
     (\c SandboxManager::createSystemPolicyCall()) is not refused.  A barrier masks only the sandbox of the callers on

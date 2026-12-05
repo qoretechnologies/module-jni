@@ -1,0 +1,72 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires jni
+%exec-class JdbcDestinationOptionsTest
+
+#! The jdbc driver declares the options that choose the connection target (qore#8343)
+/** The driver declares DBI_CAP_DESTINATION_OPTIONS and registers every option with option flags: the options that
+    choose the connection target with QDBI_OPT_DESTINATION, so that their setters count as code that chose the
+    connection in the sandbox checks, and the setters of its other options do not.  Option flags are shown by the
+    "sensitive" and "showable" keys of dbi_get_driver_options(): an option registered without option flags is
+    neither.
+
+    Needs a Qore with DBI destination options (QORE_HAVE_DBI_DESTINATION_OPTIONS, qore#8343); the test skips
+    otherwise.
+*/
+class JdbcDestinationOptionsTest inherits QUnit::Test {
+    public {
+        #! the driver
+        const Driver = "jdbc";
+
+        #! the options whose values are sensitive (also destination options); every other option is not
+        const Sensitive = {"url": True};
+    }
+
+    constructor() : QUnit::Test("JdbcDestinationOptionsTest", "1.0", \ARGV) {
+        addTestCase("the driver declares its options", \testDeclared());
+        set_return_value(main());
+    }
+
+    setUp() {
+        if (!haveDestinationOptions()) {
+            testSkip("this Qore has no DBI destination options (qore#8343)");
+        }
+    }
+
+    #! returns True if this Qore has DBI destination options (qore#8343)
+    static bool haveDestinationOptions() {
+        Program p(PO_NEW_STYLE);
+        try {
+            p.parse("int sub f() { return DBI_CAP_DESTINATION_OPTIONS; }", "check");
+            return True;
+        } catch (hash<ExceptionInfo> ex) {
+            return False;
+        }
+    }
+
+    testDeclared() {
+        assertTrue(inlist("DestinationOptions", dbi_get_driver_capability_list(Driver)), "the capability");
+        hash<auto> opts = dbi_get_driver_options(Driver);
+        foreach string opt in (keys Sensitive) {
+            assertTrue(opts{opt}.sensitive, sprintf("%y is sensitive", opt));
+        }
+        foreach hash<auto> i in (opts.pairIterator()) {
+            if (Sensitive{i.key}) {
+                continue;
+            }
+            assertFalse(i.value.sensitive, sprintf("%y is not sensitive", i.key));
+            # an option whose name names a credential is masked by its name whatever its flags
+            # (q_dbi_option_name_is_sensitive() in Qore)
+            if (i.key !~ /(pass|pwd|secret|token|key|cred|conn|url|dsn|auth)/i) {
+                assertTrue(i.value.showable, sprintf("%y is registered with option flags", i.key));
+            }
+        }
+    }
+}
