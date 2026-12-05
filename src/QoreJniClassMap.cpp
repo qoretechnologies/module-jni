@@ -4321,13 +4321,75 @@ static void jni_add_parent_classes(Env& env, LocalReference<jclass>& super, Loca
     }
 }
 
+namespace {
+//! The results of jni_find_jtmap_ancestor_type() for the classes of the boot and platform class loaders
+/** A class of these loaders is the only class with its name in the JVM, and its parent classes are classes of these
+    loaders, so its result is kept by its name; the result of a class of another loader is not kept, as classes of
+    different loaders can have the same name, nor that of a hidden class, whose name (with a \c '/') can be given to
+    another hidden class once it is unloaded.  The results are static types of jtmap (or nullptr), which exist for the
+    life of the process, and the cache holds no JVM reference, so it does not depend on the JVM.  It is not used in a
+    child process created with fork(), in which a thread of the parent can have held the lock.
+*/
+class JniJtmapAncestorCache {
+public:
+    //! Returns true and sets \a ti if the result of the class is kept
+    bool find(const char* name, const QoreTypeInfo*& ti) const {
+        std::lock_guard<std::mutex> lock(m);
+        auto i = results.find(name);
+        if (i == results.end()) {
+            return false;
+        }
+        ti = i->second;
+        return true;
+    }
+
+    //! Keeps the result of the class
+    void set(const char* name, const QoreTypeInfo* ti) {
+        std::lock_guard<std::mutex> lock(m);
+        results.emplace(name, ti);
+    }
+
+private:
+    mutable std::mutex m;
+    std::unordered_map<std::string, const QoreTypeInfo*> results;
+};
+
+JniJtmapAncestorCache jni_jtmap_ancestor_cache;
+}
+
+static const QoreTypeInfo* jni_find_jtmap_ancestor_type_intern(Env& env, jclass cls,
+        const std::map<const std::string, const QoreTypeInfo*>& tmap);
+
 //! Returns the static mapping (see jtmap) of the nearest parent class of a Java class that has one, or nullptr
 /** The parent classes are searched in the order the %Qore class of the Java class has them (the superclass, then the
     interfaces that the superclass does not implement), the direct parents first, then their parents; \c
     java.lang.Object is not used.  The search uses the Java classes only, so that the type is the same when the %Qore
-    class of the Java class is not created yet (qore#7703); the map is only read.
+    class of the Java class is not created yet (qore#7703); the map is only read.  The result of a class of the boot
+    or platform class loader is kept (see JniJtmapAncestorCache).
+
+    @param name the name of the class (ex: \c java.lang.String)
 */
-static const QoreTypeInfo* jni_find_jtmap_ancestor_type(Env& env, jclass cls,
+static const QoreTypeInfo* jni_find_jtmap_ancestor_type(Env& env, jclass cls, const char* name,
+        const std::map<const std::string, const QoreTypeInfo*>& tmap) {
+    bool keep = false;
+    if (!Jvm::isForkedChild() && !strchr(name, '/')) {
+        LocalReference<jobject> loader = env.callObjectMethod(cls, Globals::methodClassGetClassLoader, nullptr);
+        if (!loader || env.isSameObject(loader, Globals::platformClassLoader)) {
+            const QoreTypeInfo* ti;
+            if (jni_jtmap_ancestor_cache.find(name, ti)) {
+                return ti;
+            }
+            keep = true;
+        }
+    }
+    const QoreTypeInfo* ti = jni_find_jtmap_ancestor_type_intern(env, cls, tmap);
+    if (keep) {
+        jni_jtmap_ancestor_cache.set(name, ti);
+    }
+    return ti;
+}
+
+static const QoreTypeInfo* jni_find_jtmap_ancestor_type_intern(Env& env, jclass cls,
         const std::map<const std::string, const QoreTypeInfo*>& tmap) {
     std::vector<LocalReference<jclass>> level;
     std::vector<LocalReference<jclass>> next;
@@ -4757,7 +4819,7 @@ const QoreTypeInfo* QoreJniClassMap::getQoreTypeIntern(Env& env, jclass cls, con
     }
 
     // a static mapping of a parent class (see jni_find_jtmap_ancestor_type())
-    if (const QoreTypeInfo* ti = jni_find_jtmap_ancestor_type(env, cls, jtmap)) {
+    if (const QoreTypeInfo* ti = jni_find_jtmap_ancestor_type(env, cls, tname.c_str(), jtmap)) {
         if (use == JavaTypeUse::Param) {
             altType = class_type;
         }

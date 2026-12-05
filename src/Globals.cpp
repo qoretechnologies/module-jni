@@ -239,6 +239,7 @@ jmethodID Globals::methodClassGetModule;
 jmethodID Globals::methodClassGetPackageName;
 jmethodID Globals::methodModuleIsOpen;
 GlobalReference<jobject> Globals::allUnnamedModule;
+GlobalReference<jobject> Globals::platformClassLoader;
 
 GlobalReference<jclass> Globals::classQoreURLClassLoader;
 jmethodID Globals::ctorQoreURLClassLoader;
@@ -4888,6 +4889,8 @@ bool Globals::init() {
         LocalReference<jobject> loader = env.newObject(ucl_cls, ucl_ctor, &jargs[0]);
         allUnnamedModule = env.callObjectMethod(loader, methodClassLoaderGetUnnamedModule, nullptr).makeGlobal();
     }
+    platformClassLoader = env.callStaticObjectMethod(classClassLoader, env.getStaticMethod(classClassLoader,
+        "getPlatformClassLoader", "()Ljava/lang/ClassLoader;"), nullptr).makeGlobal();
 
     classQoreObjectBase = findDefineClass(env, "org.qore.jni.QoreObjectBase", nullptr,
         java_org_qore_jni_QoreObjectBase_class, java_org_qore_jni_QoreObjectBase_class_len).makeGlobal();
@@ -5984,6 +5987,7 @@ void Globals::cleanup() {
     classProxy = nullptr;
     classClassLoader = nullptr;
     allUnnamedModule = nullptr;
+    platformClassLoader = nullptr;
     classModule = nullptr;
     classQoreURLClassLoader = nullptr;
     classQoreURLClassLoaderResolvedClasspath = nullptr;
