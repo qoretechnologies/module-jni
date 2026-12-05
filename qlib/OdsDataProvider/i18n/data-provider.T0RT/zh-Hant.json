@@ -52,7 +52,7 @@
           "message": "要分析的試算表內容，可為位元組或 Base64 字串；不可與 `path` 同時使用"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "試算表資料"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "每個工作表中包含欄位名稱的列（從 1 起算），若工作表沒有則為 `0`；未指定時，會從工作表的內容判斷標頭列。當熟悉檔案的人指出欄位名稱所在位置時使用"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "標頭列"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "每個工作表讀取並分析的最大列數；仍會回報總列數，且 `partial_profile` 發現會指出工作表還有更多列"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "最大列數"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "每個工作表傳回的範例資料列數"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "範例列"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "要分析的試算表位置，例如 `file:///data/stock.xlsx` 或 `sftp://` 位置；不可與 `data` 同時使用"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "試算表位置"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "若為 `True`（預設），範例值與反例會遮蔽為其形狀：字母變為 `x` 或 `X`，數字變為 `9`，因此可以在不包含資料的情況下分享分析結果"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "遮蔽範例"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

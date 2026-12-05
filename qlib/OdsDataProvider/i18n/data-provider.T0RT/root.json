@@ -304,8 +304,8 @@
           "message": "Describes how every sheet of an OpenDocument spreadsheet (`.ods`) is laid out, so it can be read correctly before an integration is built around it.\n\n**Detects:**\n- hidden sheets, named ranges, merged cells, and formulas\n- the header row, title rows and banners above it, and the data region\n- totals and subtotal rows and blank-row gaps\n- each column's type with a confidence and counter-examples\n- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\nSample values are redacted to their shape by default (`redact`), so a profile can be shared without the data itself."
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
-          "message": "Spreadsheet Location"
+          "source": "Spreadsheet location",
+          "message": "Spreadsheet location"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
           "source": "The location of the spreadsheet to profile",
@@ -316,8 +316,8 @@
           "message": "The location of the spreadsheet to profile, for example `file:///data/stock.xlsx` or an `sftp://` location; conflicts with `data`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
-          "message": "Spreadsheet Data"
+          "source": "Spreadsheet data",
+          "message": "Spreadsheet data"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
           "source": "The spreadsheet content to profile",
@@ -328,8 +328,8 @@
           "message": "The spreadsheet content to profile, as bytes or as a Base64 string; conflicts with `path`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
-          "message": "Maximum Rows"
+          "source": "Maximum rows",
+          "message": "Maximum rows"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
           "source": "The maximum number of rows read per sheet",
@@ -340,8 +340,8 @@
           "message": "The maximum number of rows read and profiled per sheet; the total row count is still reported, and a `partial_profile` finding notes that the sheet has more rows"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
-          "message": "Sample Rows"
+          "source": "Sample rows",
+          "message": "Sample rows"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
           "source": "The number of sample rows returned per sheet",
@@ -352,8 +352,8 @@
           "message": "The number of sample data rows returned per sheet"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
-          "message": "Header Row"
+          "source": "Header row",
+          "message": "Header row"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
           "source": "The row holding the column names, or 0 for none",
@@ -364,8 +364,8 @@
           "message": "The 1-based row holding the column names in every sheet, or `0` if the sheets have none; when not given, the header row is found from the sheet's content. Use it when the person who knows the file says where the column names are"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
-          "message": "Redact Samples"
+          "source": "Redact samples",
+          "message": "Redact samples"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
           "source": "Return sample values redacted to their shape",
