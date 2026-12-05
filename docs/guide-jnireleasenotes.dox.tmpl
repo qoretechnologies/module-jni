@@ -1225,6 +1225,11 @@
 
     @subsection jni_3_0_0_features New Features
 
+    - <b>Security</b>: the \c jdbc driver declares that its \c url and \c classpath options choose the connection
+      target, so that code in a sandbox that sets one of them has chosen the connection, and code that only sets
+      another option of a datasource that other code configured has not (with %Qore 3.0 or later; see
+      @ref jni_jdbc_destination_options "the options of the jdbc driver") (<a href="https://github.com/qoretechnologies/qore/issues/8343">issue 8343</a>)
+
     @subsubsection jni_3_0_0_kotlin Kotlin Integration
 
     - Compile Kotlin code that uses %Qore APIs with \c qkotlinc, and use the \c kotlin.* and
