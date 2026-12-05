@@ -83,7 +83,9 @@
 
     If the creation of a class named this way fails, the class that named it is still complete; the failure is
     reported once on \c stderr, and the types that name the class do not accept any object until the class is
-    created, for example when it is imported again.
+    created, for example when it is imported again.  If the class is created but its pending class type cannot be
+    bound to it, this is also reported once on \c stderr, and the types that name the class do not accept its
+    objects.
 
     A Java \c static \c final field is a constant of the %Qore class, except in the following cases, where its value
     cannot be converted when the class is built; it is then a static class variable of the %Qore class (see

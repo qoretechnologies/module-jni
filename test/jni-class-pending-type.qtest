@@ -205,8 +205,10 @@ class JniClassPendingTypeTest inherits QUnit::Test {
             assertEq("0", getResult(res, "locked"), point);
             assertEq(1, (res.out =~ x/(WARNING: jni: [^\n]*PartialArgsFactoryChild)/g).size(), point + ": " + res.out);
             assertRegex("WARNING: jni: the pending class type cannot be bound for Java class '[^']*"
-                "PartialArgsFactoryChild' \\(DBG-JNI-FAIL-POINT: pending-bind: " + point + "\\)", res.out, point);
+                "PartialArgsFactoryChild' \\(DBG-JNI-FAIL-POINT: pending-bind: " + point + "\\); types that name the "
+                "class do not accept its objects\n", res.out, point);
             # the class is created; its pending class type stays unbound
+            assertEq("created", getResult(res, "child state"), point);
             assertEq("ok", getResult(res, "import child"), point);
             assertEq("unbound", getResult(res, "child pending"), point);
             # a compound type names the unbound pending class type only with its whole path
@@ -216,6 +218,8 @@ class JniClassPendingTypeTest inherits QUnit::Test {
             foreach string label in ("longer", "longer utf-8", "suffix") {
                 assertEq("False", getResult(res, "names " + label), point + ": " + label);
             }
+            # a later import does not bind it, and makes no new warning
+            assertEq("unbound", getResult(res, "child pending after"), point);
             assertEq("1", getResult(res, "after unlock end"), point);
             checkExit(res);
         }

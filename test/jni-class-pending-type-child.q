@@ -342,8 +342,10 @@ string sub x() {
                 {"label": "suffix", "name": "list<::Other" + path + ">"}) {
             result("names " + t.label, Jni::org::qore::jni::dbg_jni_type_name_names_unbound_pending(t.name));
         }
-        # the failure is not reported again
+        # importing the class, which is already created, makes no new warning
         result("import child", import(p, "PartialArgsFactoryChild"));
+        result("child pending after", Jni::org::qore::jni::dbg_jni_pending_class_state(
+            Pkg + "PartialArgsFactoryChild"));
         hash<auto> end = Jni::org::qore::jni::dbg_jni_class_map_warning_counts();
         result("after unlock end", end.after_unlock - before.after_unlock);
         break;

@@ -2333,7 +2333,12 @@ private:
 };
 
 //! Reports once per class that a pending class type cannot be bound or a queued class cannot be created
-void jni_report_pending_failure(const char* jpath, const char* what, ExceptionSink* xsink) {
+/** @param jpath the Java path of the class
+    @param what what failed
+    @param effect what the failure means for the types that name the class
+    @param xsink the exception of the failure
+*/
+void jni_report_pending_failure(const char* jpath, const char* what, const char* effect, ExceptionSink* xsink) {
     static QoreThreadLock lock;
     static ForkAbandonedContainer<std::set<std::string>> reported;
     {
@@ -2347,8 +2352,8 @@ void jni_report_pending_failure(const char* jpath, const char* what, ExceptionSi
     QoreStringValueHelper err(xsink ? xsink->getExceptionErr() : QoreValue());
     QoreStringValueHelper desc(xsink ? xsink->getExceptionDesc() : QoreValue());
     QoreString msg;
-    msg.sprintf("WARNING: jni: %s for Java class '%s' (%s: %s); types that name the class do not accept its objects "
-        "until it is created\n", what, jni_utf8_to_default(name.c_str()).c_str(), err->c_str(), desc->c_str());
+    msg.sprintf("WARNING: jni: %s for Java class '%s' (%s: %s); %s\n", what,
+        jni_utf8_to_default(name.c_str()).c_str(), err->c_str(), desc->c_str(), effect);
     // printed after m is released when it is held (by checkBindPending() and bindPending())
     jni_class_map_warning(msg.c_str());
 }
@@ -2460,7 +2465,8 @@ QorePendingClass* QoreJniClassMap::checkBindPending(QoreJniClassMapBase& map, co
     if (fail || e->pending->checkBind(cls, &xsink, &map == this)) {
         if (!e->reported) {
             e->reported = true;
-            jni_report_pending_failure(jpath, "the pending class type cannot be bound", &xsink);
+            jni_report_pending_failure(jpath, "the pending class type cannot be bound",
+                "types that name the class do not accept its objects", &xsink);
         }
         xsink.clear();
         return nullptr;
@@ -2486,7 +2492,8 @@ void QoreJniClassMap::bindPending(QoreJniClassMapBase& map, const char* jpath, Q
     if (fail || pending->bind(cls, &xsink)) {
         if (!e->reported) {
             e->reported = true;
-            jni_report_pending_failure(jpath, "the pending class type cannot be bound", &xsink);
+            jni_report_pending_failure(jpath, "the pending class type cannot be bound",
+                "types that name the class do not accept its objects", &xsink);
         }
         xsink.clear();
         return;
@@ -2920,7 +2927,7 @@ void QoreJniClassMap::drainDeferredClasses(QoreProgram* pgm) {
             ExceptionSink xsink;
             e.convert(&xsink);
             jni_report_pending_failure(d.jpath.c_str(), "the class could not be created after the class that named "
-                "it", &xsink);
+                "it", "types that name the class do not accept its objects until it is created", &xsink);
             xsink.clear();
         }
     }
