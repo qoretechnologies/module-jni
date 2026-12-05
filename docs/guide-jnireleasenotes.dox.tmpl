@@ -19,6 +19,48 @@
       members of classes that are not public are not covered; the new
       @ref Jni::org::qore::jni::conditional_access_supported() "conditional_access_supported()" function tells
       whether the module supports it; see @ref jni_package_private (qore#8285)
+    - Fixed: with a %Qore library that has pending class types (\c _QORE_HAS_PENDING_CLASS_TYPE), the Java classes
+      named in the signatures of the methods, constructors and fields of a class being built are no longer created
+      while it is built, but once it is complete, and their types are pending class types until then (see
+      @ref jni_class_creation): a subclass named by a method of its parent class, imported after the parent class,
+      had none of the methods of its parent class, so a call of such a method on its objects raised
+      \c RUNTIME-OVERLOAD-ERROR (qore#8439), and a class could be published with the incomplete class of another
+      class, whose objects then lacked the methods of their class, also in another thread (qore#7703).  The parent
+      classes found for the types of Java collections and maps are now the ancestors of the Java class at any depth,
+      and the signature hash of a class, which the compilation cache uses, no longer depends on the order in which
+      classes are imported.  A class that was created without the methods of its parent classes now has them: an
+      abstract Java class that does not implement the methods of its interfaces then has abstract methods, and
+      creating its object raises \c ABSTRACT-CLASS-ERROR instead of a \c JNI-ERROR for
+      \c java.lang.InstantiationException.  The failure of a class named in a signature is reported as a warning
+      that names the class and the error, and the types that name it do not accept objects until it is created,
+      where the types were \c auto before; see
+      @ref Jni::org::qore::jni::pending_class_types_supported()
+    - Fixed: the class of an object of a Java class of the JVM's classpath (loaded by the JVM's system class loader)
+      was a class of the %Program that converted the object instead of the global class of the Java class: the types
+      of the global class did not accept the object, which could not be used once that %Program was deleted (ex: the
+      value of a plain enum constant of a global class, converted while the class was built for a %Program, raised
+      \c PROGRAM-ERROR in another %Program after the first one was deleted) (qore#8640)
+    - <b>Behavior change</b>: the following Java \c static \c final fields are now static class variables of the
+      %Qore class, read from Java the first time that they are used in a %Program, instead of class constants (see
+      @ref jni_class_creation) (qore#7703):
+      - (a) with pending class types, a field whose value is an object of a subclass of a class being built on the
+        thread when the class is built (an enum constant with a body, such as <tt>PLUS { ... }</tt> in an enum whose
+        constants override a method, or an interface constant whose value is an object of an anonymous class), in
+        any import order
+      - (b) with pending class types, a field whose value is an object of a class being built on the thread in an
+        outer build (ex: two classes whose constants are objects of each other), depending on the import order
+      - (c) the fields of a class built while its static initializer runs on the thread (ex: the static initializer
+        calls %Qore code with an object of the class or of a subclass), which do not have their values yet; before,
+        such a class was a class of the %Program (qore#8640), whose constants had the values that the fields had so
+        far (ex: no value)
+
+      Their values and their identity within a %Program are unchanged (the same object every time, also in the
+      expressions of constants, hashes and \c switch cases of a %Program, ex: <tt>const X = PtOp::PLUS</tt> gives
+      <tt>X == PtOp::PLUS</tt>); the value is kept per field and %Program, so the field of a global class (a class of
+      the JVM's classpath, shared by every %Program) is a different %Qore object, for the same Java object, in each
+      %Program, where the constant was one %Qore object for every %Program; what also changes is the kind of the
+      member (as reported by the \c reflection module) and the signature hash of the class.  Plain enum constants,
+      values of the class itself and values of other complete classes stay constants, except in case (c)
     - <b>Behavior change</b> with a %Qore library that has qore#8433: without \c %%strict-args, a method of a %Qore
       class implementing a Java varargs method with the array (ex: <tt>join(*string prefix, softlist&lt;auto&gt;
       values)</tt>) is no longer called with further separate arguments with a value, which it ignored; the class's

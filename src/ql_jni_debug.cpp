@@ -1438,7 +1438,7 @@ static QoreValue f_dbg_jni_release_class_publish_gate(const QoreListNode* args, 
 }
 
 //! Returns the state of the class with the given internal name in the global class map, or in the current
-//! Program's if \a program is True: "none", "in-progress", "unpublished" or "published" (qore#7703)
+//! Program's if \a program is True: "none", "in-progress" or "created" (qore#7703)
 static QoreValue f_dbg_jni_class_state(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
     const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
     bool program = get_param_value(args, 1).getAsBool();

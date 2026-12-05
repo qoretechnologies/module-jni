@@ -1,0 +1,110 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# A class of the JVM's classpath is a global class, also when it is found as the class of an object: before, an object
+# converted in a Program (ex: the value of a constant of a global class, converted while the class was built for the
+# Program) got a second class of the Program, which the global class's types did not accept, and which could not be
+# used once the Program that created it was deleted (qore#8640).
+#
+# The class of such an object can be built while the static initializer of the class runs on the thread, before its
+# static final fields have their values: they are then read when they are used (before, the class was a class of the
+# Program, which the import of the class in the Program then got, and its constants had no value).
+#
+# Each case runs test/jni-classpath-global-class-child.q in a new process, as the JVM's classpath is set when the JVM
+# starts.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+
+%exec-class JniClasspathGlobalClassTest
+
+class JniClasspathGlobalClassTest inherits QUnit::Test {
+    constructor() : Test("jni classpath global class test", "1.0", \ARGV) {
+        addTestCase("regression: a constant of a class of the JVM's classpath has an object of the global class "
+            "(qore#8640)",
+            \classpathTest());
+        addTestCase("negative: the classes of a jar that is not on the JVM's classpath belong to each Program",
+            \noClasspathTest());
+        addTestCase("regression: a class built while its static initializer runs", \initTest());
+        set_return_value(main());
+    }
+
+    classpathTest() {
+        hash<auto> res = runChild("cp");
+        # the constants of a plain enum have the global class, which the first importing Program does not own: a
+        # method call works once it is deleted (before, PROGRAM-ERROR, qore#8640)
+        assertEq("color RED", getResult(res, "plain typed"));
+        assertEq("color RED", getResult(res, "plain cross"));
+        assertEq("color RED", getResult(res, "plain after delete"));
+        # the object of the global class outlives the Program that got it
+        assertEq("color RED", getResult(res, "plain first object after delete"));
+        assertEq("True", getResult(res, "enum isa"));
+        assertEq("PtOp 6", getResult(res, "enum after delete"));
+        assertEq("True", getResult(res, "value isa"));
+        assertEq("PtValA PtValA", getResult(res, "value after delete"));
+        checkExit(res);
+    }
+
+    noClasspathTest() {
+        hash<auto> res = runChild("nocp");
+        assertEq("color RED", getResult(res, "plain typed"));
+        # the type of the class of the second Program accepts the objects of the class of the first one, as the
+        # classes have the same signature
+        assertEq("color RED", getResult(res, "plain cross"));
+        assertEq("color RED", getResult(res, "plain after delete"));
+        # the object of the class of the first Program is deleted with it
+        assertEq("OBJECT-ALREADY-DELETED", getResult(res, "plain first object after delete"));
+        assertEq("True", getResult(res, "enum isa"));
+        assertEq("PtOp 6", getResult(res, "enum after delete"));
+        assertEq("True", getResult(res, "value isa"));
+        assertEq("PtValA PtValA", getResult(res, "value after delete"));
+        checkExit(res);
+    }
+
+    initTest() {
+        hash<auto> res = runChild("init");
+        assertEq("InitSelf \"set\"", getResult(res, "init value"));
+        checkExit(res);
+    }
+
+    #! runs the child; with "cp" and "init" the test jar is on the JVM's classpath
+    private hash<auto> runChild(string mode) {
+        string jvm_args = mode != "nocp" ? "-Djava.class.path=" + get_script_dir() + "qore-jni-test.jar" : "";
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s timeout 400 %s -b --enable-debug %s %s 2>&1",
+            shellQuote(jvm_args), shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + "jni-classpath-global-class-child.q"), shellQuote(mode));
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", mode, rc, out);
+        }
+        assertFalse(out =~ /Assertion/, mode + ": an assertion failed: " + out);
+        return {"rc": rc, "out": out, "mode": mode};
+    }
+
+    #! checks that the child ran to its end; called after the results are checked
+    private checkExit(hash<auto> res) {
+        assertEq(0, res.rc, res.mode + ": exit status: " + res.out);
+        assertRegex("(^|\n)end\n", res.out, res.mode + ": the child ran to its end: " + res.out);
+    }
+
+    #! returns the result of a check
+    private static string getResult(hash<auto> res, string label) {
+        string prefix = "result: " + label + ": ";
+        foreach string line in (res.out.split("\n")) {
+            if (line.equalPartial(prefix)) {
+                return line.substr(prefix.length());
+            }
+        }
+        return sprintf("<no result %y>", label);
+    }
+
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+}

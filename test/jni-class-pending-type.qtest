@@ -1,0 +1,368 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# A Java class named in a method signature of a class being built is not created in that build: its type is a pending
+# class type of the Qore library, which accepts the objects of the class once it is created and bound, and the class
+# is created once the outermost build on the thread is published (qore#7703).  Before, the class was created in the
+# build, and could get the partial class of the class being built: a subclass created while its parent class was
+# built lacked the methods of its parent class (qore#8439), and a class whose build another thread waited for could be
+# published with the partial class of a class that was not complete.
+#
+# A static final field whose value is an object of a subclass of a class being built on the thread (an enum constant
+# with a body, the anonymous class of an interface constant) is a static variable set when it is first read, as the
+# class of the value cannot be created before its parent class is complete; other static final fields stay constants.
+#
+# Each case runs test/jni-class-pending-type-child.q in a new process, so that no class is created before the case
+# starts; the cases that order threads use the class build gates of a debug build of the module and are skipped with a
+# release build.  The cases need a module built with a Qore library that has pending class types; they are skipped if
+# the module reports that it was built without them.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+
+%exec-class JniClassPendingTypeTest
+
+class JniClassPendingTypeTest inherits QUnit::Test {
+    private {
+        #! the reason the cases are skipped
+        *string skip_reason;
+    }
+
+    constructor() : Test("jni pending class type test", "1.0", \ARGV) {
+        # only a debug build has the hooks; the check is made in a Program, so that this script parses with a release
+        # build of the module too
+        try {
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            p.parse("%requires jni\nnothing sub gate() { "
+                "Jni::org::qore::jni::dbg_jni_clear_class_build_gates(); }", "dbg");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "PARSE-EXCEPTION" || ex.desc !~ /dbg_jni_/) {
+                rethrow;
+            }
+            skip_reason = "the jni module is not a debug build: " + ex.desc;
+        }
+        if (!skip_reason) {
+            # a module built without the pending class types of the Qore library creates the classes named in method
+            # signatures as before
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            p.parse("%requires jni\nbool sub has() { "
+                "return Jni::org::qore::jni::pending_class_types_supported(); }", "has");
+            if (!p.callFunction("has")) {
+                skip_reason = "the jni module was built with a Qore library without pending class types";
+            }
+        }
+
+        addTestCase("regression: a subclass gets the methods of its parent class in both import orders (qore#8439)",
+            \issue8439Test());
+        addTestCase("regression: a class named in a signature is not created before its parent class is published",
+            \publishRaceTest());
+        addTestCase("regression: a constant gets an object of a complete class", \valueTest());
+        addTestCase("enum constants with and without a body", \enumTest());
+        addTestCase("classes that name each other, on one thread", \sameThreadTest());
+        addTestCase("regression: classes that name each other in signatures on two threads do not wait",
+            \crossThreadTest());
+        addTestCase("a failed creation of a deferred class, and a retry", \failRetryTest());
+        addTestCase("two threads name the same class", \sameDeferredTest());
+        addTestCase("a deferred class created by another thread", \drainRaceTest());
+        addTestCase("negative: a class that exists has no pending class type", \existingTest());
+        addTestCase("the signature hashes do not depend on the import order", \hashTest());
+        addTestCase("a deferred class created by the class handler of another thread", \handlerTest());
+        addTestCase("regression: Qore code called by a static initializer gets an object of a subclass",
+            \callbackTest());
+        addTestCase("Program classes", \programTest());
+        addTestCase("a Program with an unbound pending class type deleted before its child Program",
+            \programTeardownTest());
+        set_return_value(main());
+    }
+
+    issue8439Test() {
+        foreach string order in ("parent", "child") {
+            hash<auto> res = runChild("8439", order);
+            assertEq("ok", getResult(res, "import PartialArgsFactory"));
+            assertEq("ok", getResult(res, "import PartialArgsFactoryChild"));
+            # before the fix, with the parent class imported first, the subclass had no make(Object), and Qore could
+            # not call make() with one argument
+            assertEq("make(Object): s", getResult(res, "p make(\"s\")"), order);
+            assertEq("make(Object): 1", getResult(res, "p make(1)"), order);
+            assertEq("make(int, Object): 1, x", getResult(res, "p make(1, \"x\")"), order);
+            checkExit(res);
+        }
+    }
+
+    publishRaceTest() {
+        hash<auto> res = runChild("publish-race");
+        # before the fix, the subclass was created in the build of its parent class
+        assertEq("none", getResult(res, "child state"));
+        assertEq("unbound", getResult(res, "child pending"));
+        # thread 2 waits for the parent class of the subclass
+        assertEq("waits 1 pokes 0 refusals 0", getResult(res, "events"));
+        assertEq("ok", getResult(res, "thread 1"));
+        assertEq("ok", getResult(res, "thread 2"));
+        assertEq("bound", getResult(res, "child pending after"));
+        foreach string p in ("p1", "p2") {
+            assertEq("make(Object): s", getResult(res, p + " make(\"s\")"));
+            assertEq("make(Object): 1", getResult(res, p + " make(1)"));
+            assertEq("make(int, Object): 1, x", getResult(res, p + " make(1, \"x\")"));
+        }
+        checkExit(res);
+    }
+
+    valueTest() {
+        hash<auto> res = runChild("value");
+        # before the fix, PtValB was created in the build of PtValA, and its constant got the partial class of PtValA
+        assertEq("none", getResult(res, "B state"));
+        # thread 2 waits for PtValA to convert the value of INSTANCE
+        assertEq("waits 1 pokes 0 refusals 0", getResult(res, "events"));
+        assertEq("ok", getResult(res, "thread 1"));
+        assertEq("ok", getResult(res, "thread 2"));
+        # the class of the value is not being built on the thread that converts it: a constant
+        assertEq("constant", getResult(res, "INSTANCE kind"));
+        assertEq("PtValA", getResult(res, "INSTANCE name"));
+        assertEq("ok", getResult(res, "import A"));
+        assertEq("PtValA True", getResult(res, "INSTANCE typed"));
+        checkExit(res);
+    }
+
+    enumTest() {
+        foreach string order in ("enum", "body") {
+            hash<auto> res = runChild("enum", order);
+            if (order == "body") {
+                assertEq("ok", getResult(res, "import PtOp$1"));
+            }
+            assertEq("ok", getResult(res, "import PtOp"), order);
+            # the value of PLUS is an object of PtOp$1, which extends PtOp: a static variable; TIMES is a constant
+            assertEq("other", getResult(res, "PLUS kind"), order);
+            assertEq("constant", getResult(res, "TIMES kind"), order);
+            assertEq("5", getResult(res, "PLUS apply"), order);
+            assertEq("6", getResult(res, "TIMES apply"), order);
+            # the variable keeps the first value converted
+            assertEq("True", getResult(res, "PLUS same"), order);
+            assertEq("True", getResult(res, "PLUS is PtOp"), order);
+            assertEq("PLUS", getResult(res, "PLUS name"), order);
+            # both can be the values of top-level, hash and class constants of a Program and cases of a switch
+            # statement: the static variable is read when the expression of the constant is evaluated, and is the same
+            # object
+            assertEq("ok", getResult(res, "import TIMES"), order);
+            assertEq("6 True True True case", getResult(res, "const TIMES"), order);
+            assertEq("ok", getResult(res, "import PLUS"), order);
+            assertEq("5 True True True case", getResult(res, "const PLUS"), order);
+            checkExit(res);
+        }
+    }
+
+    sameThreadTest() {
+        hash<auto> res = runChild("same-thread");
+        foreach string cls in ("MutualA", "CrossZ", "MutualB", "CrossA") {
+            assertEq("ok", getResult(res, "import " + cls));
+        }
+        assertEq("True", getResult(res, "check"));
+        assertEq("bound", getResult(res, "MutualB pending"));
+        assertEq("bound", getResult(res, "CrossA pending"));
+        assertEq("waits 0 pokes 0 refusals 0", getResult(res, "events"));
+        checkExit(res);
+    }
+
+    crossThreadTest() {
+        hash<auto> res = runChild("cross-thread");
+        # thread 1 ends while thread 2 is held with MutualB in progress; before the fix, it waited for MutualB, and
+        # thread 2 was then refused for a cycle
+        assertEq("waits 0 pokes 1 refusals 0", getResult(res, "events"));
+        assertEq("ok", getResult(res, "thread 1"));
+        assertEq("ok", getResult(res, "thread 2"));
+        assertEq("waits 0 pokes 2 refusals 0", getResult(res, "events after"));
+        assertEq("True", getResult(res, "p1"));
+        assertEq("True", getResult(res, "p2"));
+        checkExit(res);
+    }
+
+    failRetryTest() {
+        hash<auto> res = runChild("fail-retry");
+        assertEq("ok", getResult(res, "import"));
+        assertEq("none", getResult(res, "child state"));
+        assertEq("unbound", getResult(res, "child pending"));
+        # the failure is reported once
+        assertEq(1, (res.out =~ x/(WARNING: jni: [^\n]*PartialArgsFactoryChild)/g).size(), res.out);
+        assertEq("ok", getResult(res, "import child"));
+        assertEq("bound", getResult(res, "child pending after"));
+        assertEq("make(Object): s", getResult(res, "p make(\"s\")"));
+        assertEq("make(Object): 1", getResult(res, "p make(1)"));
+        assertEq("make(Object): s", getResult(res, "typed"));
+        checkExit(res);
+    }
+
+    sameDeferredTest() {
+        hash<auto> res = runChild("same-deferred");
+        assertEq("none", getResult(res, "dep state"));
+        assertEq("unbound", getResult(res, "dep pending"));
+        assertEq("ok", getResult(res, "thread 1"));
+        assertEq("bound", getResult(res, "dep pending after 1"));
+        assertEq("ok", getResult(res, "thread 2"));
+        assertEq("waits 0 pokes 2 refusals 0", getResult(res, "events"));
+        assertEq("PtUseA: PtDep", getResult(res, "p1"));
+        assertEq("PtUseB: PtDep", getResult(res, "p2"));
+        checkExit(res);
+    }
+
+    drainRaceTest() {
+        hash<auto> res = runChild("drain-race");
+        assertEq("none", getResult(res, "dep state"));
+        assertEq("in-progress", getResult(res, "dep state 2"));
+        assertEq("ok", getResult(res, "thread 1"));
+        assertEq("unbound", getResult(res, "dep pending held"));
+        assertEq("ok", getResult(res, "thread 2"));
+        assertEq("bound", getResult(res, "dep pending after"));
+        assertEq("waits 0 pokes 2 refusals 0", getResult(res, "events"));
+        assertEq("PtUseA: PtDep", getResult(res, "p1"));
+        checkExit(res);
+    }
+
+    existingTest() {
+        hash<auto> res = runChild("existing");
+        assertEq("ok", getResult(res, "import PtDep"));
+        assertEq("ok", getResult(res, "import PtUseA"));
+        assertEq("none", getResult(res, "dep pending"));
+        assertEq("PtUseA: PtDep", getResult(res, "use"));
+        checkExit(res);
+    }
+
+    hashTest() {
+        hash<auto> fwd = runChild("hash", "forward");
+        hash<auto> rev = runChild("hash", "reverse");
+        foreach string cls in ("PartialArgsFactory", "PartialArgsFactoryChild", "MutualA", "MutualB", "PtUseA",
+                "PtDep") {
+            string h = getResult(fwd, "hash " + cls);
+            assertRegex("^[0-9a-f]{40}$", h, cls);
+            assertEq(h, getResult(rev, "hash " + cls), cls);
+        }
+        checkExit(fwd);
+        checkExit(rev);
+    }
+
+    handlerTest() {
+        hash<auto> res = runChild("handler");
+        assertEq("none", getResult(res, "dep state"));
+        # thread 2 creates PtDep while thread 1 is held
+        assertEq("PtDep", getResult(res, "thread 2"));
+        assertEq("bound", getResult(res, "dep pending held"));
+        assertEq("ok", getResult(res, "thread 1"));
+        assertEq("waits 0 pokes 1 refusals 0", getResult(res, "events"));
+        assertEq("PtUseA: PtDep", getResult(res, "p1"));
+        checkExit(res);
+    }
+
+    callbackTest() {
+        # the static initializer of PtCbOuter, run when the class is loaded for the import, calls Qore code with an
+        # object of its subclass PtCbSub: the class of PtCbSub, a global class, is created in it with its parent class
+        # PtCbOuter, whose static final RESULT is not set yet; RESULT is then read when it is used (before, the class
+        # of the object was a class of the Program, and a later import created the global classes)
+        hash<auto> res = runChild("callback");
+        assertEq("ok", getResult(res, "import"));
+        assertEq("other", getResult(res, "RESULT kind"));
+        assertEq("ok", getResult(res, "import sub"));
+        assertEq("PtCbSub PtCbSub", getResult(res, "RESULT"));
+        assertEq("PtCbSub PtCbOuter", getResult(res, "sub"));
+        assertEq("waits 0 pokes 0 refusals 0", getResult(res, "events"));
+        checkExit(res);
+    }
+
+    programTest() {
+        foreach string order in ("enum", "body") {
+            hash<auto> res = runChild("program", get_script_dir() + "qore-jni-test.jar", order, False);
+            if (order == "body") {
+                assertEq("ok", getResult(res, "import PtOp$1"));
+            }
+            foreach string cls in ("PtOp", "PtIface", "PtUseA") {
+                assertEq("ok", getResult(res, "import " + cls), order);
+            }
+            assertEq("other", getResult(res, "PtOp::PLUS kind"), order);
+            assertEq("constant", getResult(res, "PtOp::TIMES kind"), order);
+            assertEq("other", getResult(res, "PtIface::DEFAULT kind"), order);
+            assertEq("constant", getResult(res, "PtIface::ONE kind"), order);
+            # the pending class type of a Program class is the Program's; the drain created the class
+            assertEq("bound", getResult(res, "PtDep pending"), order);
+            assertEq("none", getResult(res, "PtDep global pending"), order);
+            assertEq("created", getResult(res, "PtDep state"), order);
+            assertEq("none", getResult(res, "PtDep global state"), order);
+            assertEq("ok", getResult(res, "import PtDep"), order);
+            assertEq("5", getResult(res, "PLUS apply"), order);
+            assertEq("42", getResult(res, "DEFAULT value"), order);
+            assertEq("1", getResult(res, "ONE"), order);
+            assertEq("True", getResult(res, "DEFAULT same"), order);
+            assertEq("PtUseA: PtDep", getResult(res, "use"), order);
+            checkExit(res);
+        }
+    }
+
+    programTeardownTest() {
+        hash<auto> res = runChild("program-teardown", get_script_dir() + "qore-jni-test.jar", NOTHING, False);
+        assertEq("ok", getResult(res, "import"));
+        assertEq("unbound", getResult(res, "pending"));
+        # the child Program has no pending class type of its own; the class of PtDep that it imports is the one of
+        # the class loader of the parent Program, which binds the parent Program's pending class type
+        assertEq("none", getResult(res, "child pending"));
+        assertEq("ok", getResult(res, "child import"));
+        assertEq("ok", getResult(res, "child import dep"));
+        assertEq("PtUseA: PtDep", getResult(res, "child use"));
+        assertEq("bound", getResult(res, "parent pending"));
+        assertEq("True", getResult(res, "deleted"));
+        checkExit(res);
+    }
+
+    #! runs the child with the case; skips the test case if the module is not a debug build
+    /** @param mode the case
+        @param arg an argument of the case
+        @param arg2 another argument of the case
+        @param jvm_classpath if the test jar is on the JVM's classpath
+    */
+    private hash<auto> runChild(string mode, *string arg, *string arg2, bool jvm_classpath = True) {
+        if (skip_reason) {
+            testSkip(skip_reason);
+        }
+        # a class of a jar on the JVM's classpath is loaded by the JVM's class loader: it is a global class
+        string jvm_args = jvm_classpath ? "-Djava.class.path=" + get_script_dir() + "qore-jni-test.jar" : "";
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s timeout 400 %s -b --enable-debug %s %s",
+            shellQuote(jvm_args), shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + "jni-class-pending-type-child.q"), shellQuote(mode));
+        foreach *string a in ((arg, arg2)) {
+            if (a) {
+                cmd += " " + shellQuote(a);
+            }
+        }
+        cmd += " 2>&1";
+        int rc;
+        string out = backquote(cmd, \rc);
+        string label = mode + (arg ? " " + arg : "") + (arg2 ? " " + arg2 : "");
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", label, rc, out);
+        }
+        assertFalse(out =~ /Assertion/, label + ": an assertion failed: " + out);
+        return {"rc": rc, "out": out, "mode": label};
+    }
+
+    #! checks that the child ran to its end; called after the results are checked, so that a result that differs
+    #! fails the case first, also when it makes the child end early
+    private checkExit(hash<auto> res) {
+        assertEq(0, res.rc, res.mode + ": exit status (1: a wait for a hook's event did not end): " + res.out);
+        assertRegex("(^|\n)end\n", res.out, res.mode + ": the child ran to its end: " + res.out);
+    }
+
+    #! returns the result of a thread or of a check
+    private static string getResult(hash<auto> res, string label) {
+        string prefix = "result: " + label + ": ";
+        foreach string line in (res.out.split("\n")) {
+            if (line.equalPartial(prefix)) {
+                return line.substr(prefix.length());
+            }
+        }
+        return sprintf("<no result for %s in %s>", label, res.mode);
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}

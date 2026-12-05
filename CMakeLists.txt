@@ -1370,6 +1370,20 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/CrossC.java
     test/java/src/org/qore/jni/test/CrossA.java
     test/java/src/org/qore/jni/test/HandoffX.java
+    test/java/src/org/qore/jni/test/PtOp.java
+    test/java/src/org/qore/jni/test/PtIface.java
+    test/java/src/org/qore/jni/test/PtValA.java
+    test/java/src/org/qore/jni/test/PtValB.java
+    test/java/src/org/qore/jni/test/PtDep.java
+    test/java/src/org/qore/jni/test/PtUseA.java
+    test/java/src/org/qore/jni/test/PtUseB.java
+    test/java/src/org/qore/jni/test/PtCbOuter.java
+    test/java/src/org/qore/jni/test/PtCbSub.java
+    test/java/src/org/qore/jni/test/InitSelf.java
+    test/java/src/org/qore/jni/test/PlainColor.java
+    test/java/src/org/qore/jni/test/ValueA.java
+    test/java/src/org/qore/jni/test/ValueB.java
+    test/java/src/org/qore/jni/test/CycleInit.java
     test/java/src/org/qore/jni/test/HandoffY.java
     test/java/src/org/qore/jni/test/HandedS.java
     test/java/src/org/qore/jni/test/HandedB.java

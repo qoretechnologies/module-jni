@@ -8,6 +8,12 @@
 # cases run test/jni-class-creation-cycle-child.q in a child process (a thread that is blocked cannot be ended), with
 # the class build gates of a debug build of the module to make the order of the threads deterministic; they are skipped
 # with a release build.
+#
+# A class named in a method signature is not created in the build of the class that names it (qore#7703): the classes
+# that need each other in the cycle cases have constants whose values are objects of each other, whose classes are
+# needed to convert the values; classes that need each other only in method signatures (MutualA and MutualB, CrossZ
+# and CrossA, HandedA and HandedB) no longer wait for each other.  A module built with a Qore library without pending
+# class types creates the classes named in method signatures as before, and the cases check the results it had.
 
 %modern
 %no-child-restrictions
@@ -37,48 +43,71 @@ class JniClassCreationCycleTest inherits QUnit::Test {
             skip_reason = ex.desc;
         }
 
-        addTestCase("regression: classes that need each other in their method signatures (qore#8135)",
+        addTestCase("regression: classes that need each other for the values of their constants (qore#8135)",
             \mutualTest());
-        addTestCase("regression: a member type whose superclasses lead back to the class being created (qore#8135)",
-            \crossTest());
+        addTestCase("regression: a member type whose superclasses lead back to the class being created (qore#8135, "
+            "qore#7703)", \crossTest());
         addTestCase("regression: a cycle found by the class handler while code is parsed (qore#8135)",
             \handlerTest());
         addTestCase("negative: a thread that waits for a class created by another thread, with no cycle",
             \chainTest());
         addTestCase("regression: a wait for a creation that has ended is not a cycle (qore#8135)", \handoffTest());
-        addTestCase("regression: a refused creation that had given its partial class to another class (qore#8135, "
-            "qore#7985)", \handedTest());
+        addTestCase("regression: a class named in the signature of its superclass is not given to it (qore#8135, "
+            "qore#7703)", \handedTest());
         addTestCase("regression: a debug wake hook that throws reacquires the class map lock first (qore#8135)",
             \wakeThrowTest());
         set_return_value(main());
     }
 
     mutualTest() {
-        # thread 1 waits for MutualB first; thread 2 would then close the cycle and is refused
+        # thread 1 waits for ValueB first; the wait of thread 2 for ValueA would then close the cycle and is refused:
+        # the value of ValueB::A is not converted, and the field is a static variable set when it is first read (before
+        # qore#7703, the field's type needed ValueA, and the creation of ValueB failed)
         hash<auto> res = runChild("mutual");
         assertEq("ok", getResult(res, "thread 1"));
-        assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
-            "'org/qore/jni/test/MutualA': it is being created by another thread", getResult(res, "thread 2"));
+        assertEq("waits 1 pokes 0 refusals 1", getResult(res, "mutual events"));
+        assertEq("constant", getResult(res, "ValueA::B kind"));
+        if (hasPendingClassTypes()) {
+            assertEq("ok", getResult(res, "thread 2"));
+            assertEq("other", getResult(res, "ValueB::A kind"));
+        } else {
+            assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
+                "'org/qore/jni/test/ValueA': it is being created by another thread", getResult(res, "thread 2"));
+        }
         checkUsable(res);
     }
 
     crossTest() {
-        # thread 2 waits for CrossZ first; thread 1 would then close the cycle (with the superclass of CrossA) and is
-        # refused
+        # thread 2 waits for CrossZ first; thread 1 does not create CrossA, named in a method signature of CrossZ, so it
+        # does not need its superclass CrossC, which thread 2 creates (before qore#7703, it did, and was refused for a
+        # cycle)
         hash<auto> res = runChild("cross");
-        assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
-            "'org/qore/jni/test/CrossC': it is being created by another thread", getResult(res, "thread 1"));
+        if (hasPendingClassTypes()) {
+            assertEq("ok", getResult(res, "thread 1"));
+        } else {
+            assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
+                "'org/qore/jni/test/CrossC': it is being created by another thread", getResult(res, "thread 1"));
+        }
         assertEq("ok", getResult(res, "thread 2"));
         checkUsable(res);
     }
 
     handlerTest() {
-        # the class handler that the Qore library calls while code is parsed cannot raise the exception: the class
-        # is not found, the parse raises its error, and the reason is displayed
+        # the class handler that the Qore library calls while code is parsed cannot raise an exception: the refused
+        # wait leaves ValueB::A a static variable, and the class is found (before qore#7703, the class was not found,
+        # and the parse failed)
         hash<auto> res = runChild("mutual-handler");
         assertEq("ok", getResult(res, "thread 1"));
-        assertRegex("^PARSE-EXCEPTION: .*Jni::org::qore::jni::test::MutualB", getResult(res, "thread 2"));
-        assertRegex("JNI-CLASS-CREATION-CYCLE", res.out, "the reason is displayed");
+        assertEq("waits 1 pokes 0 refusals 1", getResult(res, "mutual events"));
+        if (hasPendingClassTypes()) {
+            assertEq("ok", getResult(res, "thread 2"));
+            assertEq("other", getResult(res, "ValueB::A kind"));
+            assertEq("ValueB", getResult(res, "b()"));
+            assertNRegex("JNI-CLASS-CREATION-CYCLE", res.out, "no class creation fails");
+        } else {
+            assertRegex("^PARSE-EXCEPTION: .*Jni::org::qore::jni::test::ValueB", getResult(res, "thread 2"));
+            assertRegex("JNI-CLASS-CREATION-CYCLE", res.out, "the reason is displayed");
+        }
         checkUsable(res);
     }
 
@@ -90,7 +119,8 @@ class JniClassCreationCycleTest inherits QUnit::Test {
     }
 
     handoffTest() {
-        # thread 2 was woken from its wait for HandoffX, which thread 1 created, and has not run yet: thread 1 then waits
+        # thread 2 was woken from its wait for HandoffX, which thread 1 created, and has not run yet: thread 1 then
+        # waits
         # for HandoffY, which thread 2 creates, instead of being refused for a cycle
         hash<auto> res = runChild("handoff");
         assertEq("ok", getResult(res, "thread 1 (HandoffX)"));
@@ -100,14 +130,22 @@ class JniClassCreationCycleTest inherits QUnit::Test {
     }
 
     handedTest() {
-        # the refused creation of HandedB had given its partial class to its superclass HandedS: HandedB is published as
-        # it is, as for any creation that fails after that (qore#7985), and keeps one Qore class; a later import gets
-        # that class, which has no getA() method
+        # the creation of HandedB does not give its partial class to its superclass HandedS, whose method returns
+        # HandedB, and the creation of HandedA does not wait for HandedB: thread 1 ends while thread 2 is held (before
+        # qore#7703, thread 1 waited for HandedB, and thread 2 was refused for a cycle and published HandedB without
+        # its own members); a later import gets the complete class
         hash<auto> res = runChild("handed");
         assertEq("ok", getResult(res, "thread 1"));
-        assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
-            "'org/qore/jni/test/HandedA': it is being created by another thread", getResult(res, "thread 2"));
-        assertEq("METHOD-DOES-NOT-EXIST", getResult(res, "handed getA"));
+        if (hasPendingClassTypes()) {
+            assertEq("waits 0 pokes 1 refusals 0", getResult(res, "handed events"));
+            assertEq("ok", getResult(res, "thread 2"));
+            assertEq("present", getResult(res, "handed getA"));
+        } else {
+            assertEq("waits 1 pokes 0 refusals 0", getResult(res, "handed events"));
+            assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
+                "'org/qore/jni/test/HandedA': it is being created by another thread", getResult(res, "thread 2"));
+            assertEq("METHOD-DOES-NOT-EXIST", getResult(res, "handed getA"));
+        }
         checkUsable(res);
     }
 
@@ -142,7 +180,7 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         if (m_options.verbose > 2) {
             printf("%s: rc %d\n%s\n", mode, rc, out);
         }
-        assertEq(0, rc, mode + ": exit status (1: a thread is blocked): " + out);
+        assertEq(0, rc, mode + ": exit status (1: a thread is blocked, or a hook's event did not happen): " + out);
         assertRegex("(^|\n)end\n", out, mode + ": the child ran to its end");
         assertFalse(out =~ /Assertion/, mode + ": an assertion failed: " + out);
         return {"rc": rc, "out": out, "mode": mode};
@@ -163,6 +201,17 @@ class JniClassCreationCycleTest inherits QUnit::Test {
     private checkUsable(hash<auto> res) {
         assertEq("True", getResult(res, "p1"), res.mode + ": the classes are usable in Program 1");
         assertEq("True", getResult(res, "p2"), res.mode + ": the classes are usable in Program 2");
+    }
+
+    #! returns True if the module creates the classes named in signatures after the class that names them
+    #! (Jni::org::qore::jni::pending_class_types_supported(), decided by the Qore library that the module was built
+    #! with); without, the classes are created in the build of the class that names them, as before qore#7703
+    private static bool hasPendingClassTypes() {
+        Program p(PO_NEW_STYLE);
+        p.parse("%requires jni
+bool sub has() { return Jni::org::qore::jni::pending_class_types_supported(); }",
+            "has");
+        return p.callFunction("has");
     }
 
     private static string shellQuote(string arg) {

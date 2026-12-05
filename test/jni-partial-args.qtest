@@ -261,16 +261,33 @@ class JniPartialArgsTest inherits QUnit::Test {
     }
 
     parentCreatedFirst() {
-        # PartialArgsFactory is imported first; its class is still being created when PartialArgsFactoryChild's is,
-        # for the return type of child(); the overloads are found from the Java classes, so make(int, Object) is not
-        # called with a null second argument
+        # PartialArgsFactory is imported first, and names PartialArgsFactoryChild in the return type of child(); the
+        # overloads are found from the Java classes, so make(int, Object) is not called with a null second argument
         PartialArgsFactory f();
         auto c = f.child();
         assertEq("make(int, Object): 1, x", c.make(1, "x"));
-        # the methods of the parent class are not found on the subclass in this order (qore#8439), so no variant
-        # matches; Java calls make(Object)
-        assertThrows("RUNTIME-OVERLOAD-ERROR", "no variant matching.*make\\(integer\\)", \c.make(), 1);
+        if (hasPendingClassTypes()) {
+            # the subclass is created once its parent class is complete, and has the methods of its parent class
+            # (qore#8439); Java calls make(Object)
+            assertEq("make(Object): 1", c.make(1));
+            assertEq("make(Object): s", c.make("s"));
+        } else {
+            # the subclass was created while its parent class was built, without the methods of its parent class, so
+            # no variant matches
+            assertThrows("RUNTIME-OVERLOAD-ERROR", "no variant matching.*make\\(integer\\)", \c.make(), 1);
+        }
         assertEq("make(Object): 1", f.make(1));
+    }
+
+    #! returns True if the module creates the classes named in signatures after the class that names them
+    #! (Jni::org::qore::jni::pending_class_types_supported(), decided by the Qore library that the module was built
+    #! with); without, the classes are created in the build of the class that names them, as before qore#7703
+    private static bool hasPendingClassTypes() {
+        Program p(PO_NEW_STYLE);
+        p.parse("%requires jni
+bool sub has() { return Jni::org::qore::jni::pending_class_types_supported(); }",
+            "has");
+        return p.callFunction("has");
     }
 
     renamedMethod() {

@@ -152,6 +152,26 @@ bool sub instance() {
         # the import gets the error of the build
         assertThrows("JNI-ERROR", "ExceptionInInitializerError", \p.issueModuleCmd(),
             ("jni", "import org.qore.jni.test.IncompleteChild"));
+        if (hasPendingClassTypes()) {
+            # the build of IncompleteSuper, made before IncompleteChild as its superclass, does not get the partial
+            # class of IncompleteChild for the return type of make() (qore#7703): the failed class is not published,
+            # and it fails again when it is needed
+            p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteSuper");
+            assertThrows("JNI-ERROR", "NoClassDefFoundError.*IncompleteBroken", \p.issueModuleCmd(),
+                ("jni", "import org.qore.jni.test.IncompleteChild"));
+            p.parse("
+auto sub make() {
+    return Jni::org::qore::jni::test::IncompleteSuper::make();
+}
+int sub base_value() {
+    Jni::org::qore::jni::test::IncompleteSuper s();
+    return s.base();
+}
+", "incomplete");
+            assertEq(1, p.callFunction("base_value"));
+            assertThrows("JNI-ERROR", "NoClassDefFoundError.*IncompleteBroken", \p.callFunction(), "make");
+            return;
+        }
         # the superclass uses the class, which is published as it is
         p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteSuper");
         p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteChild");
@@ -200,13 +220,28 @@ string sub arg() {
             testSkip("the jni module's debug functions require a debug build");
         }
         on_exit call_function("Jni::org::qore::jni::dbg_jni_fail_point");
+        if (hasPendingClassTypes()) {
+            # the build of FailedParentChild, named by the type of FailedParentBase.VALUE, is made after the build of
+            # FailedParentBase (qore#7703), which is the first build and fails
+            call_function("Jni::org::qore::jni::dbg_jni_fail_point", "class-populate", 0);
+        }
         assertThrows("JNI-ERROR", "DBG-JNI-FAIL-POINT: class-populate", \p.issueModuleCmd(),
             ("jni", "import org.qore.jni.test.FailedParentBase"));
         call_function("Jni::org::qore::jni::dbg_jni_fail_point");
         # the class is published as it is, and is the parent class of FailedParentChild
         p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentBase");
         p.issueModuleCmd("jni", "import org.qore.jni.test.FailedParentChild");
-        p.parse(Code, "populate-fail");
+        if (hasPendingClassTypes()) {
+            # the value of FailedParentBase.VALUE, whose first read failed in the first Program, is read when the class
+            # is built again: it is a constant, which cannot be assigned
+            string code = replace(Code, "sub assign_value() {\n    "
+                "Jni::org::qore::jni::test::FailedParentBase::VALUE = {};\n}\n", "");
+            @assert(code != Code);
+            p.parse(code, "populate-fail");
+            assertEq({}, p.callFunction("value"));
+        } else {
+            p.parse(Code, "populate-fail");
+        }
         assertTrue(p.callFunction("is_base"));
         assertEq("FailedParentChild", p.callFunction("qore_arg"));
         assertEq("org.qore.jni.test.FailedParentChild", p.callFunction("java_arg"));
@@ -323,5 +358,16 @@ string sub two() { Jni::org::qore::jni::test::VarargsBoth b(); return b.m(\"a\",
         # it is final
         assertThrows("JNI-ERROR", "cannot assign a value to Java final static field 'VALUE' of class "
             "'FailedParentBase'", \p.callFunction(), "assign_value");
+    }
+
+    #! returns True if the module creates the classes named in signatures after the class that names them
+    #! (Jni::org::qore::jni::pending_class_types_supported(), decided by the Qore library that the module was built
+    #! with); without, the classes are created in the build of the class that names them, as before qore#7703
+    private static bool hasPendingClassTypes() {
+        Program p(PO_NEW_STYLE);
+        p.parse("%requires jni
+bool sub has() { return Jni::org::qore::jni::pending_class_types_supported(); }",
+            "has");
+        return p.callFunction("has");
     }
 }

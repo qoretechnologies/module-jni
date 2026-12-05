@@ -81,7 +81,7 @@ public class JniStartupFailureTest inherits QUnit::Test {
             hash<auto> res = runChild(point);
             checkChildEnded(res, point);
             if (res.out =~ /result: loaded: 1\n/) {
-                if (res.out =~ /could not be loaded \(JNI-ERROR: DBG-JNI-FAIL-POINT: class-populate\)/) {
+                if (failedBuildReported(res.out)) {
                     ++loaded_with_failure;
                 }
             } else {
@@ -102,12 +102,50 @@ public class JniStartupFailureTest inherits QUnit::Test {
         checkChildEnded(res, "class-populate:0");
         assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: class-populate", res.out,
             "skip 0: the first class fails the initialization");
-        # with a skip count, a class built during the initialization fails, and the module is usable
-        res = runChild("class-populate:1");
-        checkChildEnded(res, "class-populate:1");
-        assertRegex("result: loaded: 1\n", res.out, "skip 1: the module is loaded and usable");
-        assertRegex("could not be loaded \\(JNI-ERROR: DBG-JNI-FAIL-POINT: class-populate\\)", res.out,
-            "skip 1: a class built during the initialization failed");
+        if (!hasPendingClassTypes()) {
+            # with a skip count, a class built during the initialization fails, and the module is usable
+            res = runChild("class-populate:1");
+            checkChildEnded(res, "class-populate:1");
+            assertRegex("result: loaded: 1\n", res.out, "skip 1: the module is loaded and usable");
+            assertRegex("could not be loaded \\(JNI-ERROR: DBG-JNI-FAIL-POINT: class-populate\\)", res.out,
+                "skip 1: a class built during the initialization failed");
+            return;
+        }
+        # the classes named in signatures are created after the classes of the initialization that name them
+        # (qore#7703), whose failure fails the initialization: a larger skip count makes such a class fail, and the
+        # module is usable
+        for (int skip = 1; skip <= 96; ++skip) {
+            string point = sprintf("class-populate:%d", skip);
+            res = runChild(point);
+            checkChildEnded(res, point);
+            if (res.out =~ /result: loaded: 1\n/) {
+                assertTrue(failedBuildReported(res.out), point + ": a class built during the initialization failed: "
+                    + res.out);
+                return;
+            }
+            assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: class-populate", res.out, point);
+        }
+        fail("no skip count up to 96 left the module usable");
+    }
+
+    #! returns True if the output reports a class build of the initialization that failed at the fail point
+    private static bool failedBuildReported(string out) {
+        # the class of a signature type (before qore#7703), or a class named in a signature, created after the class
+        # that named it (qore#7703)
+        return out =~ /could not be loaded \(JNI-ERROR: DBG-JNI-FAIL-POINT: class-populate\)/
+            || regex(out, "could not be created after the class that named it for Java class '[^']+' \\(JNI-ERROR: "
+                "DBG-JNI-FAIL-POINT: class-populate\\)");
+    }
+
+    #! returns True if the module creates the classes named in signatures after the class that names them
+    #! (Jni::org::qore::jni::pending_class_types_supported(), decided by the Qore library that the module was built
+    #! with); without, the classes are created in the build of the class that names them, as before qore#7703
+    private static bool hasPendingClassTypes() {
+        Program p(PO_NEW_STYLE);
+        p.parse("%requires jni
+bool sub has() { return Jni::org::qore::jni::pending_class_types_supported(); }",
+            "has");
+        return p.callFunction("has");
     }
 
     otherThreadTest() {
