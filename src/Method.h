@@ -49,36 +49,59 @@ class JniExternalProgramData;
 //! The access of a Java member with package access whose package was not open to its callers (qore#8285)
 /** Java allows reflective access to a constructor or method with package access only if the module of its class
     opens its package to the module of the code that calls it: here the class \c QoreJavaDynamicApi of a %Program's
-    class loader, in that loader's unnamed module.  A package opened later (by the module itself with
-    \c Module.addOpens(), or by a Java agent) stays open, so once it is open, it is not checked again.
+    class loader, in that loader's unnamed module.
+
+    For a member of a class created for a %Program, the target is the unnamed module of the %Program's class loader:
+    the module of the member's class can open the package to it while the JVM runs (\c Module.addOpens()), so the
+    package is checked live, and a package opened stays open, so once it is open, it is not checked again.
+
+    For a member of a class of the shared class loader, the target is Globals::allUnnamedModule, the unnamed module of
+    a class loader that no code is given: the package must be open to every unnamed module.  This is decided once,
+    when the class is built, and not checked again: \c Module.addOpens() opens a package to one named module, and no
+    code can name that module, so while the JVM runs, only JDK-internal APIs or a Java agent
+    (\c Instrumentation.redefineModule()) could open a package to every unnamed module; this keeps the variant search
+    of the many JDK names with a package-access overload (ex: \c StringBuilder.append(), \c String.getBytes()) from
+    calling the JVM at each call.
 */
 class JavaPackageAccess {
 public:
-    //! Creates the state of a member whose package is not open to \a target
+    //! Creates the state of a member of a class of the shared class loader whose package is not open to every
+    //! unnamed module: the member cannot be called, and its package is not checked again
+    DLLLOCAL JavaPackageAccess() : live(false) {
+    }
+
+    //! Creates the state of a member of a class created for a %Program whose package is not open to \a target yet
     /** @param module the module of the member's class
         @param package the name of the package of the member's class
-        @param target the module that the package must be open to
+        @param target the module that the package must be open to: the unnamed module of the %Program's class loader;
+        the global reference keeps the class loader (and so its classes) alive as long as the member, which the copies
+        of its class in child Programs share with it
     */
     DLLLOCAL JavaPackageAccess(GlobalReference<jobject> module, GlobalReference<jstring> package,
             GlobalReference<jobject> target) : module(std::move(module)), package(std::move(package)),
-            target(std::move(target)) {
+            target(std::move(target)), live(true) {
     }
 
     //! Returns true if the package is open to the target module now
     /** Called by the run-time variant search of any thread, without a %Qore lock held: it calls no %Qore code and
-        raises nothing; a package that is not open yet is checked with \c Module.isOpen() on the calling thread, which
-        is attached to the JVM if necessary; if that is not possible, or Java raises an exception, the member is not
-        callable (the variant search then calls it only if no other variant matches, and Java raises its own error)
+        raises nothing; a member of a class of the shared class loader returns the result recorded when its class was
+        built; otherwise a package that is not open yet is checked with \c Module.isOpen() on the calling thread, which
+        is attached to the JVM if necessary (a thread attached here gets the context of its call later, when the call
+        path sets it); a Java exception pending on the thread is set aside for the check and raised again after it; if
+        the check is not possible, or Java raises an exception, the member is not callable (the variant search then
+        calls it only if no other variant matches, and Java raises its own error)
     */
     DLLLOCAL bool isOpenNow() const noexcept;
 
 private:
-    //! the module of the member's class
+    //! the module of the member's class; nullptr if not live
     GlobalReference<jobject> module;
-    //! the name of the package of the member's class
+    //! the name of the package of the member's class; nullptr if not live
     GlobalReference<jstring> package;
-    //! the module that the package must be open to
+    //! the module that the package must be open to; nullptr if not live
     GlobalReference<jobject> target;
+    //! true if the package is checked when a call considers the member; false: it is never open (see above)
+    const bool live;
     //! true once the package is open to the target module (a package opened stays open)
     mutable std::atomic<bool> open{false};
 };

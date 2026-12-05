@@ -2100,6 +2100,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             // class loader are called by every Program, so its package must be open to every unnamed module
             LocalReference<jobject> pgm_module;
             jobject access_target = Globals::allUnnamedModule;
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
             if (&map != static_cast<QoreJniClassMapBase*>(this)) {
                 jobject loader = static_cast<JniExternalProgramData&>(map).getClassLoader();
                 if (loader) {
@@ -2108,6 +2109,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                     access_target = pgm_module;
                 }
             }
+#endif
             populateQoreClass(*qc, jc, pgm, access_target);
         }
     } catch (...) {
@@ -3637,7 +3639,10 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
             }
 
             if (abstract_class && meth->isAbstract()) {
-                qc.addAbstractMethod(mname, meth->getAccess(), flags, v.entry->return_type, params);
+                // an abstract variant has no Java member to check (qore#8285): it never has QCF_CONDITIONAL_ACCESS,
+                // which would make the variant search of the name in every subclass depend on the check
+                qc.addAbstractMethod(mname, meth->getAccess(), flags & ~(int64)QORE_JNI_CONDITIONAL_ACCESS_FLAG,
+                    v.entry->return_type, params);
             } else {
                 qc.addMethod((void*)meth, mname, (q_external_method_t)exec_java_method, meth->getAccess(), flags,
                     QDOM_UNCONTROLLED_API, v.entry->return_type, params,

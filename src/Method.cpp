@@ -33,6 +33,10 @@
 namespace jni {
 
 bool JavaPackageAccess::isOpenNow() const noexcept {
+    // a member of a class of the shared class loader: decided when its class was built
+    if (!live) {
+        return false;
+    }
     if (open.load(std::memory_order_acquire)) {
         return true;
     }
@@ -48,16 +52,22 @@ bool JavaPackageAccess::isOpenNow() const noexcept {
             return false;
         }
     }
-    // a Java exception of the calling code is not cleared here; JNI cannot be called while it is pending
-    if (e->ExceptionCheck()) {
-        return false;
+    // a Java exception pending on the thread is set aside, as JNI cannot be called while it is pending, and raised
+    // again after the check
+    jthrowable pending = e->ExceptionOccurred();
+    if (pending) {
+        e->ExceptionClear();
     }
     jboolean rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, (jstring)package, (jobject)target);
-    if (e->ExceptionCheck()) {
+    bool ok = !e->ExceptionCheck();
+    if (!ok) {
         e->ExceptionClear();
-        return false;
     }
-    if (rv) {
+    if (pending) {
+        e->Throw(pending);
+        e->DeleteLocalRef(pending);
+    }
+    if (ok && rv) {
         open.store(true, std::memory_order_release);
         return true;
     }
@@ -87,6 +97,11 @@ void BaseMethod::initPackageAccess(Env& env, jobject target) {
     jargs[0].l = pkg;
     jargs[1].l = target;
     if (env.callBooleanMethod(mod, Globals::methodModuleIsOpen, &jargs[0])) {
+        return;
+    }
+    // a member of a class of the shared class loader is not checked again (see JavaPackageAccess)
+    if (env.isSameObject(target, Globals::allUnnamedModule)) {
+        package_access.reset(new JavaPackageAccess);
         return;
     }
     package_access.reset(new JavaPackageAccess(mod.makeGlobal(), pkg.makeGlobal(),

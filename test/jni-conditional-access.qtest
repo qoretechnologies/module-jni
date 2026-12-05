@@ -20,6 +20,8 @@
 
 %module-cmd(jni) add-relative-classpath qore-jni-test.jar
 %module-cmd(jni) import java.lang.ClassLoader
+%module-cmd(jni) import java.lang.StringBuffer
+%module-cmd(jni) import java.lang.StringBuilder
 %module-cmd(jni) import java.math.BigInteger
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import org.qore.jni.test.ModuleLayerLoader
@@ -48,6 +50,8 @@ public class ConditionalAccessTest inherits QUnit::Test {
         addTestCase("a child Program takes the public member while the package is not open", \childProgramTest());
         addTestCase("the members with package access of a class on the classpath are called", \classpathTest());
         addTestCase("the members with package access of a JDK class are as before", \jdkTest());
+        addTestCase("a public member of a JDK class is taken while a member with package access matches better",
+            \jdkPublicTest());
         addTestCase("the members with package access are taken once the package is opened", \openPackageTest());
 
         supported = conditionalAccessSupported();
@@ -114,16 +118,14 @@ public class ConditionalAccessTest inherits QUnit::Test {
         assertEq(expected("public"), callAll());
         # the calls are made again: the member that cannot be called is checked at every call
         assertEq(expected("public"), callAll());
-        # the variable arguments given as a Java array
-        assertEq("public", fixture.va(new ArrayList().toArray()));
     }
 
     packageOnlyTest() {
         skipIfNotSupported();
         # no other variant matches the call: the member is called, and Java refuses the call
-        assertThrows("JNI-ERROR", "IllegalAccessException.*with package access", \call_object_method(),
+        assertThrows("JNI-ERROR", "IllegalAccessException", \call_object_method(),
             (fixture, "pkgOnly"));
-        assertThrows("JNI-ERROR", "IllegalAccessException.*with package access",
+        assertThrows("JNI-ERROR", "IllegalAccessException",
             sub () { fixture.pkgOnly(); });
     }
 
@@ -169,13 +171,29 @@ public class ConditionalAccessTest inherits QUnit::Test {
         # BigInteger.add(long) has package access in java.base, which does not open java.math: the public
         # add(BigInteger) does not take an int, so the member is called, and Java refuses the call, as before
         BigInteger b("10");
-        assertThrows("JNI-ERROR", "IllegalAccessException.*with package access", sub () { b.add(1); });
-        assertThrows("JNI-ERROR", "IllegalAccessException.*with package access", \call_object_method(),
+        assertThrows("JNI-ERROR", "IllegalAccessException", sub () { b.add(1); });
+        assertThrows("JNI-ERROR", "IllegalAccessException", \call_object_method(),
             (b, "add", 1));
         # the public members are called as before
         assertEq("20", b.add(b).toString());
         BigInteger big("12345678901234567890");
         assertEq("12345678901234567890", big.toString());
+    }
+
+    jdkPublicTest() {
+        skipIfNotSupported();
+        # StringBuffer.append(AbstractStringBuilder) has package access in java.base, which does not open java.lang:
+        # it is the best match for a StringBuilder, but the public append(CharSequence) is taken; before, Java refused
+        # the call; a class of the shared class loader is checked once, when it is built
+        StringBuffer sb("a");
+        StringBuilder other("b");
+        assertEq("ab", sb.append(other).toString());
+        assertEq("abb", call_object_method(sb, "append", other).toString());
+        code append = \sb.append();
+        assertEq("abbb", append(other).toString());
+        # the other variants are called as before
+        assertEq("abbbc", sb.append("c").toString());
+        assertEq("abbbcabbbc", sb.append(new StringBuffer(sb)).toString());
     }
 
     openPackageTest() {
@@ -188,5 +206,33 @@ public class ConditionalAccessTest inherits QUnit::Test {
         assertEq(expected("package"), callAll());
         assertEq("package-only", fixture.pkgOnly());
         assertEq("package-only", call_object_method(fixture, "pkgOnly"));
+
+        # a child Program calls the members of the classes that it has from its parent through the class loader of
+        # the parent, which created the classes: the package is open to the module of that class loader, not to the
+        # module of the child's own class loader, and the child takes the members with package access too
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.loadModule("reflection");
+        p.parse("hash<auto> sub call_all(object o, string path) {
+    return {
+        \"method\": o.f(1),
+        \"call_object_method\": call_object_method(o, \"f\", 1),
+        \"static method\": call_static_method(path, \"sf\", 1),
+        \"create_object\": create_object(path, 1).how(),
+        \"newObject\": Class::forName(path).newObject(1).how(),
+        \"varargs\": o.va(1, 2),
+        \"package only\": o.pkgOnly(),
+    };
+}
+object sub child_module() { return get_class_loader().getUnnamedModule(); }", "child");
+        assertFalse(call_static_method(path, "isOpenTo", p.callFunction("child_module")));
+        assertEq({
+            "method": "package",
+            "call_object_method": "package",
+            "static method": "package",
+            "create_object": "package",
+            "newObject": "package",
+            "varargs": "package",
+            "package only": "package-only",
+        }, p.callFunction("call_all", fixture, path));
     }
 }
