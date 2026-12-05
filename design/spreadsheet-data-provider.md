@@ -8,11 +8,14 @@ data, for callers that a sandbox restricts (qore#8486).  User documentation: the
 
 | Part | File |
 |------|------|
-| Providers, factories, types, app and actions | `qlib/SpreadsheetDataProvider/*.qc`, `SpreadsheetDataProvider.qm` |
-| The capability and the plain-data check (not exported) | `qlib/SpreadsheetDataProvider/SpreadsheetBridge.qc` |
+| Providers, factories, types, app and actions, option logic (declares only `PROCESS_CONTROL`) | `qlib/SpreadsheetDataProvider/*.qc`, `SpreadsheetDataProvider.qm` |
+| The fixed Java operations (declares `UNCONTROLLED_API`) | `qlib/SpreadsheetJavaBridge/SpreadsheetJavaBridge.qm` |
+| Operation dispatch of the providers (not exported) | `qlib/SpreadsheetDataProvider/SpreadsheetBridge.qc` |
 | Reader and writer (public Java API of the module) | `src/java/org/qore/dataprovider/spreadsheet/SpreadsheetReader.java`, `SpreadsheetWriter.java` |
 | Format readers | `XlsxSource.java` (POI package API + StAX), `XlsSource.java` (POI HSSF), `OdsSource.java` (JDK StAX) |
 | Format writers | `XlsxSink.java` (POI SXSSF), `XlsSink.java` (POI HSSF), `OdsSink.java` (JDK StAX + ZIP) |
+| Formula text (shared formulas moved, ODF to A1) | `FormulaText.java` |
+| Display format codes (shared with the Excel and ODS modules) | `src/java/org/qore/dataprovider/format/SpreadsheetFormatCode.java` |
 | Limits, zip-bomb guard, bounded output | `SpreadsheetLimits.java`, `InMemoryZip.java`, `BoundedOutputStream.java` |
 | Temporary-file refusal and error mapping | `Poi.java` |
 | Test fixtures (tests only) | `SpreadsheetTestHelper.java` |
@@ -21,34 +24,67 @@ data, for callers that a sandbox restricts (qore#8486).  User documentation: the
 The jar is `qore-dataprovider-spreadsheet.jar`; Apache POI and its dependencies are loaded from
 `../ExcelDataProvider/jar/`, as the Word and Visio modules do, so the module adds no third-party jar.
 
-## Why a capability
+## Why a separate bridge module with capabilities
 
 Java classes are `QDOM_UNCONTROLLED_API`; a sandbox that refuses uncontrolled APIs (the default) refuses them to the
-code it governs, also when library module code calls them for that code.  The module therefore makes every Java call
-in `SpreadsheetBridge::run()`, which its initialization registers with `SandboxManager::createSystemPolicyCall()`.
-Rules that keep the capability narrow:
+code it governs, also when library module code calls them for that code.  Every Java call is therefore made in a
+system-policy capability (`SandboxManager::createSystemPolicyCall()`), one per fixed operation, which the
+`SpreadsheetJavaBridge` module's initialization registers; where the Qore library has
+`HAVE_SYSTEM_POLICY_CALL_RELIEF` (qore#8624), each declares the relief
+`QDOM_UNCONTROLLED_API | QDOM_FILESYSTEM | QDOM_NETWORK | QDOM_EXTERNAL_PROCESS` (the class bits relieve only the
+restriction classes that qore#7832 step 1 implies for the Java classes, and nothing before part 2 of qore#8624).
+`SpreadsheetJavaBridge::capability()` is the one place that creates them.
 
-- it runs only fixed operations (open a reader on data, list worksheets, read a batch of records, open a writer, add
-  a worksheet, write rows, finish, close), in code of the module's own Program;
-- the Java reader or writer it is given must be an instance of the module's Java classes, which only an earlier call
-  of the capability creates and which sandboxed code cannot reach (the classes are imported into the module's Program
-  and not exported);
-- every argument is checked to be plain data (`SpreadsheetBridge::checkData()`: strings, numbers, booleans, dates,
-  binary, and lists and hashes of them) before the capability runs, so no object or callback of a caller runs inside
-  it; anything else fails closed with `SPREADSHEET-OPTION-ERROR`;
-- the capability is held in a `private:internal` static member of a final, non-exported class.
+The relief of a library module that declares `UNCONTROLLED_API` (qore#8523) applies to every function of the module
+for every caller, so the declaring module is minimal:
+
+- it holds only the fixed operations (open a reader on data, list worksheets, open a worksheet, read a batch of
+  records, read the raw grid, close; open a writer, add a worksheet, write rows, finish, close) and the ceilings of
+  the limits; the providers, their options and the parity logic are in `SpreadsheetDataProvider`, which does not
+  declare the domain;
+- no operation is selected by a name from caller data: each public function calls its own capability; no class,
+  method, file, path or URL is taken from a caller, and the options are plain values that tune the parse or the write;
+- every argument is checked to be plain data (`checkData()`: strings, numbers, booleans, dates, binary, and lists and
+  hashes of them) before a capability runs, so no object or callback of a caller runs inside it; the limits are
+  checked again against the ceilings, which the bridge module holds and which only trusted code may change;
+- nothing of the module's Program leaves an operation: the Java readers and writers stay in the bridge module and are
+  named by random 128-bit handles, results are checked to be plain data, and every error is raised again as a
+  `SPREADSHEET-*` error with a string description and plain-data `arg`, outside the handler, so the original error
+  (which can hold a Java `Throwable`) is not chained;
+- the operations start no thread, pool task or asynchronous I/O (none of the POI, commons-compress or JDK XML code
+  used does), as those would get no relief.
 
 The app declares no `external_io`: it does no I/O, so the catalog offers it to sandboxed callers.
 
-## Pending: callers with `PO_NO_UNCONTROLLED_APIS`
+## Callers with `PO_NO_UNCONTROLLED_APIS`
 
 With a sandbox and `PO_NO_UNCONTROLLED_APIS` on the caller, a Java variant resolved at run time inside the capability
-is refused on the caller's parse options, while one resolved at parse time is not (qore#8495).  With qore#7832 step 1,
-a caller restricted from the file system or the network is refused Java classes in the same way.  Both need the
-declared capability-domain relief of qore#8624; `SpreadsheetBridge::init()` is the one place that creates the
-capability and will declare it.  Until then the test of such callers is skipped with a reason that names qore#8624.
-The relief covers only the capability's own code: the test that a restricted caller is still refused the generic Java
-classes (`Jni::java::io::File`, `Jni::java::lang::Runtime`, the module's own Java classes) runs today and guards it.
+is refused on the caller's parse options, while one resolved at parse time is not (qore#8495), unless the capability
+declares the relief of qore#8624; its test runs where the Qore library has `HAVE_SYSTEM_POLICY_CALL_RELIEF` and is
+skipped otherwise.  The relief covers only the capabilities' own code: the test that a restricted caller is still
+refused the generic Java classes (`Jni::java::io::File`, `Jni::java::lang::Runtime`, `load_class()` of any class,
+also after a relieved operation has run) runs on every Qore and guards it.  Final verification needs a Qore with
+qore#8624 part 1 and qore#8634 (the library-module relief decided by the running code's Program).
+
+## Option parity with the ExcelDataProvider module
+
+The read, write and profile options have the names and semantics of the ExcelDataProvider module's, for all three
+formats (Qorus sheet and output contracts use them); `test/SpreadsheetDataProvider.qtest` checks the records against
+the Excel provider's for the option sets that the contracts give, the display formats against the Excel and ODS
+providers' writers, and the profiles against the Excel and ODS providers' profiles.  Adaptations:
+
+- `worksheet` is a name only, also a name such as `0` or `2024`; a position is given with `worksheet_index` (the
+  Excel provider also takes a 0-based position string in `worksheet`, which is ambiguous with such names);
+- without `data_cells`, the data starts in the first column of the header cells (the Excel provider starts it in
+  column `A`); without names, columns are named by their letters and the sample gives their number (the Excel
+  provider names the fields of each row by cell reference);
+- a cell of a shared `.xlsx` formula gets the first cell's formula text with its relative A1 references moved (the
+  Excel provider renders it with POI's formula parser, which needs an XmlBeans workbook); `.ods` formulas are
+  converted to A1 notation as the ODS provider converts them;
+- `column_masks` uses the ValueMask conversion and `SpreadsheetFormatCode` of the Excel and ODS modules; `.ods` data
+  styles are common styles in `styles.xml`, as the content is streamed;
+- the profile reads data only (`path` is refused), an `.ods` error cell has no value as in the Excel profile, and the
+  cells kept are bounded (10000000).
 
 ## No I/O in the Java code
 

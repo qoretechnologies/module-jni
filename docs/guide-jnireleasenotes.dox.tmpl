@@ -9,7 +9,9 @@
     - the new @ref spreadsheetdataproviderintro "SpreadsheetDataProvider" module (app \c Spreadsheet) reads and
       writes Excel (\c .xlsx, \c .xls) and OpenDocument (\c .ods) spreadsheets given and returned as data, with
       typed records and memory-safety limits that refuse an oversized workbook with \c SPREADSHEET-LIMIT-ERROR; it
-      does no file or network I/O, so sandboxed callers can use it (qore#8486)
+      does no file or network I/O, so sandboxed callers can use it; its \c read, \c write and \c profile actions
+      take the options of the ExcelDataProvider module with the same names and meaning, and its Java operations are
+      in the new SpreadsheetJavaBridge module (qore#8486)
     - <b>Behavior change</b> with a %Qore library that has qore#8433: without \c %%strict-args, a method of a %Qore
       class implementing a Java varargs method with the array (ex: <tt>join(*string prefix, softlist&lt;auto&gt;
       values)</tt>) is no longer called with further separate arguments with a value, which it ignored; the class's
