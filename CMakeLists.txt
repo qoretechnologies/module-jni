@@ -1396,6 +1396,17 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/StringFactory.java
     test/java/src/org/qore/jni/test/QoreCallback.java
     test/java/src/org/qore/jni/test/OverloadedMethods.java
+    test/java/src/org/qore/jni/test/PartialArgs.java
+    test/java/src/org/qore/jni/test/PartialArgsBase.java
+    test/java/src/org/qore/jni/test/PartialArgsChild.java
+    test/java/src/org/qore/jni/test/PartialArgsDefault.java
+    test/java/src/org/qore/jni/test/PartialArgsDefaultImpl.java
+    test/java/src/org/qore/jni/test/PartialArgsFactory.java
+    test/java/src/org/qore/jni/test/PartialArgsFactoryChild.java
+    test/java/src/org/qore/jni/test/PartialArgsIface.java
+    test/java/src/org/qore/jni/test/PartialArgsProtected.java
+    test/java/src/org/qore/jni/test/PartialArgsVarargs.java
+    test/java/src/org/qore/jni/test/PartialArgsVarargsOnly.java
     test/java/src/org/qore/jni/test/JvmPrimaryReaperExit.java
     test/java/src/org/qore/jni/test/JvmPrimarySandboxTrust.java
     test/java/src/org/qore/jni/test/ClassLoaderAccessProbe.java
@@ -1479,7 +1490,8 @@ add_dependencies(jni-classpath-manifest-jars ${CPMAN_JARS})
 # to test/jni-provider-path-jars
 set(PROVPATH_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-path-jars)
 set(PROVPATH_JARS)
-foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent JdbcLibrary JmsLibrary JdbcDatabase)
+foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent JdbcLibrary JmsLibrary JdbcDatabase
+        JdbcLentSandboxed JmsLentSandboxed JdbcCreatorDenied JmsCreatorDenied CreatorHost)
     set(PROVPATH_CLASS ${_provpath_name}Marker)
     set(_provpath_src ${CMAKE_CURRENT_BINARY_DIR}/provpath-src/${_provpath_name}/org/qore/jni/test/provpath)
     configure_file(test/java/provpath/PathMarker.java.in ${_provpath_src}/${PROVPATH_CLASS}.java @ONLY)
@@ -1511,6 +1523,7 @@ set(QPP_SRC
     src/ql_jni.qpp
     src/QC_JavaArray.qpp
     src/QC_QoreInvocationHandler.qpp
+    src/QC_CreatorClasspath.qpp
 )
 
 set(CPP_SRC

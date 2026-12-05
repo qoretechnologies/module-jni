@@ -126,7 +126,8 @@ public class Main inherits QUnit::Test {
         }
 
         object classloader = QoreURLClassLoader::getCurrent();
-        QoreJavaCompiler compiler(classloader);
+        # the constructor has overloads that take one argument, so the options are given (qore#7990)
+        QoreJavaCompiler compiler(classloader, NOTHING);
         hash<auto> cv = compiler.compile(sources);
 
         # Keep only the Java probe bytecode pending. The compiler may have generated

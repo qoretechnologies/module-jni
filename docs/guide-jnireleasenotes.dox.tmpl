@@ -6,6 +6,19 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a call with fewer arguments than the parameters of a Java method or constructor could call it with
+      \c null for the missing arguments instead of an overload that takes as many parameters as the call gives
+      arguments (ex: \c LinkedList.add(1) called \c add(int, E) with a \c null element, which threw
+      \c IndexOutOfBoundsException, instead of \c add(E)); with a %Qore library that has \c QCF_NO_PARTIAL_ARGS,
+      a method or constructor with an overload taking fewer arguments no longer matches a call that gives some, but
+      not all, of its parameters; a method without such an overload still takes a call that leaves out its last
+      parameters, which are passed as \c null (qore#7990).  <b>Behavior change</b>: such a call to a method or
+      constructor with an overload taking fewer arguments that does not accept the arguments now fails
+      (\c PARSE-TYPE-ERROR, \c RUNTIME-OVERLOAD-ERROR, or, without \c %strict-args, \c JNI-ERROR when a variant
+      with fewer parameters takes the call) instead of passing \c null for the missing arguments, as it fails in
+      Java (ex: \c QoreJavaCompiler(loader), as \c QoreJavaCompiler(Iterable) and \c QoreJavaCompiler(String[])
+      take one argument; give every argument: \c QoreJavaCompiler(loader, NOTHING)); a method that a %Qore class
+      declares, which may override a Java method, still takes such a call
     - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
       or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
       root Programs, such as the %Program of a library module that the child %Program loaded first, could not find
@@ -13,6 +26,29 @@
       classpath are now defined by that shared class loader: a jar added this way by a child %Program that depends
       on classes that only its parent %Program's class loader has (ex: a jar of that %Program's \c add-classpath)
       must be added there with \c add-classpath instead (qore#8288)
+    - the new @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" class records the classpath entries and
+      the filesystem policy of the code that creates a connection; the connections of JdbcDataProvider and
+      JakartaJmsDataProvider add their classpath options with it, so that the entries are judged by the policy of the
+      connection's creator, also for a borrower that the host lent the connection to, and a connection whose
+      classpath, class option or URL was changed after it was created is refused (qore#7350)
+    - <b>Behavior change</b>: the class options of a KafkaDataProvider \c KafkaConnection (the \c *.class options,
+      the serializers and deserializers, and \c sasl.jaas.config) and any Kafka client option that is neither an
+      option of the connection nor of the data providers are judged by the code that creates or deserializes the
+      connection, as for the connections of JdbcDataProvider, JakartaJmsDataProvider and FlywayDataProvider: code
+      restricted by \c PO_NO_UNCONTROLLED_APIS is refused them when it creates or deserializes the connection
+      (\c JNI-SANDBOX-ERROR; \c PO_LOCKDOWN code cannot create the connection at all), a connection that the host
+      created and lent is used with the host's classes, the borrower being checked only for the options that it
+      gives itself, and a connection whose such option was changed after it was created is refused when it is used
+      (\c CONNECTION-OPTION-ERROR), also for the host; a parent \c KafkaDataProvider checks the options that its
+      creator gives it when it is created, and its child providers use them for any code that it is lent to; a value
+      of a class option that is not a string (ex: a list in a deserialized connection) is never one of Kafka's own
+      classes (qore#8326)
+    - <b>Behavior change</b>: \c KafkaDataProvider::getClientConfig() returns a copy of the provider's connection
+      instead of the connection itself, so code that it returns the connection to cannot change the members of the
+      connection that the host and the provider's child providers use (ex: add a client option that names a class
+      to it); the copy keeps the members that the connection's creator set, so a client created from it unchanged
+      uses the creator's classes, and one created from it after such a member was changed is refused
+      (\c CONNECTION-OPTION-ERROR) (qore#8326)
     - with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786),
       a failure to copy the module's data for a child Program (ex: the thread cannot be attached to the JVM) now
       fails the creation of the child Program with the module's exception, instead of being reported on \c stderr
@@ -24,6 +60,13 @@
 
     - MQTT, Kafka, Flyway, JDBC, JMS, and OPC UA connection option labels now use sentence case (qore#8120).
 
+    - <b>Behavior change</b>: the options of the JDBC, Jakarta JMS, Kafka, Flyway, Camel and JasperReports providers
+      that load Java code are also refused to code restricted from the \c UNCONTROLLED_API functional domain by parse
+      options (\c PERMISSION-DENIED), except the values that the creator of a connection (or of a parent Kafka data
+      provider) that may load classes gave it, so that such code can use the classes of a connection that the host
+      lent it but cannot choose them; Kafka client options outside of the options of the connection and the data
+      providers are checked as class options; \c Jni::org::qore::jni::check_class_option() has a \c creator_set
+      parameter (see "Options that load Java code" in @ref jni_use_java_in_qoreguide; qore#5742).
     - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
       shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
       used them first in the process, so that compiled modules that use them load in any order; see
@@ -61,6 +104,15 @@
       - <b>Behavior change</b>: such code that names a Java class the Program does not have yet now fails to parse
         wherever it names it (ex: as a declared type, or in a call or call reference that would have been refused
         when run), unless trusted code has already given the Program that class
+
+    - <b>Behavior change</b>: a Kafka client option that names a class other than Kafka's own defaults is refused to
+      every caller, trusted code included, unless an administrator allowed the class (\c QORE_KAFKA_ALLOWED_CLASSES,
+      \c KafkaDataProviderBase::allowClass(); see @ref jni_kafka_classes; qore#5742).
+
+    - new opt-in strict provider allowlist: when an administrator enables it (\c QORE_JNI_PROVIDER_ALLOWED_CLASSES,
+      \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS, \c Jni::org::qore::jni::enable_provider_allowlist() and the related
+      functions), the JDBC and Jakarta JMS providers and the \c classpath option of the \c jdbc driver accept only the
+      allowed classes and classpath entries, from every caller (see @ref jni_provider_allowlist; qore#5742).
 
     - Fixed: two threads that created the %Qore classes of Java classes that need each other (ex: classes that refer to
       each other in their method signatures, imported by two threads at the same time) could wait for each other

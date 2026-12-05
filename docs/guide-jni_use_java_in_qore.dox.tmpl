@@ -575,13 +575,28 @@ public class Fetcher {
     classpaths at run time, therefore check the calling code themselves before they issue the command: their classpath
     options are refused to code that its sandbox does not trust with uncontrolled APIs (\c JNI-SANDBOX-ERROR), and
     code restricted from the \c FILESYSTEM functional domain, also by parse options, cannot give them, also not to a
-    connection or data provider that was lent to it (\c PERMISSION-DENIED, qore#7811).  A connection that the host
-    lent uses the classpath values that its creator gave it, but they are added when the borrower uses the
-    connection or its data provider, and are checked against the filesystem policy of the borrower's sandbox: a
-    borrower whose sandbox policy does not allow them is refused (\c FILESYSTEM-ACCESS-DENIED), also after the host
-    has used the connection, and a borrower that only parse options restrict gets them as grants.  The \c classpath
-    option of the \c jdbc database driver differs: it is checked against the policy of the code that set it (see
-    @ref jdbc_option_classpath).
+    connection or data provider that was lent to it (\c PERMISSION-DENIED, qore#7811).  The classpath values of a
+    connection are the grant of the code that created it, as the \c classpath option of the \c jdbc database driver
+    is the grant of the code that set it (see @ref jdbc_option_classpath): they are added when the connection or its
+    data provider is used, but checked against the filesystem policy of the code that created the connection,
+    recorded when it was created (Jni::org::qore::jni::CreatorClasspath), whoever uses it (qore#7350).  So a
+    borrower that the host lent a connection to uses its classpath also where its own sandbox policy does not allow
+    the files, and a connection that sandboxed code created is refused a file that its creator's policy does not
+    allow (\c FILESYSTEM-ACCESS-DENIED), also when the host or other unrestricted code uses it.  The classpath of a
+    connection is fixed when it is created: a connection whose classpath member differs from the one recorded then
+    (changed by the host, or by code that the connection was lent to) is refused when it is used, before any entry is
+    added (\c CONNECTION-OPTION-ERROR); to use another classpath, create a new connection.  The other members that
+    select the code that a connection loads are fixed in the same way, and checked from the same read of the
+    connection's options before any class is loaded: the class option (\c driver_class of \c jdbc-dp,
+    \c connection_factory_class of \c jakarta-jms) and the URL, whose properties can name classes for the driver or
+    provider to load.  An entry that is not one
+    of the creator's (one that the code that uses a connection gives in data provider or runtime options) is checked
+    against that code's own policy; entries are matched by their text, so one that equals an entry of the creator's
+    is the creator's, whoever gives it.
+    The entries are resolved when they are added, under the creator's policy: a relative entry against the JVM's
+    current directory then, and a wildcard entry (\c dir/\c *) to the jars that its directory holds then, so for a
+    creator with no sandbox policy (the host), the directory of a wildcard entry is part of its grant, also with the
+    jars that are put in it later.
     Restricted code cannot issue a command into another, trusted Program at all (\c RUNTIME-COMMAND-ERROR).
 
     <b>Classes and resources that trusted module code loads for its callers:</b> a lookup applies the policies of the
@@ -594,10 +609,10 @@ public class Fetcher {
     - the provider modules add the classpath options of their callers (the \c classpath option of \c jdbc-dp and the
       \c provider_classpath option of \c jakarta-jms) to the class loader of the module's own %Program, which every
       %Program that uses the module shares.  An entry is checked against the filesystem policy of the caller that adds
-      it and carries that policy, or is a grant if no sandbox restricts that caller; this includes the classpath
-      values of a connection that the host lent, which are added when the borrower uses the connection or its data
-      provider, so they are checked against the borrower's sandbox policy, not the host's, unlike the \c classpath
-      option of the \c jdbc database driver
+      it and carries that policy, or is a grant if no sandbox restricts that caller; an entry of a connection's own
+      classpath option is checked against the policy of the code that created the connection, recorded when it was
+      created, and carries that policy, also when a borrower that the host lent the connection to uses it, as the
+      \c classpath option of the \c jdbc database driver is checked against the policy of the code that set it
     - the classes and resources that the provider modules look up by a name from their options (a driver or
       connection factory class, the class options of Kafka, Flyway locations other than directories, Camel
       components, JasperReports templates) are found in the class loader of the module's %Program: the lookup sees the
@@ -645,7 +660,8 @@ public class Fetcher {
     as for a module command issued by that code: its parse options and its sandbox, and for the code of a library
     module only its sandbox, also when a Program with \c %no-filesystem loaded the module.  These checks are also made
     with a module API before 2.3, where the \c jdbc option is judged by the parse options of the Program of the calling
-    code and its sandbox.
+    code and its sandbox.  With the strict provider allowlist (see @ref jni_provider_allowlist), the option accepts
+    only the classpath entries that an administrator allowed, whoever sets it.
 
     The \c jdbc \c classpath option is applied when a connection is opened, which can be on another thread and for
     other code than the code that set it (a \c DatasourcePool opens a connection on the thread that first needs one).
@@ -785,22 +801,62 @@ public class Fetcher {
     code that any sandbox governs, also through a policy barrier or a system-policy capability.
 
     <b>Options that load Java code:</b> an option that names a Java class to load or instantiate, a classpath to add,
-    or a value that Java compiles, deserializes or uses to select a component that loads classes, is refused with
-    \c JNI-SANDBOX-ERROR to sandboxed code, before it is used: without the sandbox trust API also through a policy
-    barrier or a system-policy capability, and with it, to code that its governing sandbox does not trust with
-    uncontrolled APIs (see above).  The connections and data providers of these apps declare
-    \c external_io, so their constructors refuse
-    sandboxed code first (\c APP-SANDBOX-ACCESS-DENIED); the option checks apply where that refusal does not, for
-    example to the static option checks that a module or a capability calls and to an object that trusted code
-    created.  The run-time boundary is the sandbox (a \c Qore::SandboxManager), as for all module code: module code runs
-    with its own Program's parse options, and a caller's parse options restrict it only when the caller is
-    sandboxed, so a Program that is restricted only with parse options (ex: \c PO_NO_UNCONTROLLED_APIS) is not
-    refused these options at run time when it uses a provider module that trusted code loaded.  A host that runs
-    code it does not trust gives it a \c SandboxManager, or \c PO_NO_MODULES.  A restricted Program that loads such a
-    provider module itself is refused when the module is loaded.
+    or a value that Java compiles, deserializes or uses to select a component that loads classes, is refused to
+    sandboxed code (\c JNI-SANDBOX-ERROR) and to calling code restricted from the \c UNCONTROLLED_API functional
+    domain (\c PERMISSION-DENIED; ex: \c PO_NO_UNCONTROLLED_APIS or \c PO_LOCKDOWN; qore#5742, qore#8315), before it
+    is used: without the sandbox trust API also through a policy barrier or a system-policy capability, and with it,
+    to code that its governing sandbox does not trust with uncontrolled APIs (see above).  The connections and data
+    providers of these apps declare \c external_io, so their constructors refuse sandboxed code first
+    (\c APP-SANDBOX-ACCESS-DENIED); the option checks apply where that refusal does not, for
+    example to the static option checks that a module or a capability calls, to code restricted only by
+    \c PO_NO_UNCONTROLLED_APIS, and to an object that trusted code created.  Module code runs with its own Program's
+    parse options, so the check also judges the parse options of the calling code: calling code that is restricted
+    from the \c UNCONTROLLED_API functional domain (ex: \c PO_NO_UNCONTROLLED_APIS, \c PO_LOCKDOWN), also the code
+    that a provider or connection was lent to (the domain is never lent), is refused these options with
+    \c PERMISSION-DENIED (qore#5742, qore#8315), except a value that the creator of a connection gave it when that
+    creator may load classes itself (\c ConnectionProvider::AbstractConnection::isCreatorClassOption()), and for
+    Kafka, a value that the creator of a parent \c KafkaDataProvider gave it: such code can use the classes of a
+    connection that the host created and lent to it, but not choose classes itself, through its own options, a changed
+    option of a lent connection, a changed copy, or a connection that it created or deserialized.  For
+    \c JdbcConnection, \c JmsConnection and \c FlywayConnection, the connection's own class, classpath, location and
+    URL options are checked at creation or deserialization and fixed at creation (\c CONNECTION-OPTION-ERROR if
+    mutated).  The providers without a connection (the JasperReports template, the Camel endpoint of a request) judge
+    the calling code: restricted code uses a report template that the host chose through a provider that the host
+    created and lent to it.  The host's own code that restricted code calls answers for itself, as for every caller
+    check of %Qore.  With a ConnectionProvider module that does not record the classes of a connection's creator, no
+    connection's value counts as its creator's (fails closed).  A restricted Program that loads such a provider module
+    itself is refused when the module is loaded.
 
-    The check is made for the caller, not for whoever set the value: these options are trusted configuration, and
-    must not be taken from a less trusted source, such as connection settings that users edit, without validation.
+    For \c JdbcConnection, \c JmsConnection, \c FlywayConnection and \c KafkaConnection, the connection's own
+    options that select the code that it loads (the class, classpath, location and URL options of the first three) are
+    checked for the code that creates or deserializes the connection and fixed at creation
+    (\c CONNECTION-OPTION-ERROR if mutated, whoever changed them, the host included): a borrower
+    restricted by \c PO_NO_UNCONTROLLED_APIS may use a connection that trusted host code created and lent to it with
+    the host's own options, while any runtime or constructor override options that the borrower supplies are checked
+    for the borrower.  For a \c KafkaConnection these are its options that name a class (see the table below) and any
+    Kafka client option that is neither an option of the connection nor of the data providers nor a plain Kafka client
+    option (\c KafkaDataProviderBase::PlainClientOptions), which the Kafka client can use to load classes (ex:
+    \c interceptor.classes; such an option can only come from a deserialized connection); a parent
+    \c KafkaDataProvider checks the options that its creator gives it for its child providers (ex: a serializer) when
+    it is created, and its child providers use them for any code that it is lent to, which is checked only for the
+    data context of its thread (qore#8326).  The Kafka connection's members are checked when its data providers or
+    \c get() use them; \c KafkaConnection::getKafkaOptions() returns them unchecked, so code that creates a Kafka
+    client from them itself uses \c KafkaConnection::getCheckedKafkaOptions() instead.
+    \c KafkaDataProvider::getClientConfig() returns a copy of the provider's connection, which keeps the creator's
+    members, so a change to the copy does not reach the provider's connection.  As the members are fixed for the
+    host too, any code that holds the same connection object (the host, or a borrower that the host lent it to) can
+    change such a member, after which every checked use of that object is refused (\c CONNECTION-OPTION-ERROR) until
+    the host creates the connection again, and the data providers, \c get() and
+    \c KafkaConnection::getCheckedKafkaOptions() never use the changed class.  The Kafka
+    \c sasl.kerberos.kinit.cmd command is checked for the caller each time that the data providers create a client
+    instead (see below).
+
+    For trusted callers the check judges the caller, not whoever set the value: these options are trusted
+    configuration, and must not be taken from a less trusted source, such as connection settings that users edit,
+    without validation, or an administrator restricts them outside of the options: a Kafka class that is not one of
+    Kafka's own defaults is refused to every caller unless an administrator allowed it (see @ref jni_kafka_classes),
+    and the JDBC and Jakarta JMS classes and classpaths can be restricted to an administrator's list with the opt-in
+    strict provider allowlist (see @ref jni_provider_allowlist).
 
     The provider modules of this module check:
     |!Module|!Options
@@ -811,7 +867,8 @@ public class Fetcher {
     |KafkaDataProvider|\c ssl.engine.factory.class (except Kafka's \c DefaultSslEngineFactory, the connection's \
       default), \c sasl.client.callback.handler.class, \c sasl.login.callback.handler.class and \
       \c sasl.login.class (when set), the serializers and deserializers (except Kafka's own), and \
-      \c sasl.jaas.config (except one entry for one of Kafka's own login modules), and \
+      \c sasl.jaas.config (except one entry for one of Kafka's own login modules), any client option that is not an \
+      option of the connection or of the data providers or in \c PlainClientOptions, and \
       \c sasl.kerberos.kinit.cmd (except the connection's default, \c /usr/bin/kinit)
     |CamelDataProvider|the endpoint of a request, except a plain endpoint name, with no options or placeholders, of \
       the in-memory components \c direct, \c seda, \c log and \c mock; and \c CamelConnection::get(), which returns \
@@ -824,7 +881,10 @@ public class Fetcher {
     Modules check their own options with \c Jni::org::qore::jni::check_class_option().  With the sandbox trust API,
     code that a host governs with a sandbox that trusts it with uncontrolled APIs
     (\c SandboxManager::setUncontrolledApiPolicy()) may use these options; without it, any governing sandbox refuses
-    them.
+    them.  Calling code that is restricted from the \c UNCONTROLLED_API functional domain by its parse options (ex:
+    \c PO_NO_UNCONTROLLED_APIS or \c PO_LOCKDOWN) is refused these options as well (\c JNI-SANDBOX-ERROR; qore#8315),
+    except when using the options that trusted host code configured on a lent \c JdbcConnection, \c JmsConnection,
+    \c FlywayConnection or \c KafkaConnection, or on a lent parent \c KafkaDataProvider.
 
     The Kafka \c sasl.kerberos.kinit.cmd option names a command that the Kafka client runs in Java, outside of the
     process controls of %Qore.  A value other than the default (\c /usr/bin/kinit) is refused to sandboxed code as
@@ -876,6 +936,97 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
     The rule applies to the connection's constructors and to the producer and consumer data providers, which check
     the options that they give the Kafka client; code that uses the Java Kafka client classes directly is
     uncontrolled-API code, which is not limited by it.
+
+    @subsubsection jni_kafka_classes Kafka Classes That an Administrator Allows
+
+    For the same reason, a Kafka client option that names a class for the Kafka client to load and instantiate is
+    refused with \c PERMISSION-DENIED to all code, trusted code included, unless it names one of Kafka's own default
+    classes or an administrator allowed the class for the option outside of the connection and data provider options
+    (qore#5742).  The options are \c ssl.engine.factory.class (Kafka's \c DefaultSslEngineFactory is built in),
+    \c sasl.client.callback.handler.class, \c sasl.login.callback.handler.class, \c sasl.login.class, the
+    serializers and deserializers (Kafka's own are built in), the login module of \c sasl.jaas.config (Kafka's
+    \c PlainLoginModule, \c ScramLoginModule and \c OAuthBearerLoginModule are built in), and any client option that
+    is not an option of the connection or of the data providers, such as \c interceptor.classes (each class of a list
+    is checked; a number or a boolean names no class), except the Kafka client options that never name a class
+    (\c KafkaDataProviderBase::PlainClientOptions, ex: \c client.id), which every caller may give.  An administrator
+    allows a class:
+    - in the \c QORE_KAFKA_ALLOWED_CLASSES environment variable: a colon-separated list of \c "<option>=<class>"
+      entries, read as \c QORE_KAFKA_KINIT_COMMANDS is (see @ref jni_kafka_commands), with the same rules for code
+      restricted from external information and for ignored entries
+    - with \c KafkaDataProviderBase::allowClass(), which is refused as \c KafkaDataProviderBase::allowCommand() is
+
+    @code{.sh}
+export QORE_KAFKA_ALLOWED_CLASSES=sasl.login.callback.handler.class=com.example.LoginHandler:interceptor.classes=com.example.Interceptor
+    @endcode
+    @code{.py}
+# in the host's unrestricted startup code
+KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.example.LoginHandler");
+    @endcode
+
+    A class is allowed for one option, and the option's value must name it exactly (a Java binary class name of
+    ASCII identifiers separated by \c "."); allowed classes are process-wide and cannot be removed.  The check is made
+    by the producer and consumer data providers on the options that they give the Kafka client, after the checks of
+    the calling code above, so an allowed class is still refused to sandboxed and restricted code that chose it.  The
+    options of a JAAS login module (ex: a key tab file) are not checked: allow only login modules whose options a
+    less trusted source may set.
+
+    @subsubsection jni_provider_allowlist Strict Provider Allowlist for JDBC and Jakarta JMS
+
+    A JDBC driver class and a JMS connection factory class, with the classpath that provides them, are needed by most
+    uses of the JDBC and Jakarta JMS providers, so they are not refused to trusted code by default.  A host whose
+    connection options can come from a less trusted source enables the opt-in strict provider allowlist of the jni
+    module (qore#5742).  In strict mode, every caller, trusted code included, is refused (\c PERMISSION-DENIED) any
+    value that the administrator did not allow:
+    |!Option|!Allowed values in strict mode
+    |JdbcDataProvider \c driver_class, JakartaJmsDataProvider \c connection_factory_class|an allowed class; the \
+      internal form with \c "/" separators names the same class
+    |JdbcDataProvider \c classpath, JakartaJmsDataProvider \c provider_classpath, the \c classpath option of the \
+      \c jdbc driver|entries (separated by \c ",", for the providers, and \c ":" or \c ";") that are absolute paths \
+      without empty, \c "." or \c ".." components, backslashes or control characters, at or below an allowed \
+      path (a file, a \
+      directory, or a \c "*" wildcard of a directory); a value with \c "$" is refused, as it would be substituted from \
+      the environment
+
+    Strict mode is off by default, which keeps the behaviour of earlier versions.  It is enabled, for the rest of the
+    life of the process, in any of these ways; it cannot be disabled:
+    - the \c QORE_JNI_PROVIDER_ALLOWED_CLASSES (colon-separated class names) or
+      \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS (colon-separated absolute paths) environment variable is defined, also
+      if it is empty, in the environment that the process started with; they are read when the module is
+      initialized, from the initial environment of the process on Linux (\c /proc/self/environ), so a change of the
+      environment made later, for example with \c setenv() or \c unsetenv(), changes nothing (also a change that
+      the host's own code makes: in-process configuration uses the functions below); on other systems, or without
+      \c /proc, they are read from the current environment when the module is initialized, as the module's other
+      environment variables (ex: \c QORE_JNI_JVM_ARGS), so a host there loads the module from unrestricted code at
+      startup, before code that may change the environment runs; invalid entries are ignored, and a refusal says so,
+      except to code restricted from external information
+    - \c Jni::org::qore::jni::allow_provider_class(), \c Jni::org::qore::jni::allow_provider_classpath() or
+      \c Jni::org::qore::jni::enable_provider_allowlist(); they are refused with \c PERMISSION-DENIED to code that any
+      sandbox governs and to code restricted from the \c EXTERNAL_PROCESS, \c PROCESS_CONTROL or
+      \c UNCONTROLLED_API functional domain, also inside a method of an object that the host lent to such code; a host
+      must not offer them to such code through its own code
+
+    @code{.sh}
+export QORE_JNI_PROVIDER_ALLOWED_CLASSES=org.postgresql.Driver:org.apache.activemq.artemis.jms.client.ActiveMQConnectionFactory
+export QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS=/opt/jdbc-drivers:/opt/jms-providers
+    @endcode
+    @code{.py}
+# in the host's unrestricted startup code
+Jni::org::qore::jni::allow_provider_class("org.postgresql.Driver");
+Jni::org::qore::jni::allow_provider_classpath("/opt/jdbc-drivers");
+    @endcode
+
+    Classpath entries that were added before strict mode was enabled with the functions stay in the class loader
+    of the module that added them, so a host enables it at startup.  Code that may not change the allowlist can still
+    learn whether a value is allowed (\c Jni::org::qore::jni::provider_allowlist_enabled() and the check functions).
+    Allowed values are process-wide and cannot be removed.  Java loads every jar and class at or below an allowed
+    path, also through symbolic links and the \c Class-Path attributes of the manifests of the jars there, so list
+    only paths that only the administrator can change.  The strict allowlist is checked after the checks of the
+    calling code above, so an allowed value is still refused to sandboxed and restricted code that chose it.  It does
+    not judge a JDBC or JMS URL: the properties of a URL can make an allowed driver or provider load other classes
+    that are on its classpath, and JDBC without a \c driver_class uses any driver on the allowed classpath that
+    accepts the URL.  It does not apply to the other providers of the module (ex: the Flyway \c locations, the Camel
+    endpoints and the JasperReports templates), to the module's \c add-classpath commands and \c QORE_JNI_CLASSPATH,
+    or to code that loads classes with the module's functions directly, which is uncontrolled-API code.
 
     @subsection jni_fork Child Processes Created with fork()
 

@@ -1,0 +1,551 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%requires QUnit
+%requires DataProvider
+%requires ConnectionProvider
+%requires JdbcDataProvider
+%requires JakartaJmsDataProvider
+%requires KafkaDataProvider
+%requires FlywayDataProvider
+%requires CamelDataProvider
+%requires JasperReportsDataProvider
+%requires reflection
+
+%exec-class JniClassOptionsCreatorTest
+
+#! Options that load Java code are refused to restricted code, except the classes of the host (qore#5742)
+/** Code restricted from the UNCONTROLLED_API functional domain by its parse options (PO_NO_UNCONTROLLED_APIS,
+    PO_LOCKDOWN) is refused an option that names Java classes or code (PERMISSION-DENIED), unless the value is the
+    one that the creator of a connection (or of a parent Kafka data provider) gave it, and that creator may load
+    classes:
+    restricted code can use the classes of a connection that the host created and lent to it, but cannot choose classes
+    itself, through its own options, a changed option of a lent connection, a copy that it changed, a connection that it
+    created or deserialized, or a Kafka client option outside of the options of the connection and the data providers.
+
+    No broker or database is contacted: the classes are placeholders, so a check that passes is proven by the error of
+    Java or of the client that uses the option, which is not a refusal of the option.
+*/
+class JniClassOptionsCreatorTest inherits QUnit::Test {
+    private:internal {
+        const Modules = ("JdbcDataProvider", "JakartaJmsDataProvider", "KafkaDataProvider", "CamelDataProvider",
+            "JasperReportsDataProvider", "FlywayDataProvider");
+
+        #! a class that does not exist
+        const HostClass = "com.example.qoretest.HostPlaceholder";
+        const OwnClass = "com.example.qoretest.OwnPlaceholder";
+
+        #! the kinds of restricted code; the PO_LOCKDOWN Program may load modules, so that the test's host can load
+        #! the provider modules for it
+        const Restricted = {
+            "PO_NO_UNCONTROLLED_APIS": PO_NO_UNCONTROLLED_APIS,
+            "PO_LOCKDOWN": PO_LOCKDOWN & ~PO_NO_MODULES,
+        };
+
+        #! the code of the host, which creates the objects that it lends
+        const HostCode = "
+JdbcDataProvider::JdbcConnection sub jdbc(hash<auto> opts, string url = \"jdbc-dp://x\") {
+    return new JdbcDataProvider::JdbcConnection(\"j\", \"j\", url, {}, {\"user\": \"u\", \"password\": \"p\"} + opts);
+}
+
+JakartaJmsDataProvider::JmsConnection sub jms(hash<auto> opts) {
+    return new JakartaJmsDataProvider::JmsConnection(\"m\", \"m\", \"jms://127.0.0.1:1\", {}, opts);
+}
+
+KafkaDataProvider::KafkaConnection sub kafka(hash<auto> opts) {
+    return new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, opts);
+}
+
+KafkaDataProvider::KafkaDataProvider sub kafka_parent(hash<auto> conn_opts, hash<auto> opts) {
+    return new KafkaDataProvider::KafkaDataProvider(kafka(conn_opts), opts);
+}
+
+FlywayDataProvider::FlywayConnection sub flyway(hash<auto> opts) {
+    return new FlywayDataProvider::FlywayConnection(\"f\", \"f\", \"flyway://x\", {}, {\"user\": \"u\",
+        \"password\": \"p\"} + opts);
+}
+
+list<object> sub camel_producer() {
+    CamelDataProvider::CamelDataProvider dp();
+    # the parent is returned too, so that it lives as long as its child
+    return (dp, dp.getChildProvider(\"producer\"));
+}
+
+data sub serialize(object o) {
+    return Serializable::serialize(o);
+}
+";
+
+        #! the code of the borrower: each function returns \"ok\" or the error
+        const UseCode = "
+string sub run(code c) {
+    try {
+        c();
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+# uses a connection's classes: the JDBC and Flyway data providers and the JMS factory, which load the classes
+string sub use(object c) {
+    return run(sub () {
+        switch (c.className()) {
+            case \"JmsConnection\": c.get(False); break;
+            case \"KafkaConnection\":
+                new KafkaDataProvider::KafkaProducerDataProvider(cast<KafkaDataProvider::KafkaConnection>(c));
+                break;
+            default: c.getDataProvider(); break;
+        }
+    });
+}
+
+# a data provider of the connection with options of the borrower's own
+string sub use_opts(object c, hash<auto> opts) {
+    return run(sub () {
+        if (c.className() == \"KafkaConnection\") {
+            new KafkaDataProvider::KafkaProducerDataProvider(cast<KafkaDataProvider::KafkaConnection>(c), opts);
+        } else {
+            c.getDataProvider(opts);
+        }
+    });
+}
+
+string sub changed(object c, string opt, auto value) {
+    c.opts{opt} = value;
+    c.orig_opts{opt} = value;
+    return use(c);
+}
+
+string sub copy_changed(object c, string opt, auto value) {
+    object cp = c.copy();
+    cp.opts{opt} = value;
+    cp.orig_opts{opt} = value;
+    return use(cp);
+}
+
+string sub copy_unchanged(object c) {
+    return use(c.copy());
+}
+
+string sub deserialized(data d) {
+    try {
+        return use(Serializable::deserialize(d));
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+string sub kafka_child(object parent) {
+    return run(sub () { parent.getChildProviderEx(\"producer\"); });
+}
+
+string sub own(code make) {
+    try {
+        return use(make());
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+string sub changed_url(object c, string url) {
+    c.url = url;
+    c.real_url = url;
+    return use(c);
+}
+
+string sub get_rt(object c, hash<auto> rtopts) {
+    return run(sub () { c.get(False, rtopts); });
+}
+
+string sub kafka_check(hash<auto> opts) {
+    return run(sub () { KafkaDataProvider::KafkaDataProviderBase::checkClassOptions(opts); });
+}
+
+string sub jasper(string template) {
+    return run(sub () {
+        new JasperReportsDataProvider::JasperReportsDataProvider({\"template\": template, \"output_format\": \"pdf\"});
+    });
+}
+
+string sub camel_send(object producer, string endpoint) {
+    return run(sub () { producer.doRequest({\"endpoint\": endpoint, \"body\": \"x\"}); });
+}
+";
+
+        #! the code of the borrower that creates connections itself, with the host's class (HostClass)
+        const OwnCode = "
+object sub own_jdbc() {
+    return new JdbcDataProvider::JdbcConnection(\"j\", \"j\", \"jdbc-dp://x\", {}, {\"user\": \"u\",
+        \"password\": \"p\", \"driver_class\": \"com.example.qoretest.HostPlaceholder\"});
+}
+object sub own_jms() {
+    return new JakartaJmsDataProvider::JmsConnection(\"m\", \"m\", \"jms://127.0.0.1:1\", {},
+        {\"connection_factory_class\": \"com.example.qoretest.HostPlaceholder\"});
+}
+object sub own_kafka() {
+    return new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {},
+        {\"sasl.login.class\": \"com.example.qoretest.HostPlaceholder\"});
+}
+object sub own_flyway() {
+    return new FlywayDataProvider::FlywayConnection(\"f\", \"f\", \"flyway://x\", {}, {\"user\": \"u\",
+        \"password\": \"p\", \"url\": \"jdbc:qore-none://x\", \"locations\": (\"classpath:qore/test/x\",)});
+}
+string sub own_named(string f) {
+    switch (f) {
+        case \"own_jdbc\": return own(\\own_jdbc());
+        case \"own_jms\": return own(\\own_jms());
+        case \"own_kafka\": return own(\\own_kafka());
+        case \"own_flyway\": return own(\\own_flyway());
+    }
+    return \"unknown \" + f;
+}
+# a parent provider that the borrower creates with a connection of the host that names no class: only the parent's
+# own option names a class, so only the trust of the parent's creator decides
+string sub own_parent(object conn) {
+    return run(sub () {
+        KafkaDataProvider::KafkaDataProvider parent(cast<KafkaDataProvider::KafkaConnection>(conn),
+            {\"value.serializer\": \"com.example.qoretest.HostPlaceholder\"});
+        parent.getChildProviderEx(\"producer\");
+    });
+}
+";
+
+        #! the refusal of a class option to code restricted from the UNCONTROLLED_API domain
+        const Refused = "^PERMISSION-DENIED: .*(UNCONTROLLED_API|only with the target that its creator gave it|which "
+            "can change its target)";
+
+        #! the refusal of a changed member of a jdbc-dp or jakarta-jms connection that selects code, by restriction
+        /** These members are fixed when the connection is created (qore#7350): a changed member is refused to every
+            caller before any class option is checked (CONNECTION-OPTION-ERROR).  Code that is also restricted from a
+            functional domain of the connection's clients (PO_LOCKDOWN: FILESYSTEM, DATABASE, NETWORK) is refused a
+            changed member before that by ConnectionProvider's lent-target rule (PERMISSION-DENIED)
+        */
+        const MemberRefused = {
+            "PO_NO_UNCONTROLLED_APIS": "^CONNECTION-OPTION-ERROR: connection \"[jmfk]\": the member '(url|"
+                "opts\\.driver_class|orig_opts\\.connection_factory_class|opts\\.locations|"
+                "opts\\.sasl\\.login\\.class|opts\\.sasl\\.client\\.callback\\.handler\\.class|"
+                "opts\\.interceptor\\.classes|opts\\.metric\\.reporters|opts\\.config\\.providers)' differs from the "
+                "one recorded when the connection was created",
+            "PO_LOCKDOWN": "^PERMISSION-DENIED: connection \"[jmfk]\": the calling code is restricted from the .* "
+                "functional domain and may use a connection that unrestricted code created and lent to it only with "
+                "the target that its creator gave it",
+        };
+    }
+
+    constructor() : QUnit::Test("JNI class options of the host for restricted code", "1.0", \ARGV) {
+        # a Kafka class that an administrator did not allow is refused to every caller (qore#5742; see
+        # jni-kafka-class-allowlist.qtest): the placeholder classes are allowed, so that this test checks the rules
+        # of the calling code alone; a class that restricted code chose is refused also when it is allowed
+        foreach string opt in ("sasl.login.class", "sasl.client.callback.handler.class", "value.serializer",
+                "interceptor.classes", "metric.reporters", "config.providers") {
+            map KafkaDataProviderBase::allowClass(opt, $1), (HostClass, OwnClass);
+        }
+        addTestCase("the check", \checkTest());
+        addTestCase("jdbc connections", \jdbcTest());
+        addTestCase("jms connections", \jmsTest());
+        addTestCase("kafka connections and providers", \kafkaTest());
+        addTestCase("kafka client options outside of the scheme", \kafkaExtraTest());
+        addTestCase("flyway connections", \flywayTest());
+        addTestCase("connections that restricted code creates or deserializes", \ownTest());
+        addTestCase("camel and jasperreports", \callerOnlyTest());
+        addTestCase("sandboxed code", \sandboxTest());
+        set_return_value(main());
+    }
+
+    #! Returns True if the ConnectionProvider module records the classes of a connection's creator
+    private static bool haveCreatorApi() {
+        try {
+            Class cls = Class::forName("ConnectionProvider::AbstractConnection");
+            return exists cls.findMethod("isCreatorClassOption");
+        } catch (hash<ExceptionInfo> ex) {
+            return False;
+        }
+    }
+
+    #! Skips the test unless the Qore library has the ConnectionProvider API of the creator's classes
+    private skipIfNoCreatorApi() {
+        if (!haveCreatorApi()) {
+            testSkip("the ConnectionProvider module does not record the classes of a connection's creator");
+        }
+    }
+
+    #! Returns a Program with the given parse options that loaded the provider modules
+    private static Program getProgram(int po, string code, string label, *SandboxManager sm) {
+        Program p(PO_NEW_STYLE | po);
+        if (sm) {
+            p.setSandboxManager(sm);
+        }
+        map p.loadModule($1), Modules;
+        p.parse(code, label);
+        return p;
+    }
+
+    #! Asserts that a result is not a refusal of an option, so the value reached Java or the client
+    private assertUsed(string rv, string label) {
+        assertNRegex("^(PERMISSION-DENIED|JNI-SANDBOX-ERROR|CONNECTION-OPTION-ERROR):", rv, label);
+    }
+
+    #! Asserts that a result is the refusal of the option to restricted code
+    private assertRefused(string rv, string label) {
+        assertRegex(Refused, rv, label);
+    }
+
+    #! Asserts that a result is the refusal of a changed member of a jdbc-dp, jakarta-jms or flyway connection
+    private assertMemberRefused(string rv, string label, string restriction) {
+        assertRegex(MemberRefused{restriction}, rv, label);
+    }
+
+    checkTest() {
+        foreach hash<auto> r in (Restricted.pairIterator()) {
+            Program p = getProgram(r.value, UseCode, "jni-creator-check");
+            string rv = p.callFunction("run", sub () {});
+            assertEq("ok", rv);
+            # the native check: the calling code is the restricted code
+            Program cp = getProgram(r.value, "sub check(*bool creator_set) { "
+                "Jni::org::qore::jni::check_class_option(\"qore-test\", \"placeholder\", NOTHING, "
+                "creator_set ?? False); "
+                "}", "jni-creator-native");
+            assertThrows("PERMISSION-DENIED", "UNCONTROLLED_API", \cp.callFunction(), "check", r.key);
+            # a value that a creator set is not refused for the parse options
+            assertEq(NOTHING, cp.callFunction("check", True), r.key + ": creator set");
+        }
+        # with a ConnectionProvider that does not record the classes of a connection's creator, the classes of a
+        # connection that the host lent are refused to restricted code (fails closed)
+        if (!haveCreatorApi()) {
+            Program hp = getProgram(0, HostCode, "jni-creator-host");
+            Program p = getProgram(PO_NO_UNCONTROLLED_APIS, UseCode, "jni-creator-old");
+            assertRefused(p.callFunction("use", hp.callFunction("jdbc", {"driver_class": HostClass})),
+                "older ConnectionProvider: lent jdbc driver_class");
+            assertRefused(p.callFunction("use", hp.callFunction("kafka", {"sasl.login.class": HostClass})),
+                "older ConnectionProvider: lent kafka sasl.login.class");
+        }
+        # unrestricted code and code restricted from other domains are not refused
+        foreach int po in ((0, PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL)) {
+            Program cp = getProgram(po, "sub check() { Jni::org::qore::jni::check_class_option(\"qore-test\", "
+                "\"placeholder\"); }", "jni-creator-native-ok");
+            assertEq(NOTHING, cp.callFunction("check"), sprintf("po %d", po));
+        }
+    }
+
+    jdbcTest() {
+        skipIfNoCreatorApi();
+        Program hp = getProgram(0, HostCode, "jni-creator-host");
+        foreach hash<auto> r in (Restricted.pairIterator()) {
+            Program p = getProgram(r.value, UseCode, "jni-creator-jdbc");
+            string label = "jdbc " + r.key;
+            # the host's classes and classpath
+            object c = hp.callFunction("jdbc", {"driver_class": HostClass});
+            assertUsed(p.callFunction("use", c), label + ": lent driver_class");
+            c = hp.callFunction("jdbc", {"classpath": "/nonexistent-qore-test-dir"});
+            assertUsed(p.callFunction("use", c), label + ": lent classpath");
+            assertUsed(p.callFunction("use", hp.callFunction("jdbc", {}, "jdbc-dp://x?a=b")),
+                label + ": lent url properties");
+            assertUsed(p.callFunction("copy_unchanged", hp.callFunction("jdbc", {"driver_class": HostClass})),
+                label + ": unchanged copy");
+            # values of the restricted code's own
+            # a changed member is refused, as it is fixed when the connection is created (qore#7350)
+            assertMemberRefused(p.callFunction("changed", hp.callFunction("jdbc", {"driver_class": HostClass}),
+                "driver_class", OwnClass), label + ": changed option", r.key);
+            assertMemberRefused(p.callFunction("copy_changed", hp.callFunction("jdbc", {"driver_class": HostClass}),
+                "driver_class", OwnClass), label + ": changed copy", r.key);
+            assertRefused(p.callFunction("use_opts", hp.callFunction("jdbc", {}), {"driver_class": OwnClass}),
+                label + ": data provider option");
+        }
+        # unrestricted code is not refused its own value
+        Program up = getProgram(0, UseCode, "jni-creator-jdbc-trusted");
+        assertUsed(up.callFunction("use_opts", hp.callFunction("jdbc", {"driver_class": HostClass}),
+            {"driver_class": OwnClass}), "trusted: data provider option");
+        # but a changed member is refused to it too, as it is fixed when the connection is created (qore#7350)
+        assertRegex("^CONNECTION-OPTION-ERROR: ", up.callFunction("changed", hp.callFunction("jdbc",
+            {"driver_class": HostClass}), "driver_class", OwnClass), "trusted: changed option");
+    }
+
+    jmsTest() {
+        skipIfNoCreatorApi();
+        Program hp = getProgram(0, HostCode, "jni-creator-host");
+        foreach hash<auto> r in (Restricted.pairIterator()) {
+            Program p = getProgram(r.value, UseCode, "jni-creator-jms");
+            string label = "jms " + r.key;
+            object c = hp.callFunction("jms", {"connection_factory_class": HostClass});
+            assertUsed(p.callFunction("use", c), label + ": lent factory class");
+            c = hp.callFunction("jms", {"connection_factory_class": HostClass,
+                "provider_classpath": "/nonexistent-qore-test-dir"});
+            assertUsed(p.callFunction("use", c), label + ": lent provider classpath");
+            # a changed member is refused, as it is fixed when the connection is created (qore#7350)
+            assertMemberRefused(p.callFunction("changed", hp.callFunction("jms",
+                {"connection_factory_class": HostClass}), "connection_factory_class", OwnClass),
+                label + ": changed option", r.key);
+            assertMemberRefused(p.callFunction("copy_changed", hp.callFunction("jms",
+                {"connection_factory_class": HostClass}), "connection_factory_class", OwnClass),
+                label + ": changed copy", r.key);
+            assertRefused(p.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+                {"connection_factory_class": OwnClass}), label + ": data provider option");
+            # a broker URL of the restricted code's own, whose parameters can name classes
+            string url = "tcp://127.0.0.1:1?qoretest.class=" + OwnClass;
+            assertRefused(p.callFunction("get_rt", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+                {"url": url}), label + ": runtime option url");
+            assertRefused(p.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+                {"url": url}), label + ": data provider option url");
+            # the creator's URL through get() is not refused
+            assertUsed(p.callFunction("get_rt", hp.callFunction("jms", {"connection_factory_class": HostClass}), {}),
+                label + ": get() with the creator's url");
+            # a changed URL member
+            string rv = p.callFunction("changed_url", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+                url);
+            assertMemberRefused(rv, label + ": changed url", r.key);
+            if (r.key == "PO_NO_UNCONTROLLED_APIS") {
+                # the module's check of the fixed URL member refuses it, not ConnectionProvider
+                assertRegex("the member 'url'", rv, label + ": changed url: the url check");
+            }
+        }
+        # unrestricted code is not refused its own class and broker URL in options
+        Program up = getProgram(0, UseCode, "jni-creator-jms-trusted");
+        string own_url = "tcp://127.0.0.1:1?qoretest.class=" + OwnClass;
+        assertUsed(up.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+            {"connection_factory_class": OwnClass}), "trusted: data provider option");
+        assertUsed(up.callFunction("use_opts", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+            {"url": own_url}), "trusted: data provider option url");
+        assertUsed(up.callFunction("get_rt", hp.callFunction("jms", {"connection_factory_class": HostClass}),
+            {"url": own_url}), "trusted: runtime option url");
+    }
+
+    kafkaTest() {
+        skipIfNoCreatorApi();
+        Program hp = getProgram(0, HostCode, "jni-creator-host");
+        foreach hash<auto> r in (Restricted.pairIterator()) {
+            Program p = getProgram(r.value, UseCode, "jni-creator-kafka");
+            string label = "kafka " + r.key;
+            foreach string opt in ("sasl.login.class", "sasl.client.callback.handler.class") {
+                object c = hp.callFunction("kafka", {opt: HostClass});
+                assertUsed(p.callFunction("use", c), label + ": lent " + opt);
+                assertMemberRefused(p.callFunction("changed", hp.callFunction("kafka", {opt: HostClass}), opt,
+                    OwnClass), label + ": changed " + opt, r.key);
+                assertMemberRefused(p.callFunction("copy_changed", hp.callFunction("kafka", {opt: HostClass}), opt,
+                    OwnClass), label + ": changed copy " + opt, r.key);
+            }
+            # a serializer of the restricted code's own
+            assertRefused(p.callFunction("use_opts", hp.callFunction("kafka", {}),
+                {"value.serializer": OwnClass}), label + ": provider option");
+            # the serializer that the host gave a parent data provider that it lent
+            object parent = hp.callFunction("kafka_parent", {}, {"value.serializer": HostClass});
+            assertUsed(p.callFunction("kafka_child", parent), label + ": child of a lent parent");
+        }
+    }
+
+    kafkaExtraTest() {
+        skipIfNoCreatorApi();
+        Program hp = getProgram(0, HostCode, "jni-creator-host");
+        foreach string opt in ("interceptor.classes", "metric.reporters", "config.providers") {
+            foreach hash<auto> r in (Restricted.pairIterator()) {
+                Program p = getProgram(r.value, UseCode, "jni-creator-kafka-extra");
+                assertMemberRefused(p.callFunction("changed", hp.callFunction("kafka", {}), opt, OwnClass),
+                    sprintf("%s %s: changed", opt, r.key), r.key);
+            }
+            # a static check of the client options judges the caller only
+            Program rp = getProgram(PO_NO_UNCONTROLLED_APIS, UseCode, "jni-creator-kafka-extra-check");
+            assertRefused(rp.callFunction("kafka_check", {opt: OwnClass}), opt + ": static check");
+            # the host's own code that the restricted code calls answers for itself
+            assertEq("ok", rp.callFunction("run", sub () {
+                KafkaDataProvider::KafkaDataProviderBase::checkClassOptions({opt: OwnClass});
+            }), opt + ": host code");
+            # a changed class-selecting member is refused to trusted code too, as it is fixed at creation (qore#8326)
+            Program up = getProgram(0, UseCode, "jni-creator-kafka-extra-trusted");
+            assertRegex("^CONNECTION-OPTION-ERROR: ", up.callFunction("changed", hp.callFunction("kafka", {}), opt,
+                OwnClass), opt + ": trusted");
+        }
+        # the options of the connection and the providers are not refused
+        Program rp = getProgram(PO_NO_UNCONTROLLED_APIS, UseCode, "jni-creator-kafka-known");
+        assertEq("ok", rp.callFunction("kafka_check", {"bootstrap.servers": "x:1", "acks": "1",
+            "value.serializer": "org.apache.kafka.common.serialization.StringSerializer",
+            "ssl.engine.factory.class": "org.apache.kafka.common.security.ssl.DefaultSslEngineFactory"}),
+            "known options and built-in classes");
+        # each option that names a class, by the restricted code's own check
+        foreach string opt in ("ssl.engine.factory.class", "sasl.client.callback.handler.class",
+                "sasl.login.callback.handler.class", "sasl.login.class", "key.serializer", "value.serializer",
+                "key.deserializer", "value.deserializer", "sasl.jaas.config") {
+            assertRefused(rp.callFunction("kafka_check", {opt: OwnClass + " required;"}), opt);
+        }
+    }
+
+    flywayTest() {
+        skipIfNoCreatorApi();
+        Program hp = getProgram(0, HostCode, "jni-creator-host");
+        foreach hash<auto> r in (Restricted.pairIterator()) {
+            Program p = getProgram(r.value, UseCode, "jni-creator-flyway");
+            string label = "flyway " + r.key;
+            hash<auto> classpath = {"url": "jdbc:qore-none://x", "locations": ("classpath:qore/test/x",)};
+            assertUsed(p.callFunction("use", hp.callFunction("flyway", classpath)), label + ": lent locations");
+            assertUsed(p.callFunction("use", hp.callFunction("flyway", {"url": "jdbc:qore-none://x;a=b"})),
+                label + ": lent url properties");
+            assertMemberRefused(p.callFunction("changed", hp.callFunction("flyway", {"url": "jdbc:qore-none://x"}),
+                "locations", ("classpath:qore/test/own",)), label + ": changed locations", r.key);
+        }
+    }
+
+    ownTest() {
+        skipIfNoCreatorApi();
+        Program hp = getProgram(0, HostCode, "jni-creator-host");
+        # connections that the restricted code creates itself with the host's values: PO_NO_UNCONTROLLED_APIS code
+        # can create them (PO_LOCKDOWN code is restricted from their domains, and cannot)
+        Program p = getProgram(PO_NO_UNCONTROLLED_APIS, UseCode + OwnCode, "jni-creator-own");
+        foreach string f in ("own_jdbc", "own_jms", "own_kafka", "own_flyway") {
+            assertRefused(p.callFunction("own_named", f), f);
+        }
+        # the parent's creator is the restricted code: the parent's serializer is refused, while the same parent
+        # created by the host is not (see kafkaTest())
+        string rv = p.callFunction("own_parent", hp.callFunction("kafka", {}));
+        assertRegex("^PERMISSION-DENIED: kafka option 'value.serializer' .*UNCONTROLLED_API", rv, "own kafka parent");
+        assertUsed(p.callFunction("kafka_child", hp.callFunction("kafka_parent", {},
+            {"value.serializer": HostClass})), "host kafka parent of the same connection");
+        # a host connection that the restricted code deserializes: it is the creator
+        foreach hash<auto> i in (
+                {"label": "jdbc", "conn": hp.callFunction("jdbc", {"driver_class": HostClass})},
+                {"label": "jms", "conn": hp.callFunction("jms", {"connection_factory_class": HostClass})},
+                {"label": "kafka", "conn": hp.callFunction("kafka", {"sasl.login.class": HostClass})},
+            ) {
+            data d = hp.callFunction("serialize", i.conn);
+            string drv = p.callFunction("deserialized", d);
+            assertRefused(drv, "deserialized " + i.label);
+            # the host deserializes it: it is the creator
+            Program hp2 = getProgram(0, UseCode, "jni-creator-host-deserialize");
+            assertUsed(hp2.callFunction("deserialized", d), "host deserialized " + i.label);
+        }
+    }
+
+    callerOnlyTest() {
+        Program hp = getProgram(0, HostCode, "jni-creator-host");
+        list<object> camel = hp.callFunction("camel_producer");
+        foreach hash<auto> r in (Restricted.pairIterator()) {
+            Program p = getProgram(r.value, UseCode, "jni-creator-camel");
+            # a lent producer: the endpoint is the restricted code's choice
+            string rv = p.callFunction("camel_send", camel[1], "file:/nonexistent-qore-test-dir");
+            # (code also restricted from the FILESYSTEM domain is refused for it first)
+            assertRegex("^PERMISSION-DENIED: .*(UNCONTROLLED_API|FILESYSTEM)", rv, r.key + ": camel endpoint");
+            # an in-memory endpoint is not refused
+            assertEq("ok", p.callFunction("camel_send", camel[1], "seda:qoretest"), r.key + ": camel seda");
+            # a report template of its own
+            rv = p.callFunction("jasper", "/nonexistent-qore-test-dir/x.jrxml");
+            assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", rv, r.key + ": jasper template");
+        }
+    }
+
+    sandboxTest() {
+        Program hp = getProgram(0, HostCode, "jni-creator-host");
+        SandboxManager sm();
+        sm.setNetworkDefaultPolicy(True);
+        Program p = getProgram(0, UseCode, "jni-creator-sandbox", sm);
+        # the app refuses sandboxed code the provider before the options are read, also of a connection of the host
+        string rv = p.callFunction("use", hp.callFunction("jdbc", {"driver_class": HostClass}));
+        assertRegex("^APP-SANDBOX-ACCESS-DENIED: ", rv, "jdbc");
+        rv = p.callFunction("run", sub () {
+            Jni::org::qore::jni::check_class_option("qore-test", "placeholder", NOTHING, True);
+        });
+        assertRegex("^JNI-SANDBOX-ERROR: ", rv, "a creator's value is still refused to sandboxed code");
+    }
+}
