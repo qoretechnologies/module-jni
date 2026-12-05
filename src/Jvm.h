@@ -79,10 +79,11 @@ public:
      * context, and the next call with \a take_context true reports it as a new attachment and clears the mark.  The
      * mark is cleared before the caller sets the context, so a context that cannot be set (ex: setAttachContext()
      * raises an exception) is not tried again on the thread, as for a thread that this function attaches with
-     * \a take_context true.  Threads that are attached otherwise are not marked, as before: the thread that creates
-     * the JVM, and a thread whose JNI environment the JVM gives to a native method (Env(JNIEnv*)), whose Java caller
-     * has its own context.
-     * \param new_attach an output variable: true if this thread is attaching to the JVM for the first time, or if
+     * \a take_context true.  Threads that are not attached here are not marked, as before: the thread that creates
+     * the JVM, a thread that the JVM already knew when the module first used it (ex: the Java thread that loads the
+     * module in JVM-primary mode), and a thread whose JNI environment the JVM gives to a native method
+     * (Env(JNIEnv*)), whose Java caller has its own context.
+     * \param new_attach an output variable: true if this module uses the thread with the JVM for the first time, or if
      * \a take_context is true and the thread is marked as attached without a context
      * \param take_context true if the caller sets the attach context of the thread when \a new_attach is true
      * \return the Env object associated with this thread
@@ -196,6 +197,15 @@ private:
      * the process if the JVM was created or set
      */
     static void forkChild(void*);
+
+    /**
+     * \brief Sets the JNI environment of a thread that has none in this module, attaching it if needed
+     * \return true if the thread was attached here; false if the JVM already knew the thread (ex: a Java thread that
+     * calls native code before this module stored its environment), whose environment is stored and which is not
+     * attached again
+     * \throws UnableToAttachException if the thread cannot be attached to the JVM
+     */
+    static bool attachThread();
 
 private:
     static JavaVM* vm;

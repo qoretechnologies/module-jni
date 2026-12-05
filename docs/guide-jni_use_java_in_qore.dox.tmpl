@@ -1146,7 +1146,7 @@ System::out.println("testing...");
     the module of the class loader of the %Program that created the Java class.  With the package open to that module
     only, a call takes the member with package access, and Java raises a \c java.lang.IllegalAccessException, as
     before; with the package open only to the module of the child's class loader, a call takes the public member
-    instead.  Besides, the first call of a member with package access that Java allows makes the member accessible
+    instead (qore#8566).  Besides, the first call of a member with package access that Java allows makes the member accessible
     to every caller: its reflection object is shared by all Programs, so the member can then be called through any
     %Program's class loader, also by the objects of such a %Qore class.
 

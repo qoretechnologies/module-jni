@@ -49,6 +49,8 @@ public class ConditionalAccessTest inherits QUnit::Test {
         addTestCase("a member with package access that only matches a call is called", \packageOnlyTest());
         addTestCase("a child Program takes the public member while the package is not open", \childProgramTest());
         addTestCase("a thread attached by the check gets its Java context later", \attachContextTest());
+        addTestCase("a thread attached by a Program's teardown gets its Java context later",
+            \teardownAttachContextTest());
         addTestCase("the members with package access of a class on the classpath are called", \classpathTest());
         addTestCase("the members with package access of a JDK class are as before", \jdkTest());
         addTestCase("a public member of a JDK class is taken while a member with package access matches better",
@@ -225,6 +227,42 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", cn
             "ctx": {"attached": True, "context": True},
         }, q.get());
         assertEq(1, dbgCall("dbg_jni_package_access_live_checks") - checks);
+    }
+
+    teardownAttachContextTest() {
+        if (!dbgCall("dbg_jni_package_access_live_checks").typeCode()) {
+            testSkip("the jni module was not built with DEBUG");
+        }
+        # a new thread whose first jni use is the teardown of a Program that uses the module: the teardown attaches
+        # the thread to the JVM without setting the thread's Java context, which Java code that the module runs later
+        # on the thread with a plain Env must see
+        Queue q();
+        Queue r();
+        sub () {
+            Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+            p.parse("%requires jni\nint sub get() { return Jni::java::lang::Integer::parseInt(\"7\"); }", "child");
+            assertEq(7, p.callFunction("get"));
+            # the queue holds the only reference to the Program
+            q.push(p);
+        }();
+        background sub () {
+            hash<auto> h;
+            {
+                # the Program is released at the end of the block, by this thread, which has not used the JVM before
+                Program p = q.get();
+                remove p;
+            }
+            try {
+                # "attached" is True only if the teardown attached the thread
+                h.ctx = dbgCall("dbg_jni_thread_context");
+            } catch (hash<ExceptionInfo> ex) {
+                h.ctx_err = ex.err + ": " + ex.desc;
+            }
+            r.push(h);
+        }();
+        assertEq({
+            "ctx": {"attached": True, "context": True},
+        }, r.get());
     }
 
     classpathTest() {
