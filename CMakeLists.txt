@@ -1461,6 +1461,8 @@ add_custom_command(
 # in a module layer of its own (qore#8285)
 add_jar(jni-modfix test/java/modfix/src/module-info.java
     test/java/modfix/src/org/qore/jni/test/modfix/ModFixture.java
+    test/java/modfix/src/org/qore/jni/test/modfix/AbstractFixture.java
+    test/java/modfix/src/org/qore/jni/test/modfix/AbstractFixtureImpl.java
     OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-modfix-jar
 )
 add_custom_command(

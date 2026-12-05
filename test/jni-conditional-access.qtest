@@ -58,7 +58,10 @@ public class ConditionalAccessTest inherits QUnit::Test {
         addTestCase("the members with package access of a JDK class are as before", \jdkTest());
         addTestCase("a public member of a JDK class is taken while a member with package access matches better",
             \jdkPublicTest());
+        addTestCase("an abstract variant with package access has its return type at parse time", \abstractTest());
         addTestCase("the members with package access are taken once the package is opened", \openPackageTest());
+        addTestCase("a member whose check raises a Java exception is not taken, and the exception is cleared",
+            \checkExceptionTest());
 
         supported = conditionalAccessSupported();
         # the fixture is in a modular jar that is on no classpath, loaded in a module layer of its own
@@ -360,6 +363,32 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", cn
         }
     }
 
+    abstractTest() {
+        # AbstractFixture.m(int) is abstract with package access, and the public AbstractFixtureImpl implements it
+        # with package access; m(String) is public; the objects of the module layer are made by the fixture's class
+        object o = call_static_method(path, "newAbstract");
+        string ns = path.substr(0, path.rfind("::"));
+        assertEq(ns + "::AbstractFixtureImpl", Class::getClass(o).getPathName());
+        string abs_path = ns + "::AbstractFixture";
+        assertTrue(Class::forName(abs_path).isAbstract());
+
+        # the abstract variant has no Java member to check, so it does not have QCF_CONDITIONAL_ACCESS: a call that it
+        # matches at parse time has its return type, as the call of any abstract variant; with the flag, the call
+        # would be resolved at run time with the type of all the variants of the name, which include the int of
+        # m(String), and the int return value below would not be an error
+        Program bad(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        assertThrows("PARSE-TYPE-ERROR", "expects type 'int', but value given to the return statement is type "
+            "'\\*string'", \bad.parse(), (sprintf("int sub get(%s a) { return a.m(1); }", abs_path), "abstract"));
+
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.parse(sprintf("*string sub get(%s a) { return a.m(1); }
+int sub get_str(%s a) { return a.m(\"abc\"); }", abs_path, abs_path), "abstract");
+        # the run-time search of the call is that of the object's class: its m(int), with package access, is the only
+        # variant that matches the call; it cannot be called while the package is not open, and Java refuses the call
+        assertThrows("JNI-ERROR", "IllegalAccessException", \p.callFunction(), ("get", o));
+        assertEq(3, p.callFunction("get_str", o));
+    }
+
     openPackageTest() {
         skipIfNotSupported();
         assertEq(expected("public"), callAll());
@@ -420,6 +449,34 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", "c
         assertFalse(call_static_method(path, "isOpenTo", ps.callFunction("child_module")));
         hash<auto> h = ps.callFunction("call_sub");
         assertRegex("^JNI-ERROR: .*IllegalAccessException", h.h);
+    }
+
+    checkExceptionTest() {
+        skipIfNotSupported();
+        if (!dbgCall("dbg_jni_package_access_live_checks").typeCode()) {
+            testSkip("the jni module was not built with DEBUG");
+        }
+        # the package is open to the module of this Program's class loader, and chk(int), which has package access,
+        # has not been called since: its first call checks the package; the fail point makes the Java call of that
+        # check fail, which leaves its Java exception pending: the check clears the exception, and the member is taken
+        # as one that cannot be called; the package was opened by openPackageTest(), and is opened again so that the
+        # case can run alone
+        call_static_method(path, "openTo", programModule());
+        assertTrue(call_static_method(path, "isOpenTo", programModule()));
+        int checks = dbgCall("dbg_jni_package_access_live_checks");
+        call_function("Jni::org::qore::jni::dbg_jni_fail_point", "package-access-check");
+        # the fail point is cleared if the check does not reach it
+        on_exit call_function("Jni::org::qore::jni::dbg_jni_fail_point");
+        # the public member is called, with no exception: the package is open, so only the failed check makes the call
+        # take it
+        assertEq("public", fixture.chk(1));
+        assertEq(1, dbgCall("dbg_jni_package_access_live_checks") - checks);
+        # the next call checks the package again, which is open: the member with package access is taken
+        assertEq("package", fixture.chk(1));
+        assertEq(2, dbgCall("dbg_jni_package_access_live_checks") - checks);
+        # a package opened stays open: the member is not checked again
+        assertEq("package", call_object_method(fixture, "chk", 1));
+        assertEq(2, dbgCall("dbg_jni_package_access_live_checks") - checks);
     }
 }
 

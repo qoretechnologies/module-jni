@@ -67,7 +67,23 @@ bool JavaPackageAccess::isOpenNow() const noexcept {
     if (pending) {
         e->ExceptionClear();
     }
-    jboolean rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, (jstring)package, (jobject)target);
+    jboolean rv = JNI_FALSE;
+#ifdef DEBUG
+    // a test fail point: the Java call below fails, and leaves its Java exception pending; the check of the point
+    // takes a lock, which can throw, and this function raises nothing
+    bool dbg_fail = false;
+    try {
+        dbg_fail = dbg_jni_fail_at(DbgJniFailPoint::PackageAccessCheck);
+    } catch (...) {
+    }
+    if (dbg_fail) {
+        jni_throw_runtime_exception(e, "DBG-JNI-FAIL-POINT: package-access-check");
+    } else {
+        rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, (jstring)package, (jobject)target);
+    }
+#else
+    rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, (jstring)package, (jobject)target);
+#endif
     bool ok = !e->ExceptionCheck();
     if (!ok) {
         e->ExceptionClear();

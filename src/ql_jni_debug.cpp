@@ -499,6 +499,7 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"inherited-methods", DbgJniFailPoint::InheritedMethods},
     {"init-tail", DbgJniFailPoint::InitTail},
     {"class-wake", DbgJniFailPoint::ClassWake},
+    {"package-access-check", DbgJniFailPoint::PackageAccessCheck},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip) {
@@ -560,9 +561,11 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     test/jni-failed-parent-dependents.qtest), \c "class-constructors" (listing the constructors of a class before it
     is built fails with a Java exception), \c "inherited-methods" (listing the inherited methods of a class with
     varargs methods fails with a Java exception), \c "init-tail" (the module's initialization fails once its
-    classes are published; all qore#7985) and \c "class-wake" (a thread woken from its wait for another thread's
+    classes are published; all qore#7985), \c "class-wake" (a thread woken from its wait for another thread's
     creation of a class fails with the class map lock released: qore#8135, see
-    test/jni-class-creation-cycle.qtest).  The point is passed \a skip times on the thread and fails when it is
+    test/jni-class-creation-cycle.qtest) and \c "package-access-check" (the Java call of the check whether the package
+    of a member with package access is open to its caller fails, and leaves its Java exception pending: qore#8285,
+    see test/jni-conditional-access.qtest).  The point is passed \a skip times on the thread and fails when it is
     reached the next time, so that a test can make a later check of a call fail.  The point fails
     only on the thread that set it (the module is torn down on the thread that ends the process), so that a test can
     prove that the C++ exception thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
@@ -583,7 +586,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
     if (dbg_jni_set_fail_point(point->c_str(), skip)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
             "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
-            "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\", \"class-wake\""
+            "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\", \"class-wake\", "
+            "\"package-access-check\""
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
             ", \"program-release\" or \"program-copy-result\""
 #else

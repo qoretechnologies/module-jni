@@ -90,6 +90,25 @@ public class ModFixture {
         return "package";
     }
 
+    //! Called only once the package is open, by the test of a check of the package that fails: the member with
+    //! package access is checked at its first call after the package is opened, which a test fail point makes fail
+    public String chk(Object o) {
+        return "public";
+    }
+
+    String chk(int i) {
+        return "package";
+    }
+
+    //! Returns an object of a public class that implements the abstract method with package access of
+    //! AbstractFixture, in the module layer of this class
+    /** The return type is Object, as the class loader of a Program cannot load the classes of the module layer by
+        name
+    */
+    public static Object newAbstract() {
+        return new AbstractFixtureImpl();
+    }
+
     //! Opens the package of the class to the given module, as only the module itself can (Module.addOpens())
     public static void openTo(Module m) {
         ModFixture.class.getModule().addOpens(ModFixture.class.getPackageName(), m);
