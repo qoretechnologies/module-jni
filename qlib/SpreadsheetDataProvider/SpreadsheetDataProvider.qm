@@ -206,7 +206,9 @@ module SpreadsheetDataProvider {
     };
     # PROCESS_CONTROL: its init registers data provider factories (process-wide registrations)
     # (a Program restricted like a Qorus interface can load the module only when it declares them; Qore #5803)
-    domains = "PROCESS_CONTROL";
+    # UNCONTROLLED_API: its capability calls Java, and declares the relief of qore#8624, which the module may do only
+    # when it declares the domain itself
+    domains = "PROCESS_CONTROL,UNCONTROLLED_API";
 }
 
 /** @mainpage SpreadsheetDataProvider Module
@@ -387,7 +389,13 @@ workbook may expand to when it is read; all parts read together may expand to fo
 
     A row may have at most 16384 columns.  The formats limit worksheets as well: an \c .xlsx or \c .ods worksheet
     written holds at most 1048576 rows and 16384 columns, and an \c .xls worksheet 65536 rows and 256 columns, the
-    header row included.
+    header row included.  An \c .xlsx or \c .ods archive may have at most 10000 entries, and a part that has
+    expanded to more than 100 KiB may not expand more than 100 times (the default of Apache POI, with which the Excel
+    module opens workbooks); a workbook that does is refused with \c SPREADSHEET-LIMIT-ERROR.
+
+    The parsers of the workbook parts load no DTD and resolve no external entity, and a document type declaration is
+    refused or ignored; external workbook links, linked or embedded OLE objects and other relationships to external
+    targets are never followed, so a workbook cannot make the provider open a file or a connection.
 
     An \c .xlsx worksheet and an \c .ods worksheet are read as a stream, one row at a time, so only the current rows,
     the workbook's shared strings and its cell styles are held in memory.  An \c .xls workbook is held in memory as a

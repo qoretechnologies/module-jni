@@ -313,7 +313,7 @@ public class SpreadsheetListWorksheetsDataProvider inherits AbstractDataProvider
     private hash<auto> doRequestImpl(auto req, *hash<auto> request_options) {
         SpreadsheetOptions::checkFormat(req.format);
         hash<auto> limits = SpreadsheetOptions::getLimits(req);
-        object reader = bridge("open-reader", NOTHING, {
+        int reader = bridge("open-reader", NOTHING, {
             "data": SpreadsheetOptions::getData(req.data),
             "format": req.format,
             "limits": limits,
@@ -333,8 +333,8 @@ public class SpreadsheetListWorksheetsDataProvider inherits AbstractDataProvider
     }
 
     #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
-    private auto bridge(string op, *object obj, *hash<auto> args) {
-        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, obj, args);
+    private auto bridge(string op, *int handle, *hash<auto> args) {
+        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, handle, args);
     }
 }
 
@@ -403,7 +403,7 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
             throw "SPREADSHEET-WRITE-ERROR", "no worksheet is given in \"sheets\"";
         }
         bool write_headers = req.write_headers ?? True;
-        object writer = bridge("open-writer", NOTHING, {
+        int writer = bridge("open-writer", NOTHING, {
             "format": format,
             "limits": limits,
         });
@@ -457,8 +457,8 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
     }
 
     #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
-    private auto bridge(string op, *object obj, *hash<auto> args) {
-        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, obj, args);
+    private auto bridge(string op, *int handle, *hash<auto> args) {
+        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, handle, args);
     }
 }
 }

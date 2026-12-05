@@ -112,7 +112,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
         hash<auto> opts;
 
         #! The Java writer; no value once the spreadsheet has been written or failed
-        *object writer;
+        *int writer;
 
         #! The column names; set by the first record if not given
         *list<string> headers;
@@ -227,8 +227,8 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
     }
 
     #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
-    private auto bridge(string op, *object obj, *hash<auto> args) {
-        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, obj, args);
+    private auto bridge(string op, *int handle, *hash<auto> args) {
+        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, handle, args);
     }
 
     #! Returns the values of a record in the order of the headers
@@ -295,7 +295,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
     # releases the writer
     private closeWriter() {
         if (writer) {
-            object w = remove writer;
+            int w = remove writer;
             rows = ();
             bridge("close-writer", w);
         }

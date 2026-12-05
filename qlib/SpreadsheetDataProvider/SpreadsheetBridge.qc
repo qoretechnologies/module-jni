@@ -28,17 +28,28 @@ public namespace SpreadsheetDataProvider {
 /*  Java classes are uncontrolled APIs, which a sandbox that refuses them refuses to the code that it governs, also
     when the module's code calls them for that code.  Every Java call of the module is therefore made in run(), which
     the module's initialization, which no sandbox governs, registers as a system-policy capability
-    (SandboxManager::createSystemPolicyCall()).
+    (SandboxManager::createSystemPolicyCall()), with the declared capability-domain relief of qore#8624 where the
+    Qore library has it (HAVE_SYSTEM_POLICY_CALL_RELIEF), so that a caller restricted from uncontrolled APIs can use
+    it while the generic Java classes stay refused to that caller.
 
     The capability is a fixed operation: it reads a workbook given as data or writes one to data, with the module's
-    Java classes, which open no file and no connection; it takes the Java reader or writer that one of its own earlier
-    calls returned, which only the module's code holds, and checks its arguments.  It is kept in a private:internal
-    member, which neither subclasses nor sandboxed code can read, and the class is final and not exported.
+    Java classes, which open no file and no connection, start no thread and load no class by a name from the data.
+    It checks that its arguments are plain data.  Nothing of the module's Program leaves it: the Java readers and
+    writers stay in a registry of the capability and the module's code holds only their integer handles, its results
+    are checked to be plain data, and every error is raised again with a string description and plain data only,
+    outside the handler, so that no Java exception object reaches the caller.  The capability is kept in a
+    private:internal member, which neither subclasses nor sandboxed code can read, and the class is final and not
+    exported.
 */
 final class SpreadsheetBridge {
     private:internal {
         # the capability that runs run()
         static code cap;
+
+        # the Java readers and writers by handle, the next handle, and the lock of both
+        static hash<string, object> handles = {};
+        static int next_handle = 1;
+        static Mutex handle_lck();
     }
 
     # registers the capability; called once, by the module's initialization
@@ -46,23 +57,49 @@ final class SpreadsheetBridge {
         if (cap) {
             throw "SPREADSHEET-BRIDGE-ERROR", "the spreadsheet capability is already registered";
         }
+        # the only place where the capability is created; the relief of qore#8624 lifts a caller's
+        # PO_NO_UNCONTROLLED_APIS for the capability's own code, and the restriction classes that qore#7832 step 1
+        # implies for the Java classes that it calls; the class bits relieve nothing on a Qore without step 1
+%ifdef HAVE_SYSTEM_POLICY_CALL_RELIEF
+        cap = SandboxManager::createSystemPolicyCall(\SpreadsheetBridge::run(), QDOM_UNCONTROLLED_API
+            | QDOM_FILESYSTEM | QDOM_NETWORK | QDOM_EXTERNAL_PROCESS);
+%else
         cap = SandboxManager::createSystemPolicyCall(\SpreadsheetBridge::run());
+%endif
     }
 
     # runs a Java operation
     /*  @param op the operation
-        @param obj the Java reader or writer of the operation, as an earlier operation returned it
+        @param handle the handle of the Java reader or writer of the operation, as an earlier operation returned it
         @param args the arguments of the operation
     */
-    static auto call(string op, *object obj, *hash<auto> args) {
+    static auto call(string op, *int handle, *hash<auto> args) {
         SpreadsheetBridge::checkData(args, op);
-        return call_function(cap, op, obj, args);
+        return call_function(cap, op, handle, args);
     }
 
     # checks that a value is plain data, so that no object or callback of the caller runs in the capability
     /*  @throw SPREADSHEET-OPTION-ERROR the value is or holds a value that is not plain data
     */
     static checkData(auto v, string op) {
+        switch (v.typeCode()) {
+            case NT_LIST:
+                map SpreadsheetBridge::checkData($1, op), v;
+                return;
+            case NT_HASH:
+                map SpreadsheetBridge::checkData($1, op), v.iterator();
+                return;
+        }
+        if (SpreadsheetBridge::isPlainData(v)) {
+            return;
+        }
+        throw "SPREADSHEET-OPTION-ERROR", sprintf("a value of type %y cannot be given to spreadsheet operation %y; "
+            "only strings, numbers, booleans, dates, binary data, and lists and hashes of them are accepted",
+            v.type(), op);
+    }
+
+    # returns True if a value is plain data: strings, numbers, booleans, dates, binary, and lists and hashes of them
+    static bool isPlainData(auto v) {
         switch (v.typeCode()) {
             case NT_NOTHING:
             case NT_NULL:
@@ -73,17 +110,23 @@ final class SpreadsheetBridge {
             case NT_BOOLEAN:
             case NT_DATE:
             case NT_BINARY:
-                return;
+                return True;
             case NT_LIST:
-                map SpreadsheetBridge::checkData($1, op), v;
-                return;
+                foreach auto e in (v) {
+                    if (!SpreadsheetBridge::isPlainData(e)) {
+                        return False;
+                    }
+                }
+                return True;
             case NT_HASH:
-                map SpreadsheetBridge::checkData($1, op), v.iterator();
-                return;
+                foreach auto e in (v.iterator()) {
+                    if (!SpreadsheetBridge::isPlainData(e)) {
+                        return False;
+                    }
+                }
+                return True;
         }
-        throw "SPREADSHEET-OPTION-ERROR", sprintf("a value of type %y cannot be given to spreadsheet operation %y; "
-            "only strings, numbers, booleans, dates, binary data, and lists and hashes of them are accepted",
-            v.type(), op);
+        return False;
     }
 
     # runs a Java operation for a provider, and logs a workbook refused for a limit with the provider's logger
@@ -94,12 +137,12 @@ final class SpreadsheetBridge {
         @param log the provider's logCaughtError() method
         @param cls the provider's class name
         @param op the operation
-        @param obj the Java reader or writer of the operation
+        @param handle the handle of the Java reader or writer of the operation
         @param args the arguments of the operation
     */
-    static auto callLogged(code log, string cls, string op, *object obj, *hash<auto> args) {
+    static auto callLogged(code log, string cls, string op, *int handle, *hash<auto> args) {
         try {
-            return SpreadsheetBridge::call(op, obj, args);
+            return SpreadsheetBridge::call(op, handle, args);
         } catch (hash<ExceptionInfo> ex) {
             if (ex.err == "SPREADSHEET-LIMIT-ERROR") {
                 *string limit = (ex.desc =~ x/\((max_[a-z_]+)/)[0];
@@ -110,22 +153,46 @@ final class SpreadsheetBridge {
         }
     }
 
-    # the operations
-    private:internal static auto run(string op, *object obj, *hash<auto> args) {
+    # the capability: runs an operation; nothing but plain data leaves it, in its result or in an error
+    private:internal static auto run(string op, *int handle, *hash<auto> args) {
+        hash<ExceptionInfo> err;
+        try {
+            auto rv = SpreadsheetBridge::runOp(op, handle, args);
+            if (!SpreadsheetBridge::isPlainData(rv)) {
+                throw "SPREADSHEET-BRIDGE-ERROR", sprintf("spreadsheet operation %y returned a value that is not "
+                    "plain data", op);
+            }
+            return rv;
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        # raised outside the handler, so that the error does not chain the original one, which can hold Java objects
+        string errcode = (err.err.typeCode() == NT_STRING && err.err =~ /^SPREADSHEET-/)
+            ? err.err
+            : "SPREADSHEET-ERROR";
+        string desc = err.desc.typeCode() == NT_STRING ? err.desc : "";
+        if (errcode != err.err) {
+            desc = sprintf("%s: %s", err.err.typeCode() == NT_STRING ? err.err : "error", desc);
+        }
+        throw errcode, desc, SpreadsheetBridge::isPlainData(err.arg) ? err.arg : NOTHING;
+    }
+
+    # runs an operation
+    private:internal static auto runOp(string op, *int handle, *hash<auto> args) {
         switch (op) {
             case "open-reader": {
                 SpreadsheetLimits limits = SpreadsheetBridge::getLimits(args.limits);
-                return new SpreadsheetReader(args.data, args.format, limits);
+                return SpreadsheetBridge::addHandle(new SpreadsheetReader(args.data, args.format, limits));
             }
             case "worksheets": {
-                SpreadsheetReader r = SpreadsheetBridge::reader(obj);
+                SpreadsheetReader r = SpreadsheetBridge::reader(handle);
                 return {
                     "format": r.getFormat(),
                     "worksheets": r.getSheets() ?? (),
                 };
             }
             case "open-worksheet": {
-                SpreadsheetReader r = SpreadsheetBridge::reader(obj);
+                SpreadsheetReader r = SpreadsheetBridge::reader(handle);
                 if (exists args.timezone) {
                     r.setTimeZone(args.timezone);
                 }
@@ -156,34 +223,36 @@ final class SpreadsheetBridge {
                 };
             }
             case "next": {
-                SpreadsheetReader r = SpreadsheetBridge::reader(obj);
+                SpreadsheetReader r = SpreadsheetBridge::reader(handle);
                 return r.next(args.count) ?? ();
             }
             case "close-reader": {
-                SpreadsheetReader r = SpreadsheetBridge::reader(obj);
+                SpreadsheetReader r = SpreadsheetBridge::reader(handle);
+                SpreadsheetBridge::removeHandle(handle);
                 r.close();
                 return;
             }
             case "open-writer": {
                 SpreadsheetLimits limits = SpreadsheetBridge::getLimits(args.limits);
-                return new SpreadsheetWriter(args.format, limits);
+                return SpreadsheetBridge::addHandle(new SpreadsheetWriter(args.format, limits));
             }
             case "add-worksheet": {
-                SpreadsheetWriter w = SpreadsheetBridge::writer(obj);
+                SpreadsheetWriter w = SpreadsheetBridge::writer(handle);
                 w.addSheet(args.name, args.headers, args.write_headers);
                 return;
             }
             case "write-rows": {
-                SpreadsheetWriter w = SpreadsheetBridge::writer(obj);
+                SpreadsheetWriter w = SpreadsheetBridge::writer(handle);
                 w.writeRows(args.rows);
                 return;
             }
             case "finish": {
-                SpreadsheetWriter w = SpreadsheetBridge::writer(obj);
+                SpreadsheetWriter w = SpreadsheetBridge::writer(handle);
                 return w.finish();
             }
             case "close-writer": {
-                SpreadsheetWriter w = SpreadsheetBridge::writer(obj);
+                SpreadsheetWriter w = SpreadsheetBridge::writer(handle);
+                SpreadsheetBridge::removeHandle(handle);
                 w.close();
                 return;
             }
@@ -191,8 +260,35 @@ final class SpreadsheetBridge {
         throw "SPREADSHEET-BRIDGE-ERROR", sprintf("unknown spreadsheet operation %y", op);
     }
 
+    # registers a Java reader or writer and returns its handle
+    private:internal static int addHandle(object obj) {
+        handle_lck.lock();
+        on_exit handle_lck.unlock();
+        int h = next_handle++;
+        handles{h} = obj;
+        return h;
+    }
+
+    # removes a handle
+    private:internal static removeHandle(int handle) {
+        handle_lck.lock();
+        on_exit handle_lck.unlock();
+        remove handles{handle};
+    }
+
+    # returns the Java object of a handle, or nothing if there is none
+    private:internal static *object getHandle(*int handle) {
+        if (!exists handle) {
+            return;
+        }
+        handle_lck.lock();
+        on_exit handle_lck.unlock();
+        return handles{handle};
+    }
+
     # returns the Java reader of an operation
-    private:internal static SpreadsheetReader reader(*object obj) {
+    private:internal static SpreadsheetReader reader(*int handle) {
+        *object obj = SpreadsheetBridge::getHandle(handle);
         if (!(obj instanceof SpreadsheetReader)) {
             throw "SPREADSHEET-BRIDGE-ERROR", "the operation needs a spreadsheet reader";
         }
@@ -200,7 +296,8 @@ final class SpreadsheetBridge {
     }
 
     # returns the Java writer of an operation
-    private:internal static SpreadsheetWriter writer(*object obj) {
+    private:internal static SpreadsheetWriter writer(*int handle) {
+        *object obj = SpreadsheetBridge::getHandle(handle);
         if (!(obj instanceof SpreadsheetWriter)) {
             throw "SPREADSHEET-BRIDGE-ERROR", "the operation needs a spreadsheet writer";
         }

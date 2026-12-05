@@ -272,7 +272,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
         \a columns is given
     */
     private hash<auto> openWorksheet(*reference<list<hash<auto>>> columns) {
-        object reader = bridge("open-reader", NOTHING, {
+        int reader = bridge("open-reader", NOTHING, {
             "data": data,
             "format": opts.format,
             "limits": SpreadsheetOptions::getLimits(opts),
@@ -307,7 +307,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
             return ();
         }
         if (!exists worksheet_names) {
-            object reader = bridge("open-reader", NOTHING, {
+            int reader = bridge("open-reader", NOTHING, {
                 "data": data,
                 "format": opts.format,
                 "limits": SpreadsheetOptions::getLimits(opts),
@@ -373,16 +373,16 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
     }
 
     #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
-    private auto bridge(string op, *object obj, *hash<auto> args) {
-        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, obj, args);
+    private auto bridge(string op, *int handle, *hash<auto> args) {
+        return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, handle, args);
     }
 }
 
 # Iterates the records of a worksheet, read from the Java reader in batches; not exported
 class SpreadsheetRecordIterator inherits AbstractIterator {
     private {
-        # the Java reader; no value once the worksheet has been read
-        *object reader;
+        # the handle of the Java reader; no value once the worksheet has been read
+        *int reader;
         # the current batch and the position in it
         list<hash<auto>> batch = ();
         int pos = -1;
@@ -391,7 +391,7 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
         string cls;
     }
 
-    constructor(object reader, code log, string cls) {
+    constructor(int reader, code log, string cls) {
         self.reader = reader;
         self.log = log;
         self.cls = cls;
@@ -439,10 +439,10 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
         return pos >= 0 && pos < batch.size();
     }
 
-    # closes the Java reader
+    # closes the Java reader of the handle
     private close() {
         if (reader) {
-            object r = remove reader;
+            int r = remove reader;
             SpreadsheetBridge::callLogged(log, cls, "close-reader", r);
         }
     }
