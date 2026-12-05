@@ -44,8 +44,11 @@ The app declares no `external_io`: it does no I/O, so the catalog offers it to s
 
 With a sandbox and `PO_NO_UNCONTROLLED_APIS` on the caller, a Java variant resolved at run time inside the capability
 is refused on the caller's parse options, while one resolved at parse time is not (qore#8495).  With qore#7832 step 1,
-a caller restricted from the file system or the network is refused Java classes in the same way.  Both need a
-capability-domain relief in core; until then the tests of such callers are skipped with a reason that names qore#8495.
+a caller restricted from the file system or the network is refused Java classes in the same way.  Both need the
+declared capability-domain relief of qore#8624; `SpreadsheetBridge::init()` is the one place that creates the
+capability and will declare it.  Until then the test of such callers is skipped with a reason that names qore#8624.
+The relief covers only the capability's own code: the test that a restricted caller is still refused the generic Java
+classes (`Jni::java::io::File`, `Jni::java::lang::Runtime`, the module's own Java classes) runs today and guards it.
 
 ## No I/O in the Java code
 
@@ -56,7 +59,16 @@ capability-domain relief in core; until then the tests of such callers are skipp
   `SPREADSHEET-TEMP-FILE-ERROR` instead of writing a file; other users of POI are not affected;
 - `.xlsx` output uses SXSSF with an in-memory `StreamingSheetWriter` subclass whose worksheet XML is kept deflated in
   memory, and `SXSSFWorkbook.writeAvoidingTempFiles()`;
-- XML parts are read with the JDK's StAX parser with DTDs and external entities disabled.
+- XML parts are read with the JDK's StAX parser with DTDs and external entities disabled (`Xml`): the `.xlsx`
+  workbook, worksheets and styles (cell date formats are read from `styles.xml` with it, not with POI's XmlBeans
+  `StylesTable`), and the `.ods` `content.xml`; POI's own parsers read the `.xlsx` content types, relationships, package
+  properties and shared strings with POI's `XMLHelper` defaults, which refuse a document type declaration;
+- relationships to external targets (external workbook links, linked OLE objects, hyperlinks) are never followed, and
+  embedded objects (`xl/embeddings`, `.xls` OLE storages) are never read; `.xls` external references are only records,
+  and formula cells give their cached values;
+- no class is loaded by a name from the data, and no reflection is used: the module imports three fixed Java classes;
+- `test/SpreadsheetDataProvider.qtest` checks each of these with crafted workbooks that refer to a local marker file
+  and to a listening local socket: no marker is returned and no connection is made.
 
 ## Memory-safety limits
 
@@ -65,6 +77,8 @@ Every limit raises `SPREADSHEET-LIMIT-ERROR` before the memory is used:
 - `max_size`: the input size, checked first, and every output buffer (`BoundedOutputStream`); `.xls` output counts
   the size of each value as it is added, as HSSF holds the workbook in memory;
 - `max_uncompressed_size`: each inflated archive entry, and four times the value for all entries read by a reader;
+- archives: at most 10000 entries, and an entry that has expanded to more than 100 KiB must not expand more than 100
+  times (POI's `ZipSecureFile` default, which the Excel module's workbooks are opened with);
 - `max_rows`: data rows per worksheet; on reading, raised by the batch that would return the first row past the
   limit, so a search that stops earlier is not refused;
 - columns: 16384 per row (fixed), and the format limits on writing (`.xls`: 65536 rows, 256 columns).
