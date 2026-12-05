@@ -1718,6 +1718,10 @@ void jni_check_class_creation_cycle(int tid, int owner_tid, const char* jpath) {
     std::set<int> seen;
     for (int t = owner_tid; ; ) {
         if (t == tid) {
+#ifdef DEBUG
+            // a test event: the wait is refused (qore#7703)
+            dbg_jni_note_class_cycle_refusal();
+#endif
             throw JniClassCreationCycleException(QoreStringMaker("cannot create the Qore class of Java class "
                 "'%s': it is being created by another thread that waits, directly or through other threads, for a "
                 "class that this thread is creating; the creation fails instead of waiting forever (it can succeed "
@@ -1883,6 +1887,28 @@ void QoreJniClassMap::checkUsable(const char* jpath) const {
     }
 }
 
+#ifdef DEBUG
+const char* QoreJniClassMap::dbgClassState(const char* jpath, QoreProgram* pgm) {
+    QoreJniClassMapBase* map = this;
+    if (pgm) {
+        map = static_cast<JniExternalProgramData*>(pgm->getExternalData("jni"));
+        if (!map) {
+            return "none";
+        }
+    }
+    JniClassMapLocker al;
+    if (map->jcmap_inprogress.find(jpath) != map->jcmap_inprogress.end()) {
+        return "in-progress";
+    }
+    return map->findInternal(jpath) ? "created" : "none";
+}
+
+const char* QoreJniClassMap::dbgPendingClassState(const char* jpath, QoreProgram* pgm) {
+    // classes have no pending class types
+    return "none";
+}
+#endif
+
 JniQoreClass* QoreJniClassMap::findClassOrSelfPartial(QoreJniClassMapBase& map, const char* jpath) {
     QoreString slash(jpath);
     slash.replaceAll(".", "/");
@@ -1979,6 +2005,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                     if (dbg_jni_class_build_gate_set.load(std::memory_order_acquire)) {
                         dbg_jni_class_create_waiting(jpath);
                     }
+                    dbg_jni_note_class_create_wait();
 #endif
                     QoreJniClassMap::class_create_cond.wait(QoreJniClassMap::m);
 #ifdef DEBUG
@@ -2112,6 +2139,11 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
 #endif
             populateQoreClass(*qc, jc, pgm, access_target);
         }
+#ifdef DEBUG
+        // a test gate: the thread is held here, with the class's members added, the class not published yet and no
+        // lock held (qore#7703)
+        dbg_jni_run_class_publish_gate(jpath);
+#endif
     } catch (...) {
         // a class built in the meantime that was given the partial class keeps it (ex: a subclass made for the type
         // of a member): the partial class is then published as it is, as the Qore class of the Java class, so that a

@@ -276,6 +276,16 @@ public:
 
     DLLLOCAL void init(QoreProgram* pgm, bool already_initialized);
 
+#ifdef DEBUG
+    //! Returns the state of the class with the given internal name in the global class map, or in the class map of
+    //! \a pgm if not null: "none", "in-progress" or "created" (a test hook; qore#7703)
+    DLLLOCAL const char* dbgClassState(const char* jpath, QoreProgram* pgm);
+
+    //! Returns the state of the pending class type of the class with the given internal name in the global class
+    //! map, or in the class map of \a pgm if not null: "none", "unbound" or "bound" (a test hook; qore#7703)
+    DLLLOCAL const char* dbgPendingClassState(const char* jpath, QoreProgram* pgm);
+#endif
+
     DLLLOCAL void destroy(ExceptionSink& xsink);
 
     DLLLOCAL QoreValue getValue(LocalReference<jobject>& jobj, QoreProgram* pgm, bool compat_types);
