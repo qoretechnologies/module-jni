@@ -704,6 +704,9 @@ struct JniDeferredClass {
     Class* jc;
     //! true if the class is loaded by the base class loader
     bool base;
+    //! the Program of the build that named the class; only compared with the Program of the drain, never used: the
+    //! Program can be deleted before the drain
+    const QoreProgram* pgm;
 };
 
 //! The class builds in progress on the thread, and the classes queued for creation once they are published
@@ -715,8 +718,10 @@ struct JniThreadBuildState {
     bool draining = false;
     //! the classes to create once the outermost build is published, in the order they were named
     std::vector<JniDeferredClass> queue;
-    //! the Java internal names of the classes in the queue
-    std::set<std::string> queued;
+    //! the Java internal names of the classes in the queue, with the Program of the build that named them: a class
+    //! named by builds for several Programs is queued for each of them, as each drain creates only the classes of its
+    //! own Program (see QoreJniClassMap::drainDeferredClasses())
+    std::set<std::pair<std::string, const QoreProgram*>> queued;
 
     //! Drops the queue; the pending class types of the classes stay registered and unbound, and the classes are
     //! created when they are used
@@ -2822,12 +2827,14 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
         rv.or_nothing_type = e->pending->getTypeInfo(true);
     }
 
-    // the class is created once the outermost build on the thread is published
-    if (st.queued.insert(jname).second) {
+    // the class is created once the outermost build on the thread is published, if it is a build for the same
+    // Program (see drainDeferredClasses())
+    const QoreProgram* build_pgm = pgm ? pgm : getProgram();
+    if (st.queued.insert({jname, build_pgm}).second) {
         try {
-            st.queue.push_back({jname, cname, *cls, base});
+            st.queue.push_back({jname, cname, *cls, base, build_pgm});
         } catch (...) {
-            st.queued.erase(jname);
+            st.queued.erase({jname, build_pgm});
             throw;
         }
         cls.release();
@@ -2885,7 +2892,17 @@ void QoreJniClassMap::drainDeferredClasses(QoreProgram* pgm) {
         JniDeferredClass d = st.queue[i];
         st.queue[i].jc = nullptr;
         SimpleRefHolder<Class> jc(d.jc);
-        st.queued.erase(d.jpath);
+        st.queued.erase({d.jpath, d.pgm});
+        // a class named by a build for another Program, nested in the outermost build on the thread (ex: a static
+        // initializer run in the build calls Qore code that imports a class into another Program), is not created
+        // here: it would be created in the namespaces of this Program, with the class loader of the other one, and
+        // the other Program can be deleted before this drain; its pending class type stays registered and unbound,
+        // and the class is created when it is used, as when its creation fails (qore#7703)
+        if (d.pgm != pgm) {
+            printd(LogLevel, "QoreJniClassMap::drainDeferredClasses() '%s': named by a build for another Program; "
+                "created when used\n", d.jpath.c_str());
+            continue;
+        }
         // a failure, also to read the parent classes of the class, is reported, and is not raised to the code that
         // imported the class that named it
         try {

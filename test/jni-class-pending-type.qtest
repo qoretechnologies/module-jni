@@ -76,6 +76,10 @@ class JniClassPendingTypeTest inherits QUnit::Test {
         addTestCase("regression: Qore code called by a static initializer gets an object of a subclass",
             \callbackTest());
         addTestCase("Program classes", \programTest());
+        addTestCase("a class named in a build for another Program nested on the thread is not created in the outer "
+            "build's Program", \nestedProgramTest());
+        addTestCase("a class named in a build for a Program and in a nested build for another Program is created in "
+            "the outer build's Program", \nestedProgramNamedTest());
         addTestCase("a Program with an unbound pending class type deleted before its child Program",
             \programTeardownTest());
         set_return_value(main());
@@ -297,6 +301,42 @@ class JniClassPendingTypeTest inherits QUnit::Test {
         assertEq("PtCbSub PtCbSub", getResult(res, "RESULT"));
         assertEq("PtCbSub PtCbOuter", getResult(res, "sub"));
         assertEq("waits 0 pokes 0 refusals 0", getResult(res, "events"));
+        checkExit(res);
+    }
+
+    nestedProgramTest() {
+        hash<auto> res = runChild("nested-program", get_script_dir() + "qore-jni-test.jar", NOTHING, False);
+        assertEq("ok", getResult(res, "import"));
+        # the static initializer ran in the build of PtNestOuter, and its Qore code imported PtUseA into pb
+        assertEq("ran", getResult(res, "nested"));
+        # the field is read when the class is built, once its static initializer has run
+        assertEq("constant", getResult(res, "RESULT kind"));
+        # before the fix, the class of PtDep, queued by the nested build for pb, was created in pa with the class
+        # loader of pb when the build for pa was published
+        assertEq("none", getResult(res, "A PtDep state"));
+        assertEq("none", getResult(res, "B PtDep state"));
+        assertEq("unbound", getResult(res, "B PtDep pending"));
+        # created in pb when it is used there
+        assertEq("PtUseA: PtDep", getResult(res, "B use"));
+        assertEq("bound", getResult(res, "B PtDep pending after"));
+        checkExit(res);
+    }
+
+    nestedProgramNamedTest() {
+        hash<auto> res = runChild("nested-program", get_script_dir() + "qore-jni-test.jar", "PtNestOuterDep",
+            False);
+        assertEq("ok", getResult(res, "import"));
+        assertEq("ran", getResult(res, "nested"));
+        assertEq("constant", getResult(res, "RESULT kind"));
+        # the build for pa named PtDep after the nested build for pb had queued it for pb: it is queued for pa as
+        # well, and created in pa once the build for pa is published (before the fix, the queue held one entry per
+        # class, that of pb, which the drain for pa skipped)
+        assertEq("created", getResult(res, "A PtDep state"));
+        # not created in pb by the drain for pa
+        assertEq("none", getResult(res, "B PtDep state"));
+        assertEq("unbound", getResult(res, "B PtDep pending"));
+        assertEq("PtUseA: PtDep", getResult(res, "B use"));
+        assertEq("bound", getResult(res, "B PtDep pending after"));
         checkExit(res);
     }
 

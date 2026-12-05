@@ -85,7 +85,10 @@
     reported once on \c stderr, and the types that name the class do not accept any object until the class is
     created, for example when it is imported again.  If the class is created but its pending class type cannot be
     bound to it, this is also reported once on \c stderr, and the types that name the class do not accept its
-    objects.
+    objects.  A class named by a build for another %Program that runs nested in a build on the same thread (ex: a
+    static initializer that runs in the build calls %Qore code that imports a class into another %Program) is not
+    created once the outer build is published, which would create it in the outer build's %Program: it is created in
+    its own %Program when it is used there.
 
     A Java \c static \c final field is a constant of the %Qore class, except in the following cases, where its value
     cannot be converted when the class is built; it is then a static class variable of the %Qore class (see

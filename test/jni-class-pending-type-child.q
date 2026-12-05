@@ -491,6 +491,44 @@ string sub sub_name() { Jni::org::qore::jni::test::PtCbSub s(); return s.sub() +
         break;
     }
 
+    case "nested-program": {
+        # the static initializer of PtNestOuter, run in its build for Program pa (the class loader of a Program does
+        # not initialize the class when it loads it), calls Qore code of pa that imports PtUseA into Program pb: the
+        # build of PtUseA for pb is nested in the build of PtNestOuter for pa on the thread, and PtDep, which PtUseA
+        # names, gets a pending class type of pb; the class of PtDep is not created in pa with the class loader of pb;
+        # with PtNestOuterDep, the build for pa names PtDep after the nested build, and the class is created in pa
+        string jar = shift ARGV;
+        string outer = shift ARGV ?? "PtNestOuter";
+        Program pb = program();
+        pb.issueModuleCmd("jni", "add-classpath " + jar);
+        Program pa = program("our Program pb;
+our *string nested;
+string sub pt_nest() {
+    pb.issueModuleCmd(\"jni\", \"import org.qore.jni.test.PtUseA\");
+    nested = \"ran\";
+    return \"nested\";
+}");
+        pa.setGlobalVarValue("pb", pb);
+        pa.issueModuleCmd("jni", "add-classpath " + jar);
+        result("import", import(pa, outer));
+        result("RESULT kind", kind(pa, outer, "RESULT"));
+        result("nested", pa.getGlobalVariable("nested"));
+        result("A PtDep state", pa.callFunction("Jni::org::qore::jni::dbg_jni_class_state", Pkg + "PtDep", True));
+        result("B PtDep state", pb.callFunction("Jni::org::qore::jni::dbg_jni_class_state", Pkg + "PtDep", True));
+        result("B PtDep pending", pb.callFunction("Jni::org::qore::jni::dbg_jni_pending_class_state", Pkg + "PtDep",
+            True));
+        # pb gets an object of PtDep, which PtUseA's types name: its class is created in pb, for the class loader of pb
+        pb.parse("string sub use_a() {
+    Jni::org::qore::jni::test::PtUseA a();
+    auto d = a.dep();
+    return a.take(d);
+}", "use");
+        result("B use", run(auto sub () { return pb.callFunction("use_a"); }));
+        result("B PtDep pending after", pb.callFunction("Jni::org::qore::jni::dbg_jni_pending_class_state",
+            Pkg + "PtDep", True));
+        break;
+    }
+
     case "program": {
         # the classes are imported into a Program, from its classpath: the pending class types are the Program's; the
         # hooks are called in the Program, where its classes are found

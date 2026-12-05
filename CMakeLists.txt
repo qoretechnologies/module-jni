@@ -1379,6 +1379,8 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/PtUseB.java
     test/java/src/org/qore/jni/test/PtCbOuter.java
     test/java/src/org/qore/jni/test/PtCbSub.java
+    test/java/src/org/qore/jni/test/PtNestOuter.java
+    test/java/src/org/qore/jni/test/PtNestOuterDep.java
     test/java/src/org/qore/jni/test/InitSelf.java
     test/java/src/org/qore/jni/test/PlainColor.java
     test/java/src/org/qore/jni/test/ValueA.java
