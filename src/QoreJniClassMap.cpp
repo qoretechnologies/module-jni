@@ -7289,7 +7289,6 @@ static bool jni_class_init_on_thread(jclass cls) {
         | JVMTI_CLASS_STATUS_PRIMITIVE));
 }
 
-#ifdef _QORE_HAS_PENDING_CLASS_TYPE
 namespace {
 //! The values of the Java static final fields that are read when they are used, by field and Program (qore#7703)
 /** A static final field whose value could not be converted when its class was built is declared as a static variable
@@ -7383,7 +7382,8 @@ static QoreValue jni_static_final_lazy_field_get(const QoreClass& cls, const voi
             unused.push_back(v.release());
             rv = i->second.refSelf();
         } else {
-            jni_lazy_field_values[key] = v->refSelf();
+            // the entry is added first, so that no reference is taken if it cannot be
+            jni_lazy_field_values.emplace(key, QoreValue()).first->second = v->refSelf();
             rv = v.release();
         }
     }
@@ -7410,10 +7410,6 @@ static void jni_static_final_lazy_field_del(const QoreClass& cls, const void* pt
     jni_lazy_field_release(values);
     const_cast<BaseField*>(field)->deref();
 }
-#else
-void jni_purge_lazy_field_values(const QoreProgram* pgm) {
-}
-#endif
 
 #ifdef _QORE_HAS_BUILTIN_MEMBER_ACCESSORS
 //! Reads a Java instance field of the Java object of a %Qore object for the member mirroring it
@@ -7532,14 +7528,9 @@ void QoreJniClassMap::doFields(JniQoreClass& qc, jni::Class* jc, QoreProgram* pg
                     // the value is read when the variable is first used in a Program, and kept, as the value of a
                     // constant is (qore#7703)
                     field->ref();
-#ifdef _QORE_HAS_PENDING_CLASS_TYPE
                     qc.addBuiltinStaticVarWithAccessors(fname.c_str(), field->getAccess(), fieldTypeInfo,
                         jni_static_final_lazy_field_get, jni_static_final_field_set, *field,
                         jni_static_final_lazy_field_del);
-#else
-                    qc.addBuiltinStaticVarWithAccessors(fname.c_str(), field->getAccess(), fieldTypeInfo,
-                        jni_static_field_get, jni_static_final_field_set, *field, jni_static_field_del);
-#endif
                 }
             } else {
                 // a mutable Java field is read and written through accessors: a copy of its value taken here would

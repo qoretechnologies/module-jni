@@ -24,6 +24,8 @@ import org.qore.jni.QoreJavaApi;
 //! while the static initializer runs, before VALUE is set (qore#7703, test/jni-classpath-global-class.qtest)
 public class InitSelf {
     public static final String VALUE = call();
+    //! an object: the value read when it is used is kept, so that it is the same object every time
+    public static final Object TOKEN = new Object();
 
     private static String call() {
         try {

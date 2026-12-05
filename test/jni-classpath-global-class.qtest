@@ -67,7 +67,8 @@ class JniClasspathGlobalClassTest inherits QUnit::Test {
 
     initTest() {
         hash<auto> res = runChild("init");
-        assertEq("InitSelf \"set\"", getResult(res, "init value"));
+        # the value of TOKEN, read when it is used, is kept: the same object every time
+        assertEq("InitSelf \"set\" True", getResult(res, "init value"));
         checkExit(res);
     }
 

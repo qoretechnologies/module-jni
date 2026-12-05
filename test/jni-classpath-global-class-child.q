@@ -46,8 +46,12 @@ nothing sub init_self(object o) {
 }
 string sub value() {
     Program c(PO_NEW_STYLE);
-    c.parse(\"auto sub v() { return Jni::org::qore::jni::test::InitSelf::VALUE; }\", \"v\");
-    return sprintf(\"%s %y\", init_class, c.callFunction(\"v\"));
+    c.parse(\"auto sub v() { return Jni::org::qore::jni::test::InitSelf::VALUE; }
+bool sub same() {
+    return Jni::org::qore::jni::test::InitSelf::TOKEN == Jni::org::qore::jni::test::InitSelf::TOKEN;
+}\",
+        \"v\");
+    return sprintf(\"%s %y %y\", init_class, c.callFunction(\"v\"), c.callFunction(\"same\"));
 }", "init");
     p.issueModuleCmd("jni", "import org.qore.jni.test.InitSelf");
     result("init value", p.callFunction("value"));
