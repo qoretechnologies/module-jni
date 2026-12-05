@@ -60,6 +60,18 @@
 #define QORE_JNI_VARIANT_FLAGS QCF_NO_FLAGS
 #endif
 
+//! The code flag of the %Qore variants of a Java member with package access that may not be callable (qore#8285)
+/** A Java constructor or method with package access can be called only if its class's package is open to the code
+    that calls it; with \c QCF_CONDITIONAL_ACCESS, the run-time variant search asks the module whether it can be called
+    now (see JniQoreClass::memberCallableNow()), and takes another variant that matches the call while it
+    cannot.  See BaseMethod::initPackageAccess().
+*/
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+#define QORE_JNI_CONDITIONAL_ACCESS_FLAG QCF_CONDITIONAL_ACCESS
+#else
+#define QORE_JNI_CONDITIONAL_ACCESS_FLAG QCF_NO_FLAGS
+#endif
+
 //! Returns true if a sandbox that does not trust the calling code governs it
 /** With a %Qore that has the uncontrolled-API policy of sandboxes (\c SandboxManager::setUncontrolledApiPolicy()),
     code counts as restricted only if a governing sandbox refuses uncontrolled APIs (the default), so that code that a

@@ -482,6 +482,26 @@ bool class_owner_module_supported() [flags=CONSTANT] {
 #endif
 }
 
+//! Returns true if a call takes another matching Java member while one with package access cannot be called
+/** With a %Qore library that has \c QCF_CONDITIONAL_ACCESS (\c _QORE_HAS_QCF_CONDITIONAL_ACCESS), a Java constructor
+    or method with package access whose package is not open to the caller is taken by a call only once the package is
+    open, or if no other variant matches the call (then Java raises an \c IllegalAccessException); see
+    @ref jni_package_private (qore#8285).  Built with an older %Qore library, such a member is taken whenever it is the
+    best match of a call, and Java raises an \c IllegalAccessException.
+
+    @return @ref True if the module was built with a %Qore library that lets a call skip a Java member with package
+    access that cannot be called
+
+    @since jni 3.0
+ */
+bool conditional_access_supported() [flags=CONSTANT] {
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+    return true;
+#else
+    return false;
+#endif
+}
+
 //! Returns true if the JVM was started with an option that grants native access to all unnamed modules
 /** A return value of @ref False does not mean that native access is refused: without such an option, the JVM's
     default for code of unnamed modules applies (a warning in current Java versions) unless the JVM was started
