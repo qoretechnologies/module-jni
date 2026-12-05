@@ -1407,6 +1407,10 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/PartialArgsProtected.java
     test/java/src/org/qore/jni/test/PartialArgsVarargs.java
     test/java/src/org/qore/jni/test/PartialArgsVarargsOnly.java
+    test/java/src/org/qore/jni/test/ExtraArgsDefault.java
+    test/java/src/org/qore/jni/test/ExtraArgsDefaultImpl.java
+    test/java/src/org/qore/jni/test/ExtraArgsBase.java
+    test/java/src/org/qore/jni/test/ExtraArgsSub.java
     test/java/src/org/qore/jni/test/JvmPrimaryReaperExit.java
     test/java/src/org/qore/jni/test/JvmPrimarySandboxTrust.java
     test/java/src/org/qore/jni/test/ClassLoaderAccessProbe.java
