@@ -364,6 +364,9 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", cn
     }
 
     abstractTest() {
+        skipIfNotSupported();
+        # the package is not open yet: this case runs before the package is opened, which cannot be undone
+        assertFalse(call_static_method(path, "isOpenTo", programModule()));
         # AbstractFixture.m(int) is abstract with package access, and the public AbstractFixtureImpl implements it
         # with package access; m(String) is public; the objects of the module layer are made by the fixture's class
         object o = call_static_method(path, "newAbstract");
