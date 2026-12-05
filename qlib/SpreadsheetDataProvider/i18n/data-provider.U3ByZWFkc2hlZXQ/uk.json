@@ -1,0 +1,825 @@
+{
+  "schema_version": 1,
+  "locales": {
+    "uk": {
+      "messages": {
+        "app.U3ByZWFkc2hlZXQ.display_name": {
+          "source": "Spreadsheets in Memory",
+          "message": "Таблиці в пам'яті"
+        },
+        "app.U3ByZWFkc2hlZXQ.short_desc": {
+          "source": "Read and write Excel and OpenDocument spreadsheets given as data",
+          "message": "Читати й записувати електронні таблиці Excel і OpenDocument, передані як дані"
+        },
+        "app.U3ByZWFkc2hlZXQ.desc": {
+          "source": "Reads and writes Excel (`.xlsx`, `.xls`) and OpenDocument (`.ods`) spreadsheets that are given and returned as data, without files or network access, so it can be used by sandboxed interfaces.\n\n- records are read from a worksheet with a record type whose fields are the worksheet's columns, with types inferred from the first rows\n- workbooks are written from records, with one or more worksheets\n- the size of a workbook, the size its parts may expand to, and the rows of a worksheet are limited, and a workbook that exceeds a limit is refused with an error",
+          "message": "Читає й записує електронні таблиці Excel (`.xlsx`, `.xls`) і OpenDocument (`.ods`), які передаються й повертаються як дані, без файлів і доступу до мережі, тож його можуть використовувати ізольовані (sandboxed) інтерфейси.\n\n- записи читаються з аркуша з типом запису, поля якого є стовпцями аркуша, а типи визначаються за першими рядками\n- книги записуються із записів, з одним або кількома аркушами\n- розмір книги, розмір, до якого можуть розпаковуватися її частини, і рядки аркуша обмежені, а книга, що перевищує обмеження, відхиляється з помилкою"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.display_name": {
+          "source": "Profile Spreadsheet",
+          "message": "Профілювати таблицю"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.short_desc": {
+          "source": "Describe the layout and columns of every worksheet of a spreadsheet given as data",
+          "message": "Описати структуру й стовпці кожного аркуша електронної таблиці, переданої як дані"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.desc": {
+          "source": "Describes how every worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data is laid out, so it can be read correctly before an integration is built around it, as the `Excel` app's `profile` action does for a file.\n\n**Detects:**\n- hidden worksheets, named ranges, merged cells, and formulas\n- the header row, title rows and banners above it, and the data region\n- totals and subtotal rows and blank-row gaps\n- each column's type with a confidence and counter-examples\n- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\nSample values are redacted to their shape by default (`redact`), so a profile can be shared without the data itself.  The spreadsheet is given as `data`; `path` is refused.",
+          "message": "Описує, як побудовано кожен аркуш електронної таблиці Excel (`.xlsx`, `.xls`) або OpenDocument (`.ods`), переданої як дані, щоб її можна було правильно прочитати до того, як навколо неї буде створено інтеграцію, так само як дія `profile` застосунку `Excel` робить це для файлу.\n\n**Виявляє:**\n- приховані аркуші, іменовані діапазони, об'єднані клітинки та формули\n- рядок заголовків, рядки назв і банери над ним, а також область даних\n- рядки підсумків і проміжних підсумків та проміжки з порожніх рядків\n- тип кожного стовпця з рівнем упевненості та контрприкладами\n- дати й числа, збережені як текст у локальному форматі, та ідентифікатори з початковими нулями\n\nЗразкові значення за замовчуванням приховуються до їхньої форми (`redact`), тож профілем можна поділитися без самих даних.  Електронна таблиця передається як `data`; `path` відхиляється."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Дані таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet content to profile",
+          "message": "Вміст електронної таблиці для профілювання"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.desc": {
+          "source": "The spreadsheet content to profile, as bytes or as a Base64 string; conflicts with `path`",
+          "message": "Вміст електронної таблиці для профілювання у вигляді байтів або рядка Base64; несумісний з `path`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Максимальна кількість рядків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The maximum number of rows read per sheet",
+          "message": "Максимальна кількість рядків, що читаються на аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.desc": {
+          "source": "The maximum number of rows read and profiled per sheet; the total row count is still reported, and a `partial_profile` finding notes that the sheet has more rows",
+          "message": "Максимальна кількість рядків, що читаються та профілюються на аркуш; загальна кількість рядків однаково повідомляється, а висновок `partial_profile` зазначає, що аркуш має більше рядків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
+          "source": "Sample Rows",
+          "message": "Зразкові рядки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
+          "source": "The number of sample rows returned per sheet",
+          "message": "Кількість зразкових рядків, що повертаються на аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.desc": {
+          "source": "The number of sample data rows returned per sheet",
+          "message": "Кількість зразкових рядків даних, що повертаються на аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row",
+          "message": "Рядок заголовків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row holding the column names, or 0 for none",
+          "message": "Рядок із назвами стовпців або 0, якщо його немає"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row holding the column names in every sheet, or `0` if the sheets have none; when not given, the header row is found from the sheet's content. Use it when the person who knows the file says where the column names are",
+          "message": "Рядок, починаючи з 1, що містить назви стовпців на кожному аркуші, або `0`, якщо аркуші їх не мають; якщо не задано, рядок заголовків визначається за вмістом аркуша. Використовуйте його, коли людина, яка знає файл, вказує, де розташовані назви стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
+          "source": "Redact Samples",
+          "message": "Приховувати зразки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
+          "source": "Return sample values redacted to their shape",
+          "message": "Повертати зразкові значення, приховані до їхньої форми"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.desc": {
+          "source": "If `True` (the default), sample values and counter-examples are redacted to their shape: letters become `x` or `X` and digits `9`, so a profile can be shared without the data",
+          "message": "Якщо `True` (за замовчуванням), зразкові значення та контрприклади приховуються до їхньої форми: літери стають `x` або `X`, а цифри — `9`, тож профілем можна поділитися без даних"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.display_name": {
+          "source": "Read Spreadsheet Records",
+          "message": "Читати записи таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.short_desc": {
+          "source": "Read the records of a worksheet of a spreadsheet given as data",
+          "message": "Читати записи аркуша електронної таблиці, переданої як дані"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.desc": {
+          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe column names are read from the first row with `header_names` (or from `header_cells`), or given with `headers`, or else are the column letters; the data follows the header row unless `data_cells` gives it, and ends at the first empty row unless `ignore_empty` or `preserve_empty_rows` is set.  The type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved; `formula_field` returns the formulas too.  The options have the names and meaning of the options of the `Excel` app's `read` action.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Читає записи аркуша електронної таблиці Excel (`.xlsx`, `.xls`) або OpenDocument (`.ods`), переданої як дані; формат визначається за даними, якщо не задано `format`.\n\nНазви стовпців читаються з першого рядка за `header_names` (або з `header_cells`), задаються за допомогою `headers` або ж є літерами стовпців; дані йдуть після рядка заголовків, якщо їх не вказує `data_cells`, і закінчуються на першому порожньому рядку, якщо не задано `ignore_empty` або `preserve_empty_rows`.  Тип кожного стовпця визначається за першими рядками даних (`type_sample_rows`), якщо його не задає `column_types`.  Клітинка з формулою має значення, обчислене під час останнього збереження книги; `formula_field` повертає також формули.  Параметри мають назви та значення параметрів дії `read` застосунку `Excel`.\n\nКниги, більші за `max_size`, частини яких розпаковуються до розміру понад `max_uncompressed_size` або аркуш яких має понад `max_rows` рядків даних, відхиляються з помилкою `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Дані таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet to read",
+          "message": "Електронна таблиця для читання"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.desc": {
+          "source": "The Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet to read, as bytes or as a Base64 string",
+          "message": "Електронна таблиця Excel (`.xlsx`, `.xls`) або OpenDocument (`.ods`) для читання у вигляді байтів або рядка Base64"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.display_name": {
+          "source": "Worksheet Name",
+          "message": "Назва аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.short_desc": {
+          "source": "The name of the worksheet to iterate",
+          "message": "Назва робочого аркуша для ітерації"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.desc": {
+          "source": "The name of the worksheet to iterate, matched without regard to case; a name only, also a name such as `0` or `2024` (a position is given with `worksheet_index`); if missing, the first worksheet is processed; conflicts with `worksheet_pattern` and `worksheet_index`.  An unknown worksheet raises `SPREADSHEET-WORKSHEET-ERROR`, which lists the worksheets of the spreadsheet",
+          "message": "Назва аркуша для обходу, що порівнюється без урахування регістру; лише назва, зокрема й назва на кшталт `0` або `2024` (позиція задається за допомогою `worksheet_index`); якщо не задано, обробляється перший аркуш; несумісна з `worksheet_pattern` і `worksheet_index`.  Невідомий аркуш спричиняє `SPREADSHEET-WORKSHEET-ERROR`, яка перелічує аркуші електронної таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.display_name": {
+          "source": "Header Names?",
+          "message": "Назви із заголовків?"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.short_desc": {
+          "source": "Should header rows be used as output field names?",
+          "message": "Чи слід використовувати рядки заголовків як назви вихідних полів?"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.desc": {
+          "source": "If `True` then the object will parse the header names from the first header row, in this case if `header_cells` is not set explicitly, it will be assumed to be the first row",
+          "message": "Якщо `True`, то об'єкт проаналізує назви заголовків із першого рядка заголовка; у цьому випадку, якщо `header_cells` не вказано явно, вважатиметься, що це перший рядок"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Формат таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set",
+          "message": "Формат електронної таблиці; якщо не задано, визначається за даними"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set.  Data of another format is refused with `SPREADSHEET-FORMAT-ERROR`.",
+          "message": "Формат електронної таблиці; якщо не задано, визначається за даними.  Дані іншого формату відхиляються з `SPREADSHEET-FORMAT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 і новіші"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; щонайбільше 65536 рядків і 256 стовпців на аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Електронна таблиця OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.display_name": {
+          "source": "Worksheet Index",
+          "message": "Індекс аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.short_desc": {
+          "source": "The 0-based index of the worksheet to read",
+          "message": "Індекс аркуша для читання, починаючи з 0"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.desc": {
+          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet` and `worksheet_pattern`.  An index that is not a worksheet raises `SPREADSHEET-WORKSHEET-ERROR`",
+          "message": "Індекс аркуша для читання, починаючи з 0, у порядку книги; несумісний з `worksheet` і `worksheet_pattern`.  Індекс, якому не відповідає жоден аркуш, спричиняє `SPREADSHEET-WORKSHEET-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.display_name": {
+          "source": "Worksheet Name Pattern",
+          "message": "Шаблон назви аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.short_desc": {
+          "source": "A regular expression matching the name of the worksheet to iterate",
+          "message": "Регулярний вираз, що відповідає назві аркуша для обробки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.desc": {
+          "source": "A regular expression that the name of exactly one worksheet must match, for files whose worksheet name changes from file to file, such as `Jan 2026` and `Feb 2026`: use `^\\w+ \\d{4}$`, or `(?i)^export` to match without regard to case; the pattern is searched in the name, so anchor it with `^` and `$` to match the whole name.  No match raises `SPREADSHEET-WORKSHEET-ERROR` and more than one match raises `SPREADSHEET-WORKSHEET-AMBIGUOUS`, both listing the worksheets of the spreadsheet; conflicts with `worksheet`",
+          "message": "Регулярний вираз, якому має відповідати назва рівно одного аркуша, для файлів, у яких назва аркуша змінюється від файлу до файлу, наприклад `Jan 2026` і `Feb 2026`: використайте `^\\w+ \\d{4}$` або `(?i)^export` для збігу без урахування регістру; шаблон шукається в назві, тому закріпіть його за допомогою `^` і `$`, щоб він відповідав усій назві.  Відсутність збігу спричиняє `SPREADSHEET-WORKSHEET-ERROR`, а більше одного збігу — `SPREADSHEET-WORKSHEET-AMBIGUOUS`, обидві зі списком аркушів файлу; конфліктує з `worksheet`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.display_name": {
+          "source": "Header Cells",
+          "message": "Клітинки заголовків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.short_desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Діапазон клітинок заголовків або номер рядка"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Діапазон клітинок заголовків або номер рядка"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.display_name": {
+          "source": "Output Headers",
+          "message": "Вихідні заголовки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.short_desc": {
+          "source": "List of header / column names for the data iterated",
+          "message": "Список назв заголовків / стовпців для ітерованих даних"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.desc": {
+          "source": "List of header / column names for the data iterated; if this is present, then `header_names` must be `False`",
+          "message": "Список назв заголовків / стовпців для ітерованих даних; якщо це вказано, то `header_names` має бути `False`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.display_name": {
+          "source": "Data Cells",
+          "message": "Клітинки даних"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.short_desc": {
+          "source": "The range of cells for data to process",
+          "message": "Діапазон клітинок із даними для обробки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.desc": {
+          "source": "The range of cells for data to process",
+          "message": "Діапазон клітинок із даними для обробки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.display_name": {
+          "source": "Ignore Empty Rows",
+          "message": "Ігнорувати порожні рядки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.short_desc": {
+          "source": "Skip empty rows instead of stopping at the first one",
+          "message": "Пропускати порожні рядки замість зупинки на першому з них"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.desc": {
+          "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
+          "message": "Якщо `True`, порожні рядки пропускаються, а читання триває до кінця `data_cells` або до останнього рядка аркуша; якщо `False` (за замовчуванням), читання зупиняється на першому порожньому рядку"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.display_name": {
+          "source": "Preserve Empty Rows",
+          "message": "Зберігати порожні рядки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.short_desc": {
+          "source": "Return empty rows as records",
+          "message": "Повертати порожні рядки як записи"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.desc": {
+          "source": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. Use this to verify exports containing records whose fields are all empty. Takes precedence over `ignore_empty`; `False` by default.",
+          "message": "Якщо `True`, повертає порожні рядки до останнього збереженого рядка аркуша в межах `data_cells`. Дає змогу перевіряти експорти із записами, усі поля яких порожні. Має пріоритет над `ignore_empty`; типове значення — `False`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.display_name": {
+          "source": "Formula Field",
+          "message": "Поле формул"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.short_desc": {
+          "source": "Return the formulas of each row's cells in a field with this name",
+          "message": "Повертати формули клітинок кожного рядка в полі з цією назвою"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.desc": {
+          "source": "The name of an extra field added to every record with the formulas of the row's cells, so the process reading the file can tell rows calculated by formulas from rows of data.  The most common use is recognizing a **totals row made only of `SUM` formulas**, with no `Total` label, at run time in the same way as the spreadsheet profile does at design time: pass the field's value to `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Value:** a hash of the formula text (as Excel shows it, without the leading `=`) by the cell's reference in the worksheet (for example `{\"B5\": \"SUM(B2:B4)\"}`), with one entry for each cell of the record that holds a formula; `NOTHING` if none of the record's cells holds a formula.  References are those of the worksheet, whatever the `data_cells` range.\n\nValues of formula cells are still returned as their calculated results.  The name must not be the name of a column of the worksheet; a name that is raises `SPREADSHEET-FORMULA-FIELD-ERROR`.  If not set, records have no formula field and formulas are not read.",
+          "message": "Назва додаткового поля, яке додається до кожного запису з формулами клітинок рядка, щоб процес, який читає файл, відрізняв рядки, обчислені формулами, від рядків даних.  Найпоширеніше використання — розпізнавання **рядка підсумків, що складається лише з формул `SUM`**, без мітки `Total`, під час виконання так само, як це робить профіль аркуша під час проєктування: передайте значення поля в `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Значення:** хеш тексту формули (як його показує Excel, без початкового `=`) за посиланням на клітинку на аркуші (наприклад, `{\"B5\": \"SUM(B2:B4)\"}`), з одним записом для кожної клітинки запису, що містить формулу; `NOTHING`, якщо жодна клітинка запису не містить формули.  Посилання — це посилання аркуша, незалежно від діапазону `data_cells`.\n\nЗначення клітинок із формулами й далі повертаються як їхні обчислені результати.  Назва не може бути назвою стовпця аркуша; така назва викликає `SPREADSHEET-FORMULA-FIELD-ERROR`.  Якщо не задано, записи не мають поля формул, і формули не читаються."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.display_name": {
+          "source": "Column Types",
+          "message": "Типи стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.short_desc": {
+          "source": "The type of columns whose type is not inferred from their values",
+          "message": "Тип стовпців, тип яких не визначається з їхніх значень"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.desc": {
+          "source": "The type of each column whose type is set rather than inferred from the first rows (see `type_sample_rows`), by column name: `string`, `int`, `float`, `number`, `bool`, `date` or `any`.  Values are converted to the column's type: `string` converts numbers, booleans and dates to text; `any` returns every value as stored.  A value that the type does not accept raises `SPREADSHEET-COLUMN-TYPE-ERROR`.",
+          "message": "Тип кожного стовпця, тип якого задається, а не визначається за першими рядками (див. `type_sample_rows`), за назвою стовпця: `string`, `int`, `float`, `number`, `bool`, `date` або `any`.  Значення перетворюються на тип стовпця: `string` перетворює числа, логічні значення й дати на текст; `any` повертає кожне значення так, як воно збережене.  Значення, яке тип не приймає, спричиняє `SPREADSHEET-COLUMN-TYPE-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.display_name": {
+          "source": "Type Sample Rows",
+          "message": "Рядки для визначення типів"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.short_desc": {
+          "source": "The number of data rows read to infer the type of each column",
+          "message": "Кількість рядків даних, що читаються для визначення типу кожного стовпця"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.desc": {
+          "source": "The number of data rows read to infer the type of each column (default 100, at most 10000); `0` reads every value as stored",
+          "message": "Кількість рядків даних, що читаються для визначення типу кожного стовпця (за замовчуванням 100, щонайбільше 10000); `0` читає кожне значення так, як воно збережене"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.display_name": {
+          "source": "Error Cells",
+          "message": "Клітинки з помилками"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.short_desc": {
+          "source": "How cells with an error such as #DIV/0! are read",
+          "message": "Як читаються клітинки з помилкою, наприклад #DIV/0!"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.desc": {
+          "source": "How cells with an error, such as `#DIV/0!` or `#N/A`, are read: `fail` (the default) raises `SPREADSHEET-CELL-ERROR`, `null` reads no value, and `text` reads the error's text",
+          "message": "Як читаються клітинки з помилкою, наприклад `#DIV/0!` або `#N/A`: `fail` (за замовчуванням) спричиняє `SPREADSHEET-CELL-ERROR`, `null` не читає значення, а `text` читає текст помилки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOmZhaWw.display_name": {
+          "source": "Fail",
+          "message": "Помилка"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOmZhaWw.short_desc": {
+          "source": "Raise an error",
+          "message": "Спричинити помилку"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOm51bGw.display_name": {
+          "source": "No Value",
+          "message": "Без значення"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOm51bGw.short_desc": {
+          "source": "Read no value",
+          "message": "Не читати значення"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOnRleHQ.display_name": {
+          "source": "Error Text",
+          "message": "Текст помилки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOnRleHQ.short_desc": {
+          "source": "Read the text of the error",
+          "message": "Читати текст помилки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
+          "source": "Timezone Region",
+          "message": "Регіон часового поясу"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.short_desc": {
+          "source": "The timezone region to use when parsing dates",
+          "message": "Регіон часового поясу, який використовується під час аналізу дат"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.desc": {
+          "source": "The timezone region to use when parsing dates",
+          "message": "Регіон часового поясу, який використовується під час аналізу дат"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Максимальний розмір"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet read, in bytes",
+          "message": "Найбільша електронна таблиця, яка читається, у байтах"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet read, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); a larger one is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Найбільша електронна таблиця, яка читається, у байтах (за замовчуванням 32 MiB; щонайбільше її верхня межа, що дорівнює значенню за замовчуванням, якщо хост її не підвищує); більша відхиляється з `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.display_name": {
+          "source": "Maximum Uncompressed Size",
+          "message": "Максимальний розпакований розмір"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.short_desc": {
+          "source": "The most bytes a compressed part of a spreadsheet may expand to",
+          "message": "Найбільша кількість байтів, до якої може розпаковуватися стиснена частина електронної таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.desc": {
+          "source": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand to when it is read (default 256 MiB; at most its ceiling, which is the default unless the host raises it); all parts together may expand to four times the value.  A spreadsheet that expands to more is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Найбільша кількість байтів, до якої може розпаковуватися кожна стиснена частина електронної таблиці `.xlsx` або `.ods` під час читання (за замовчуванням 256 MiB; щонайбільше її верхня межа, що дорівнює значенню за замовчуванням, якщо хост її не підвищує); усі частини разом можуть розпаковуватися до чотирикратного значення.  Електронна таблиця, яка розпаковується до більшого розміру, відхиляється з `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Максимальна кількість рядків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows read from a worksheet",
+          "message": "Найбільша кількість рядків даних, що читаються з аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows read from a worksheet (default and most 1048576); reading a worksheet with more raises `SPREADSHEET-LIMIT-ERROR` when the next row is read",
+          "message": "Найбільша кількість рядків даних, що читаються з аркуша (за замовчуванням і щонайбільше 1048576); читання аркуша з більшою кількістю спричиняє `SPREADSHEET-LIMIT-ERROR` під час читання наступного рядка"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.display_name": {
+          "source": "List Spreadsheet Worksheets",
+          "message": "Перелічити аркуші таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.short_desc": {
+          "source": "List the worksheets of a spreadsheet given as data",
+          "message": "Перелічити аркуші електронної таблиці, переданої як дані"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.desc": {
+          "source": "Lists the worksheets of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data, in workbook order, so the worksheet to read can be chosen.\n\nEach worksheet is listed with its name, its 0-based `index` and whether it is `hidden`; the format of the workbook is returned as well.",
+          "message": "Перелічує аркуші електронної таблиці Excel (`.xlsx`, `.xls`) або OpenDocument (`.ods`), переданої як дані, у порядку книги, щоб можна було вибрати аркуш для читання.\n\nКожен аркуш наводиться з назвою, індексом `index`, що починається з 0, і ознакою, чи він прихований (`hidden`); також повертається формат книги."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Дані таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet whose worksheets are listed",
+          "message": "Електронна таблиця, аркуші якої перелічуються"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.desc": {
+          "source": "The Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet whose worksheets are listed, as bytes or as a Base64 string",
+          "message": "Електронна таблиця Excel (`.xlsx`, `.xls`) або OpenDocument (`.ods`), аркуші якої перелічуються, у вигляді байтів або рядка Base64"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Формат таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set",
+          "message": "Формат електронної таблиці; якщо не задано, визначається за даними"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet: `xlsx`, `xls` or `ods`; detected from the data if not set.  Data of another format is refused with `SPREADSHEET-FORMAT-ERROR`.",
+          "message": "Формат електронної таблиці: `xlsx`, `xls` або `ods`; якщо не задано, визначається за даними.  Дані іншого формату відхиляються з `SPREADSHEET-FORMAT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 і новіші"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; щонайбільше 65536 рядків і 256 стовпців на аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Електронна таблиця OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Максимальний розмір"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet read, in bytes",
+          "message": "Найбільша електронна таблиця, яка читається, у байтах"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet read, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); a larger one is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Найбільша електронна таблиця, яка читається, у байтах (за замовчуванням 32 MiB; щонайбільше її верхня межа, що дорівнює значенню за замовчуванням, якщо хост її не підвищує); більша відхиляється з `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.display_name": {
+          "source": "Maximum Uncompressed Size",
+          "message": "Максимальний розпакований розмір"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.short_desc": {
+          "source": "The most bytes a compressed part of a spreadsheet may expand to",
+          "message": "Найбільша кількість байтів, до якої може розпаковуватися стиснена частина електронної таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.desc": {
+          "source": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand to when it is read (default 256 MiB; at most its ceiling, which is the default unless the host raises it); a spreadsheet that expands to more is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Найбільша кількість байтів, до якої може розпаковуватися кожна стиснена частина електронної таблиці `.xlsx` або `.ods` під час читання (за замовчуванням 256 MiB; щонайбільше її верхня межа, що дорівнює значенню за замовчуванням, якщо хост її не підвищує); електронна таблиця, яка розпаковується до більшого розміру, відхиляється з `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.display_name": {
+          "source": "Create Spreadsheet Data",
+          "message": "Створити дані таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.short_desc": {
+          "source": "Create a spreadsheet from records and return it as data",
+          "message": "Створити електронну таблицю із записів і повернути її як дані"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.desc": {
+          "source": "Creates an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet with one worksheet from the records written and returns it as data, with the number of records written.\n\nThe columns are the `headers`, or the fields of the first record; a value of a later record in a field that is not a column raises `SPREADSHEET-WRITE-ERROR`.  Strings, numbers, booleans and dates are written as cells of their type.\n\nA workbook that would be larger than `max_size` or have more than `max_rows` data rows is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Створює електронну таблицю Excel (`.xlsx`, `.xls`) або OpenDocument (`.ods`) з одним аркушем із записаних записів і повертає її як дані разом із кількістю записаних записів.\n\nСтовпцями є `headers` або поля першого запису; значення пізнішого запису в полі, яке не є стовпцем, спричиняє `SPREADSHEET-WRITE-ERROR`.  Текстові рядки, числа, логічні значення й дати записуються як клітинки відповідного типу.\n\nКнига, яка була б більшою за `max_size` або мала б понад `max_rows` рядків даних, відхиляється з `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Формат таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet written",
+          "message": "Формат записуваної електронної таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet written: `xlsx` (the default), `xls` or `ods`",
+          "message": "Формат записуваної електронної таблиці: `xlsx` (за замовчуванням), `xls` або `ods`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 і новіші"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; щонайбільше 65536 рядків і 256 стовпців на аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Електронна таблиця OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.display_name": {
+          "source": "Worksheet",
+          "message": "Аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.short_desc": {
+          "source": "The name of the worksheet written",
+          "message": "Назва записуваного аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.desc": {
+          "source": "The name of the worksheet written; default `Sheet1`.  An Excel worksheet name has at most 31 characters and none of `: \\ / ? * [ ]`.",
+          "message": "Назва записуваного аркуша; за замовчуванням `Sheet1`.  Назва аркуша Excel має щонайбільше 31 символ і не містить жодного із символів `: \\ / ? * [ ]`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.display_name": {
+          "source": "Column Headers",
+          "message": "Заголовки стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.short_desc": {
+          "source": "List of header / column names for the data",
+          "message": "Список назв заголовків / стовпців для даних"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.desc": {
+          "source": "List of header / column names for the data; if not provided, headers will be auto-detected from the first record",
+          "message": "Список назв заголовків / стовпців для даних; якщо не вказано, заголовки будуть визначені автоматично з першого запису"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.display_name": {
+          "source": "Write Header Row",
+          "message": "Записати рядок заголовка"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.short_desc": {
+          "source": "Write the column headers as the first row",
+          "message": "Записує заголовки стовпців як перший рядок"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.desc": {
+          "source": "Set to `false` to write no header row: the first record is written in the first row of the worksheet; the default is `true`",
+          "message": "Установіть `false`, щоб не записувати рядок заголовка: перший запис записується в перший рядок аркуша; типове значення — `true`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Формати відображення стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format of each column, such as dd.mm.yyyy or #,##0.00",
+          "message": "Формат відображення кожного стовпця, наприклад dd.mm.yyyy або #,##0.00"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format of columns by their header name, so that whoever opens the file sees each value as intended: a date as `dd.mm.yyyy`, an amount as `#,##0.00`, or a share as `0.0%`.  The cells keep their real values (a date stays a date and a number a number); only the way they are shown changes.  A column without a format is written as without this option: dates as `yyyy-mm-dd hh:mm:ss` and numbers without a format.\n\nFormat codes are written as in Excel and LibreOffice:\n- **numbers**: `0` (a digit that is always shown), `#` (a digit shown when significant), `,` between digits (thousands grouping), `,` after the last digit (divide by 1000), `.` (the decimal point), and `E+00` (scientific notation); up to three sections for positive, negative and zero values separated by `;`, such as `#,##0.00;(#,##0.00)` or `#,##0.00;#,##0.00-`\n- **percentages**: a `%` in each section, such as `0.0%`; the value is a fraction, so `0.25` is shown as `25.0%`\n- **dates and times**: `yy` or `yyyy` (year), `m`, `mm`, `mmm` or `mmmm` (month as a number or a name), `d` or `dd` (day), `ddd` or `dddd` (weekday name), `h` or `hh` (hour), `m` or `mm` directly after an hour or before a second (minute), `s` or `ss` (second), `.0` to `.000` after the second (fractions of a second), and `AM/PM`, such as `dd.mm.yyyy hh:mm`\n- **text**: `@`\n\nText in a code is written in double quotes (`\"EUR\"`), escaped with a backslash (`\\x`), as a currency symbol in brackets (`[$€-407]`), or as itself for `$ - + / ( ) :`, spaces and symbols such as `€`; a section can start with a color such as `[Red]`.\n\nA value that its column's code does not show, such as a string in a number column, is written without the format.  An invalid or unsupported code (`General`, fractions, fill characters, conditions, or elapsed times), or a column that is not written, raises `SPREADSHEET-OPTION-ERROR` naming the column and the problem",
+          "message": "Формат відображення стовпців за назвами їхніх заголовків, щоб кожен, хто відкриє файл, бачив кожне значення так, як задумано: дату як `dd.mm.yyyy`, суму як `#,##0.00` або частку як `0.0%`. Комірки зберігають свої справжні значення (дата залишається датою, а число — числом); змінюється лише спосіб їх відображення. Стовпець без формату записується так само, як без цього параметра: дати як `yyyy-mm-dd hh:mm:ss`, а числа без формату.\n\nКоди форматів записуються так само, як в Excel і LibreOffice:\n- **числа**: `0` (цифра, яка відображається завжди), `#` (цифра, яка відображається, якщо вона значуща), `,` між цифрами (групування тисяч), `,` після останньої цифри (ділення на 1000), `.` (десяткова крапка) і `E+00` (експоненціальний запис); до трьох секцій для додатних, від'ємних і нульових значень, розділених `;`, наприклад `#,##0.00;(#,##0.00)` або `#,##0.00;#,##0.00-`\n- **відсотки**: `%` у кожній секції, наприклад `0.0%`; значення є дробом, тому `0.25` відображається як `25.0%`\n- **дати й час**: `yy` або `yyyy` (рік), `m`, `mm`, `mmm` або `mmmm` (місяць як число або назва), `d` або `dd` (день), `ddd` або `dddd` (назва дня тижня), `h` або `hh` (година), `m` або `mm` безпосередньо після години або перед секундою (хвилина), `s` або `ss` (секунда), від `.0` до `.000` після секунди (частки секунди) і `AM/PM`, наприклад `dd.mm.yyyy hh:mm`\n- **текст**: `@`\n\nТекст у коді записується в подвійних лапках (`\"EUR\"`), екранується зворотною скісною рискою (`\\x`), записується як символ валюти у квадратних дужках (`[$€-407]`) або як є для `$ - + / ( ) :`, пробілів і символів, як-от `€`; секція може починатися з кольору, наприклад `[Red]`.\n\nЗначення, яке код його стовпця не відображає, наприклад рядок у числовому стовпці, записується без формату. Недійсний або непідтримуваний код (`General`, дроби, символи заповнення, умови або тривалості) чи стовпець, який не записується, спричиняє помилку `SPREADSHEET-OPTION-ERROR` із зазначенням стовпця та проблеми"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Маски стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of each column as a mask, such as DD.MM.YYYY or #.##0,00 €",
+          "message": "Формат відображення кожного стовпця у вигляді маски, наприклад DD.MM.YYYY або #.##0,00 €"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of columns by column name as masks of the [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html) module, the masks that CSV files and sheet contracts are read and written with: a date as `DD.MM.YYYY`, a time as `hh:mm AM`, an amount as `#.##0,00 €` or a share as `0.#%`.  Each mask becomes the display format code of its column (`DD.MM.YYYY` is `dd\\.mm\\.yyyy`, `#.##0,00 €` is `#,##0.00\" €\"`), so the cells keep their real values (a date stays a date and a number a number) and are shown as the mask describes, with these differences from text:\n- the group separator and decimal mark are shown as the language of whoever opens the file uses them; the mask's separators only say whether digits are grouped and how many decimals are shown\n- `Mon` shows the month name in the language of whoever opens the file\n- a final `#` shows at most 10 decimals, and a whole number with the decimal mark after it (`12.`)\n\nA mask without a display format raises `SPREADSHEET-OPTION-ERROR` naming the column and the reason: `ZZ` (a cell holds no UTC offset), `MON` (there is no upper-case month name), `sss` not directly after `SS.`, a minute that is not directly after an hour or before the seconds, and a numeric month that is.  A column cannot have both a mask and a format code in `column_formats`",
+          "message": "Формат відображення стовпців за назвою стовпця як маски модуля [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html) — маски, з якими читаються й записуються файли CSV і контракти аркушів: дата як `DD.MM.YYYY`, час як `hh:mm AM`, сума як `#.##0,00 €` або частка як `0.#%`.  Кожна маска стає кодом формату відображення свого стовпця (`DD.MM.YYYY` — це `dd\\.mm\\.yyyy`, `#.##0,00 €` — це `#,##0.00\" €\"`), тож клітинки зберігають свої справжні значення (дата лишається датою, а число — числом) і відображаються так, як описує маска, з такими відмінностями від тексту:\n- роздільник груп і десятковий знак відображаються так, як їх використовує мова того, хто відкриває файл; роздільники маски визначають лише, чи групуються цифри і скільки десяткових знаків відображається\n- `Mon` відображає назву місяця мовою того, хто відкриває файл\n- кінцевий `#` відображає щонайбільше 10 десяткових знаків, а ціле число — з десятковим знаком після нього (`12.`)\n\nМаска без формату відображення спричиняє `SPREADSHEET-OPTION-ERROR` із назвою стовпця та причиною: `ZZ` (клітинка не містить зсуву від UTC), `MON` (немає назви місяця великими літерами), `sss` не безпосередньо після `SS.`, хвилина, яка не стоїть безпосередньо після години або перед секундами, і числовий місяць, який там стоїть.  Стовпець не може мати одночасно маску й код формату в `column_formats`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Текст заголовків стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of each column whose header is not its name",
+          "message": "Текст заголовка кожного стовпця, заголовок якого не збігається з його назвою"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of columns by column name, for columns whose header is not their name.  The records are written by column name, so `headers` and the other column options name the columns as the records do; this option only changes the text of the header row",
+          "message": "Текст заголовка стовпців за назвою стовпця, для стовпців, заголовок яких не є їхньою назвою.  Записи записуються за назвою стовпця, тож `headers` та інші параметри стовпців називають стовпці так само, як записи; цей параметр змінює лише текст рядка заголовка"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Номер рядка заголовків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row containing the column headers",
+          "message": "Рядок, що містить заголовки стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row containing the column headers; `1` by default. Earlier rows are blank, and records follow the header row. A value after row `1` requires `write_headers` to be `true`.",
+          "message": "Рядок із заголовками стовпців, нумерований від 1; типове значення — `1`. Попередні рядки порожні, а записи йдуть після заголовків. Значення більше за `1` вимагає встановити `write_headers` у `true`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Часовий пояс"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Часовий пояс, у місцевому часі якого записуються дати"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague` or `America/New_York`) whose wall-clock time dates are written in, as a cell holds a date and time without a time zone; if not given, a date is written as its own wall-clock time",
+          "message": "Регіон часового поясу (наприклад, `Europe/Prague` або `America/New_York`), у місцевому часі якого записуються дати, оскільки клітинка містить дату й час без часового поясу; якщо його не вказано, дата записується у власному місцевому часі"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Максимальний розмір"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet written, in bytes",
+          "message": "Найбільша електронна таблиця, яка записується, у байтах"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet written, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); writing a larger one raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Найбільша електронна таблиця, яка записується, у байтах (за замовчуванням 32 MiB; щонайбільше її верхня межа, що дорівнює значенню за замовчуванням, якщо хост її не підвищує); запис більшої спричиняє `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Максимальна кількість рядків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows written to a worksheet",
+          "message": "Найбільша кількість рядків даних, що записуються в аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows written to a worksheet (default and most 1048576); writing more raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Найбільша кількість рядків даних, що записуються в аркуш (за замовчуванням і щонайбільше 1048576); запис більшої кількості спричиняє `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.display_name": {
+          "source": "Create Spreadsheet Workbook",
+          "message": "Створити книгу таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.short_desc": {
+          "source": "Create a spreadsheet with one or more worksheets and return it as data",
+          "message": "Створити електронну таблицю з одним або кількома аркушами й повернути її як дані"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.desc": {
+          "source": "Creates an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet with a worksheet for each element of `sheets`, in order, and returns it as data with the number of records written to each worksheet.\n\nThe columns of a worksheet are its `headers`, or the fields of its first record.  A workbook that would be larger than `max_size` or have a worksheet with more than `max_rows` data rows is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Створює електронну таблицю Excel (`.xlsx`, `.xls`) або OpenDocument (`.ods`) з аркушем для кожного елемента `sheets` у порядку й повертає її як дані з кількістю записів, записаних у кожен аркуш.\n\nСтовпцями аркуша є його `headers` або поля його першого запису.  Книга, яка була б більшою за `max_size` або мала б аркуш із понад `max_rows` рядків даних, відхиляється з `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.display_name": {
+          "source": "Worksheets",
+          "message": "Аркуші"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.short_desc": {
+          "source": "The worksheets written, in order",
+          "message": "Записувані аркуші в порядку"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.desc": {
+          "source": "The worksheets written, in order: each with its `name`, its `records`, and optionally its column names (`headers`)",
+          "message": "Записувані аркуші в порядку: кожен зі своєю назвою (`name`), записами (`records`) і, за потреби, назвами стовпців (`headers`)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Формати відображення стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format codes of the worksheet's columns, as the 'column_formats'…",
+          "message": "Коди формату відображення стовпців аркуша, як 'column_formats'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format codes of the worksheet's columns, as the `column_formats` option of the `write` action",
+          "message": "Коди формату відображення стовпців аркуша, як параметр `column_formats` дії `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Текст заголовків стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as…",
+          "message": "Текст заголовків стовпців аркуша, заголовок яких не збігається з їхньою назвою, як…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as the `column_headers` option of the `write` action",
+          "message": "Текст заголовків стовпців аркуша, заголовок яких не збігається з їхньою назвою, як параметр `column_headers` дії `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Маски стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of the worksheet's columns as masks, as the 'column_masks'…",
+          "message": "Формат відображення стовпців аркуша у вигляді масок, як 'column_masks'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of the worksheet's columns as masks, as the `column_masks` option of the `write` action",
+          "message": "Формат відображення стовпців аркуша у вигляді масок, як параметр `column_masks` дії `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Номер рядка заголовків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the 'header_row'…",
+          "message": "Рядок заголовків аркуша, починаючи з 1 (за замовчуванням 1), як 'header_row'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the `header_row` option of the `write` action",
+          "message": "Рядок заголовків аркуша, починаючи з 1 (за замовчуванням 1), як параметр `header_row` дії `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.display_name": {
+          "source": "Column Names",
+          "message": "Назви стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.short_desc": {
+          "source": "The names of the columns, in order",
+          "message": "Назви стовпців у порядку"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.desc": {
+          "source": "The names of the columns, in order; the fields of the first record if not set",
+          "message": "Назви стовпців у порядку; якщо не задано, поля першого запису"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.display_name": {
+          "source": "Worksheet Name",
+          "message": "Назва аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.short_desc": {
+          "source": "The name of the worksheet",
+          "message": "Назва аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.desc": {
+          "source": "The name of the worksheet; an Excel worksheet name has at most 31 characters and none of `: \\ / ? * [ ]`",
+          "message": "Назва аркуша; назва аркуша Excel має щонайбільше 31 символ і не містить жодного із символів `: \\ / ? * [ ]`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.display_name": {
+          "source": "Records",
+          "message": "Записи"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.short_desc": {
+          "source": "The records written to the worksheet, in order",
+          "message": "Записи, що записуються в аркуш, у порядку"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.desc": {
+          "source": "The records written to the worksheet, in order; each field must be a column",
+          "message": "Записи, що записуються в аркуш, у порядку; кожне поле має бути стовпцем"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Формат таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet written",
+          "message": "Формат записуваної електронної таблиці"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet written: `xlsx` (the default), `xls` or `ods`",
+          "message": "Формат записуваної електронної таблиці: `xlsx` (за замовчуванням), `xls` або `ods`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 і новіші"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; щонайбільше 65536 рядків і 256 стовпців на аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Електронна таблиця OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.display_name": {
+          "source": "Write Column Names",
+          "message": "Записувати назви стовпців"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.short_desc": {
+          "source": "Whether the column names are written as the first row of each worksheet",
+          "message": "Чи записуються назви стовпців як перший рядок кожного аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.desc": {
+          "source": "If `True` (the default), the column names are written as the first row of each worksheet",
+          "message": "Якщо `True` (за замовчуванням), назви стовпців записуються як перший рядок кожного аркуша"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Часовий пояс"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Часовий пояс, у місцевому часі якого записуються дати"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague`) whose wall-clock time dates are written in; if not given, a date is written as its own wall-clock time",
+          "message": "Регіон часового поясу (наприклад, `Europe/Prague`), у місцевому часі якого записуються дати; якщо не задано, дата записується у своєму власному місцевому часі"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Максимальний розмір"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet written, in bytes",
+          "message": "Найбільша електронна таблиця, яка записується, у байтах"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet written, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); writing a larger one raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Найбільша електронна таблиця, яка записується, у байтах (за замовчуванням 32 MiB; щонайбільше її верхня межа, що дорівнює значенню за замовчуванням, якщо хост її не підвищує); запис більшої спричиняє `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Максимальна кількість рядків"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows written to a worksheet",
+          "message": "Найбільша кількість рядків даних, що записуються в аркуш"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows written to a worksheet (default and most 1048576); writing more raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Найбільша кількість рядків даних, що записуються в аркуш (за замовчуванням і щонайбільше 1048576); запис більшої кількості спричиняє `SPREADSHEET-LIMIT-ERROR`"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,825 @@
+{
+  "schema_version": 1,
+  "locales": {
+    "sk": {
+      "messages": {
+        "app.U3ByZWFkc2hlZXQ.display_name": {
+          "source": "Spreadsheets in Memory",
+          "message": "Tabuľky v pamäti"
+        },
+        "app.U3ByZWFkc2hlZXQ.short_desc": {
+          "source": "Read and write Excel and OpenDocument spreadsheets given as data",
+          "message": "Čítať a zapisovať tabuľky Excel a OpenDocument zadané ako údaje"
+        },
+        "app.U3ByZWFkc2hlZXQ.desc": {
+          "source": "Reads and writes Excel (`.xlsx`, `.xls`) and OpenDocument (`.ods`) spreadsheets that are given and returned as data, without files or network access, so it can be used by sandboxed interfaces.\n\n- records are read from a worksheet with a record type whose fields are the worksheet's columns, with types inferred from the first rows\n- workbooks are written from records, with one or more worksheets\n- the size of a workbook, the size its parts may expand to, and the rows of a worksheet are limited, and a workbook that exceeds a limit is refused with an error",
+          "message": "Číta a zapisuje tabuľky Excel (`.xlsx`, `.xls`) a OpenDocument (`.ods`), ktoré sa zadávajú a vracajú ako údaje, bez súborov a prístupu k sieti, takže ho môžu používať izolované (sandboxed) rozhrania.\n\n- záznamy sa čítajú z hárka s typom záznamu, ktorého polia sú stĺpce hárka, s typmi odvodenými z prvých riadkov\n- zošity sa zapisujú zo záznamov, s jedným alebo viacerými hárkami\n- veľkosť zošita, veľkosť, na ktorú sa môžu rozbaliť jeho časti, a riadky hárka sú obmedzené a zošit, ktorý prekročí limit, sa odmietne s chybou"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.display_name": {
+          "source": "Profile Spreadsheet",
+          "message": "Profilovať tabuľku"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.short_desc": {
+          "source": "Describe the layout and columns of every worksheet of a spreadsheet given as data",
+          "message": "Opísať rozloženie a stĺpce každého hárka tabuľky zadanej ako údaje"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.desc": {
+          "source": "Describes how every worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data is laid out, so it can be read correctly before an integration is built around it, as the `Excel` app's `profile` action does for a file.\n\n**Detects:**\n- hidden worksheets, named ranges, merged cells, and formulas\n- the header row, title rows and banners above it, and the data region\n- totals and subtotal rows and blank-row gaps\n- each column's type with a confidence and counter-examples\n- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\nSample values are redacted to their shape by default (`redact`), so a profile can be shared without the data itself.  The spreadsheet is given as `data`; `path` is refused.",
+          "message": "Opisuje, ako je rozložený každý hárok tabuľky Excel (`.xlsx`, `.xls`) alebo OpenDocument (`.ods`) zadanej ako údaje, aby ju bolo možné správne prečítať skôr, ako sa okolo nej vytvorí integrácia, rovnako ako to pre súbor robí akcia `profile` aplikácie `Excel`.\n\n**Rozpoznáva:**\n- skryté hárky, pomenované rozsahy, zlúčené bunky a vzorce\n- riadok hlavičky, riadky nadpisov a bannery nad ním a dátovú oblasť\n- riadky súčtov a medzisúčtov a medzery z prázdnych riadkov\n- typ každého stĺpca s mierou istoty a protipríkladmi\n- dátumy a čísla uložené ako text v miestnom formáte a identifikátory s úvodnými nulami\n\nUkážkové hodnoty sa v predvolenom nastavení zakrývajú na svoj tvar (`redact`), takže profil možno zdieľať bez samotných údajov.  Tabuľka sa zadáva ako `data`; `path` sa odmieta."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Údaje tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet content to profile",
+          "message": "Obsah tabuľky na profilovanie"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.desc": {
+          "source": "The spreadsheet content to profile, as bytes or as a Base64 string; conflicts with `path`",
+          "message": "Obsah tabuľky na profilovanie ako bajty alebo reťazec Base64; nemožno kombinovať s `path`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maximálny počet riadkov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The maximum number of rows read per sheet",
+          "message": "Najväčší počet riadkov čítaných na hárok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.desc": {
+          "source": "The maximum number of rows read and profiled per sheet; the total row count is still reported, and a `partial_profile` finding notes that the sheet has more rows",
+          "message": "Najväčší počet riadkov čítaných a profilovaných na hárok; celkový počet riadkov sa aj tak uvádza a zistenie `partial_profile` upozorní, že hárok má viac riadkov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
+          "source": "Sample Rows",
+          "message": "Ukážkové riadky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
+          "source": "The number of sample rows returned per sheet",
+          "message": "Počet ukážkových riadkov vracaných na hárok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.desc": {
+          "source": "The number of sample data rows returned per sheet",
+          "message": "Počet ukážkových dátových riadkov vracaných na hárok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row",
+          "message": "Riadok hlavičky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row holding the column names, or 0 for none",
+          "message": "Riadok s názvami stĺpcov alebo 0, ak žiadny nie je"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row holding the column names in every sheet, or `0` if the sheets have none; when not given, the header row is found from the sheet's content. Use it when the person who knows the file says where the column names are",
+          "message": "Riadok číslovaný od 1, ktorý v každom hárku obsahuje názvy stĺpcov, alebo `0`, ak ich hárky nemajú; ak nie je zadaný, riadok hlavičky sa zistí z obsahu hárka. Použite ho, keď osoba, ktorá súbor pozná, povie, kde sú názvy stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
+          "source": "Redact Samples",
+          "message": "Zakryť ukážky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
+          "source": "Return sample values redacted to their shape",
+          "message": "Vracať ukážkové hodnoty zakryté na svoj tvar"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.desc": {
+          "source": "If `True` (the default), sample values and counter-examples are redacted to their shape: letters become `x` or `X` and digits `9`, so a profile can be shared without the data",
+          "message": "Ak je `True` (predvolené), ukážkové hodnoty a protipríklady sa zakrývajú na svoj tvar: písmená sa zmenia na `x` alebo `X` a číslice na `9`, takže profil možno zdieľať bez údajov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.display_name": {
+          "source": "Read Spreadsheet Records",
+          "message": "Čítať záznamy tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.short_desc": {
+          "source": "Read the records of a worksheet of a spreadsheet given as data",
+          "message": "Čítať záznamy hárka tabuľky zadanej ako údaje"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.desc": {
+          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe column names are read from the first row with `header_names` (or from `header_cells`), or given with `headers`, or else are the column letters; the data follows the header row unless `data_cells` gives it, and ends at the first empty row unless `ignore_empty` or `preserve_empty_rows` is set.  The type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved; `formula_field` returns the formulas too.  The options have the names and meaning of the options of the `Excel` app's `read` action.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Číta záznamy hárka tabuľky Excel (`.xlsx`, `.xls`) alebo OpenDocument (`.ods`) zadanej ako údaje; formát sa zistí z údajov, ak nie je nastavený `format`.\n\nNázvy stĺpcov sa čítajú z prvého riadka s `header_names` (alebo z `header_cells`), alebo sa zadávajú pomocou `headers`, inak sú to písmená stĺpcov; údaje nasledujú za riadkom hlavičky, ak ich neudáva `data_cells`, a končia na prvom prázdnom riadku, ak nie je nastavené `ignore_empty` alebo `preserve_empty_rows`.  Typ každého stĺpca sa odvodzuje z prvých dátových riadkov (`type_sample_rows`), ak ho nenastavuje `column_types`.  Bunka so vzorcom má hodnotu vypočítanú pri poslednom uložení zošita; `formula_field` vracia aj vzorce.  Voľby majú názvy a význam volieb akcie `read` aplikácie `Excel`.\n\nZošity väčšie ako `max_size`, ktorých časti sa rozbalia na viac ako `max_uncompressed_size` alebo ktorých hárok má viac ako `max_rows` dátových riadkov, sa odmietnu s chybou `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Údaje tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet to read",
+          "message": "Tabuľka na čítanie"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.desc": {
+          "source": "The Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet to read, as bytes or as a Base64 string",
+          "message": "Tabuľka Excel (`.xlsx`, `.xls`) alebo OpenDocument (`.ods`) na čítanie ako bajty alebo reťazec Base64"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.display_name": {
+          "source": "Worksheet Name",
+          "message": "Názov hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.short_desc": {
+          "source": "The name of the worksheet to iterate",
+          "message": "Názov pracovného hárka, ktorý sa má iterovať"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.desc": {
+          "source": "The name of the worksheet to iterate, matched without regard to case; a name only, also a name such as `0` or `2024` (a position is given with `worksheet_index`); if missing, the first worksheet is processed; conflicts with `worksheet_pattern` and `worksheet_index`.  An unknown worksheet raises `SPREADSHEET-WORKSHEET-ERROR`, which lists the worksheets of the spreadsheet",
+          "message": "Názov hárka, ktorý sa má prechádzať, porovnávaný bez ohľadu na veľkosť písmen; iba názov, aj názov ako `0` alebo `2024` (pozícia sa zadáva pomocou `worksheet_index`); ak chýba, spracuje sa prvý hárok; nemožno kombinovať s `worksheet_pattern` a `worksheet_index`.  Neznámy hárok vyvolá `SPREADSHEET-WORKSHEET-ERROR`, ktorá vypíše hárky tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.display_name": {
+          "source": "Header Names?",
+          "message": "Názvy z hlavičky?"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.short_desc": {
+          "source": "Should header rows be used as output field names?",
+          "message": "Mali by sa riadky hlavičky použiť ako výstupné názvy polí?"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.desc": {
+          "source": "If `True` then the object will parse the header names from the first header row, in this case if `header_cells` is not set explicitly, it will be assumed to be the first row",
+          "message": "Ak `True`, objekt spracuje názvy hlavičiek z prvého riadku hlavičky; v tomto prípade, ak `header_cells` nie je nastavené explicitne, predpokladá sa, že ide o prvý riadok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Formát tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set",
+          "message": "Formát tabuľky; ak nie je nastavený, zistí sa z údajov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set.  Data of another format is refused with `SPREADSHEET-FORMAT-ERROR`.",
+          "message": "Formát tabuľky; ak nie je nastavený, zistí sa z údajov.  Údaje iného formátu sa odmietnu s `SPREADSHEET-FORMAT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 a novší"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; najviac 65536 riadkov a 256 stĺpcov na hárok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Tabuľka OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.display_name": {
+          "source": "Worksheet Index",
+          "message": "Index hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.short_desc": {
+          "source": "The 0-based index of the worksheet to read",
+          "message": "Index hárka na čítanie číslovaný od 0"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.desc": {
+          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet` and `worksheet_pattern`.  An index that is not a worksheet raises `SPREADSHEET-WORKSHEET-ERROR`",
+          "message": "Index hárka na čítanie číslovaný od 0 v poradí zošita; nemožno kombinovať s `worksheet` a `worksheet_pattern`.  Index, ktorý nezodpovedá žiadnemu hárku, vyvolá `SPREADSHEET-WORKSHEET-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.display_name": {
+          "source": "Worksheet Name Pattern",
+          "message": "Vzor názvu hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.short_desc": {
+          "source": "A regular expression matching the name of the worksheet to iterate",
+          "message": "Regulárny výraz zodpovedajúci názvu hárka na spracovanie"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.desc": {
+          "source": "A regular expression that the name of exactly one worksheet must match, for files whose worksheet name changes from file to file, such as `Jan 2026` and `Feb 2026`: use `^\\w+ \\d{4}$`, or `(?i)^export` to match without regard to case; the pattern is searched in the name, so anchor it with `^` and `$` to match the whole name.  No match raises `SPREADSHEET-WORKSHEET-ERROR` and more than one match raises `SPREADSHEET-WORKSHEET-AMBIGUOUS`, both listing the worksheets of the spreadsheet; conflicts with `worksheet`",
+          "message": "Regulárny výraz, ktorému musí zodpovedať názov práve jedného hárka, pre súbory, ktorých názov hárka sa mení zo súboru na súbor, napríklad `Jan 2026` a `Feb 2026`: použite `^\\w+ \\d{4}$` alebo `(?i)^export` na zhodu bez ohľadu na veľkosť písmen; vzor sa hľadá v názve, preto ho ukotvite pomocou `^` a `$`, aby zodpovedal celému názvu.  Žiadna zhoda vyvolá `SPREADSHEET-WORKSHEET-ERROR` a viac zhôd vyvolá `SPREADSHEET-WORKSHEET-AMBIGUOUS`, obe so zoznamom hárkov súboru; je v konflikte s `worksheet`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.display_name": {
+          "source": "Header Cells",
+          "message": "Bunky hlavičky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.short_desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Rozsah buniek hlavičiek alebo číslo riadka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Rozsah buniek hlavičiek alebo číslo riadka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.display_name": {
+          "source": "Output Headers",
+          "message": "Výstupné hlavičky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.short_desc": {
+          "source": "List of header / column names for the data iterated",
+          "message": "Zoznam názvov hlavičiek / stĺpcov pre iterované dáta"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.desc": {
+          "source": "List of header / column names for the data iterated; if this is present, then `header_names` must be `False`",
+          "message": "Zoznam názvov hlavičiek / stĺpcov pre iterované dáta; ak je prítomný, potom `header_names` musí byť `False`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.display_name": {
+          "source": "Data Cells",
+          "message": "Dátové bunky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.short_desc": {
+          "source": "The range of cells for data to process",
+          "message": "Rozsah buniek s údajmi na spracovanie"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.desc": {
+          "source": "The range of cells for data to process",
+          "message": "Rozsah buniek s údajmi na spracovanie"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.display_name": {
+          "source": "Ignore Empty Rows",
+          "message": "Ignorovať prázdne riadky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.short_desc": {
+          "source": "Skip empty rows instead of stopping at the first one",
+          "message": "Preskakovať prázdne riadky namiesto zastavenia na prvom z nich"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.desc": {
+          "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
+          "message": "Ak je `True`, prázdne riadky sa preskakujú a čítanie pokračuje až do konca `data_cells` alebo do posledného riadka hárka; ak je `False` (predvolené), čítanie sa zastaví na prvom prázdnom riadku"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.display_name": {
+          "source": "Preserve Empty Rows",
+          "message": "Zachovať prázdne riadky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.short_desc": {
+          "source": "Return empty rows as records",
+          "message": "Vracať prázdne riadky ako záznamy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.desc": {
+          "source": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. Use this to verify exports containing records whose fields are all empty. Takes precedence over `ignore_empty`; `False` by default.",
+          "message": "Ak je `True`, vráti prázdne riadky až po posledný uložený riadok hárka v rozsahu `data_cells`. Slúži na overenie exportov so záznamami, ktorých všetky polia sú prázdne. Má prednosť pred `ignore_empty`; predvolená hodnota je `False`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.display_name": {
+          "source": "Formula Field",
+          "message": "Pole vzorcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.short_desc": {
+          "source": "Return the formulas of each row's cells in a field with this name",
+          "message": "Vracať vzorce buniek každého riadka v poli s týmto názvom"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.desc": {
+          "source": "The name of an extra field added to every record with the formulas of the row's cells, so the process reading the file can tell rows calculated by formulas from rows of data.  The most common use is recognizing a **totals row made only of `SUM` formulas**, with no `Total` label, at run time in the same way as the spreadsheet profile does at design time: pass the field's value to `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Value:** a hash of the formula text (as Excel shows it, without the leading `=`) by the cell's reference in the worksheet (for example `{\"B5\": \"SUM(B2:B4)\"}`), with one entry for each cell of the record that holds a formula; `NOTHING` if none of the record's cells holds a formula.  References are those of the worksheet, whatever the `data_cells` range.\n\nValues of formula cells are still returned as their calculated results.  The name must not be the name of a column of the worksheet; a name that is raises `SPREADSHEET-FORMULA-FIELD-ERROR`.  If not set, records have no formula field and formulas are not read.",
+          "message": "Názov ďalšieho poľa, ktoré sa pridá ku každému záznamu so vzorcami buniek riadka, aby proces čítajúci súbor rozlíšil riadky počítané vzorcami od riadkov s údajmi.  Najčastejším použitím je rozpoznanie **riadka súčtov tvoreného iba vzorcami `SUM`**, bez označenia `Total`, za behu rovnako, ako to robí profil tabuľky pri návrhu: odovzdajte hodnotu poľa funkcii `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Hodnota:** hash textu vzorca (ako ho zobrazuje Excel, bez úvodného `=`) podľa odkazu na bunku v hárku (napríklad `{\"B5\": \"SUM(B2:B4)\"}`), s jednou položkou pre každú bunku záznamu, ktorá obsahuje vzorec; `NOTHING`, ak žiadna bunka záznamu vzorec neobsahuje.  Odkazy sú odkazy hárka bez ohľadu na rozsah `data_cells`.\n\nHodnoty buniek so vzorcami sa naďalej vracajú ako ich vypočítané výsledky.  Názov nesmie byť názvom stĺpca hárka; taký názov vyvolá `SPREADSHEET-FORMULA-FIELD-ERROR`.  Ak nie je nastavené, záznamy nemajú pole vzorcov a vzorce sa nečítajú."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.display_name": {
+          "source": "Column Types",
+          "message": "Typy stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.short_desc": {
+          "source": "The type of columns whose type is not inferred from their values",
+          "message": "Typ stĺpcov, ktorých typ sa neodvodzuje z ich hodnôt"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.desc": {
+          "source": "The type of each column whose type is set rather than inferred from the first rows (see `type_sample_rows`), by column name: `string`, `int`, `float`, `number`, `bool`, `date` or `any`.  Values are converted to the column's type: `string` converts numbers, booleans and dates to text; `any` returns every value as stored.  A value that the type does not accept raises `SPREADSHEET-COLUMN-TYPE-ERROR`.",
+          "message": "Typ každého stĺpca, ktorého typ je nastavený namiesto odvodenia z prvých riadkov (pozri `type_sample_rows`), podľa názvu stĺpca: `string`, `int`, `float`, `number`, `bool`, `date` alebo `any`.  Hodnoty sa konvertujú na typ stĺpca: `string` konvertuje čísla, logické hodnoty a dátumy na text; `any` vracia každú hodnotu tak, ako je uložená.  Hodnota, ktorú typ neprijíma, vyvolá `SPREADSHEET-COLUMN-TYPE-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.display_name": {
+          "source": "Type Sample Rows",
+          "message": "Riadky na odvodenie typov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.short_desc": {
+          "source": "The number of data rows read to infer the type of each column",
+          "message": "Počet dátových riadkov čítaných na odvodenie typu každého stĺpca"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.desc": {
+          "source": "The number of data rows read to infer the type of each column (default 100, at most 10000); `0` reads every value as stored",
+          "message": "Počet dátových riadkov čítaných na odvodenie typu každého stĺpca (predvolene 100, najviac 10000); `0` číta každú hodnotu tak, ako je uložená"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.display_name": {
+          "source": "Error Cells",
+          "message": "Chybové bunky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.short_desc": {
+          "source": "How cells with an error such as #DIV/0! are read",
+          "message": "Ako sa čítajú bunky s chybou, napríklad #DIV/0!"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.desc": {
+          "source": "How cells with an error, such as `#DIV/0!` or `#N/A`, are read: `fail` (the default) raises `SPREADSHEET-CELL-ERROR`, `null` reads no value, and `text` reads the error's text",
+          "message": "Ako sa čítajú bunky s chybou, napríklad `#DIV/0!` alebo `#N/A`: `fail` (predvolené) vyvolá `SPREADSHEET-CELL-ERROR`, `null` nečíta žiadnu hodnotu a `text` číta text chyby"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOmZhaWw.display_name": {
+          "source": "Fail",
+          "message": "Zlyhať"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOmZhaWw.short_desc": {
+          "source": "Raise an error",
+          "message": "Vyvolať chybu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOm51bGw.display_name": {
+          "source": "No Value",
+          "message": "Žiadna hodnota"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOm51bGw.short_desc": {
+          "source": "Read no value",
+          "message": "Nečítať žiadnu hodnotu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOnRleHQ.display_name": {
+          "source": "Error Text",
+          "message": "Text chyby"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOnRleHQ.short_desc": {
+          "source": "Read the text of the error",
+          "message": "Čítať text chyby"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
+          "source": "Timezone Region",
+          "message": "Región časového pásma"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.short_desc": {
+          "source": "The timezone region to use when parsing dates",
+          "message": "Región časového pásma, ktorý sa má použiť pri spracovaní dátumov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.desc": {
+          "source": "The timezone region to use when parsing dates",
+          "message": "Región časového pásma, ktorý sa má použiť pri spracovaní dátumov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Maximálna veľkosť"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet read, in bytes",
+          "message": "Najväčšia čítaná tabuľka v bajtoch"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet read, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); a larger one is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Najväčšia čítaná tabuľka v bajtoch (predvolene 32 MiB; najviac jej horná hranica, ktorá sa rovná predvolenej hodnote, ak ju hostiteľ nezvýši); väčšia sa odmietne s `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.display_name": {
+          "source": "Maximum Uncompressed Size",
+          "message": "Maximálna nekomprimovaná veľkosť"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.short_desc": {
+          "source": "The most bytes a compressed part of a spreadsheet may expand to",
+          "message": "Najväčší počet bajtov, na ktorý sa môže rozbaliť komprimovaná časť tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.desc": {
+          "source": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand to when it is read (default 256 MiB; at most its ceiling, which is the default unless the host raises it); all parts together may expand to four times the value.  A spreadsheet that expands to more is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Najväčší počet bajtov, na ktorý sa môže pri čítaní rozbaliť každá komprimovaná časť tabuľky `.xlsx` alebo `.ods` (predvolene 256 MiB; najviac jej horná hranica, ktorá sa rovná predvolenej hodnote, ak ju hostiteľ nezvýši); všetky časti spolu sa môžu rozbaliť na štvornásobok tejto hodnoty.  Tabuľka, ktorá sa rozbalí na viac, sa odmietne s `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maximálny počet riadkov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows read from a worksheet",
+          "message": "Najväčší počet dátových riadkov čítaných z hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows read from a worksheet (default and most 1048576); reading a worksheet with more raises `SPREADSHEET-LIMIT-ERROR` when the next row is read",
+          "message": "Najväčší počet dátových riadkov čítaných z hárka (predvolene a najviac 1048576); čítanie hárka s viacerými riadkami vyvolá `SPREADSHEET-LIMIT-ERROR` pri čítaní ďalšieho riadka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.display_name": {
+          "source": "List Spreadsheet Worksheets",
+          "message": "Vypísať hárky tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.short_desc": {
+          "source": "List the worksheets of a spreadsheet given as data",
+          "message": "Vypísať hárky tabuľky zadanej ako údaje"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.desc": {
+          "source": "Lists the worksheets of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data, in workbook order, so the worksheet to read can be chosen.\n\nEach worksheet is listed with its name, its 0-based `index` and whether it is `hidden`; the format of the workbook is returned as well.",
+          "message": "Vypíše hárky tabuľky Excel (`.xlsx`, `.xls`) alebo OpenDocument (`.ods`) zadanej ako údaje v poradí v zošite, aby bolo možné vybrať hárok na čítanie.\n\nKaždý hárok sa uvádza so svojím názvom, indexom `index` číslovaným od 0 a údajom, či je skrytý (`hidden`); vracia sa aj formát zošita."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Údaje tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet whose worksheets are listed",
+          "message": "Tabuľka, ktorej hárky sa vypisujú"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.desc": {
+          "source": "The Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet whose worksheets are listed, as bytes or as a Base64 string",
+          "message": "Tabuľka Excel (`.xlsx`, `.xls`) alebo OpenDocument (`.ods`), ktorej hárky sa vypisujú, ako bajty alebo reťazec Base64"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Formát tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set",
+          "message": "Formát tabuľky; ak nie je nastavený, zistí sa z údajov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet: `xlsx`, `xls` or `ods`; detected from the data if not set.  Data of another format is refused with `SPREADSHEET-FORMAT-ERROR`.",
+          "message": "Formát tabuľky: `xlsx`, `xls` alebo `ods`; ak nie je nastavený, zistí sa z údajov.  Údaje iného formátu sa odmietnu s `SPREADSHEET-FORMAT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 a novší"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; najviac 65536 riadkov a 256 stĺpcov na hárok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Tabuľka OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Maximálna veľkosť"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet read, in bytes",
+          "message": "Najväčšia čítaná tabuľka v bajtoch"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet read, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); a larger one is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Najväčšia čítaná tabuľka v bajtoch (predvolene 32 MiB; najviac jej horná hranica, ktorá sa rovná predvolenej hodnote, ak ju hostiteľ nezvýši); väčšia sa odmietne s `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.display_name": {
+          "source": "Maximum Uncompressed Size",
+          "message": "Maximálna nekomprimovaná veľkosť"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.short_desc": {
+          "source": "The most bytes a compressed part of a spreadsheet may expand to",
+          "message": "Najväčší počet bajtov, na ktorý sa môže rozbaliť komprimovaná časť tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.desc": {
+          "source": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand to when it is read (default 256 MiB; at most its ceiling, which is the default unless the host raises it); a spreadsheet that expands to more is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Najväčší počet bajtov, na ktorý sa môže pri čítaní rozbaliť každá komprimovaná časť tabuľky `.xlsx` alebo `.ods` (predvolene 256 MiB; najviac jej horná hranica, ktorá sa rovná predvolenej hodnote, ak ju hostiteľ nezvýši); tabuľka, ktorá sa rozbalí na viac, sa odmietne s `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.display_name": {
+          "source": "Create Spreadsheet Data",
+          "message": "Vytvoriť údaje tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.short_desc": {
+          "source": "Create a spreadsheet from records and return it as data",
+          "message": "Vytvoriť tabuľku zo záznamov a vrátiť ju ako údaje"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.desc": {
+          "source": "Creates an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet with one worksheet from the records written and returns it as data, with the number of records written.\n\nThe columns are the `headers`, or the fields of the first record; a value of a later record in a field that is not a column raises `SPREADSHEET-WRITE-ERROR`.  Strings, numbers, booleans and dates are written as cells of their type.\n\nA workbook that would be larger than `max_size` or have more than `max_rows` data rows is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Vytvorí tabuľku Excel (`.xlsx`, `.xls`) alebo OpenDocument (`.ods`) s jedným hárkom zo zapísaných záznamov a vráti ju ako údaje spolu s počtom zapísaných záznamov.\n\nStĺpce sú `headers` alebo polia prvého záznamu; hodnota neskoršieho záznamu v poli, ktoré nie je stĺpcom, vyvolá `SPREADSHEET-WRITE-ERROR`.  Reťazce, čísla, logické hodnoty a dátumy sa zapisujú ako bunky svojho typu.\n\nZošit, ktorý by bol väčší ako `max_size` alebo by mal viac ako `max_rows` dátových riadkov, sa odmietne s `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Formát tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet written",
+          "message": "Formát zapisovanej tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet written: `xlsx` (the default), `xls` or `ods`",
+          "message": "Formát zapisovanej tabuľky: `xlsx` (predvolené), `xls` alebo `ods`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 a novší"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; najviac 65536 riadkov a 256 stĺpcov na hárok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Tabuľka OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.display_name": {
+          "source": "Worksheet",
+          "message": "Hárok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.short_desc": {
+          "source": "The name of the worksheet written",
+          "message": "Názov zapisovaného hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.desc": {
+          "source": "The name of the worksheet written; default `Sheet1`.  An Excel worksheet name has at most 31 characters and none of `: \\ / ? * [ ]`.",
+          "message": "Názov zapisovaného hárka; predvolene `Sheet1`.  Názov hárka Excel má najviac 31 znakov a neobsahuje žiadny zo znakov `: \\ / ? * [ ]`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.display_name": {
+          "source": "Column Headers",
+          "message": "Hlavičky stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.short_desc": {
+          "source": "List of header / column names for the data",
+          "message": "Zoznam názvov hlavičiek / stĺpcov pre dáta"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.desc": {
+          "source": "List of header / column names for the data; if not provided, headers will be auto-detected from the first record",
+          "message": "Zoznam názvov hlavičiek / stĺpcov pre dáta; ak nie je k dispozícii, hlavičky sa automaticky zistia z prvého záznamu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.display_name": {
+          "source": "Write Header Row",
+          "message": "Zapísať riadok hlavičky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.short_desc": {
+          "source": "Write the column headers as the first row",
+          "message": "Zapíše hlavičky stĺpcov ako prvý riadok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.desc": {
+          "source": "Set to `false` to write no header row: the first record is written in the first row of the worksheet; the default is `true`",
+          "message": "Nastavte na `false`, aby sa nezapísal žiadny riadok hlavičky: prvý záznam sa zapíše do prvého riadka hárka; predvolená hodnota je `true`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Formáty zobrazenia stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format of each column, such as dd.mm.yyyy or #,##0.00",
+          "message": "Formát zobrazenia každého stĺpca, napríklad dd.mm.yyyy alebo #,##0.00"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format of columns by their header name, so that whoever opens the file sees each value as intended: a date as `dd.mm.yyyy`, an amount as `#,##0.00`, or a share as `0.0%`.  The cells keep their real values (a date stays a date and a number a number); only the way they are shown changes.  A column without a format is written as without this option: dates as `yyyy-mm-dd hh:mm:ss` and numbers without a format.\n\nFormat codes are written as in Excel and LibreOffice:\n- **numbers**: `0` (a digit that is always shown), `#` (a digit shown when significant), `,` between digits (thousands grouping), `,` after the last digit (divide by 1000), `.` (the decimal point), and `E+00` (scientific notation); up to three sections for positive, negative and zero values separated by `;`, such as `#,##0.00;(#,##0.00)` or `#,##0.00;#,##0.00-`\n- **percentages**: a `%` in each section, such as `0.0%`; the value is a fraction, so `0.25` is shown as `25.0%`\n- **dates and times**: `yy` or `yyyy` (year), `m`, `mm`, `mmm` or `mmmm` (month as a number or a name), `d` or `dd` (day), `ddd` or `dddd` (weekday name), `h` or `hh` (hour), `m` or `mm` directly after an hour or before a second (minute), `s` or `ss` (second), `.0` to `.000` after the second (fractions of a second), and `AM/PM`, such as `dd.mm.yyyy hh:mm`\n- **text**: `@`\n\nText in a code is written in double quotes (`\"EUR\"`), escaped with a backslash (`\\x`), as a currency symbol in brackets (`[$€-407]`), or as itself for `$ - + / ( ) :`, spaces and symbols such as `€`; a section can start with a color such as `[Red]`.\n\nA value that its column's code does not show, such as a string in a number column, is written without the format.  An invalid or unsupported code (`General`, fractions, fill characters, conditions, or elapsed times), or a column that is not written, raises `SPREADSHEET-OPTION-ERROR` naming the column and the problem",
+          "message": "Formát zobrazenia stĺpcov podľa názvu ich hlavičky, aby každý, kto otvorí súbor, videl každú hodnotu tak, ako je zamýšľané: dátum ako `dd.mm.yyyy`, sumu ako `#,##0.00` alebo podiel ako `0.0%`. Bunky si zachovávajú svoje skutočné hodnoty (dátum zostáva dátumom a číslo číslom); mení sa iba spôsob ich zobrazenia. Stĺpec bez formátu sa zapíše ako bez tejto voľby: dátumy ako `yyyy-mm-dd hh:mm:ss` a čísla bez formátu.\n\nKódy formátov sa zapisujú rovnako ako v aplikáciách Excel a LibreOffice:\n- **čísla**: `0` (číslica, ktorá sa zobrazí vždy), `#` (číslica zobrazená, ak je významná), `,` medzi číslicami (zoskupenie tisícov), `,` za poslednou číslicou (delenie 1000), `.` (desatinná bodka) a `E+00` (vedecký zápis); až tri sekcie pre kladné, záporné a nulové hodnoty oddelené `;`, napríklad `#,##0.00;(#,##0.00)` alebo `#,##0.00;#,##0.00-`\n- **percentá**: `%` v každej sekcii, napríklad `0.0%`; hodnota je zlomok, takže `0.25` sa zobrazí ako `25.0%`\n- **dátumy a časy**: `yy` alebo `yyyy` (rok), `m`, `mm`, `mmm` alebo `mmmm` (mesiac ako číslo alebo názov), `d` alebo `dd` (deň), `ddd` alebo `dddd` (názov dňa v týždni), `h` alebo `hh` (hodina), `m` alebo `mm` priamo za hodinou alebo pred sekundou (minúta), `s` alebo `ss` (sekunda), `.0` až `.000` za sekundou (zlomky sekundy) a `AM/PM`, napríklad `dd.mm.yyyy hh:mm`\n- **text**: `@`\n\nText v kóde sa zapisuje v dvojitých úvodzovkách (`\"EUR\"`), escapuje sa spätnou lomkou (`\\x`), zapisuje sa ako symbol meny v hranatých zátvorkách (`[$€-407]`) alebo priamo v prípade `$ - + / ( ) :`, medzier a symbolov ako `€`; sekcia môže začínať farbou, napríklad `[Red]`.\n\nHodnota, ktorú kód jej stĺpca nezobrazuje, napríklad reťazec v číselnom stĺpci, sa zapíše bez formátu. Neplatný alebo nepodporovaný kód (`General`, zlomky, výplňové znaky, podmienky alebo uplynulé časy) alebo stĺpec, ktorý sa nezapisuje, vyvolá `SPREADSHEET-OPTION-ERROR` s uvedením stĺpca a problému"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Masky stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of each column as a mask, such as DD.MM.YYYY or #.##0,00 €",
+          "message": "Formát zobrazenia každého stĺpca ako maska, napríklad DD.MM.YYYY alebo #.##0,00 €"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of columns by column name as masks of the [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html) module, the masks that CSV files and sheet contracts are read and written with: a date as `DD.MM.YYYY`, a time as `hh:mm AM`, an amount as `#.##0,00 €` or a share as `0.#%`.  Each mask becomes the display format code of its column (`DD.MM.YYYY` is `dd\\.mm\\.yyyy`, `#.##0,00 €` is `#,##0.00\" €\"`), so the cells keep their real values (a date stays a date and a number a number) and are shown as the mask describes, with these differences from text:\n- the group separator and decimal mark are shown as the language of whoever opens the file uses them; the mask's separators only say whether digits are grouped and how many decimals are shown\n- `Mon` shows the month name in the language of whoever opens the file\n- a final `#` shows at most 10 decimals, and a whole number with the decimal mark after it (`12.`)\n\nA mask without a display format raises `SPREADSHEET-OPTION-ERROR` naming the column and the reason: `ZZ` (a cell holds no UTC offset), `MON` (there is no upper-case month name), `sss` not directly after `SS.`, a minute that is not directly after an hour or before the seconds, and a numeric month that is.  A column cannot have both a mask and a format code in `column_formats`",
+          "message": "Formát zobrazenia stĺpcov podľa názvu stĺpca ako masky modulu [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html), teda masky, s ktorými sa čítajú a zapisujú súbory CSV a zmluvy hárkov: dátum ako `DD.MM.YYYY`, čas ako `hh:mm AM`, suma ako `#.##0,00 €` alebo podiel ako `0.#%`.  Každá maska sa stane kódom formátu zobrazenia svojho stĺpca (`DD.MM.YYYY` je `dd\\.mm\\.yyyy`, `#.##0,00 €` je `#,##0.00\" €\"`), takže bunky si ponechajú svoje skutočné hodnoty (dátum zostane dátumom a číslo číslom) a zobrazia sa tak, ako maska opisuje, s týmito rozdielmi oproti textu:\n- oddeľovač skupín a desatinná značka sa zobrazujú tak, ako ich používa jazyk toho, kto súbor otvorí; oddeľovače masky určujú len to, či sa číslice zoskupujú a koľko desatinných miest sa zobrazí\n- `Mon` zobrazí názov mesiaca v jazyku toho, kto súbor otvorí\n- koncový `#` zobrazí najviac 10 desatinných miest a celé číslo s desatinnou značkou za ním (`12.`)\n\nMaska bez formátu zobrazenia vyvolá `SPREADSHEET-OPTION-ERROR` s názvom stĺpca a dôvodom: `ZZ` (bunka neobsahuje posun od UTC), `MON` (neexistuje názov mesiaca veľkými písmenami), `sss` nie bezprostredne za `SS.`, minúta, ktorá nie je bezprostredne za hodinou alebo pred sekundami, a číselný mesiac, ktorý tam je.  Stĺpec nemôže mať súčasne masku aj kód formátu v `column_formats`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Text hlavičiek stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of each column whose header is not its name",
+          "message": "Text hlavičky každého stĺpca, ktorého hlavička nie je jeho názov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of columns by column name, for columns whose header is not their name.  The records are written by column name, so `headers` and the other column options name the columns as the records do; this option only changes the text of the header row",
+          "message": "Text hlavičky stĺpcov podľa názvu stĺpca, pre stĺpce, ktorých hlavička nie je ich názov.  Záznamy sa zapisujú podľa názvu stĺpca, takže `headers` a ostatné voľby stĺpcov pomenúvajú stĺpce rovnako ako záznamy; táto voľba mení len text riadka hlavičky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Číslo riadka hlavičky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row containing the column headers",
+          "message": "Riadok obsahujúci hlavičky stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row containing the column headers; `1` by default. Earlier rows are blank, and records follow the header row. A value after row `1` requires `write_headers` to be `true`.",
+          "message": "Riadok obsahujúci hlavičky stĺpcov, číslovaný od 1; predvolená hodnota je `1`. Predchádzajúce riadky sú prázdne a záznamy nasledujú za hlavičkou. Hodnota väčšia ako `1` vyžaduje `write_headers` nastavené na `true`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Časové pásmo"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Časové pásmo, v ktorého miestnom čase sa zapisujú dátumy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague` or `America/New_York`) whose wall-clock time dates are written in, as a cell holds a date and time without a time zone; if not given, a date is written as its own wall-clock time",
+          "message": "Oblasť časového pásma (napríklad `Europe/Prague` alebo `America/New_York`), v ktorého miestnom čase sa zapisujú dátumy, pretože bunka obsahuje dátum a čas bez časového pásma; ak nie je zadaná, dátum sa zapíše vo svojom vlastnom miestnom čase"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Maximálna veľkosť"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet written, in bytes",
+          "message": "Najväčšia zapisovaná tabuľka v bajtoch"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet written, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); writing a larger one raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Najväčšia zapisovaná tabuľka v bajtoch (predvolene 32 MiB; najviac jej horná hranica, ktorá sa rovná predvolenej hodnote, ak ju hostiteľ nezvýši); zápis väčšej vyvolá `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maximálny počet riadkov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows written to a worksheet",
+          "message": "Najväčší počet dátových riadkov zapísaných do hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows written to a worksheet (default and most 1048576); writing more raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Najväčší počet dátových riadkov zapísaných do hárka (predvolene a najviac 1048576); zápis viacerých vyvolá `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.display_name": {
+          "source": "Create Spreadsheet Workbook",
+          "message": "Vytvoriť zošit tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.short_desc": {
+          "source": "Create a spreadsheet with one or more worksheets and return it as data",
+          "message": "Vytvoriť tabuľku s jedným alebo viacerými hárkami a vrátiť ju ako údaje"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.desc": {
+          "source": "Creates an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet with a worksheet for each element of `sheets`, in order, and returns it as data with the number of records written to each worksheet.\n\nThe columns of a worksheet are its `headers`, or the fields of its first record.  A workbook that would be larger than `max_size` or have a worksheet with more than `max_rows` data rows is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Vytvorí tabuľku Excel (`.xlsx`, `.xls`) alebo OpenDocument (`.ods`) s hárkom pre každý prvok `sheets` v poradí a vráti ju ako údaje spolu s počtom záznamov zapísaných do každého hárka.\n\nStĺpce hárka sú jeho `headers` alebo polia jeho prvého záznamu.  Zošit, ktorý by bol väčší ako `max_size` alebo by mal hárok s viac ako `max_rows` dátovými riadkami, sa odmietne s `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.display_name": {
+          "source": "Worksheets",
+          "message": "Hárky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.short_desc": {
+          "source": "The worksheets written, in order",
+          "message": "Zapisované hárky v poradí"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.desc": {
+          "source": "The worksheets written, in order: each with its `name`, its `records`, and optionally its column names (`headers`)",
+          "message": "Zapisované hárky v poradí: každý so svojím názvom (`name`), záznamami (`records`) a voliteľne názvami stĺpcov (`headers`)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Formáty zobrazenia stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format codes of the worksheet's columns, as the 'column_formats'…",
+          "message": "Kódy formátu zobrazenia stĺpcov hárka, ako 'column_formats'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format codes of the worksheet's columns, as the `column_formats` option of the `write` action",
+          "message": "Kódy formátu zobrazenia stĺpcov hárka, ako voľba `column_formats` akcie `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Text hlavičiek stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as…",
+          "message": "Text hlavičky stĺpcov hárka, ktorých hlavička nie je ich názov, ako…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as the `column_headers` option of the `write` action",
+          "message": "Text hlavičky stĺpcov hárka, ktorých hlavička nie je ich názov, ako voľba `column_headers` akcie `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Masky stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of the worksheet's columns as masks, as the 'column_masks'…",
+          "message": "Formát zobrazenia stĺpcov hárka ako masky, ako 'column_masks'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of the worksheet's columns as masks, as the `column_masks` option of the `write` action",
+          "message": "Formát zobrazenia stĺpcov hárka ako masky, ako voľba `column_masks` akcie `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Číslo riadka hlavičky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the 'header_row'…",
+          "message": "Riadok hlavičky hárka číslovaný od 1 (predvolene 1), ako 'header_row'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the `header_row` option of the `write` action",
+          "message": "Riadok hlavičky hárka číslovaný od 1 (predvolene 1), ako voľba `header_row` akcie `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.display_name": {
+          "source": "Column Names",
+          "message": "Názvy stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.short_desc": {
+          "source": "The names of the columns, in order",
+          "message": "Názvy stĺpcov v poradí"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.desc": {
+          "source": "The names of the columns, in order; the fields of the first record if not set",
+          "message": "Názvy stĺpcov v poradí; ak nie sú nastavené, polia prvého záznamu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.display_name": {
+          "source": "Worksheet Name",
+          "message": "Názov hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.short_desc": {
+          "source": "The name of the worksheet",
+          "message": "Názov hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.desc": {
+          "source": "The name of the worksheet; an Excel worksheet name has at most 31 characters and none of `: \\ / ? * [ ]`",
+          "message": "Názov hárka; názov hárka Excel má najviac 31 znakov a neobsahuje žiadny zo znakov `: \\ / ? * [ ]`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.display_name": {
+          "source": "Records",
+          "message": "Záznamy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.short_desc": {
+          "source": "The records written to the worksheet, in order",
+          "message": "Záznamy zapisované do hárka v poradí"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.desc": {
+          "source": "The records written to the worksheet, in order; each field must be a column",
+          "message": "Záznamy zapisované do hárka v poradí; každé pole musí byť stĺpcom"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Formát tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet written",
+          "message": "Formát zapisovanej tabuľky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet written: `xlsx` (the default), `xls` or `ods`",
+          "message": "Formát zapisovanej tabuľky: `xlsx` (predvolené), `xls` alebo `ods`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 a novší"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; najviac 65536 riadkov a 256 stĺpcov na hárok"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Tabuľka OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.display_name": {
+          "source": "Write Column Names",
+          "message": "Zapísať názvy stĺpcov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.short_desc": {
+          "source": "Whether the column names are written as the first row of each worksheet",
+          "message": "Či sa názvy stĺpcov zapíšu ako prvý riadok každého hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.desc": {
+          "source": "If `True` (the default), the column names are written as the first row of each worksheet",
+          "message": "Ak je `True` (predvolené), názvy stĺpcov sa zapíšu ako prvý riadok každého hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Časové pásmo"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Časové pásmo, v ktorého miestnom čase sa zapisujú dátumy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague`) whose wall-clock time dates are written in; if not given, a date is written as its own wall-clock time",
+          "message": "Oblasť časového pásma (napríklad `Europe/Prague`), v ktorej miestnom čase sa zapisujú dátumy; ak nie je zadaná, dátum sa zapíše vo svojom vlastnom miestnom čase"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Maximálna veľkosť"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet written, in bytes",
+          "message": "Najväčšia zapisovaná tabuľka v bajtoch"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet written, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); writing a larger one raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Najväčšia zapisovaná tabuľka v bajtoch (predvolene 32 MiB; najviac jej horná hranica, ktorá sa rovná predvolenej hodnote, ak ju hostiteľ nezvýši); zápis väčšej vyvolá `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maximálny počet riadkov"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows written to a worksheet",
+          "message": "Najväčší počet dátových riadkov zapísaných do hárka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows written to a worksheet (default and most 1048576); writing more raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Najväčší počet dátových riadkov zapísaných do hárka (predvolene a najviac 1048576); zápis viacerých vyvolá `SPREADSHEET-LIMIT-ERROR`"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,825 @@
+{
+  "schema_version": 1,
+  "locales": {
+    "pl": {
+      "messages": {
+        "app.U3ByZWFkc2hlZXQ.display_name": {
+          "source": "Spreadsheets in Memory",
+          "message": "Arkusze kalkulacyjne w pamięci"
+        },
+        "app.U3ByZWFkc2hlZXQ.short_desc": {
+          "source": "Read and write Excel and OpenDocument spreadsheets given as data",
+          "message": "Odczytuj i zapisuj arkusze kalkulacyjne Excel i OpenDocument przekazywane jako dane"
+        },
+        "app.U3ByZWFkc2hlZXQ.desc": {
+          "source": "Reads and writes Excel (`.xlsx`, `.xls`) and OpenDocument (`.ods`) spreadsheets that are given and returned as data, without files or network access, so it can be used by sandboxed interfaces.\n\n- records are read from a worksheet with a record type whose fields are the worksheet's columns, with types inferred from the first rows\n- workbooks are written from records, with one or more worksheets\n- the size of a workbook, the size its parts may expand to, and the rows of a worksheet are limited, and a workbook that exceeds a limit is refused with an error",
+          "message": "Odczytuje i zapisuje arkusze kalkulacyjne Excel (`.xlsx`, `.xls`) i OpenDocument (`.ods`) przekazywane i zwracane jako dane, bez plików i dostępu do sieci, dzięki czemu może być używany przez interfejsy działające w piaskownicy.\n\n- rekordy są odczytywane z arkusza z typem rekordu, którego pola są kolumnami arkusza, a ich typy są ustalane na podstawie pierwszych wierszy\n- skoroszyty są zapisywane z rekordów, z jednym lub wieloma arkuszami\n- rozmiar skoroszytu, rozmiar, do jakiego mogą się rozpakować jego części, oraz liczba wierszy arkusza są ograniczone, a skoroszyt przekraczający limit jest odrzucany z błędem"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.display_name": {
+          "source": "Profile Spreadsheet",
+          "message": "Profiluj arkusz kalkulacyjny"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.short_desc": {
+          "source": "Describe the layout and columns of every worksheet of a spreadsheet given as data",
+          "message": "Opisz układ i kolumny każdego arkusza skoroszytu przekazanego jako dane"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.desc": {
+          "source": "Describes how every worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data is laid out, so it can be read correctly before an integration is built around it, as the `Excel` app's `profile` action does for a file.\n\n**Detects:**\n- hidden worksheets, named ranges, merged cells, and formulas\n- the header row, title rows and banners above it, and the data region\n- totals and subtotal rows and blank-row gaps\n- each column's type with a confidence and counter-examples\n- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\nSample values are redacted to their shape by default (`redact`), so a profile can be shared without the data itself.  The spreadsheet is given as `data`; `path` is refused.",
+          "message": "Opisuje układ każdego arkusza skoroszytu Excel (`.xlsx`, `.xls`) lub OpenDocument (`.ods`) przekazanego jako dane, aby można go było poprawnie odczytać przed zbudowaniem wokół niego integracji, tak jak robi to akcja `profile` aplikacji `Excel` dla pliku.\n\n**Wykrywa:**\n- ukryte arkusze, nazwane zakresy, scalone komórki i formuły\n- wiersz nagłówka, wiersze tytułowe i banery nad nim oraz obszar danych\n- wiersze sum i sum częściowych oraz przerwy z pustych wierszy\n- typ każdej kolumny wraz z poziomem pewności i kontrprzykładami\n- daty i liczby zapisane jako tekst w formacie lokalnym oraz identyfikatory z zerami wiodącymi\n\nPrzykładowe wartości są domyślnie maskowane do ich kształtu (`redact`), dzięki czemu profil można udostępnić bez samych danych.  Skoroszyt jest przekazywany jako `data`; `path` jest odrzucane."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Dane arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet content to profile",
+          "message": "Zawartość arkusza kalkulacyjnego do profilowania"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.desc": {
+          "source": "The spreadsheet content to profile, as bytes or as a Base64 string; conflicts with `path`",
+          "message": "Zawartość arkusza kalkulacyjnego do profilowania jako bajty lub ciąg Base64; wyklucza `path`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maksymalna liczba wierszy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The maximum number of rows read per sheet",
+          "message": "Maksymalna liczba wierszy odczytywanych na arkusz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.desc": {
+          "source": "The maximum number of rows read and profiled per sheet; the total row count is still reported, and a `partial_profile` finding notes that the sheet has more rows",
+          "message": "Maksymalna liczba wierszy odczytywanych i profilowanych na arkusz; łączna liczba wierszy jest nadal raportowana, a ustalenie `partial_profile` informuje, że arkusz ma więcej wierszy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
+          "source": "Sample Rows",
+          "message": "Wiersze przykładowe"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
+          "source": "The number of sample rows returned per sheet",
+          "message": "Liczba przykładowych wierszy zwracanych na arkusz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.desc": {
+          "source": "The number of sample data rows returned per sheet",
+          "message": "Liczba przykładowych wierszy danych zwracanych na arkusz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row",
+          "message": "Wiersz nagłówka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row holding the column names, or 0 for none",
+          "message": "Wiersz zawierający nazwy kolumn lub 0, jeśli ich brak"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row holding the column names in every sheet, or `0` if the sheets have none; when not given, the header row is found from the sheet's content. Use it when the person who knows the file says where the column names are",
+          "message": "Wiersz, liczony od 1, zawierający nazwy kolumn w każdym arkuszu, lub `0`, jeśli arkusze ich nie mają; jeśli nie podano, wiersz nagłówka jest ustalany na podstawie zawartości arkusza. Użyj go, gdy osoba znająca plik wskaże, gdzie znajdują się nazwy kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
+          "source": "Redact Samples",
+          "message": "Maskuj przykłady"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
+          "source": "Return sample values redacted to their shape",
+          "message": "Zwracaj przykładowe wartości zamaskowane do ich kształtu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.desc": {
+          "source": "If `True` (the default), sample values and counter-examples are redacted to their shape: letters become `x` or `X` and digits `9`, so a profile can be shared without the data",
+          "message": "Jeśli `True` (domyślnie), przykładowe wartości i kontrprzykłady są maskowane do ich kształtu: litery stają się `x` lub `X`, a cyfry `9`, dzięki czemu profil można udostępnić bez danych"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.display_name": {
+          "source": "Read Spreadsheet Records",
+          "message": "Odczytaj rekordy arkusza kalkulacyjnego"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.short_desc": {
+          "source": "Read the records of a worksheet of a spreadsheet given as data",
+          "message": "Odczytaj rekordy arkusza ze skoroszytu przekazanego jako dane"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.desc": {
+          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe column names are read from the first row with `header_names` (or from `header_cells`), or given with `headers`, or else are the column letters; the data follows the header row unless `data_cells` gives it, and ends at the first empty row unless `ignore_empty` or `preserve_empty_rows` is set.  The type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved; `formula_field` returns the formulas too.  The options have the names and meaning of the options of the `Excel` app's `read` action.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Odczytuje rekordy arkusza ze skoroszytu Excel (`.xlsx`, `.xls`) lub OpenDocument (`.ods`) przekazanego jako dane; format jest wykrywany na podstawie danych, chyba że ustawiono `format`.\n\nNazwy kolumn są odczytywane z pierwszego wiersza przy `header_names` (lub z `header_cells`), podawane za pomocą `headers` albo w przeciwnym razie są literami kolumn; dane następują po wierszu nagłówka, chyba że wskazuje je `data_cells`, i kończą się na pierwszym pustym wierszu, chyba że ustawiono `ignore_empty` lub `preserve_empty_rows`.  Typ każdej kolumny jest ustalany na podstawie pierwszych wierszy danych (`type_sample_rows`), chyba że ustawia go `column_types`.  Komórka z formułą ma wartość obliczoną przy ostatnim zapisie skoroszytu; `formula_field` zwraca również formuły.  Opcje mają nazwy i znaczenie opcji akcji `read` aplikacji `Excel`.\n\nSkoroszyty większe niż `max_size`, których części rozpakowują się do więcej niż `max_uncompressed_size` lub których arkusz ma więcej niż `max_rows` wierszy danych, są odrzucane z błędem `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Dane arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet to read",
+          "message": "Arkusz kalkulacyjny do odczytu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.desc": {
+          "source": "The Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet to read, as bytes or as a Base64 string",
+          "message": "Arkusz kalkulacyjny Excel (`.xlsx`, `.xls`) lub OpenDocument (`.ods`) do odczytu jako bajty lub ciąg Base64"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.display_name": {
+          "source": "Worksheet Name",
+          "message": "Nazwa arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.short_desc": {
+          "source": "The name of the worksheet to iterate",
+          "message": "Nazwa arkusza roboczego do iteracji"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.desc": {
+          "source": "The name of the worksheet to iterate, matched without regard to case; a name only, also a name such as `0` or `2024` (a position is given with `worksheet_index`); if missing, the first worksheet is processed; conflicts with `worksheet_pattern` and `worksheet_index`.  An unknown worksheet raises `SPREADSHEET-WORKSHEET-ERROR`, which lists the worksheets of the spreadsheet",
+          "message": "Nazwa arkusza do przetwarzania, porównywana bez uwzględniania wielkości liter; tylko nazwa, także nazwa taka jak `0` lub `2024` (pozycję podaje się za pomocą `worksheet_index`); jeśli jej brak, przetwarzany jest pierwszy arkusz; wyklucza `worksheet_pattern` i `worksheet_index`.  Nieznany arkusz zgłasza `SPREADSHEET-WORKSHEET-ERROR`, który wyświetla listę arkuszy skoroszytu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.display_name": {
+          "source": "Header Names?",
+          "message": "Nazwy z nagłówka?"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.short_desc": {
+          "source": "Should header rows be used as output field names?",
+          "message": "Czy wiersze nagłówka powinny być używane jako nazwy pól wyjściowych?"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.desc": {
+          "source": "If `True` then the object will parse the header names from the first header row, in this case if `header_cells` is not set explicitly, it will be assumed to be the first row",
+          "message": "Jeśli `True`, obiekt przetworzy nazwy nagłówków z pierwszego wiersza nagłówka; w takim przypadku, jeśli `header_cells` nie zostanie ustawiony jawnie, zostanie przyjęty pierwszy wiersz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Format arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set",
+          "message": "Format arkusza kalkulacyjnego; wykrywany na podstawie danych, jeśli nie ustawiono"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set.  Data of another format is refused with `SPREADSHEET-FORMAT-ERROR`.",
+          "message": "Format arkusza kalkulacyjnego; wykrywany na podstawie danych, jeśli nie ustawiono.  Dane w innym formacie są odrzucane z błędem `SPREADSHEET-FORMAT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 i nowsze"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; najwyżej 65536 wierszy i 256 kolumn na arkusz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Arkusz kalkulacyjny OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.display_name": {
+          "source": "Worksheet Index",
+          "message": "Indeks arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.short_desc": {
+          "source": "The 0-based index of the worksheet to read",
+          "message": "Indeks arkusza do odczytu, liczony od 0"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.desc": {
+          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet` and `worksheet_pattern`.  An index that is not a worksheet raises `SPREADSHEET-WORKSHEET-ERROR`",
+          "message": "Indeks arkusza do odczytu, liczony od 0, w kolejności skoroszytu; wyklucza `worksheet` i `worksheet_pattern`.  Indeks, który nie wskazuje arkusza, zgłasza `SPREADSHEET-WORKSHEET-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.display_name": {
+          "source": "Worksheet Name Pattern",
+          "message": "Wzorzec nazwy arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.short_desc": {
+          "source": "A regular expression matching the name of the worksheet to iterate",
+          "message": "Wyrażenie regularne pasujące do nazwy arkusza do przetworzenia"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.desc": {
+          "source": "A regular expression that the name of exactly one worksheet must match, for files whose worksheet name changes from file to file, such as `Jan 2026` and `Feb 2026`: use `^\\w+ \\d{4}$`, or `(?i)^export` to match without regard to case; the pattern is searched in the name, so anchor it with `^` and `$` to match the whole name.  No match raises `SPREADSHEET-WORKSHEET-ERROR` and more than one match raises `SPREADSHEET-WORKSHEET-AMBIGUOUS`, both listing the worksheets of the spreadsheet; conflicts with `worksheet`",
+          "message": "Wyrażenie regularne, do którego musi pasować nazwa dokładnie jednego arkusza, dla plików, w których nazwa arkusza zmienia się z pliku na plik, np. `Jan 2026` i `Feb 2026`: użyj `^\\w+ \\d{4}$` lub `(?i)^export`, aby dopasować bez rozróżniania wielkości liter; wzorzec jest wyszukiwany w nazwie, więc zakotwicz go za pomocą `^` i `$`, aby dopasować całą nazwę.  Brak dopasowania zgłasza `SPREADSHEET-WORKSHEET-ERROR`, a więcej niż jedno dopasowanie zgłasza `SPREADSHEET-WORKSHEET-AMBIGUOUS`, oba z listą arkuszy pliku; koliduje z `worksheet`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.display_name": {
+          "source": "Header Cells",
+          "message": "Komórki nagłówka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.short_desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Zakres komórek nagłówków lub numer wiersza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Zakres komórek nagłówków lub numer wiersza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.display_name": {
+          "source": "Output Headers",
+          "message": "Nagłówki wyjściowe"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.short_desc": {
+          "source": "List of header / column names for the data iterated",
+          "message": "Lista nazw nagłówków / kolumn dla iterowanych danych"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.desc": {
+          "source": "List of header / column names for the data iterated; if this is present, then `header_names` must be `False`",
+          "message": "Lista nazw nagłówków / kolumn dla iterowanych danych; jeśli ta opcja jest obecna, `header_names` musi mieć wartość `False`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.display_name": {
+          "source": "Data Cells",
+          "message": "Komórki danych"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.short_desc": {
+          "source": "The range of cells for data to process",
+          "message": "Zakres komórek danych do przetworzenia"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.desc": {
+          "source": "The range of cells for data to process",
+          "message": "Zakres komórek danych do przetworzenia"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.display_name": {
+          "source": "Ignore Empty Rows",
+          "message": "Ignoruj puste wiersze"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.short_desc": {
+          "source": "Skip empty rows instead of stopping at the first one",
+          "message": "Pomijaj puste wiersze zamiast zatrzymywać się na pierwszym"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.desc": {
+          "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
+          "message": "Jeśli `True`, puste wiersze są pomijane, a odczyt trwa do końca `data_cells` lub do ostatniego wiersza arkusza; jeśli `False` (domyślnie), odczyt kończy się na pierwszym pustym wierszu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.display_name": {
+          "source": "Preserve Empty Rows",
+          "message": "Zachowaj puste wiersze"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.short_desc": {
+          "source": "Return empty rows as records",
+          "message": "Zwracaj puste wiersze jako rekordy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.desc": {
+          "source": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. Use this to verify exports containing records whose fields are all empty. Takes precedence over `ignore_empty`; `False` by default.",
+          "message": "Jeśli `True`, zwraca puste wiersze do ostatniego zapisanego wiersza arkusza, w zakresie `data_cells`. Umożliwia sprawdzanie eksportów zawierających rekordy ze wszystkimi pustymi polami. Ma pierwszeństwo przed `ignore_empty`; domyślnie `False`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.display_name": {
+          "source": "Formula Field",
+          "message": "Pole formuł"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.short_desc": {
+          "source": "Return the formulas of each row's cells in a field with this name",
+          "message": "Zwracaj formuły komórek każdego wiersza w polu o tej nazwie"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.desc": {
+          "source": "The name of an extra field added to every record with the formulas of the row's cells, so the process reading the file can tell rows calculated by formulas from rows of data.  The most common use is recognizing a **totals row made only of `SUM` formulas**, with no `Total` label, at run time in the same way as the spreadsheet profile does at design time: pass the field's value to `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Value:** a hash of the formula text (as Excel shows it, without the leading `=`) by the cell's reference in the worksheet (for example `{\"B5\": \"SUM(B2:B4)\"}`), with one entry for each cell of the record that holds a formula; `NOTHING` if none of the record's cells holds a formula.  References are those of the worksheet, whatever the `data_cells` range.\n\nValues of formula cells are still returned as their calculated results.  The name must not be the name of a column of the worksheet; a name that is raises `SPREADSHEET-FORMULA-FIELD-ERROR`.  If not set, records have no formula field and formulas are not read.",
+          "message": "Nazwa dodatkowego pola dodawanego do każdego rekordu z formułami komórek wiersza, aby proces odczytujący plik mógł odróżnić wiersze obliczane formułami od wierszy danych.  Najczęstszym zastosowaniem jest rozpoznawanie **wiersza sum złożonego wyłącznie z formuł `SUM`**, bez etykiety `Total`, w czasie działania w ten sam sposób, w jaki robi to profil arkusza w czasie projektowania: przekaż wartość pola do `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Wartość:** hash tekstu formuły (tak jak pokazuje go Excel, bez początkowego `=`) według odwołania do komórki w arkuszu (na przykład `{\"B5\": \"SUM(B2:B4)\"}`), z jednym wpisem dla każdej komórki rekordu zawierającej formułę; `NOTHING`, jeśli żadna komórka rekordu nie zawiera formuły.  Odwołania są odwołaniami arkusza, niezależnie od zakresu `data_cells`.\n\nWartości komórek z formułami są nadal zwracane jako ich obliczone wyniki.  Nazwa nie może być nazwą kolumny arkusza; taka nazwa powoduje `SPREADSHEET-FORMULA-FIELD-ERROR`.  Jeśli nie ustawiono, rekordy nie mają pola formuł, a formuły nie są odczytywane."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.display_name": {
+          "source": "Column Types",
+          "message": "Typy kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.short_desc": {
+          "source": "The type of columns whose type is not inferred from their values",
+          "message": "Typ kolumn, których typ nie jest ustalany na podstawie ich wartości"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.desc": {
+          "source": "The type of each column whose type is set rather than inferred from the first rows (see `type_sample_rows`), by column name: `string`, `int`, `float`, `number`, `bool`, `date` or `any`.  Values are converted to the column's type: `string` converts numbers, booleans and dates to text; `any` returns every value as stored.  A value that the type does not accept raises `SPREADSHEET-COLUMN-TYPE-ERROR`.",
+          "message": "Typ każdej kolumny, której typ jest ustawiony, a nie ustalany na podstawie pierwszych wierszy (zob. `type_sample_rows`), według nazwy kolumny: `string`, `int`, `float`, `number`, `bool`, `date` lub `any`.  Wartości są konwertowane na typ kolumny: `string` konwertuje liczby, wartości logiczne i daty na tekst; `any` zwraca każdą wartość w postaci, w jakiej jest zapisana.  Wartość, której typ nie akceptuje, zgłasza `SPREADSHEET-COLUMN-TYPE-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.display_name": {
+          "source": "Type Sample Rows",
+          "message": "Wiersze próbki typów"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.short_desc": {
+          "source": "The number of data rows read to infer the type of each column",
+          "message": "Liczba wierszy danych odczytywanych w celu ustalenia typu każdej kolumny"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dHlwZV9zYW1wbGVfcm93cw.desc": {
+          "source": "The number of data rows read to infer the type of each column (default 100, at most 10000); `0` reads every value as stored",
+          "message": "Liczba wierszy danych odczytywanych w celu ustalenia typu każdej kolumny (domyślnie 100, najwyżej 10000); `0` odczytuje każdą wartość w postaci, w jakiej jest zapisana"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.display_name": {
+          "source": "Error Cells",
+          "message": "Komórki z błędami"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.short_desc": {
+          "source": "How cells with an error such as #DIV/0! are read",
+          "message": "Sposób odczytu komórek z błędem, takim jak #DIV/0!"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.desc": {
+          "source": "How cells with an error, such as `#DIV/0!` or `#N/A`, are read: `fail` (the default) raises `SPREADSHEET-CELL-ERROR`, `null` reads no value, and `text` reads the error's text",
+          "message": "Sposób odczytu komórek z błędem, takim jak `#DIV/0!` lub `#N/A`: `fail` (domyślnie) zgłasza `SPREADSHEET-CELL-ERROR`, `null` nie odczytuje żadnej wartości, a `text` odczytuje tekst błędu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOmZhaWw.display_name": {
+          "source": "Fail",
+          "message": "Błąd"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOmZhaWw.short_desc": {
+          "source": "Raise an error",
+          "message": "Zgłoś błąd"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOm51bGw.display_name": {
+          "source": "No Value",
+          "message": "Brak wartości"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOm51bGw.short_desc": {
+          "source": "Read no value",
+          "message": "Nie odczytuj wartości"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOnRleHQ.display_name": {
+          "source": "Error Text",
+          "message": "Tekst błędu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZXJyb3JfY2VsbHM.allowed-value.c3RyaW5nOnRleHQ.short_desc": {
+          "source": "Read the text of the error",
+          "message": "Odczytaj tekst błędu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
+          "source": "Timezone Region",
+          "message": "Region strefy czasowej"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.short_desc": {
+          "source": "The timezone region to use when parsing dates",
+          "message": "Region strefy czasowej używany podczas analizowania dat"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.desc": {
+          "source": "The timezone region to use when parsing dates",
+          "message": "Region strefy czasowej używany podczas analizowania dat"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Maksymalny rozmiar"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet read, in bytes",
+          "message": "Największy odczytywany arkusz kalkulacyjny w bajtach"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet read, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); a larger one is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Największy odczytywany arkusz kalkulacyjny w bajtach (domyślnie 32 MiB; najwyżej jego górny limit, który jest wartością domyślną, chyba że host go podniesie); większy jest odrzucany z błędem `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.display_name": {
+          "source": "Maximum Uncompressed Size",
+          "message": "Maksymalny rozmiar po rozpakowaniu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.short_desc": {
+          "source": "The most bytes a compressed part of a spreadsheet may expand to",
+          "message": "Największa liczba bajtów, do jakiej może się rozpakować skompresowana część arkusza kalkulacyjnego"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.desc": {
+          "source": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand to when it is read (default 256 MiB; at most its ceiling, which is the default unless the host raises it); all parts together may expand to four times the value.  A spreadsheet that expands to more is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Największa liczba bajtów, do jakiej może się rozpakować każda skompresowana część arkusza kalkulacyjnego `.xlsx` lub `.ods` podczas odczytu (domyślnie 256 MiB; najwyżej jej górny limit, który jest wartością domyślną, chyba że host go podniesie); wszystkie części razem mogą się rozpakować do czterokrotności tej wartości.  Arkusz kalkulacyjny, który rozpakowuje się do większego rozmiaru, jest odrzucany z błędem `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maksymalna liczba wierszy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows read from a worksheet",
+          "message": "Największa liczba wierszy danych odczytywanych z arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows read from a worksheet (default and most 1048576); reading a worksheet with more raises `SPREADSHEET-LIMIT-ERROR` when the next row is read",
+          "message": "Największa liczba wierszy danych odczytywanych z arkusza (domyślnie i najwyżej 1048576); odczyt arkusza z większą liczbą wierszy zgłasza `SPREADSHEET-LIMIT-ERROR` przy odczycie następnego wiersza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.display_name": {
+          "source": "List Spreadsheet Worksheets",
+          "message": "Wyświetl arkusze skoroszytu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.short_desc": {
+          "source": "List the worksheets of a spreadsheet given as data",
+          "message": "Wyświetl arkusze skoroszytu przekazanego jako dane"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.desc": {
+          "source": "Lists the worksheets of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data, in workbook order, so the worksheet to read can be chosen.\n\nEach worksheet is listed with its name, its 0-based `index` and whether it is `hidden`; the format of the workbook is returned as well.",
+          "message": "Wyświetla arkusze skoroszytu Excel (`.xlsx`, `.xls`) lub OpenDocument (`.ods`) przekazanego jako dane, w kolejności skoroszytu, aby można było wybrać arkusz do odczytu.\n\nKażdy arkusz jest wyświetlany z nazwą, indeksem `index` liczonym od 0 oraz informacją, czy jest ukryty (`hidden`); zwracany jest również format skoroszytu."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Dane arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet whose worksheets are listed",
+          "message": "Skoroszyt, którego arkusze są wyświetlane"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.ZGF0YQ.desc": {
+          "source": "The Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet whose worksheets are listed, as bytes or as a Base64 string",
+          "message": "Skoroszyt Excel (`.xlsx`, `.xls`) lub OpenDocument (`.ods`), którego arkusze są wyświetlane, jako bajty lub ciąg Base64"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Format arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet; detected from the data if not set",
+          "message": "Format arkusza kalkulacyjnego; wykrywany na podstawie danych, jeśli nie ustawiono"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet: `xlsx`, `xls` or `ods`; detected from the data if not set.  Data of another format is refused with `SPREADSHEET-FORMAT-ERROR`.",
+          "message": "Format arkusza kalkulacyjnego: `xlsx`, `xls` lub `ods`; wykrywany na podstawie danych, jeśli nie ustawiono.  Dane w innym formacie są odrzucane z błędem `SPREADSHEET-FORMAT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 i nowsze"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; najwyżej 65536 wierszy i 256 kolumn na arkusz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Arkusz kalkulacyjny OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Maksymalny rozmiar"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet read, in bytes",
+          "message": "Największy odczytywany arkusz kalkulacyjny w bajtach"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet read, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); a larger one is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Największy odczytywany arkusz kalkulacyjny w bajtach (domyślnie 32 MiB; najwyżej jego górny limit, który jest wartością domyślną, chyba że host go podniesie); większy jest odrzucany z błędem `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.display_name": {
+          "source": "Maximum Uncompressed Size",
+          "message": "Maksymalny rozmiar po rozpakowaniu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.short_desc": {
+          "source": "The most bytes a compressed part of a spreadsheet may expand to",
+          "message": "Największa liczba bajtów, do jakiej może się rozpakować skompresowana część arkusza kalkulacyjnego"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.bGlzdC13b3Jrc2hlZXRz.option.bWF4X3VuY29tcHJlc3NlZF9zaXpl.desc": {
+          "source": "The most bytes that each compressed part of an `.xlsx` or `.ods` spreadsheet may expand to when it is read (default 256 MiB; at most its ceiling, which is the default unless the host raises it); a spreadsheet that expands to more is refused with `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Największa liczba bajtów, do jakiej może się rozpakować każda skompresowana część arkusza kalkulacyjnego `.xlsx` lub `.ods` podczas odczytu (domyślnie 256 MiB; najwyżej jej górny limit, który jest wartością domyślną, chyba że host go podniesie); arkusz kalkulacyjny, który rozpakowuje się do większego rozmiaru, jest odrzucany z błędem `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.display_name": {
+          "source": "Create Spreadsheet Data",
+          "message": "Utwórz dane arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.short_desc": {
+          "source": "Create a spreadsheet from records and return it as data",
+          "message": "Utwórz arkusz kalkulacyjny z rekordów i zwróć go jako dane"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.desc": {
+          "source": "Creates an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet with one worksheet from the records written and returns it as data, with the number of records written.\n\nThe columns are the `headers`, or the fields of the first record; a value of a later record in a field that is not a column raises `SPREADSHEET-WRITE-ERROR`.  Strings, numbers, booleans and dates are written as cells of their type.\n\nA workbook that would be larger than `max_size` or have more than `max_rows` data rows is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Tworzy arkusz kalkulacyjny Excel (`.xlsx`, `.xls`) lub OpenDocument (`.ods`) z jednym arkuszem z zapisanych rekordów i zwraca go jako dane wraz z liczbą zapisanych rekordów.\n\nKolumnami są `headers` lub pola pierwszego rekordu; wartość późniejszego rekordu w polu, które nie jest kolumną, zgłasza `SPREADSHEET-WRITE-ERROR`.  Ciągi, liczby, wartości logiczne i daty są zapisywane jako komórki odpowiedniego typu.\n\nSkoroszyt, który byłby większy niż `max_size` lub miałby więcej niż `max_rows` wierszy danych, jest odrzucany z błędem `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Format arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet written",
+          "message": "Format zapisywanego arkusza kalkulacyjnego"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet written: `xlsx` (the default), `xls` or `ods`",
+          "message": "Format zapisywanego arkusza kalkulacyjnego: `xlsx` (domyślnie), `xls` lub `ods`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 i nowsze"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; najwyżej 65536 wierszy i 256 kolumn na arkusz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Arkusz kalkulacyjny OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.display_name": {
+          "source": "Worksheet",
+          "message": "Arkusz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.short_desc": {
+          "source": "The name of the worksheet written",
+          "message": "Nazwa zapisywanego arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d29ya3NoZWV0.desc": {
+          "source": "The name of the worksheet written; default `Sheet1`.  An Excel worksheet name has at most 31 characters and none of `: \\ / ? * [ ]`.",
+          "message": "Nazwa zapisywanego arkusza; domyślnie `Sheet1`.  Nazwa arkusza Excel ma najwyżej 31 znaków i nie zawiera żadnego z `: \\ / ? * [ ]`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.display_name": {
+          "source": "Column Headers",
+          "message": "Nagłówki kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.short_desc": {
+          "source": "List of header / column names for the data",
+          "message": "Lista nazw nagłówków / kolumn dla danych"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.desc": {
+          "source": "List of header / column names for the data; if not provided, headers will be auto-detected from the first record",
+          "message": "Lista nazw nagłówków / kolumn dla danych; jeśli nie zostanie podana, nagłówki zostaną automatycznie wykryte z pierwszego rekordu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.display_name": {
+          "source": "Write Header Row",
+          "message": "Zapisz wiersz nagłówka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.short_desc": {
+          "source": "Write the column headers as the first row",
+          "message": "Zapisuje nagłówki kolumn jako pierwszy wiersz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.desc": {
+          "source": "Set to `false` to write no header row: the first record is written in the first row of the worksheet; the default is `true`",
+          "message": "Ustaw na `false`, aby nie zapisywać wiersza nagłówka: pierwszy rekord jest zapisywany w pierwszym wierszu arkusza; wartość domyślna to `true`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Formaty wyświetlania kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format of each column, such as dd.mm.yyyy or #,##0.00",
+          "message": "Format wyświetlania każdej kolumny, np. dd.mm.yyyy lub #,##0.00"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format of columns by their header name, so that whoever opens the file sees each value as intended: a date as `dd.mm.yyyy`, an amount as `#,##0.00`, or a share as `0.0%`.  The cells keep their real values (a date stays a date and a number a number); only the way they are shown changes.  A column without a format is written as without this option: dates as `yyyy-mm-dd hh:mm:ss` and numbers without a format.\n\nFormat codes are written as in Excel and LibreOffice:\n- **numbers**: `0` (a digit that is always shown), `#` (a digit shown when significant), `,` between digits (thousands grouping), `,` after the last digit (divide by 1000), `.` (the decimal point), and `E+00` (scientific notation); up to three sections for positive, negative and zero values separated by `;`, such as `#,##0.00;(#,##0.00)` or `#,##0.00;#,##0.00-`\n- **percentages**: a `%` in each section, such as `0.0%`; the value is a fraction, so `0.25` is shown as `25.0%`\n- **dates and times**: `yy` or `yyyy` (year), `m`, `mm`, `mmm` or `mmmm` (month as a number or a name), `d` or `dd` (day), `ddd` or `dddd` (weekday name), `h` or `hh` (hour), `m` or `mm` directly after an hour or before a second (minute), `s` or `ss` (second), `.0` to `.000` after the second (fractions of a second), and `AM/PM`, such as `dd.mm.yyyy hh:mm`\n- **text**: `@`\n\nText in a code is written in double quotes (`\"EUR\"`), escaped with a backslash (`\\x`), as a currency symbol in brackets (`[$€-407]`), or as itself for `$ - + / ( ) :`, spaces and symbols such as `€`; a section can start with a color such as `[Red]`.\n\nA value that its column's code does not show, such as a string in a number column, is written without the format.  An invalid or unsupported code (`General`, fractions, fill characters, conditions, or elapsed times), or a column that is not written, raises `SPREADSHEET-OPTION-ERROR` naming the column and the problem",
+          "message": "Format wyświetlania kolumn według nazw ich nagłówków, tak aby każdy, kto otworzy plik, widział każdą wartość zgodnie z zamierzeniem: datę jako `dd.mm.yyyy`, kwotę jako `#,##0.00` lub udział jako `0.0%`. Komórki zachowują swoje rzeczywiste wartości (data pozostaje datą, a liczba liczbą); zmienia się jedynie sposób ich wyświetlania. Kolumna bez formatu jest zapisywana tak jak bez tej opcji: daty jako `yyyy-mm-dd hh:mm:ss`, a liczby bez formatu.\n\nKody formatów zapisuje się tak jak w programach Excel i LibreOffice:\n- **liczby**: `0` (cyfra wyświetlana zawsze), `#` (cyfra wyświetlana, gdy jest znacząca), `,` między cyframi (grupowanie tysięcy), `,` po ostatniej cyfrze (dzielenie przez 1000), `.` (separator dziesiętny) i `E+00` (notacja naukowa); maksymalnie trzy sekcje dla wartości dodatnich, ujemnych i zerowych, oddzielone `;`, np. `#,##0.00;(#,##0.00)` lub `#,##0.00;#,##0.00-`\n- **wartości procentowe**: `%` w każdej sekcji, np. `0.0%`; wartość jest ułamkiem, więc `0.25` jest wyświetlane jako `25.0%`\n- **daty i godziny**: `yy` lub `yyyy` (rok), `m`, `mm`, `mmm` lub `mmmm` (miesiąc jako liczba lub nazwa), `d` lub `dd` (dzień), `ddd` lub `dddd` (nazwa dnia tygodnia), `h` lub `hh` (godzina), `m` lub `mm` bezpośrednio po godzinie lub przed sekundą (minuta), `s` lub `ss` (sekunda), od `.0` do `.000` po sekundzie (ułamki sekundy) oraz `AM/PM`, np. `dd.mm.yyyy hh:mm`\n- **tekst**: `@`\n\nTekst w kodzie zapisuje się w cudzysłowie podwójnym (`\"EUR\"`), poprzedza ukośnikiem odwrotnym (`\\x`), zapisuje jako symbol waluty w nawiasach kwadratowych (`[$€-407]`) lub bezpośrednio w przypadku `$ - + / ( ) :`, spacji i symboli takich jak `€`; sekcja może zaczynać się od koloru, np. `[Red]`.\n\nWartość, której kod danej kolumny nie wyświetla, np. ciąg znaków w kolumnie liczbowej, jest zapisywana bez formatu. Nieprawidłowy lub nieobsługiwany kod (`General`, ułamki, znaki wypełnienia, warunki lub czas upływający) albo kolumna, która nie jest zapisywana, powoduje zgłoszenie błędu `SPREADSHEET-OPTION-ERROR` ze wskazaniem kolumny i problemu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Maski kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of each column as a mask, such as DD.MM.YYYY or #.##0,00 €",
+          "message": "Format wyświetlania każdej kolumny jako maska, np. DD.MM.YYYY lub #.##0,00 €"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of columns by column name as masks of the [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html) module, the masks that CSV files and sheet contracts are read and written with: a date as `DD.MM.YYYY`, a time as `hh:mm AM`, an amount as `#.##0,00 €` or a share as `0.#%`.  Each mask becomes the display format code of its column (`DD.MM.YYYY` is `dd\\.mm\\.yyyy`, `#.##0,00 €` is `#,##0.00\" €\"`), so the cells keep their real values (a date stays a date and a number a number) and are shown as the mask describes, with these differences from text:\n- the group separator and decimal mark are shown as the language of whoever opens the file uses them; the mask's separators only say whether digits are grouped and how many decimals are shown\n- `Mon` shows the month name in the language of whoever opens the file\n- a final `#` shows at most 10 decimals, and a whole number with the decimal mark after it (`12.`)\n\nA mask without a display format raises `SPREADSHEET-OPTION-ERROR` naming the column and the reason: `ZZ` (a cell holds no UTC offset), `MON` (there is no upper-case month name), `sss` not directly after `SS.`, a minute that is not directly after an hour or before the seconds, and a numeric month that is.  A column cannot have both a mask and a format code in `column_formats`",
+          "message": "Format wyświetlania kolumn według nazwy kolumny jako maski modułu [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html), czyli maski, z którymi odczytywane i zapisywane są pliki CSV i kontrakty arkuszy: data jako `DD.MM.YYYY`, godzina jako `hh:mm AM`, kwota jako `#.##0,00 €` lub udział jako `0.#%`.  Każda maska staje się kodem formatu wyświetlania swojej kolumny (`DD.MM.YYYY` to `dd\\.mm\\.yyyy`, `#.##0,00 €` to `#,##0.00\" €\"`), dzięki czemu komórki zachowują swoje rzeczywiste wartości (data pozostaje datą, a liczba liczbą) i są wyświetlane tak, jak opisuje maska, z tymi różnicami w stosunku do tekstu:\n- separator grup i znak dziesiętny są wyświetlane tak, jak używa ich język osoby otwierającej plik; separatory maski określają tylko, czy cyfry są grupowane i ile miejsc po przecinku jest wyświetlanych\n- `Mon` wyświetla nazwę miesiąca w języku osoby otwierającej plik\n- końcowy `#` wyświetla co najwyżej 10 miejsc po przecinku, a liczbę całkowitą ze znakiem dziesiętnym za nią (`12.`)\n\nMaska bez formatu wyświetlania powoduje `SPREADSHEET-OPTION-ERROR` z nazwą kolumny i przyczyną: `ZZ` (komórka nie zawiera przesunięcia względem UTC), `MON` (nie ma nazwy miesiąca wielkimi literami), `sss` nie bezpośrednio po `SS.`, minuta, która nie jest bezpośrednio po godzinie lub przed sekundami, oraz miesiąc liczbowy, który tam jest.  Kolumna nie może mieć jednocześnie maski i kodu formatu w `column_formats`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Tekst nagłówków kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of each column whose header is not its name",
+          "message": "Tekst nagłówka każdej kolumny, której nagłówek nie jest jej nazwą"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of columns by column name, for columns whose header is not their name.  The records are written by column name, so `headers` and the other column options name the columns as the records do; this option only changes the text of the header row",
+          "message": "Tekst nagłówka kolumn według nazwy kolumny, dla kolumn, których nagłówek nie jest ich nazwą.  Rekordy są zapisywane według nazwy kolumny, więc `headers` i pozostałe opcje kolumn nazywają kolumny tak jak rekordy; ta opcja zmienia tylko tekst wiersza nagłówka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Numer wiersza nagłówka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row containing the column headers",
+          "message": "Wiersz zawierający nagłówki kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row containing the column headers; `1` by default. Earlier rows are blank, and records follow the header row. A value after row `1` requires `write_headers` to be `true`.",
+          "message": "Wiersz zawierający nagłówki kolumn, numerowany od 1; domyślnie `1`. Wcześniejsze wiersze są puste, a rekordy następują po nagłówkach. Wartość większa niż `1` wymaga ustawienia `write_headers` na `true`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Strefa czasowa"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Strefa czasowa, w której czasie lokalnym zapisywane są daty"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague` or `America/New_York`) whose wall-clock time dates are written in, as a cell holds a date and time without a time zone; if not given, a date is written as its own wall-clock time",
+          "message": "Region strefy czasowej (np. `Europe/Prague` lub `America/New_York`), w której czasie lokalnym zapisywane są daty, ponieważ komórka zawiera datę i godzinę bez strefy czasowej; jeśli nie jest podany, data jest zapisywana we własnym czasie lokalnym"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Maksymalny rozmiar"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet written, in bytes",
+          "message": "Największy zapisywany arkusz kalkulacyjny w bajtach"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet written, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); writing a larger one raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Największy zapisywany arkusz kalkulacyjny w bajtach (domyślnie 32 MiB; najwyżej jego górny limit, który jest wartością domyślną, chyba że host go podniesie); zapis większego zgłasza `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maksymalna liczba wierszy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows written to a worksheet",
+          "message": "Największa liczba wierszy danych zapisywanych w arkuszu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows written to a worksheet (default and most 1048576); writing more raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Największa liczba wierszy danych zapisywanych w arkuszu (domyślnie i najwyżej 1048576); zapis większej liczby zgłasza `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.display_name": {
+          "source": "Create Spreadsheet Workbook",
+          "message": "Utwórz skoroszyt"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.short_desc": {
+          "source": "Create a spreadsheet with one or more worksheets and return it as data",
+          "message": "Utwórz arkusz kalkulacyjny z jednym lub wieloma arkuszami i zwróć go jako dane"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.desc": {
+          "source": "Creates an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet with a worksheet for each element of `sheets`, in order, and returns it as data with the number of records written to each worksheet.\n\nThe columns of a worksheet are its `headers`, or the fields of its first record.  A workbook that would be larger than `max_size` or have a worksheet with more than `max_rows` data rows is refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Tworzy arkusz kalkulacyjny Excel (`.xlsx`, `.xls`) lub OpenDocument (`.ods`) z arkuszem dla każdego elementu `sheets`, w kolejności, i zwraca go jako dane wraz z liczbą rekordów zapisanych w każdym arkuszu.\n\nKolumnami arkusza są jego `headers` lub pola jego pierwszego rekordu.  Skoroszyt, który byłby większy niż `max_size` lub miałby arkusz z więcej niż `max_rows` wierszami danych, jest odrzucany z błędem `SPREADSHEET-LIMIT-ERROR`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.display_name": {
+          "source": "Worksheets",
+          "message": "Arkusze"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.short_desc": {
+          "source": "The worksheets written, in order",
+          "message": "Zapisywane arkusze w kolejności"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.desc": {
+          "source": "The worksheets written, in order: each with its `name`, its `records`, and optionally its column names (`headers`)",
+          "message": "Zapisywane arkusze w kolejności: każdy z nazwą (`name`), rekordami (`records`) i opcjonalnie nazwami kolumn (`headers`)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Formaty wyświetlania kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format codes of the worksheet's columns, as the 'column_formats'…",
+          "message": "Kody formatu wyświetlania kolumn arkusza, jak 'column_formats'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format codes of the worksheet's columns, as the `column_formats` option of the `write` action",
+          "message": "Kody formatu wyświetlania kolumn arkusza, jak opcja `column_formats` akcji `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Tekst nagłówków kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as…",
+          "message": "Tekst nagłówka kolumn arkusza, których nagłówek nie jest ich nazwą, jak…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as the `column_headers` option of the `write` action",
+          "message": "Tekst nagłówka kolumn arkusza, których nagłówek nie jest ich nazwą, jak opcja `column_headers` akcji `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Maski kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of the worksheet's columns as masks, as the 'column_masks'…",
+          "message": "Format wyświetlania kolumn arkusza jako maski, jak 'column_masks'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of the worksheet's columns as masks, as the `column_masks` option of the `write` action",
+          "message": "Format wyświetlania kolumn arkusza jako maski, jak opcja `column_masks` akcji `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Numer wiersza nagłówka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the 'header_row'…",
+          "message": "Wiersz nagłówka arkusza, liczony od 1 (domyślnie 1), jak 'header_row'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the `header_row` option of the `write` action",
+          "message": "Wiersz nagłówka arkusza, liczony od 1 (domyślnie 1), jak opcja `header_row` akcji `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.display_name": {
+          "source": "Column Names",
+          "message": "Nazwy kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.short_desc": {
+          "source": "The names of the columns, in order",
+          "message": "Nazwy kolumn w kolejności"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.desc": {
+          "source": "The names of the columns, in order; the fields of the first record if not set",
+          "message": "Nazwy kolumn w kolejności; pola pierwszego rekordu, jeśli nie ustawiono"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.display_name": {
+          "source": "Worksheet Name",
+          "message": "Nazwa arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.short_desc": {
+          "source": "The name of the worksheet",
+          "message": "Nazwa arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.bmFtZQ.desc": {
+          "source": "The name of the worksheet; an Excel worksheet name has at most 31 characters and none of `: \\ / ? * [ ]`",
+          "message": "Nazwa arkusza; nazwa arkusza Excel ma najwyżej 31 znaków i nie zawiera żadnego z `: \\ / ? * [ ]`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.display_name": {
+          "source": "Records",
+          "message": "Rekordy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.short_desc": {
+          "source": "The records written to the worksheet, in order",
+          "message": "Rekordy zapisywane w arkuszu w kolejności"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.cmVjb3Jkcw.desc": {
+          "source": "The records written to the worksheet, in order; each field must be a column",
+          "message": "Rekordy zapisywane w arkuszu w kolejności; każde pole musi być kolumną"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.display_name": {
+          "source": "Spreadsheet Format",
+          "message": "Format arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.short_desc": {
+          "source": "The format of the spreadsheet written",
+          "message": "Format zapisywanego arkusza kalkulacyjnego"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.desc": {
+          "source": "The format of the spreadsheet written: `xlsx` (the default), `xls` or `ods`",
+          "message": "Format zapisywanego arkusza kalkulacyjnego: `xlsx` (domyślnie), `xls` lub `ods`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.display_name": {
+          "source": "Excel (.xlsx)",
+          "message": "Excel (.xlsx)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhsc3g.short_desc": {
+          "source": "Excel 2007 and later",
+          "message": "Excel 2007 i nowsze"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.display_name": {
+          "source": "Excel 97-2003 (.xls)",
+          "message": "Excel 97-2003 (.xls)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOnhscw.short_desc": {
+          "source": "Excel 97-2003; at most 65536 rows and 256 columns per worksheet",
+          "message": "Excel 97-2003; najwyżej 65536 wierszy i 256 kolumn na arkusz"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.display_name": {
+          "source": "OpenDocument (.ods)",
+          "message": "OpenDocument (.ods)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.Zm9ybWF0.allowed-value.c3RyaW5nOm9kcw.short_desc": {
+          "source": "OpenDocument Spreadsheet",
+          "message": "Arkusz kalkulacyjny OpenDocument"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.display_name": {
+          "source": "Write Column Names",
+          "message": "Zapisz nazwy kolumn"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.short_desc": {
+          "source": "Whether the column names are written as the first row of each worksheet",
+          "message": "Czy nazwy kolumn są zapisywane jako pierwszy wiersz każdego arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.desc": {
+          "source": "If `True` (the default), the column names are written as the first row of each worksheet",
+          "message": "Jeśli `True` (domyślnie), nazwy kolumn są zapisywane jako pierwszy wiersz każdego arkusza"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Strefa czasowa"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Strefa czasowa, w której czasie lokalnym zapisywane są daty"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague`) whose wall-clock time dates are written in; if not given, a date is written as its own wall-clock time",
+          "message": "Region strefy czasowej (np. `Europe/Prague`), w którego czasie lokalnym zapisywane są daty; jeśli nie podano, data jest zapisywana w swoim własnym czasie lokalnym"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.display_name": {
+          "source": "Maximum Size",
+          "message": "Maksymalny rozmiar"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.short_desc": {
+          "source": "The largest spreadsheet written, in bytes",
+          "message": "Największy zapisywany arkusz kalkulacyjny w bajtach"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.desc": {
+          "source": "The largest spreadsheet written, in bytes (default 32 MiB; at most its ceiling, which is the default unless the host raises it); writing a larger one raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Największy zapisywany arkusz kalkulacyjny w bajtach (domyślnie 32 MiB; najwyżej jego górny limit, który jest wartością domyślną, chyba że host go podniesie); zapis większego zgłasza `SPREADSHEET-LIMIT-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maksymalna liczba wierszy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The most data rows written to a worksheet",
+          "message": "Największa liczba wierszy danych zapisywanych w arkuszu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3Jvd3M.desc": {
+          "source": "The most data rows written to a worksheet (default and most 1048576); writing more raises `SPREADSHEET-LIMIT-ERROR`",
+          "message": "Największa liczba wierszy danych zapisywanych w arkuszu (domyślnie i najwyżej 1048576); zapis większej liczby zgłasza `SPREADSHEET-LIMIT-ERROR`"
+        }
+      }
+    }
+  }
+}

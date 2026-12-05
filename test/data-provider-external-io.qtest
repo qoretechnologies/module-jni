@@ -16,7 +16,9 @@
     provider consumers refuse it to sandboxed callers; an app whose data Qore reads and writes declares it as well,
     because a governing sandbox refuses its Java calls (\c QDOM_UNCONTROLLED_API), also from library code running for
     a sandboxed caller (qore#5741), so it refuses sandboxed callers up front.  No app is \c sandbox_aware yet.  The
-    expected declarations are the audit in design/java-sandbox-io.md.
+    expected declarations are the audit in design/java-sandbox-io.md.  The Spreadsheet app does no I/O (workbooks are
+    given and returned as data) and runs its Java calls in a fixed capability of its module, so it declares no
+    \c external_io and is offered to sandboxed callers (qore#8486).
 */
 class DataProviderExternalIoTest inherits QUnit::Test {
     public {
@@ -40,6 +42,7 @@ class DataProviderExternalIoTest inherits QUnit::Test {
             "OdtDataProvider": {"ODT": True},
             "OpcUaDataProvider": {"OpcUA": True},
             "PowerPointDataProvider": {"PowerPoint": True},
+            "SpreadsheetDataProvider": {"Spreadsheet": False},
             "TikaDataProvider": {"Tika": True},
             "VcfDataProvider": {"VCF": True},
             "VisioDataProvider": {"Visio": True},
