@@ -1092,8 +1092,9 @@ System::out.println("testing...");
     |<b><tt>public</tt></b>|<b><tt>public</tt></b>|the %Qore types of the Java types
     |<b><tt>protected</tt></b>|<b><tt>private</tt></b> (or <b><tt>private:hierarchy</tt></b>)|the %Qore types of \
         the Java types
-    |package-private (no modifier)|<b><tt>public</tt></b> (see @ref jni_package_private)|the %Qore types of the \
-        Java types
+    |package-private (no modifier)|<b><tt>public</tt></b>; a constructor or method is taken by a call only while \
+        Java allows calling it, if another variant matches the call (see @ref jni_package_private)|the %Qore types \
+        of the Java types
     |<b><tt>private</tt></b>|<b><tt>private:internal</tt></b>|\c auto (see @ref jni_member_types)
 
     @subsection jni_package_private Package-Private Java Members
@@ -1109,6 +1110,61 @@ System::out.println("testing...");
 
     As this access can change while the JVM runs, a package-private member is always \c public in %Qore, whether or
     not it can be called when its class is imported.
+
+    With a %Qore library that supports it (see \c Jni::org::qore::jni::conditional_access_supported()), a call takes
+    a package-private constructor or method only while Java allows calling it (qore#8285): when its %Qore class is
+    built, each such member whose package is not open to the code that calls it is marked, and the variants of a marked
+    member are taken by the run-time variant search of a call only once its package is open; while it is not, the
+    call takes another variant that matches it, such as a public overload taking a more general type.  A call that
+    only a marked member matches still calls it, and Java raises a \c java.lang.IllegalAccessException, as before.
+    The code that calls a member, and so the module that its package must be open to, is:
+    - for a class of a class loader of a %Program (ex: a jar added to the %Program's classpath, or a class loader
+      created by its code), the unnamed module of the %Program's class loader: \c Module.addOpens() with
+      <tt>get_class_loader().getUnnamedModule()</tt> opens a package to it while the JVM runs.  The package of a
+      marked member is checked with \c Module.isOpen() when a call considers the member; once it is open, it is not
+      checked again, as a package that is opened stays open.  The check runs on the thread of the call, which it
+      attaches to the JVM if necessary, without setting its Java context (the %Program and the class loader of its
+      Java code); the context is set by the next operation of the module on the thread that sets it: the call itself
+      if it calls a Java member, or else a later one.
+    - for a class of the shared class loader (the JDK's classes and the jars of the classpath of the process), the
+      code of every %Program: such a member is taken only if its package is open to every unnamed module, either
+      unconditionally or to \c ALL-UNNAMED, as \c --add-opens opens it.  This is decided once, when its %Qore class
+      is built, and not checked again: \c Module.addOpens() opens a package to one module, which the caller must
+      name, and no code can name the module of every unnamed module, so while the JVM runs, only JDK-internal APIs or
+      a Java agent could open such a package; this keeps the many JDK methods with a package-private overload
+      (ex: \c StringBuilder.append(), \c String.getBytes()) from calling the JVM at each call.
+
+    A child %Program, and a %Program that imports a class from another %Program, shares the class and its members
+    with the %Program that created it, and calls the members of the objects of the class (and its static members and
+    constructors) through that %Program's class loader: a member marked there is checked against the module of that
+    %Program's class loader, and a package opened to it is open to these calls of the child too; a package opened
+    only to the module of the child's own class loader does not make the members of the classes that it shares with
+    its parent callable.
+
+    This does not hold for the objects of a %Qore class of the child that inherits such a Java class: they are objects
+    of the child, whose calls go through the child's class loader, while the inherited members are checked against
+    the module of the class loader of the %Program that created the Java class.  With the package open to that module
+    only, a call takes the member with package access, and Java raises a \c java.lang.IllegalAccessException, as
+    before; with the package open only to the module of the child's class loader, a call takes the public member
+    instead (qore#8566).  Besides, the first call of a member with package access that Java allows makes the member accessible
+    to every caller: its reflection object is shared by all Programs, so the member can then be called through any
+    %Program's class loader, also by the objects of such a %Qore class.
+
+    It covers only constructors and methods with package access of a public class of an exported package; these are
+    not covered, and are as before:
+    - \c protected members called from a %Qore class that inherits the Java class
+    - the public members of a package that is not exported, which Java refuses whether or not a public overload
+      exists
+    - the members of a class that is not public
+
+    For example, for a class of a named module that exports but does not open its package, with a public method
+    <tt>f(Object)</tt> and a package-private method <tt>f(int)</tt>, <tt>obj.f(1)</tt> calls <tt>f(Object)</tt>
+    while the package is not open, and <tt>f(int)</tt> once it is.  \c java.math.BigInteger has the public method
+    <tt>add(BigInteger)</tt> and the package-private method <tt>add(long)</tt>; \c java.base does not open
+    \c java.math, and only <tt>add(long)</tt> matches an \c int argument, so <tt>b.add(1)</tt> raises a
+    \c java.lang.IllegalAccessException.  \c java.lang.StringBuffer has the package-private method
+    <tt>append(AbstractStringBuilder)</tt>, the best match for a \c StringBuilder argument: <tt>sb.append(other)</tt>
+    calls the public <tt>append(CharSequence)</tt>, where it raised a \c java.lang.IllegalAccessException before.
 
     @subsection jni_member_types Declared Types of Java Members
 

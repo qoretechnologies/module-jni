@@ -6,6 +6,19 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
+      whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
+      overload matched the call (ex: <tt>f(int)</tt> over <tt>f(Object)</tt> of a class of a named module that does
+      not open its package, or \c StringBuffer.append() with a \c StringBuilder argument); with a %Qore library that
+      has \c QCF_CONDITIONAL_ACCESS, such a member is taken only while its package is open to the caller, so a call
+      takes another matching variant until the package is opened (ex: by the module with \c Module.addOpens()); the
+      package of a member of a class of a %Program's class loader is checked when a call considers the member, and
+      that of a class of the shared class loader (ex: the JDK's classes) once, when its %Qore class is built; a call
+      that only such a member matches still raises the \c IllegalAccessException (ex: \c BigInteger.add(1));
+      \c protected members called from a %Qore subclass, public members of packages that are not exported and
+      members of classes that are not public are not covered; the new
+      @ref Jni::org::qore::jni::conditional_access_supported() "conditional_access_supported()" function tells
+      whether the module supports it; see @ref jni_package_private (qore#8285)
     - Fixed: a call with fewer arguments than the parameters of a Java method or constructor could call it with
       \c null for the missing arguments instead of an overload that takes as many parameters as the call gives
       arguments (ex: \c LinkedList.add(1) called \c add(int, E) with a \c null element, which threw

@@ -1337,7 +1337,9 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/HandlerReturnTypes.java
     test/java/src/org/qore/jni/test/InvokeReturnTypes.java
     test/java/src/org/qore/jni/test/Methods.java
+    test/java/src/org/qore/jni/test/ModuleLayerLoader.java
     test/java/src/org/qore/jni/test/NullableFields.java
+    test/java/src/org/qore/jni/test/PackageAccess.java
     test/java/src/org/qore/jni/test/OverloadChoices.java
     test/java/src/org/qore/jni/test/A.java
     test/java/src/org/qore/jni/test/B.java
@@ -1453,6 +1455,18 @@ add_custom_command(
     POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-isolated-jar/jni-isolated-iface.jar
         ${CMAKE_SOURCE_DIR}/test
+)
+
+# a modular jar whose module exports its package but does not open it, which test/jni-conditional-access.qtest loads
+# in a module layer of its own (qore#8285)
+add_jar(jni-modfix test/java/modfix/src/module-info.java
+    test/java/modfix/src/org/qore/jni/test/modfix/ModFixture.java
+    OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-modfix-jar
+)
+add_custom_command(
+    TARGET jni-modfix
+    POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-modfix-jar/jni-modfix.jar ${CMAKE_SOURCE_DIR}/test
 )
 
 # the jars of the manifest Class-Path tests (test/jni-classpath-manifest-sandbox.qtest): each has one class, and
