@@ -75,6 +75,10 @@ final class XlsxSource extends SheetSource {
     private InputStream sheet_in;
     private XMLStreamReader xr;
     private long last_row;
+    // the formula of the cell being read, if formulas are read
+    private String cell_formula;
+    // the shared formulas of the worksheet by their index: the formula of the first cell, its row and column
+    private final Map<String, Object[]> shared_formulas = new HashMap<String, Object[]>();
 
     /**
      * Opens the workbook in the given bytes
@@ -115,6 +119,15 @@ final class XlsxSource extends SheetSource {
                     if ("workbookPr".equals(ln)) {
                         String v = Xml.attr(x, "date1904");
                         date1904 = "1".equals(v) || "true".equalsIgnoreCase(v);
+                    } else if ("definedName".equals(ln)) {
+                        // a named range: not a function name, and with a reference
+                        String name = Xml.attr(x, "name");
+                        String function = Xml.attr(x, "function");
+                        String ref = x.getElementText();
+                        if (name != null && ref != null && !ref.isEmpty()
+                                && !("1".equals(function) || "true".equals(function))) {
+                            named_ranges.put(name, ref);
+                        }
                     } else if ("sheet".equals(ln)) {
                         String name = Xml.attr(x, "name");
                         String state = Xml.attr(x, "state");
@@ -154,6 +167,8 @@ final class XlsxSource extends SheetSource {
             while (xr.hasNext()) {
                 if (xr.next() == XMLStreamConstants.START_ELEMENT && "sheetData".equals(xr.getLocalName())) {
                     last_row = 0;
+                    shared_formulas.clear();
+                    merged.clear();
                     return;
                 }
             }
@@ -184,6 +199,7 @@ final class XlsxSource extends SheetSource {
                     Xml.skipElement(xr);
                 } else if (ev == XMLStreamConstants.END_ELEMENT) {
                     // the end of the sheet data
+                    readMergedCells();
                     break;
                 }
             }
@@ -192,6 +208,62 @@ final class XlsxSource extends SheetSource {
         } catch (XMLStreamException e) {
             closeSheet();
             throw new IOException("a worksheet is not valid XML: " + e.getMessage(), e);
+        }
+    }
+
+    // reads the merged ranges after the sheet data, up to the end of the worksheet
+    private void readMergedCells() throws XMLStreamException {
+        while (xr.hasNext()) {
+            int ev = xr.next();
+            if (ev != XMLStreamConstants.START_ELEMENT) {
+                continue;
+            }
+            if ("mergeCell".equals(xr.getLocalName())) {
+                int[] range = parseRange(Xml.attr(xr, "ref"));
+                if (range != null) {
+                    merged.add(range);
+                }
+            } else if (!"mergeCells".equals(xr.getLocalName())) {
+                Xml.skipElement(xr);
+            }
+        }
+    }
+
+    // parses a range such as B2:D3 to 0-based {first row, last row, first column, last column}, or null if invalid
+    private static int[] parseRange(String ref) {
+        if (ref == null) {
+            return null;
+        }
+        String[] parts = ref.split(":", -1);
+        if (parts.length > 2) {
+            return null;
+        }
+        int[] a = parseCell(parts[0]);
+        int[] b = parts.length == 2 ? parseCell(parts[1]) : a;
+        if (a == null || b == null) {
+            return null;
+        }
+        return new int[] {Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])};
+    }
+
+    // parses a cell reference to 0-based {row, column}, or null if invalid
+    private static int[] parseCell(String ref) {
+        int col = getColumnIndex(ref);
+        if (col < 0) {
+            return null;
+        }
+        int i = 0;
+        while (i < ref.length() && Character.isLetter(ref.charAt(i))) {
+            ++i;
+        }
+        try {
+            long row = Long.parseLong(ref.substring(i));
+            if (row < 1 || row > SpreadsheetLimits.EXCEL_MAX_ROWS) {
+                return null;
+            }
+            return new int[] {(int)row - 1, col};
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
@@ -214,6 +286,7 @@ final class XlsxSource extends SheetSource {
         }
         last_row = number;
         ArrayList<Object> cells = new ArrayList<Object>();
+        ArrayList<String> formulas = null;
         int col = -1;
         while (true) {
             int ev = xr.next();
@@ -222,15 +295,19 @@ final class XlsxSource extends SheetSource {
                     String ref = Xml.attr(xr, "r");
                     int c = ref == null ? -1 : getColumnIndex(ref);
                     col = c < 0 ? col + 1 : c;
+                    cell_formula = null;
                     Object v = readCell(number, col);
                     if (v != null) {
                         setCell(cells, col, v, number);
+                    }
+                    if (cell_formula != null) {
+                        formulas = setFormula(formulas, col, cell_formula);
                     }
                 } else {
                     Xml.skipElement(xr);
                 }
             } else if (ev == XMLStreamConstants.END_ELEMENT) {
-                return new Row(number, cells);
+                return new Row(number, cells, formulas);
             }
         }
     }
@@ -247,6 +324,8 @@ final class XlsxSource extends SheetSource {
                 String ln = xr.getLocalName();
                 if ("v".equals(ln)) {
                     v = xr.getElementText();
+                } else if ("f".equals(ln) && read_formulas) {
+                    readFormula(row, col);
                 } else if ("is".equals(ln)) {
                     is = readInlineString();
                 } else {
@@ -316,6 +395,25 @@ final class XlsxSource extends SheetSource {
             }
             default:
                 throw new IOException("cell " + where + " has an unknown type \"" + t + "\"");
+        }
+    }
+
+    // reads a formula element, at whose start the reader is: its text, or for a cell of a shared formula the formula
+    // of the shared formula's first cell moved to the cell
+    private void readFormula(long row, int col) throws XMLStreamException {
+        String type = Xml.attr(xr, "t");
+        String si = "shared".equals(type) ? Xml.attr(xr, "si") : null;
+        String text = xr.getElementText();
+        if (text != null && !text.isEmpty()) {
+            if (si != null) {
+                shared_formulas.put(si, new Object[] {text, row, col});
+            }
+            cell_formula = text;
+            return;
+        }
+        Object[] master = si == null ? null : shared_formulas.get(si);
+        if (master != null) {
+            cell_formula = FormulaText.move((String)master[0], row - (Long)master[1], col - (Integer)master[2]);
         }
     }
 

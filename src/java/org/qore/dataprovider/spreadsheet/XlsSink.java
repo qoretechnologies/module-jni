@@ -29,6 +29,7 @@ import org.apache.poi.hssf.usermodel.HSSFRow;
 import org.apache.poi.hssf.usermodel.HSSFSheet;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.CellStyle;
+import org.qore.dataprovider.format.SpreadsheetFormatCode;
 
 /**
  * Writes an Excel 97-2003 (.xls) workbook to memory with Apache POI's HSSF API
@@ -47,6 +48,11 @@ final class XlsSink extends SheetSink {
     private final BoundedOutputStream.Budget budget;
     private HSSFSheet sheet;
     private int rownum;
+    // the format code and the cell style of each column of the current worksheet; null if it has none
+    private SpreadsheetFormatCode[] codes;
+    private CellStyle[] styles;
+    // the cell style of each format code, which worksheets share
+    private final java.util.HashMap<String, CellStyle> code_styles = new java.util.HashMap<String, CellStyle>();
 
     XlsSink(SpreadsheetLimits limits) {
         super(limits);
@@ -75,9 +81,27 @@ final class XlsSink extends SheetSink {
     }
 
     @Override
-    void startSheet(String name, int columns) {
+    void startSheet(String name, int columns, SpreadsheetFormatCode[] codes) {
         sheet = wb.createSheet(name);
         rownum = 0;
+        this.codes = codes;
+        styles = null;
+        if (codes != null) {
+            styles = new CellStyle[codes.length];
+            for (int i = 0; i < codes.length; ++i) {
+                SpreadsheetFormatCode code = codes[i];
+                if (code == null) {
+                    continue;
+                }
+                CellStyle style = code_styles.get(code.getCode());
+                if (style == null) {
+                    style = wb.createCellStyle();
+                    style.setDataFormat(wb.createDataFormat().getFormat(code.getCode()));
+                    code_styles.put(code.getCode(), style);
+                }
+                styles[i] = style;
+            }
+        }
     }
 
     @Override
@@ -103,6 +127,9 @@ final class XlsSink extends SheetSink {
             } else {
                 cell.setCellValue((LocalDateTime)v);
                 cell.setCellStyle(date_style);
+            }
+            if (shows(code(codes, i), v)) {
+                cell.setCellStyle(styles[i]);
             }
         }
     }

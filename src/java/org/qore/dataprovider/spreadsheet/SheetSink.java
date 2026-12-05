@@ -24,6 +24,8 @@ package org.qore.dataprovider.spreadsheet;
 import java.io.Closeable;
 import java.time.LocalDateTime;
 
+import org.qore.dataprovider.format.SpreadsheetFormatCode;
+
 /**
  * Writes the worksheets of a workbook of one format to memory
  *
@@ -49,8 +51,34 @@ abstract class SheetSink implements Closeable {
      *
      * @param name the worksheet name
      * @param columns the number of columns of the worksheet
+     * @param codes the display format code of each column, or null for none; a column's code is used for the
+     * values that it shows (see {@link #shows(SpreadsheetFormatCode, Object)})
      */
-    abstract void startSheet(String name, int columns) throws Exception;
+    abstract void startSheet(String name, int columns, SpreadsheetFormatCode[] codes) throws Exception;
+
+    /**
+     * Returns true if a format code shows a value of a cell: a number for a number or percent code, a date for a date
+     * code, and a string for a text code; another value is written without the format
+     */
+    static boolean shows(SpreadsheetFormatCode code, Object v) {
+        if (code == null || v == null) {
+            return false;
+        }
+        switch (code.getKind()) {
+            case NUMBER:
+            case PERCENT:
+                return v instanceof Long || v instanceof Double;
+            case DATE:
+                return v instanceof LocalDateTime;
+            default:
+                return v instanceof String;
+        }
+    }
+
+    /** Returns the format code of a column, or null if it has none */
+    static SpreadsheetFormatCode code(SpreadsheetFormatCode[] codes, int col) {
+        return codes == null || col >= codes.length ? null : codes[col];
+    }
 
     /** Writes a row of the current worksheet */
     abstract void writeRow(Object[] values) throws Exception;

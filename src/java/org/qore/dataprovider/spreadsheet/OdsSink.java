@@ -33,6 +33,8 @@ import java.util.zip.ZipOutputStream;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 
+import org.qore.dataprovider.format.SpreadsheetFormatCode;
+
 /**
  * Writes an OpenDocument Spreadsheet (.ods) workbook to memory as a stream
  *
@@ -57,6 +59,14 @@ final class OdsSink extends SheetSink {
     private boolean in_table;
     // the rows written to the current table
     private long table_rows;
+    // the format code of each column of the current table; null if it has none
+    private SpreadsheetFormatCode[] codes;
+    // the cell style of each column of the current table, and the format codes of the cell styles by code, in the
+    // order of their names, which styles.xml holds as common styles
+    private String[] cell_styles;
+    private final java.util.LinkedHashMap<String, SpreadsheetFormatCode> styles
+        = new java.util.LinkedHashMap<String, SpreadsheetFormatCode>();
+    private final java.util.HashMap<String, String> style_names = new java.util.HashMap<String, String>();
 
     OdsSink(SpreadsheetLimits limits) throws IOException, XMLStreamException {
         super(limits);
@@ -151,8 +161,25 @@ final class OdsSink extends SheetSink {
     }
 
     @Override
-    void startSheet(String name, int columns) throws XMLStreamException {
+    void startSheet(String name, int columns, SpreadsheetFormatCode[] codes) throws XMLStreamException {
         endTable();
+        this.codes = codes;
+        cell_styles = null;
+        if (codes != null) {
+            cell_styles = new String[codes.length];
+            for (int i = 0; i < codes.length; ++i) {
+                if (codes[i] == null) {
+                    continue;
+                }
+                String style = style_names.get(codes[i].getCode());
+                if (style == null) {
+                    style = "QoreCell" + (styles.size() + 1);
+                    styles.put(style, codes[i]);
+                    style_names.put(codes[i].getCode(), style);
+                }
+                cell_styles[i] = style;
+            }
+        }
         xw.writeStartElement(OdsSource.NS_TABLE, "table");
         xw.writeAttribute(OdsSource.NS_TABLE, "name", Xml.xmlText(name));
         // ODF requires a table to declare its columns before its rows
@@ -194,19 +221,22 @@ final class OdsSink extends SheetSink {
                 continue;
             }
             xw.writeStartElement(OdsSource.NS_TABLE, "table-cell");
+            SpreadsheetFormatCode code = code(codes, i);
+            boolean formatted = shows(code, v);
+            if (formatted) {
+                xw.writeAttribute(OdsSource.NS_TABLE, "style-name", cell_styles[i]);
+            }
             String text;
             if (v instanceof String) {
                 xw.writeAttribute(OdsSource.NS_OFFICE, "value-type", "string");
                 writeText(Xml.xmlText((String)v));
                 xw.writeEndElement();
                 continue;
-            } else if (v instanceof Long) {
-                xw.writeAttribute(OdsSource.NS_OFFICE, "value-type", "float");
-                text = v.toString();
-                xw.writeAttribute(OdsSource.NS_OFFICE, "value", text);
-            } else if (v instanceof Double) {
-                xw.writeAttribute(OdsSource.NS_OFFICE, "value-type", "float");
-                text = SpreadsheetReader.toText(v);
+            } else if (v instanceof Long || v instanceof Double) {
+                // a percentage cell holds the fraction (0.25 for 25%)
+                xw.writeAttribute(OdsSource.NS_OFFICE, "value-type", formatted
+                    && code.getKind() == SpreadsheetFormatCode.Kind.PERCENT ? "percentage" : "float");
+                text = v instanceof Long ? v.toString() : SpreadsheetReader.toText(v);
                 xw.writeAttribute(OdsSource.NS_OFFICE, "value", text);
             } else if (v instanceof Boolean) {
                 boolean b = (Boolean)v;
@@ -215,7 +245,9 @@ final class OdsSink extends SheetSink {
                 text = b ? "TRUE" : "FALSE";
             } else {
                 LocalDateTime d = (LocalDateTime)v;
-                xw.writeAttribute(OdsSource.NS_TABLE, "style-name", DATE_CELL_STYLE);
+                if (!formatted) {
+                    xw.writeAttribute(OdsSource.NS_TABLE, "style-name", DATE_CELL_STYLE);
+                }
                 xw.writeAttribute(OdsSource.NS_OFFICE, "value-type", "date");
                 xw.writeAttribute(OdsSource.NS_OFFICE, "date-value", isoDateTime(d));
                 text = dateText(d);
@@ -292,12 +324,175 @@ final class OdsSink extends SheetSink {
         xw = null;
         zip.closeEntry();
 
-        writeSmallPart("styles.xml", "office", OdsSource.NS_OFFICE, "document-styles", null);
+        writeStyles();
         writeSmallPart("meta.xml", "office", OdsSource.NS_OFFICE, "document-meta", NS_META);
         writeManifest();
         zip.finish();
         zip.close();
         return out.toByteArray();
+    }
+
+    // writes styles.xml: the data styles of the format codes and the cell styles that use them, as common styles
+    private void writeStyles() throws IOException, XMLStreamException {
+        zip.putNextEntry(new ZipEntry("styles.xml"));
+        XMLStreamWriter w = Xml.writer(new NonClosingStream(zip));
+        w.writeStartDocument("UTF-8", "1.0");
+        w.setPrefix("office", OdsSource.NS_OFFICE);
+        w.setPrefix("style", OdsSource.NS_STYLE);
+        w.setPrefix("number", NS_NUMBER);
+        w.setPrefix("fo", NS_FO);
+        w.writeStartElement(OdsSource.NS_OFFICE, "document-styles");
+        w.writeNamespace("office", OdsSource.NS_OFFICE);
+        w.writeNamespace("style", OdsSource.NS_STYLE);
+        w.writeNamespace("number", NS_NUMBER);
+        w.writeNamespace("fo", NS_FO);
+        w.writeAttribute(OdsSource.NS_OFFICE, "version", ODF_VERSION);
+        if (!styles.isEmpty()) {
+            w.writeStartElement(OdsSource.NS_OFFICE, "styles");
+            int n = 0;
+            for (java.util.Map.Entry<String, SpreadsheetFormatCode> e : styles.entrySet()) {
+                String data_style = "QoreFmt" + (++n);
+                writeDataStyle(w, e.getValue(), data_style);
+                w.writeEmptyElement(OdsSource.NS_STYLE, "style");
+                w.writeAttribute(OdsSource.NS_STYLE, "name", e.getKey());
+                w.writeAttribute(OdsSource.NS_STYLE, "family", "table-cell");
+                w.writeAttribute(OdsSource.NS_STYLE, "data-style-name", data_style);
+            }
+            w.writeEndElement();
+        }
+        w.writeEndElement();
+        w.writeEndDocument();
+        w.flush();
+        w.close();
+        zip.closeEntry();
+    }
+
+    /**
+     * Writes the data style of a format code, as the OdsDataProvider module writes it: a data style for each section,
+     * the last one (negative, or zero with three sections) selecting the others with style:map conditions
+     */
+    private static void writeDataStyle(XMLStreamWriter w, SpreadsheetFormatCode code, String name)
+            throws XMLStreamException {
+        java.util.List<SpreadsheetFormatCode.Section> sections = code.getSections();
+        int last = sections.size() - 1;
+        for (int i = 0; i < last; ++i) {
+            writeSection(w, code.getKind(), sections.get(i), name + "P" + i, null);
+        }
+        String[][] maps = null;
+        if (sections.size() == 2) {
+            maps = new String[][] {{"value()>=0", name + "P0"}};
+        } else if (sections.size() == 3) {
+            maps = new String[][] {{"value()>0", name + "P0"}, {"value()<0", name + "P1"}};
+        }
+        writeSection(w, code.getKind(), sections.get(last), name, maps);
+    }
+
+    // writes the data style of a section of a format code
+    private static void writeSection(XMLStreamWriter w, SpreadsheetFormatCode.Kind kind,
+            SpreadsheetFormatCode.Section section, String name, String[][] maps) throws XMLStreamException {
+        String element;
+        switch (kind) {
+            case NUMBER:
+                element = "number-style";
+                break;
+            case PERCENT:
+                element = "percentage-style";
+                break;
+            case DATE:
+                element = "date-style";
+                break;
+            default:
+                element = "text-style";
+                break;
+        }
+        w.writeStartElement(NS_NUMBER, element);
+        w.writeAttribute(OdsSource.NS_STYLE, "name", name);
+        if (kind == SpreadsheetFormatCode.Kind.DATE) {
+            // the parts are shown as given, not as the language would show them
+            w.writeAttribute(NS_NUMBER, "format-source", "fixed");
+        }
+        if (section.color != null) {
+            w.writeEmptyElement(OdsSource.NS_STYLE, "text-properties");
+            w.writeAttribute(NS_FO, "color", SpreadsheetFormatCode.COLORS.get(section.color));
+        }
+        for (SpreadsheetFormatCode.Part part : section.parts) {
+            writePart(w, part);
+        }
+        if (maps != null) {
+            for (String[] m : maps) {
+                w.writeEmptyElement(OdsSource.NS_STYLE, "map");
+                w.writeAttribute(OdsSource.NS_STYLE, "condition", m[0]);
+                w.writeAttribute(OdsSource.NS_STYLE, "apply-style-name", m[1]);
+            }
+        }
+        w.writeEndElement();
+    }
+
+    // writes the element of a part of a format code section
+    private static void writePart(XMLStreamWriter w, SpreadsheetFormatCode.Part part) throws XMLStreamException {
+        if (part instanceof SpreadsheetFormatCode.Literal) {
+            w.writeStartElement(NS_NUMBER, "text");
+            w.writeCharacters(Xml.xmlText(((SpreadsheetFormatCode.Literal)part).text));
+            w.writeEndElement();
+            return;
+        }
+        if (part instanceof SpreadsheetFormatCode.TextValue) {
+            w.writeEmptyElement(NS_NUMBER, "text-content");
+            return;
+        }
+        if (part instanceof SpreadsheetFormatCode.Digits) {
+            SpreadsheetFormatCode.Digits d = (SpreadsheetFormatCode.Digits)part;
+            w.writeEmptyElement(NS_NUMBER, d.scientific ? "scientific-number" : "number");
+            w.writeAttribute(NS_NUMBER, "decimal-places", Integer.toString(d.decimalPlaces));
+            w.writeAttribute(NS_NUMBER, "min-decimal-places", Integer.toString(d.minDecimalPlaces));
+            w.writeAttribute(NS_NUMBER, "min-integer-digits", Integer.toString(d.minIntegerDigits));
+            if (d.grouping) {
+                w.writeAttribute(NS_NUMBER, "grouping", "true");
+            }
+            if (d.scientific) {
+                w.writeAttribute(NS_NUMBER, "min-exponent-digits", Integer.toString(d.minExponentDigits));
+            } else if (d.thousandsScale > 0) {
+                w.writeAttribute(NS_NUMBER, "display-factor", SpreadsheetReader.toText(Math.pow(1000,
+                    d.thousandsScale)));
+            }
+            return;
+        }
+        SpreadsheetFormatCode.DatePart dp = (SpreadsheetFormatCode.DatePart)part;
+        String element;
+        switch (dp.field) {
+            case YEAR:
+                element = "year";
+                break;
+            case MONTH:
+                element = "month";
+                break;
+            case DAY:
+                element = "day";
+                break;
+            case DAY_OF_WEEK:
+                element = "day-of-week";
+                break;
+            case HOURS:
+                element = "hours";
+                break;
+            case MINUTES:
+                element = "minutes";
+                break;
+            case SECONDS:
+                element = "seconds";
+                break;
+            default:
+                w.writeEmptyElement(NS_NUMBER, "am-pm");
+                return;
+        }
+        w.writeEmptyElement(NS_NUMBER, element);
+        w.writeAttribute(NS_NUMBER, "style", dp.longForm ? "long" : "short");
+        if (dp.field == SpreadsheetFormatCode.DateField.MONTH && dp.textual) {
+            w.writeAttribute(NS_NUMBER, "textual", "true");
+        }
+        if (dp.field == SpreadsheetFormatCode.DateField.SECONDS && dp.decimalPlaces > 0) {
+            w.writeAttribute(NS_NUMBER, "decimal-places", Integer.toString(dp.decimalPlaces));
+        }
     }
 
     // writes a part with an empty root element

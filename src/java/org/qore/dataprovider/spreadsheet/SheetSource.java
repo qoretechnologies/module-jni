@@ -24,7 +24,9 @@ package org.qore.dataprovider.spreadsheet;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The worksheets of a workbook of one format, read row by row
@@ -53,10 +55,23 @@ abstract class SheetSource implements Closeable {
         final long number;
         // the values by 0-based column; trailing columns without a value may be missing
         final ArrayList<Object> cells;
+        // the formula text of the cells by 0-based column (A1 notation without the leading =), if formulas are read
+        // and the row has one; null otherwise
+        final ArrayList<String> formulas;
 
         Row(long number, ArrayList<Object> cells) {
+            this(number, cells, null);
+        }
+
+        Row(long number, ArrayList<Object> cells, ArrayList<String> formulas) {
             this.number = number;
             this.cells = cells;
+            this.formulas = formulas;
+        }
+
+        /** Returns the formula of a cell, or null if it has none */
+        String formula(int col) {
+            return formulas == null || col >= formulas.size() ? null : formulas.get(col);
         }
 
         /** Returns true if no cell of the row has a value (an empty string is no value) */
@@ -86,9 +101,53 @@ abstract class SheetSource implements Closeable {
 
     // the limits
     protected final SpreadsheetLimits limits;
+    // true if the formula text of the cells is read
+    protected boolean read_formulas;
+    // the merged ranges of the worksheet being read, 0-based {first row, last row, first column, last column}, once
+    // its rows have been read to its end
+    protected final ArrayList<int[]> merged = new ArrayList<int[]>();
+    // the named ranges of the workbook: the reference of each by name
+    protected final Map<String, String> named_ranges = new LinkedHashMap<String, String>();
 
     protected SheetSource(SpreadsheetLimits limits) {
         this.limits = limits;
+    }
+
+    /** Reads the formula text of the cells of the rows read afterwards */
+    void enableFormulas() {
+        read_formulas = true;
+    }
+
+    /**
+     * Sets the formula of a cell in a row's formulas, which are created if needed
+     *
+     * @param formulas the formulas of the row, or null if it has none yet
+     * @param col the 0-based column
+     * @param formula the formula
+     * @return the formulas of the row
+     */
+    static ArrayList<String> setFormula(ArrayList<String> formulas, int col, String formula) {
+        if (formulas == null) {
+            formulas = new ArrayList<String>();
+        }
+        while (formulas.size() <= col) {
+            formulas.add(null);
+        }
+        formulas.set(col, formula);
+        return formulas;
+    }
+
+    /**
+     * Returns the merged ranges of the worksheet being read, 0-based {first row, last row, first column, last
+     * column}; complete once its rows have been read to its end
+     */
+    List<int[]> getMerged() {
+        return merged;
+    }
+
+    /** Returns the named ranges of the workbook by name, as references such as {@code Sheet1!$A$1:$D$20} */
+    Map<String, String> getNamedRanges() {
+        return named_ranges;
     }
 
     /** Returns the worksheets in workbook order */

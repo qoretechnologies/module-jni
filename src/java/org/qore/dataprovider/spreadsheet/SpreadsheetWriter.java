@@ -28,11 +28,15 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
+import org.qore.dataprovider.format.SpreadsheetFormatCode;
 import org.qore.dataprovider.format.SpreadsheetSheetName;
+import org.qore.jni.Hash;
 import org.qore.jni.QoreException;
 
 /**
@@ -55,6 +59,11 @@ public class SpreadsheetWriter implements Closeable {
     // the worksheet being written: its name, its headers, and its data rows written
     private String sheet_name;
     private String[] headers;
+    // the options of the next worksheet: the header text and the format code of columns by name, and the 1-based
+    // header row
+    private Map<String, String> column_headers;
+    private Map<String, SpreadsheetFormatCode> column_formats;
+    private long header_row = 1;
     private long sheet_rows;
     // the rows of the worksheet, the header row included
     private long sheet_all_rows;
@@ -100,6 +109,68 @@ public class SpreadsheetWriter implements Closeable {
     }
 
     /**
+     * Sets the header text of columns by name, for columns whose header is not their name, for the next worksheet
+     *
+     * @throws QoreException {@code SPREADSHEET-OPTION-ERROR} a header text is not a string
+     */
+    public void setColumnHeaders(Hash headers) {
+        Map<String, String> m = new HashMap<String, String>();
+        if (headers != null) {
+            for (Map.Entry<String, Object> e : headers.entrySet()) {
+                if (!(e.getValue() instanceof String)) {
+                    throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("the header of column \"%s\" "
+                        + "in \"column_headers\" is not a string", e.getKey()));
+                }
+                m.put(e.getKey(), (String)e.getValue());
+            }
+        }
+        column_headers = m;
+    }
+
+    /**
+     * Sets the display format code of columns by name for the next worksheet (see {@link SpreadsheetFormatCode})
+     *
+     * @throws QoreException {@code SPREADSHEET-OPTION-ERROR} a format code is not valid
+     */
+    public void setColumnFormats(Hash formats) {
+        Map<String, SpreadsheetFormatCode> m = new HashMap<String, SpreadsheetFormatCode>();
+        if (formats != null) {
+            for (Map.Entry<String, Object> e : formats.entrySet()) {
+                String code = e.getValue() == null ? null : e.getValue().toString();
+                String issue = code == null ? "no format code" : SpreadsheetFormatCode.issue(code);
+                if (issue != null) {
+                    throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("column \"%s\": %s",
+                        e.getKey(), issue));
+                }
+                m.put(e.getKey(), SpreadsheetFormatCode.parse(code));
+            }
+        }
+        column_formats = m;
+    }
+
+    /**
+     * Sets the 1-based row of the header row of the next worksheet (default 1); the rows above it are empty
+     *
+     * @throws QoreException {@code SPREADSHEET-OPTION-ERROR} the row is not a row of a worksheet of the format
+     */
+    public void setHeaderRow(long row) {
+        if (row < 1 || row > sink.maxRows()) {
+            throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("invalid header_row %d: expected a "
+                + "row from 1 to %d", row, sink.maxRows()));
+        }
+        header_row = row;
+    }
+
+    /**
+     * Returns why a display format code cannot be used, or null if it can
+     *
+     * @param code the format code
+     */
+    public static String formatCodeIssue(String code) {
+        return SpreadsheetFormatCode.issue(code);
+    }
+
+    /**
      * Starts a worksheet
      *
      * @param name the worksheet name
@@ -132,9 +203,35 @@ public class SpreadsheetWriter implements Closeable {
                 + "%d (max_columns %d)", name, headers.length, SpreadsheetReader.describe(format), sink.maxColumns(),
                 limits.max_columns));
         }
+        if (header_row > 1 && !write_headers) {
+            throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("invalid header_row %d: a header row "
+                + "after row 1 requires write_headers", header_row));
+        }
+        // the column options name columns of the worksheet
+        Set<String> cols = new HashSet<String>(java.util.Arrays.asList(headers));
+        for (Map<String, ?> m : java.util.Arrays.asList(column_headers, column_formats)) {
+            if (m == null) {
+                continue;
+            }
+            for (String c : m.keySet()) {
+                if (!cols.contains(c)) {
+                    throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("worksheet \"%s\": a column "
+                        + "option is given for column \"%s\", which is not written; the columns written are: %s",
+                        name, c, java.util.Arrays.asList(headers)));
+                }
+            }
+        }
+        SpreadsheetFormatCode[] codes = null;
+        if (column_formats != null && !column_formats.isEmpty()) {
+            codes = new SpreadsheetFormatCode[headers.length];
+            for (int i = 0; i < headers.length; ++i) {
+                codes[i] = column_formats.get(headers[i]);
+            }
+        }
         names.add(key);
+        SpreadsheetFormatCode[] c = codes;
         Poi.call(() -> {
-            sink.startSheet(name, headers.length);
+            sink.startSheet(name, headers.length, c);
             return null;
         }, "SPREADSHEET-WRITE-ERROR", "worksheet \"" + name + "\" cannot be created");
         sheet_name = name;
@@ -142,12 +239,21 @@ public class SpreadsheetWriter implements Closeable {
         sheet_rows = 0;
         sheet_all_rows = 0;
         if (write_headers) {
+            // the rows above the header row are empty
+            for (long i = 1; i < header_row; ++i) {
+                writeRowIntern(new Object[0]);
+            }
             Object[] row = new Object[headers.length];
             for (int i = 0; i < headers.length; ++i) {
-                row[i] = headers[i];
+                String text = column_headers == null ? null : column_headers.get(headers[i]);
+                row[i] = text != null ? text : headers[i];
             }
             writeRowIntern(row);
         }
+        // the options apply to one worksheet
+        column_headers = null;
+        column_formats = null;
+        header_row = 1;
     }
 
     /**

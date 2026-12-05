@@ -36,6 +36,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.qore.jni.Hash;
 import org.qore.jni.QoreException;
@@ -66,6 +68,8 @@ public class SpreadsheetReader implements Closeable {
 
     /** The most rows that the type sample may have */
     public static final int MAX_SAMPLE_ROWS = 10000;
+    /** The most cells of the worksheets that {@link #getGrid(long)} returns */
+    public static final long MAX_GRID_CELLS = 10000000;
 
     // the largest integer that a double holds exactly
     private static final double MAX_EXACT_INT = 9007199254740992.0;
@@ -74,11 +78,30 @@ public class SpreadsheetReader implements Closeable {
     private final SpreadsheetLimits limits;
     private final SheetSource source;
 
+    // a cell or a range of cells: [letters]digits[:[letters]digits], as the Excel data provider takes them
+    private static final Pattern RANGE = Pattern.compile("^([a-zA-Z]*)([0-9]+)(?::([a-zA-Z]*)([0-9]+))?$");
+
     // options
     private ZoneId zone = ZoneId.systemDefault();
-    private boolean header_row = true;
+    // whether the header row holds the column names (default false)
+    private Boolean header_names;
     private String[] headers;
-    private long start_row = 1;
+    // the header cells: the 0-based first column (-1 if not given), the 1-based row, and the 0-based last column and
+    // the 1-based last row (-1 if not given); header_row is 0 if not given
+    private int header_col = -1;
+    private long header_row;
+    private int header_end_col = -1;
+    private long header_end_row = -1;
+    // the data cells, as the header cells; data_row is 0 if not given
+    private int data_col = -1;
+    private long data_row;
+    private int data_end_col = -1;
+    private long data_end_row = -1;
+    // whether empty rows are skipped (true) or end the data (false), and whether they are returned as records
+    private boolean ignore_empty;
+    private boolean preserve_empty_rows;
+    // the field with the formulas of each record's cells; null if not returned
+    private String formula_field;
     private String error_cells = "fail";
     private Map<String, String> column_types = new HashMap<String, String>();
     private int type_sample_rows = 100;
@@ -92,8 +115,17 @@ public class SpreadsheetReader implements Closeable {
     private Object[] col_example;
     // without headers, the columns found in the sample; a later value in another column is an error
     private boolean named_by_letter;
+    // the number of data columns, or -1 if not yet known
+    private int width = -1;
+    // the 0-based first column of the data
+    private int first_col;
     // the rows read for the type sample, not yet returned
     private final ArrayDeque<SheetSource.Row> pending = new ArrayDeque<SheetSource.Row>();
+    // the data rows: the number of the next row, the row read from the worksheet and not yet taken, and whether the
+    // data has ended
+    private long next_row;
+    private SheetSource.Row ahead;
+    private boolean ended;
     // the number of records returned
     private long count;
     private boolean opened;
@@ -249,23 +281,129 @@ public class SpreadsheetReader implements Closeable {
         }
     }
 
-    /** Sets whether the first row with a value (at or after the start row) holds the column names (default true) */
-    public void setHeaderRow(boolean header_row) {
-        this.header_row = header_row;
+    /**
+     * Sets whether the header row holds the column names (default false); the header row is the first row unless
+     * {@link #setHeaderCells(String)} gives it
+     */
+    public void setHeaderNames(boolean header_names) {
+        this.header_names = header_names;
     }
 
-    /** Sets the column names; with a header row, they replace its names */
+    /** Sets the column names, in order from the first data column; with header names, they cannot be given */
     public void setHeaders(String[] headers) {
         this.headers = headers == null || headers.length == 0 ? null : headers;
     }
 
-    /** Sets the first row read, 1-based (default 1): rows above it are not read */
-    public void setStartRow(long start_row) {
-        if (start_row < 1) {
-            throw new QoreException("SPREADSHEET-OPTION-ERROR", "the start row must be 1 or greater; got "
-                + start_row);
+    /**
+     * Sets the header cells: a row number such as {@code "3"}, a cell such as {@code "b3"}, or a range such as
+     * {@code "b3:f3"}; the column names are read from the cells of its first row from its first column, up to its
+     * last column or the first cell without a value, and the data starts below its last row
+     *
+     * @throws QoreException {@code SPREADSHEET-INVALID-LOCATION} the range is not valid
+     */
+    public void setHeaderCells(String range) {
+        long[] r = parseRange(range, "header_cells");
+        header_col = (int)r[0];
+        header_row = r[1];
+        header_end_col = (int)r[2];
+        header_end_row = r[3];
+    }
+
+    /**
+     * Sets the data cells: a row number such as {@code "5"}, a cell such as {@code "b5"} (the first data cell), or a
+     * range such as {@code "b5:f100"}; the records are read from its first row, and only its columns are read
+     *
+     * @throws QoreException {@code SPREADSHEET-INVALID-LOCATION} the range is not valid
+     */
+    public void setDataCells(String range) {
+        long[] r = parseRange(range, "data_cells");
+        data_col = (int)r[0];
+        data_row = r[1];
+        data_end_col = (int)r[2];
+        data_end_row = r[3];
+    }
+
+    /** Sets whether empty rows are skipped (true) or end the data (false, the default) */
+    public void setIgnoreEmpty(boolean ignore_empty) {
+        this.ignore_empty = ignore_empty;
+    }
+
+    /**
+     * Sets whether empty rows up to the last row that the worksheet stores are returned as records whose fields have
+     * no value (default false); takes precedence over {@link #setIgnoreEmpty(boolean)}
+     */
+    public void setPreserveEmptyRows(boolean preserve_empty_rows) {
+        this.preserve_empty_rows = preserve_empty_rows;
+    }
+
+    /**
+     * Sets the name of a field added to each record with the formulas of the record's cells: a hash of the formula
+     * text (without the leading {@code =}) by the cell's reference in the worksheet, such as {@code "B5"}, or no value
+     * if none of the record's cells has a formula
+     *
+     * @throws QoreException {@code SPREADSHEET-FORMULA-FIELD-ERROR} the name is empty
+     */
+    public void setFormulaField(String name) {
+        if (name == null || name.isEmpty()) {
+            throw new QoreException("SPREADSHEET-FORMULA-FIELD-ERROR", "the \"formula_field\" option must not be "
+                + "empty");
         }
-        this.start_row = start_row;
+        formula_field = name;
+        source.enableFormulas();
+    }
+
+    // parses a range: {first column or -1, first row, last column or -1, last row or -1}
+    private static long[] parseRange(String range, String option) {
+        Matcher m = range == null ? null : RANGE.matcher(range.trim());
+        if (m == null || !m.matches()) {
+            throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option \"%s\"; "
+                + "expecting a row number, a cell such as \"b5\", or a range such as \"b5:f100\"", option, range));
+        }
+        long[] rv = {column(m.group(1), option, range), row(m.group(2), option, range), -1, -1};
+        if (m.group(4) != null) {
+            rv[2] = column(m.group(3), option, range);
+            rv[3] = row(m.group(4), option, range);
+            if (rv[0] >= 0 && rv[2] >= 0 && rv[0] > rv[2]) {
+                throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option "
+                    + "\"%s\": the start column is after the end column", option, range));
+            }
+            if (rv[1] > rv[3]) {
+                throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option "
+                    + "\"%s\": the start row is after the end row", option, range));
+            }
+        }
+        return rv;
+    }
+
+    private static long column(String letters, String option, String range) {
+        if (letters == null || letters.isEmpty()) {
+            return -1;
+        }
+        if (letters.length() > 3) {
+            throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option \"%s\": "
+                + "column \"%s\" is beyond the last column", option, range, letters));
+        }
+        int col = SheetSource.getColumnIndex(letters.toUpperCase());
+        if (col >= SpreadsheetLimits.EXCEL_MAX_COLUMNS) {
+            throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option \"%s\": "
+                + "column \"%s\" is beyond the last column", option, range, letters));
+        }
+        return col;
+    }
+
+    private static long row(String digits, String option, String range) {
+        long row;
+        try {
+            row = Long.parseLong(digits);
+        } catch (NumberFormatException e) {
+            row = Long.MAX_VALUE;
+        }
+        if (row < 1 || row > SpreadsheetLimits.EXCEL_MAX_ROWS) {
+            throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option \"%s\": "
+                + "row %s is not a row of a worksheet (1 to %d)", option, range, digits,
+                SpreadsheetLimits.EXCEL_MAX_ROWS));
+        }
+        return row;
     }
 
     /**
@@ -353,57 +491,194 @@ public class SpreadsheetReader implements Closeable {
 
     // starts reading a worksheet: reads the header row and the type sample
     private void open(int index, List<SheetSource.SheetInfo> sheets) {
+        boolean names_from_row = header_names != null && header_names;
+        if (names_from_row && headers != null) {
+            throw new QoreException("SPREADSHEET-OPTION-ERROR", "the \"headers\" and \"header_names\" options "
+                + "conflict; give the column names in \"headers\" or read them with \"header_names\"");
+        }
+        // the header cells, given or by default the first row
+        long hrow = header_row;
+        int hcol = header_col;
+        if (hrow == 0 && names_from_row) {
+            hrow = 1;
+        }
+        if (hrow > 0 && data_row > 0) {
+            if (hcol >= 0 && data_col >= 0 && hcol > data_col) {
+                throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("the first column of the header "
+                    + "cells (%s) is after the first column of the data cells (%s)", SheetSource.getColumnName(hcol),
+                    SheetSource.getColumnName(data_col)));
+            }
+            if (hrow > data_row) {
+                throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("the header row (%d) is after "
+                    + "the first row of the data cells (%d)", hrow, data_row));
+            }
+        }
         sheet_name = sheets.get(index).name;
         pending.clear();
         count = 0;
         opened = true;
-        Poi.call(() -> {
-            source.openSheet(index);
-            return null;
-        }, "worksheet \"" + sheet_name + "\" cannot be read");
+        ahead = null;
+        ended = false;
+        // the data starts in the first column of the data cells, or of the header cells
+        first_col = data_col >= 0 ? data_col : Math.max(hcol, 0);
+        int max_width = data_end_col >= 0 ? data_end_col - first_col + 1 : Integer.MAX_VALUE;
+        if (max_width < 1) {
+            throw new QoreException("SPREADSHEET-INVALID-LOCATION", "the data cells end before the first column of "
+                + "the header cells");
+        }
 
         // the header row
         List<String> names = null;
-        if (header_row) {
-            SheetSource.Row row = nextSourceRow();
-            if (row != null) {
+        if (hrow > 0 && (header_row > 0 || names_from_row)) {
+            restart(index);
+            SheetSource.Row row;
+            while ((row = sourceRow()) != null && row.number < hrow) {
+            }
+            if (row != null && row.number == hrow) {
                 names = new ArrayList<String>();
-                for (Object v : row.cells) {
-                    names.add(v == null ? null : toText(v));
+                int end = header_end_col >= 0 ? header_end_col : Integer.MAX_VALUE;
+                for (int c = Math.max(hcol, 0); c <= end && c < row.cells.size(); ++c) {
+                    Object v = row.cells.get(c);
+                    if (v == null) {
+                        break;
+                    }
+                    names.add(headerText(v));
                 }
                 // trailing columns without a name are not columns
-                while (!names.isEmpty() && (names.get(names.size() - 1) == null
-                        || names.get(names.size() - 1).trim().isEmpty())) {
+                while (!names.isEmpty() && names.get(names.size() - 1).trim().isEmpty()) {
                     names.remove(names.size() - 1);
                 }
             }
         }
-        if (headers != null) {
+        if (headers != null && !names_from_row && header_row == 0) {
             names = new ArrayList<String>(java.util.Arrays.asList(headers));
         }
+        if (names != null && names.size() > max_width) {
+            names = new ArrayList<String>(names.subList(0, max_width));
+        }
 
-        // the type sample
-        for (int i = 0; i < type_sample_rows; ++i) {
-            SheetSource.Row row = nextSourceRow();
+        // the data
+        restart(index);
+        next_row = data_row > 0 ? data_row : (hrow > 0 ? (header_end_row > 0 ? header_end_row : hrow) + 1 : 1);
+        named_by_letter = names == null;
+        width = names == null ? (data_end_col >= 0 ? max_width : -1) : names.size();
+
+        // the type sample; without names, the columns are those of the sample, which is read for them also when the
+        // types are not inferred
+        int sample = named_by_letter ? Math.max(type_sample_rows, 100) : type_sample_rows;
+        for (int i = 0; i < sample; ++i) {
+            SheetSource.Row row = nextDataRow();
             if (row == null) {
                 break;
             }
             pending.add(row);
         }
 
-        named_by_letter = names == null;
         if (named_by_letter) {
-            int width = 0;
+            int w = 0;
             for (SheetSource.Row r : pending) {
-                width = Math.max(width, r.cells.size());
+                w = Math.max(w, r.cells.size() - first_col);
             }
+            w = Math.min(w, max_width);
             names = new ArrayList<String>();
-            for (int i = 0; i < width; ++i) {
-                names.add(SheetSource.getColumnName(i));
+            for (int i = 0; i < w; ++i) {
+                names.add(SheetSource.getColumnName(first_col + i));
             }
+            width = w;
         }
         setColumns(names);
+        if (formula_field != null && col_names.contains(formula_field)) {
+            throw new QoreException("SPREADSHEET-FORMULA-FIELD-ERROR", String.format("the \"formula_field\" option "
+                + "\"%s\" is the name of a column of worksheet \"%s\"; choose a name that is not a column: %s",
+                formula_field, sheet_name, col_names));
+        }
         inferTypes();
+    }
+
+    // starts a new pass over the rows of the worksheet
+    private void restart(int index) {
+        Poi.call(() -> {
+            source.openSheet(index);
+            return null;
+        }, "worksheet \"" + sheet_name + "\" cannot be read");
+    }
+
+    // returns the next row that the worksheet stores, or null at its end
+    private SheetSource.Row sourceRow() {
+        return Poi.call(() -> source.nextRow(), "worksheet \"" + sheet_name + "\" cannot be read");
+    }
+
+    // returns the text of a header cell, as the Excel data provider reads it
+    private static String headerText(Object v) {
+        if (v instanceof Double) {
+            return String.format("%s", v);
+        }
+        if (v instanceof Boolean) {
+            return ((Boolean)v) ? "true" : "false";
+        }
+        if (v instanceof SheetSource.CellError) {
+            return "ERROR";
+        }
+        return toText(v).trim();
+    }
+
+    // returns true if the row has no value in the data columns; an error is a value
+    private boolean isEmptyRow(SheetSource.Row r) {
+        int end = width >= 0 ? first_col + width : r.cells.size();
+        for (int c = first_col; c < end && c < r.cells.size(); ++c) {
+            Object v = r.cells.get(c);
+            if (v != null && !(v instanceof String && ((String)v).isEmpty())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // returns the next data row, or null at the end of the data: an empty row ends it unless empty rows are skipped
+    // or returned; a returned empty row has no cells
+    private SheetSource.Row nextDataRow() {
+        while (!ended) {
+            if (data_end_row > 0 && next_row > data_end_row) {
+                ended = true;
+                break;
+            }
+            SheetSource.Row r = ahead != null ? ahead : sourceRow();
+            ahead = null;
+            if (r != null && r.number < next_row) {
+                continue;
+            }
+            if (r == null) {
+                ended = true;
+                break;
+            }
+            if (r.number > next_row) {
+                // the rows before it are empty
+                if (preserve_empty_rows) {
+                    ahead = r;
+                    return new SheetSource.Row(next_row++, new ArrayList<Object>());
+                }
+                if (!ignore_empty) {
+                    ended = true;
+                    break;
+                }
+                next_row = r.number;
+                ahead = r;
+                continue;
+            }
+            ++next_row;
+            if (isEmptyRow(r)) {
+                if (preserve_empty_rows) {
+                    return new SheetSource.Row(r.number, new ArrayList<Object>());
+                }
+                if (!ignore_empty) {
+                    ended = true;
+                    break;
+                }
+                continue;
+            }
+            return r;
+        }
+        return null;
     }
 
     // sets the column names: a column without a name is named by its letters, and a repeated name gets a suffix
@@ -434,7 +709,7 @@ public class SpreadsheetReader implements Closeable {
             }
             used.add(n);
             col_names.add(n);
-            idx.add(i);
+            idx.add(first_col + i);
         }
         col_index = new int[idx.size()];
         for (int i = 0; i < col_index.length; ++i) {
@@ -516,18 +791,109 @@ public class SpreadsheetReader implements Closeable {
         return i < r.cells.size() ? r.cells.get(i) : null;
     }
 
-    // returns the next row with a value at or after the start row, or null at the end of the worksheet
-    private SheetSource.Row nextSourceRow() {
-        while (true) {
-            SheetSource.Row r = Poi.call(() -> source.nextRow(), "worksheet \"" + sheet_name + "\" cannot be read");
-            if (r == null) {
-                return null;
-            }
-            if (r.number < start_row || r.isEmpty()) {
-                continue;
-            }
-            return r;
+    /**
+     * Returns every worksheet of the workbook as a raw grid of cells, as the Excel data provider's profile action
+     * reads it: {@code format}, {@code sheets} (each with {@code name}, {@code hidden}, {@code rows}: the values of
+     * the rows from the first row of the worksheet, up to {@code max_rows} rows; {@code row_count}: the number of
+     * rows, if more than were read; {@code merged}: the merged ranges, 0-based; and {@code formulas}: the formula
+     * text by A1 reference) and {@code named_ranges}
+     *
+     * A value is a string, a number, a boolean or a date (in the time zone of the reader); an error cell has no
+     * value.
+     *
+     * @param max_rows the most rows read for each worksheet; the others are counted
+     *
+     * @throws QoreException {@code SPREADSHEET-OPTION-ERROR} {@code max_rows} is not positive
+     */
+    public Hash getGrid(long max_rows) {
+        if (max_rows < 1) {
+            throw new QoreException("SPREADSHEET-OPTION-ERROR", "max_rows must be positive; got " + max_rows);
         }
+        List<SheetSource.SheetInfo> sheets = Poi.call(() -> source.getSheets(), "the worksheets of the "
+            + describe(format) + " cannot be read");
+        source.enableFormulas();
+        ArrayList<Hash> grids = new ArrayList<Hash>();
+        // the cells kept for all worksheets
+        long cells = 0;
+        for (SheetSource.SheetInfo si : sheets) {
+            sheet_name = si.name;
+            restart(si.index);
+            ArrayList<Object> rows = new ArrayList<Object>();
+            Hash formulas = new Hash();
+            long row_count = 0;
+            SheetSource.Row r;
+            while ((r = sourceRow()) != null) {
+                row_count = r.number;
+                if (r.number > max_rows) {
+                    continue;
+                }
+                while (rows.size() < r.number - 1) {
+                    rows.add(new ArrayList<Object>());
+                }
+                ArrayList<Object> values = new ArrayList<Object>();
+                for (Object v : r.cells) {
+                    values.add(gridValue(v));
+                }
+                // trailing empty cells are left out
+                while (!values.isEmpty() && values.get(values.size() - 1) == null) {
+                    values.remove(values.size() - 1);
+                }
+                rows.add(values);
+                cells += values.size() + 1;
+                if (cells > MAX_GRID_CELLS) {
+                    throw SpreadsheetLimits.limitError(String.format("the cells of the first %d rows of the "
+                        + "worksheets are more than %d", max_rows, MAX_GRID_CELLS));
+                }
+                if (r.formulas != null) {
+                    for (int c = 0; c < r.formulas.size(); ++c) {
+                        if (r.formulas.get(c) != null) {
+                            formulas.put(FormulaText.reference(r.number, c), r.formulas.get(c));
+                        }
+                    }
+                }
+            }
+            long read_rows = Math.min(row_count, max_rows);
+            while (rows.size() < read_rows) {
+                rows.add(new ArrayList<Object>());
+            }
+            Hash g = new Hash();
+            g.put("name", si.name);
+            g.put("hidden", si.hidden);
+            g.put("rows", rows);
+            if (row_count > read_rows) {
+                g.put("row_count", row_count);
+            }
+            ArrayList<Hash> merged = new ArrayList<Hash>();
+            for (int[] m : source.getMerged()) {
+                Hash h = new Hash();
+                h.put("first_row", (long)m[0]);
+                h.put("last_row", (long)m[1]);
+                h.put("first_col", (long)m[2]);
+                h.put("last_col", (long)m[3]);
+                merged.add(h);
+            }
+            g.put("merged", merged);
+            g.put("formulas", formulas);
+            grids.add(g);
+        }
+        Hash named = new Hash();
+        named.putAll(source.getNamedRanges());
+        Hash rv = new Hash();
+        rv.put("format", format);
+        rv.put("sheets", grids);
+        rv.put("named_ranges", named);
+        return rv;
+    }
+
+    // returns the value of a cell of a grid
+    private Object gridValue(Object v) {
+        if (v instanceof SheetSource.CellError) {
+            return null;
+        }
+        if (v instanceof LocalDateTime) {
+            return ZonedDateTime.of((LocalDateTime)v, zone);
+        }
+        return v;
     }
 
     /**
@@ -577,7 +943,7 @@ public class SpreadsheetReader implements Closeable {
         }
         ArrayList<Hash> rv = new ArrayList<Hash>();
         while (rv.size() < max) {
-            SheetSource.Row r = pending.isEmpty() ? nextSourceRow() : pending.poll();
+            SheetSource.Row r = pending.isEmpty() ? nextDataRow() : pending.poll();
             if (r == null) {
                 break;
             }
@@ -598,8 +964,9 @@ public class SpreadsheetReader implements Closeable {
 
     // converts a row to a record
     private Hash toRecord(SheetSource.Row r) {
-        if (named_by_letter && r.cells.size() > col_names.size()) {
-            for (int i = col_names.size(); i < r.cells.size(); ++i) {
+        int last = data_end_col >= 0 ? Math.min(data_end_col + 1, r.cells.size()) : r.cells.size();
+        if (named_by_letter && last > first_col + col_names.size()) {
+            for (int i = first_col + col_names.size(); i < last; ++i) {
                 if (r.cells.get(i) != null) {
                     throw new QoreException("SPREADSHEET-READ-ERROR", String.format("worksheet \"%s\" row %d has a "
                         + "value in column %s, which none of the rows of the type sample has; set the \"headers\" "
@@ -612,6 +979,19 @@ public class SpreadsheetReader implements Closeable {
         for (int c = 0; c < col_names.size(); ++c) {
             Object v = cell(r, col_index[c]);
             h.put(col_names.get(c), v == null ? null : convert(v, c, r.number));
+        }
+        if (formula_field != null) {
+            Hash f = null;
+            for (int c = 0; c < col_names.size(); ++c) {
+                String formula = r.formula(col_index[c]);
+                if (formula != null) {
+                    if (f == null) {
+                        f = new Hash();
+                    }
+                    f.put(FormulaText.reference(r.number, col_index[c]), formula);
+                }
+            }
+            h.put(formula_field, f);
         }
         return h;
     }

@@ -179,6 +179,7 @@ final class OdsSource extends SheetSource {
                 if (NS_TABLE.equals(xr.getNamespaceURI()) && "table".equals(xr.getLocalName()) && i++ == index) {
                     depth = 0;
                     next_number = 1;
+                    merged.clear();
                     repeat_cells = null;
                     repeat_left = 0;
                     return;
@@ -245,6 +246,7 @@ final class OdsSource extends SheetSource {
         long repeated = getRepeat(xr.getAttributeValue(NS_TABLE, "number-rows-repeated"));
         long number = next_number;
         ArrayList<Object> cells = new ArrayList<Object>();
+        ArrayList<String> formulas = null;
         int col = 0;
         while (true) {
             int ev = xr.next();
@@ -253,10 +255,25 @@ final class OdsSource extends SheetSource {
                 if (NS_TABLE.equals(xr.getNamespaceURI())
                         && ("table-cell".equals(ln) || "covered-table-cell".equals(ln))) {
                     long cols = getRepeat(xr.getAttributeValue(NS_TABLE, "number-columns-repeated"));
+                    long span_cols = getRepeat(xr.getAttributeValue(NS_TABLE, "number-columns-spanned"));
+                    long span_rows = getRepeat(xr.getAttributeValue(NS_TABLE, "number-rows-spanned"));
+                    if ((span_cols > 1 || span_rows > 1) && number <= SpreadsheetLimits.EXCEL_MAX_ROWS
+                            && col < limits.max_columns && merged.size() < MAX_MERGED) {
+                        merged.add(new int[] {(int)number - 1, (int)Math.min(SpreadsheetLimits.EXCEL_MAX_ROWS,
+                            number - 1 + span_rows - 1), col, (int)Math.min(limits.max_columns - 1,
+                            col + span_cols - 1)});
+                    }
+                    String formula = read_formulas ? xr.getAttributeValue(NS_TABLE, "formula") : null;
                     Object v = readCell(number, col);
                     if (v != null) {
                         for (long i = 0; i < cols; ++i) {
                             setCell(cells, (int)Math.min(Integer.MAX_VALUE, col + i), v, number);
+                        }
+                    }
+                    if (formula != null && !formula.isEmpty()) {
+                        // the columns beyond the limit hold no value, so they are not records' cells
+                        for (long i = 0; i < cols && col + i < limits.max_columns; ++i) {
+                            formulas = setFormula(formulas, (int)(col + i), FormulaText.fromOdf(formula));
                         }
                     }
                     col = (int)Math.min(Integer.MAX_VALUE, col + cols);
@@ -268,7 +285,7 @@ final class OdsSource extends SheetSource {
             }
         }
         next_number += repeated;
-        if (cells.isEmpty()) {
+        if (cells.isEmpty() && formulas == null) {
             // empty rows, repeated or not, are not returned
             return null;
         }
@@ -277,8 +294,12 @@ final class OdsSource extends SheetSource {
             repeat_left = repeated - 1;
             next_number = number + 1;
         }
-        return new Row(number, cells);
+        // the formulas are those of the first row of repeated rows, as the ODS data provider reads them
+        return new Row(number, cells, formulas);
     }
+
+    // the most merged ranges kept for a worksheet
+    private static final int MAX_MERGED = 100000;
 
     // returns the repeat count of a row or cell
     private static long getRepeat(String v) throws IOException {

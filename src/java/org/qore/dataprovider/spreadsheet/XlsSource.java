@@ -62,6 +62,18 @@ final class XlsSource extends SheetSource {
             for (int i = 0, e = wb.getNumberOfSheets(); i < e; ++i) {
                 sheets.add(new SheetInfo(wb.getSheetName(i), i, wb.isSheetHidden(i) || wb.isSheetVeryHidden(i)));
             }
+            // the named ranges: not function names, and with a reference
+            for (org.apache.poi.ss.usermodel.Name n : wb.getAllNames()) {
+                String ref;
+                try {
+                    ref = n.isFunctionName() ? null : n.getRefersToFormula();
+                } catch (RuntimeException ex) {
+                    ref = null;
+                }
+                if (n.getNameName() != null && ref != null && !ref.isEmpty()) {
+                    named_ranges.put(n.getNameName(), ref);
+                }
+            }
             ok = true;
         } finally {
             if (!ok) {
@@ -78,6 +90,11 @@ final class XlsSource extends SheetSource {
     @Override
     void openSheet(int index) {
         sheet = wb.getSheetAt(index);
+        merged.clear();
+        for (int i = 0, e = sheet.getNumMergedRegions(); i < e; ++i) {
+            org.apache.poi.ss.util.CellRangeAddress r = sheet.getMergedRegion(i);
+            merged.add(new int[] {r.getFirstRow(), r.getLastRow(), r.getFirstColumn(), r.getLastColumn()});
+        }
         next_row = Math.max(0, sheet.getFirstRowNum());
         last_row = sheet.getLastRowNum();
     }
@@ -94,6 +111,7 @@ final class XlsSource extends SheetSource {
             }
             long number = r.getRowNum() + 1;
             ArrayList<Object> cells = new ArrayList<Object>();
+            ArrayList<String> formulas = null;
             short last = r.getLastCellNum();
             for (int c = Math.max(0, r.getFirstCellNum()); c < last; ++c) {
                 HSSFCell cell = r.getCell(c);
@@ -104,8 +122,20 @@ final class XlsSource extends SheetSource {
                 if (v != null) {
                     setCell(cells, c, v, number);
                 }
+                if (read_formulas && cell.getCellType() == CellType.FORMULA) {
+                    String f;
+                    try {
+                        f = cell.getCellFormula();
+                    } catch (RuntimeException e) {
+                        // a formula that POI cannot render has no text
+                        f = null;
+                    }
+                    if (f != null && !f.isEmpty()) {
+                        formulas = setFormula(formulas, c, f);
+                    }
+                }
             }
-            return new Row(number, cells);
+            return new Row(number, cells, formulas);
         }
         sheet = null;
         return null;
