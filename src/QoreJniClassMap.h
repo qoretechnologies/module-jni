@@ -733,6 +733,11 @@ public:
     //! class type (qore#7703)
     DLLLOCAL bool typeEqual(const QoreTypeInfo* a, const QoreTypeInfo* b);
 
+    //! Returns true if the name of a compound type names an unbound pending class type of the global class map or of
+    //! \a ctx, as a whole name (ex: \c "list<Jni::a::Foo>" names \c Jni::a::Foo, but not \c Jni::a::Fo); called
+    //! with m held
+    DLLLOCAL bool typeNameNamesUnboundPending(const char* name, JniExternalProgramData* ctx);
+
     //! Returns the Java class of a placeholder class of an unbound pending class type, or the class it is bound to
     /** @return true if \a cls is a placeholder class; \a bound is then set to the class bound, or nullptr, in which
         case \a jcls is set to the Java class
@@ -751,6 +756,10 @@ public:
 #ifdef DEBUG
     //! the number of classes whose members were added after they were published in a namespace (qore#7702)
     static std::atomic<int64> dbg_populated_after_publish;
+    //! the number of warnings made with m held that were printed once the thread released it
+    static std::atomic<int64> dbg_warnings_after_unlock;
+    //! the number of warnings printed with m held (a warning that could not be kept)
+    static std::atomic<int64> dbg_warnings_locked;
 #endif
 
 private:

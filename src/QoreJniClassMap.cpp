@@ -142,6 +142,9 @@ JniClassMapLocker::Warnings::~Warnings() {
     w.swap(jni_class_map_warnings);
     for (const std::string& msg : w) {
         printe("%s", msg.c_str());
+#ifdef DEBUG
+        ++QoreJniClassMap::dbg_warnings_after_unlock;
+#endif
     }
 }
 
@@ -153,6 +156,9 @@ void jni_class_map_warning(const char* msg) {
         } catch (std::bad_alloc&) {
             // it cannot be kept: it is printed now
         }
+#ifdef DEBUG
+        ++QoreJniClassMap::dbg_warnings_locked;
+#endif
     }
     printe("%s", msg);
 }
@@ -2443,7 +2449,15 @@ QorePendingClass* QoreJniClassMap::checkBindPending(QoreJniClassMapBase& map, co
         return nullptr;
     }
     ExceptionSink xsink;
-    if (e->pending->checkBind(cls, &xsink, &map == this)) {
+    bool fail = false;
+#ifdef DEBUG
+    // a test fail point: the check fails with m held, and its warning is printed once m is released
+    if (dbg_jni_fail_at(DbgJniFailPoint::PendingBind)) {
+        xsink.raiseException("DBG-JNI-FAIL-POINT", "pending-bind: check");
+        fail = true;
+    }
+#endif
+    if (fail || e->pending->checkBind(cls, &xsink, &map == this)) {
         if (!e->reported) {
             e->reported = true;
             jni_report_pending_failure(jpath, "the pending class type cannot be bound", &xsink);
@@ -2461,7 +2475,15 @@ void QoreJniClassMap::bindPending(QoreJniClassMapBase& map, const char* jpath, Q
         return;
     }
     ExceptionSink xsink;
-    if (pending->bind(cls, &xsink)) {
+    bool fail = false;
+#ifdef DEBUG
+    // a test fail point: the binding fails with m held, and its warning is printed once m is released
+    if (dbg_jni_fail_at(DbgJniFailPoint::PendingBind)) {
+        xsink.raiseException("DBG-JNI-FAIL-POINT", "pending-bind: bind");
+        fail = true;
+    }
+#endif
+    if (fail || pending->bind(cls, &xsink)) {
         if (!e->reported) {
             e->reported = true;
             jni_report_pending_failure(jpath, "the pending class type cannot be bound", &xsink);
@@ -2519,9 +2541,11 @@ void QoreJniClassMap::releaseProgramPending(QoreJniClassMapBase& map) {
 }
 
 namespace {
-//! Returns true if a character can be part of a Qore class path
+//! Returns true if a character can be part of a Qore class path; a byte of a multi-byte UTF-8 character (>= 0x80) is
+//! one (a Java class name can have non-ASCII letters)
 bool jni_is_path_char(char c) {
-    return isalnum(static_cast<unsigned char>(c)) || c == '_' || c == ':';
+    unsigned char uc = static_cast<unsigned char>(c);
+    return uc >= 0x80 || isalnum(uc) || c == '_' || c == ':';
 }
 
 //! Returns true if the name of a type names the class path as a whole name (ex: in <tt>list<path></tt>), not as a
@@ -2566,15 +2590,19 @@ bool QoreJniClassMap::typeEqual(const QoreTypeInfo* a, const QoreTypeInfo* b) {
         PendingClassEntry* eb = cb ? findPlaceholder(cb) : nullptr;
         return (ea && !ea->bound && !eb) || (eb && !eb->bound && !ea);
     }
-    // a compound type: its name names an unbound pending class type of the global map or of the Program in context
-    // (whose classes its types can name), as a whole name
+    // a compound type
+    return typeNameNamesUnboundPending(pa, ctx);
+}
+
+bool QoreJniClassMap::typeNameNamesUnboundPending(const char* name, JniExternalProgramData* ctx) {
+    // the global map, and the map of the Program in context, whose classes the types can name
     QoreJniClassMapBase* maps[2] = {this, ctx};
     for (QoreJniClassMapBase* map : maps) {
         if (!map) {
             continue;
         }
         for (auto& i : map->pending_classes) {
-            if (!i.second.bound && jni_type_name_has_class_path(pa, i.second.path)) {
+            if (!i.second.bound && jni_type_name_has_class_path(name, i.second.path)) {
                 return true;
             }
         }
@@ -3590,6 +3618,8 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
 
 #ifdef DEBUG
 std::atomic<int64> QoreJniClassMap::dbg_populated_after_publish{0};
+std::atomic<int64> QoreJniClassMap::dbg_warnings_after_unlock{0};
+std::atomic<int64> QoreJniClassMap::dbg_warnings_locked{0};
 #endif
 
 void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {

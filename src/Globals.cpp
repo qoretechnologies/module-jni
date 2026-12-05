@@ -829,6 +829,8 @@ void jni_release_native_state(void (*release)(void*), void* state) noexcept {
 }
 
 static void JNICALL invocation_handler_finalize(JNIEnv* jenv, jclass, jlong ptr) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     std::shared_ptr<Dispatcher> dispatcher = jni_handle_consume<Dispatcher>(ptr);
     if (!dispatcher) {
         throw JniInvalidHandle();

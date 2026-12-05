@@ -66,6 +66,8 @@ class JniClassPendingTypeTest inherits QUnit::Test {
         addTestCase("regression: classes that name each other in signatures on two threads do not wait",
             \crossThreadTest());
         addTestCase("a failed creation of a deferred class, and a retry", \failRetryTest());
+        addTestCase("a failed binding of a pending class type is reported once, after the class map lock is released",
+            \bindFailTest());
         addTestCase("two threads name the same class", \sameDeferredTest());
         addTestCase("a deferred class created by another thread", \drainRaceTest());
         addTestCase("negative: a class that exists has no pending class type", \existingTest());
@@ -192,6 +194,31 @@ class JniClassPendingTypeTest inherits QUnit::Test {
         assertEq("make(Object): 1", getResult(res, "p make(1)"));
         assertEq("make(Object): s", getResult(res, "typed"));
         checkExit(res);
+    }
+
+    bindFailTest() {
+        foreach string point in ("check", "bind") {
+            hash<auto> res = runChild("bind-fail", point);
+            assertEq("ok", getResult(res, "import"), point);
+            # the warning, made with the class map lock held, is printed once the lock is released, and only once
+            assertEq("1", getResult(res, "after unlock"), point);
+            assertEq("0", getResult(res, "locked"), point);
+            assertEq(1, (res.out =~ x/(WARNING: jni: [^\n]*PartialArgsFactoryChild)/g).size(), point + ": " + res.out);
+            assertRegex("WARNING: jni: the pending class type cannot be bound for Java class '[^']*"
+                "PartialArgsFactoryChild' \\(DBG-JNI-FAIL-POINT: pending-bind: " + point + "\\)", res.out, point);
+            # the class is created; its pending class type stays unbound
+            assertEq("ok", getResult(res, "import child"), point);
+            assertEq("unbound", getResult(res, "child pending"), point);
+            # a compound type names the unbound pending class type only with its whole path
+            foreach string label in ("list", "or nothing", "hash") {
+                assertEq("True", getResult(res, "names " + label), point + ": " + label);
+            }
+            foreach string label in ("longer", "longer utf-8", "suffix") {
+                assertEq("False", getResult(res, "names " + label), point + ": " + label);
+            }
+            assertEq("1", getResult(res, "after unlock end"), point);
+            checkExit(res);
+        }
     }
 
     sameDeferredTest() {

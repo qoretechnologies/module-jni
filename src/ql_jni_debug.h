@@ -246,6 +246,10 @@ enum class DbgJniFailPoint {
     //! the check whether the package of a member with package access is open to its caller
     //! (jni::JavaPackageAccess::isOpenNow()): its Java call fails, and leaves its Java exception pending (qore#8285)
     PackageAccessCheck,
+    //! the binding of a pending class type to its class fails with the class map lock held, in
+    //! QoreJniClassMap::checkBindPending() and then QoreJniClassMap::bindPending() (each reached once per binding;
+    //! the skip count selects which); its warning is printed once the lock is released (qore#7703)
+    PendingBind,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

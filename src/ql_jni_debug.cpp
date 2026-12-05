@@ -70,6 +70,39 @@ static QoreValue f_dbg_jni_module_root_ns_cache_size(const QoreListNode* args, R
     return (int64)jni::get_module_root_ns_cache_program_count();
 }
 
+//! Returns true if the name of a compound type names an unbound pending class type, as a whole name, as the comparison
+//! of the types of the methods of a class does (qore#7703)
+/** The pending class types of the global class map and of the Program in context are checked.  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_type_name_names_unbound_pending(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    const QoreStringNode* name = get_param_value(args, 0).get<const QoreStringNode>();
+    TempEncodingHelper str(name, QCS_UTF8, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    jni::JniExternalProgramData* ctx = jni::jni_get_context();
+    jni::JniClassMapLocker al;
+    return jni::qjcm.typeNameNamesUnboundPending(str->c_str(), ctx);
+#else
+    xsink->raiseException("DBG-JNI-ERROR", "the module was built without pending class types");
+    return QoreValue();
+#endif
+}
+
+//! Returns the numbers of the warnings of the class map: \c after_unlock (made with the class map lock held, and
+//! printed once the thread released it) and \c locked (printed with the lock held) (qore#7703)
+/** DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_class_map_warning_counts(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    ReferenceHolder<QoreHashNode> h(new QoreHashNode(bigIntTypeInfo), xsink);
+    h->setKeyValue("after_unlock", jni::QoreJniClassMap::dbg_warnings_after_unlock.load(), xsink);
+    h->setKeyValue("locked", jni::QoreJniClassMap::dbg_warnings_locked.load(), xsink);
+    return h.release();
+}
+
 //! Returns the number of classes whose members were added after they were published in a namespace (qore#7702)
 /** The members of a class are added before it is published, also for the classes created when the module is
     initialized.  DEBUG builds only.
@@ -500,6 +533,7 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"init-tail", DbgJniFailPoint::InitTail},
     {"class-wake", DbgJniFailPoint::ClassWake},
     {"package-access-check", DbgJniFailPoint::PackageAccessCheck},
+    {"pending-bind", DbgJniFailPoint::PendingBind},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip) {
@@ -563,9 +597,12 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     varargs methods fails with a Java exception), \c "init-tail" (the module's initialization fails once its
     classes are published; all qore#7985), \c "class-wake" (a thread woken from its wait for another thread's
     creation of a class fails with the class map lock released: qore#8135, see
-    test/jni-class-creation-cycle.qtest) and \c "package-access-check" (the Java call of the check whether the package
+    test/jni-class-creation-cycle.qtest), \c "package-access-check" (the Java call of the check whether the package
     of a member with package access is open to its caller fails, and leaves its Java exception pending: qore#8285,
-    see test/jni-conditional-access.qtest).  The point is passed \a skip times on the thread and fails when it is
+    see test/jni-conditional-access.qtest) and \c "pending-bind" (the binding of a pending class type to its class
+    fails with the class map lock held: the check of the binding, then the binding itself, are each reached once per
+    binding; the warning is printed once the lock is released: qore#7703, see test/jni-class-pending-type.qtest).
+    The point is passed \a skip times on the thread and fails when it is
     reached the next time, so that a test can make a later check of a call fail.  The point fails
     only on the thread that set it (the module is torn down on the thread that ends the process), so that a test can
     prove that the C++ exception thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
@@ -587,7 +624,7 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
             "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
             "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\", \"class-wake\", "
-            "\"package-access-check\""
+            "\"package-access-check\", \"pending-bind\""
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
             ", \"program-release\" or \"program-copy-result\""
 #else
@@ -1906,6 +1943,10 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_populated_after_publish", f_dbg_jni_populated_after_publish, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_type_name_names_unbound_pending", f_dbg_jni_type_name_names_unbound_pending,
+        QCF_NO_FLAGS, QDOM_DEFAULT, boolTypeInfo, 1, stringTypeInfo, QoreValue(), "name");
+    ns.addBuiltinVariant("dbg_jni_class_map_warning_counts", f_dbg_jni_class_map_warning_counts, QCF_NO_FLAGS,
+        QDOM_DEFAULT, hashTypeInfo);
     ns.addBuiltinVariant("dbg_jni_module_root_ns_cache_purge_count",
         f_dbg_jni_module_root_ns_cache_purge_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_fail_find_class", f_dbg_jni_fail_find_class, QCF_NO_FLAGS, QDOM_DEFAULT,

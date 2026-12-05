@@ -316,6 +316,39 @@ string sub x() {
         break;
     }
 
+    case "bind-fail": {
+        # the binding of the pending class type of PartialArgsFactoryChild, created once PartialArgsFactory is
+        # published, fails with the class map lock held, in the check of the binding ("check") or in the binding
+        # itself ("bind"): the warning is printed once, after the lock is released
+        Program p = program();
+        hash<auto> before = Jni::org::qore::jni::dbg_jni_class_map_warning_counts();
+        Jni::org::qore::jni::dbg_jni_fail_point("pending-bind", ARGV[0] == "bind" ? 1 : 0);
+        result("import", import(p, "PartialArgsFactory"));
+        Jni::org::qore::jni::dbg_jni_fail_point();
+        hash<auto> after = Jni::org::qore::jni::dbg_jni_class_map_warning_counts();
+        result("after unlock", after.after_unlock - before.after_unlock);
+        result("locked", after.locked - before.locked);
+        result("child state", Jni::org::qore::jni::dbg_jni_class_state(Pkg + "PartialArgsFactoryChild"));
+        result("child pending", Jni::org::qore::jni::dbg_jni_pending_class_state(Pkg + "PartialArgsFactoryChild"));
+        # the names of compound types that name the unbound pending class type as a whole name, and that do not (a
+        # longer name that starts with its path, also with a non-ASCII character, or a path that ends with it)
+        # the path of a class type, as libqore gives it
+        string path = "::" + Ns + "PartialArgsFactoryChild";
+        foreach hash<auto> t in ({"label": "list", "name": "list<" + path + ">"},
+                {"label": "or nothing", "name": "*list<" + path + ">"},
+                {"label": "hash", "name": "hash<string, " + path + ">"},
+                {"label": "longer", "name": "list<" + path + "Builder>"},
+                {"label": "longer utf-8", "name": "list<" + path + "Ä>"},
+                {"label": "suffix", "name": "list<::Other" + path + ">"}) {
+            result("names " + t.label, Jni::org::qore::jni::dbg_jni_type_name_names_unbound_pending(t.name));
+        }
+        # the failure is not reported again
+        result("import child", import(p, "PartialArgsFactoryChild"));
+        hash<auto> end = Jni::org::qore::jni::dbg_jni_class_map_warning_counts();
+        result("after unlock end", end.after_unlock - before.after_unlock);
+        break;
+    }
+
     case "same-deferred": {
         # two threads name PtDep in the method signatures of the classes that they create: it has one pending class
         # type, bound once to the one class created
