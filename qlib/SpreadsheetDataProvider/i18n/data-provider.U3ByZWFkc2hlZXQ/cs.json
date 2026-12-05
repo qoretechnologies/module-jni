@@ -15,6 +15,78 @@
           "source": "Reads and writes Excel (`.xlsx`, `.xls`) and OpenDocument (`.ods`) spreadsheets that are given and returned as data, without files or network access, so it can be used by sandboxed interfaces.\n\n- records are read from a worksheet with a record type whose fields are the worksheet's columns, with types inferred from the first rows\n- workbooks are written from records, with one or more worksheets\n- the size of a workbook, the size its parts may expand to, and the rows of a worksheet are limited, and a workbook that exceeds a limit is refused with an error",
           "message": "Čte a zapisuje tabulky Excel (`.xlsx`, `.xls`) a OpenDocument (`.ods`), které se předávají a vracejí jako data, bez souborů a bez přístupu k síti, takže je mohou používat rozhraní v izolovaném prostředí (sandbox).\n\n- záznamy se čtou z listu s typem záznamu, jehož pole jsou sloupce listu, s typy odvozenými z prvních řádků\n- sešity se zapisují ze záznamů, s jedním nebo více listy\n- velikost sešitu, velikost, na kterou se mohou rozbalit jeho části, a počet řádků listu jsou omezeny a sešit, který překročí limit, je odmítnut s chybou"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.display_name": {
+          "source": "Profile Spreadsheet",
+          "message": "Profilovat tabulku"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.short_desc": {
+          "source": "Describe the layout and columns of every worksheet of a spreadsheet given as data",
+          "message": "Popsat rozvržení a sloupce každého listu tabulky předané jako data"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.desc": {
+          "source": "Describes how every worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data is laid out, so it can be read correctly before an integration is built around it, as the `Excel` app's `profile` action does for a file.\n\n**Detects:**\n- hidden worksheets, named ranges, merged cells, and formulas\n- the header row, title rows and banners above it, and the data region\n- totals and subtotal rows and blank-row gaps\n- each column's type with a confidence and counter-examples\n- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\nSample values are redacted to their shape by default (`redact`), so a profile can be shared without the data itself.  The spreadsheet is given as `data`; `path` is refused.",
+          "message": "Popisuje, jak je rozvržen každý list tabulky Excel (`.xlsx`, `.xls`) nebo OpenDocument (`.ods`) předané jako data, aby ji bylo možné správně přečíst dříve, než se kolem ní vytvoří integrace, stejně jako to pro soubor dělá akce `profile` aplikace `Excel`.\n\n**Rozpoznává:**\n- skryté listy, pojmenované oblasti, sloučené buňky a vzorce\n- řádek záhlaví, řádky nadpisů a bannery nad ním a datovou oblast\n- řádky součtů a mezisoučtů a mezery z prázdných řádků\n- typ každého sloupce s mírou jistoty a protipříklady\n- data a čísla uložená jako text v místním formátu a identifikátory s úvodními nulami\n\nUkázkové hodnoty se ve výchozím nastavení zakrývají na svůj tvar (`redact`), takže profil lze sdílet bez samotných dat.  Tabulka se předává jako `data`; `path` se odmítá."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Data tabulky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet content to profile",
+          "message": "Obsah tabulky k profilování"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.desc": {
+          "source": "The spreadsheet content to profile, as bytes or as a Base64 string; conflicts with `path`",
+          "message": "Obsah tabulky k profilování jako bajty nebo řetězec Base64; nelze kombinovat s `path`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maximální počet řádků"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The maximum number of rows read per sheet",
+          "message": "Nejvyšší počet řádků čtených na list"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.desc": {
+          "source": "The maximum number of rows read and profiled per sheet; the total row count is still reported, and a `partial_profile` finding notes that the sheet has more rows",
+          "message": "Nejvyšší počet řádků čtených a profilovaných na list; celkový počet řádků se přesto uvádí a nález `partial_profile` upozorní, že list má více řádků"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
+          "source": "Sample Rows",
+          "message": "Ukázkové řádky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
+          "source": "The number of sample rows returned per sheet",
+          "message": "Počet ukázkových řádků vracených na list"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.desc": {
+          "source": "The number of sample data rows returned per sheet",
+          "message": "Počet ukázkových datových řádků vracených na list"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row",
+          "message": "Řádek záhlaví"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row holding the column names, or 0 for none",
+          "message": "Řádek s názvy sloupců, nebo 0, pokud žádný není"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row holding the column names in every sheet, or `0` if the sheets have none; when not given, the header row is found from the sheet's content. Use it when the person who knows the file says where the column names are",
+          "message": "Řádek počítaný od 1, který v každém listu obsahuje názvy sloupců, nebo `0`, pokud je listy nemají; pokud není zadán, řádek záhlaví se zjistí z obsahu listu. Použijte jej, když osoba, která soubor zná, řekne, kde jsou názvy sloupců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
+          "source": "Redact Samples",
+          "message": "Zakrýt ukázky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
+          "source": "Return sample values redacted to their shape",
+          "message": "Vracet ukázkové hodnoty zakryté na svůj tvar"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.desc": {
+          "source": "If `True` (the default), sample values and counter-examples are redacted to their shape: letters become `x` or `X` and digits `9`, so a profile can be shared without the data",
+          "message": "Pokud je `True` (výchozí), ukázkové hodnoty a protipříklady se zakrývají na svůj tvar: písmena se změní na `x` nebo `X` a číslice na `9`, takže profil lze sdílet bez dat"
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.display_name": {
           "source": "Read Spreadsheet Records",
           "message": "Číst záznamy tabulky"
@@ -24,8 +96,8 @@
           "message": "Přečíst záznamy listu tabulky předané jako data"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.desc": {
-          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe first row with a value holds the column names unless `header_row` is `False`, and the type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved, and rows without a value are not records.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
-          "message": "Čte záznamy listu tabulky Excel (`.xlsx`, `.xls`) nebo OpenDocument (`.ods`) předané jako data; formát se zjistí z dat, pokud není nastaveno `format`.\n\nPrvní řádek s hodnotou obsahuje názvy sloupců, pokud `header_row` není `False`, a typ každého sloupce se odvodí z prvních datových řádků (`type_sample_rows`), pokud ho nenastaví `column_types`.  Buňka se vzorcem má hodnotu vypočtenou při posledním uložení sešitu a řádky bez hodnoty nejsou záznamy.\n\nSešity větší než `max_size`, sešity, jejichž části se rozbalí na více než `max_uncompressed_size`, a sešity, jejichž list má více než `max_rows` datových řádků, jsou odmítnuty s `SPREADSHEET-LIMIT-ERROR`."
+          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe column names are read from the first row with `header_names` (or from `header_cells`), or given with `headers`, or else are the column letters; the data follows the header row unless `data_cells` gives it, and ends at the first empty row unless `ignore_empty` or `preserve_empty_rows` is set.  The type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved; `formula_field` returns the formulas too.  The options have the names and meaning of the options of the `Excel` app's `read` action.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Čte záznamy listu tabulky Excel (`.xlsx`, `.xls`) nebo OpenDocument (`.ods`) předané jako data; formát se zjistí z dat, pokud není nastaveno `format`.\n\nNázvy sloupců se čtou z prvního řádku s `header_names` (nebo z `header_cells`), nebo se zadávají pomocí `headers`, jinak jsou to písmena sloupců; data následují za řádkem záhlaví, pokud je neudává `data_cells`, a končí na prvním prázdném řádku, pokud není nastaveno `ignore_empty` nebo `preserve_empty_rows`.  Typ každého sloupce se odvozuje z prvních datových řádků (`type_sample_rows`), pokud jej nenastavuje `column_types`.  Buňka se vzorcem má hodnotu vypočtenou při posledním uložení sešitu; `formula_field` vrací i vzorce.  Volby mají názvy a význam voleb akce `read` aplikace `Excel`.\n\nSešity větší než `max_size`, jejichž části se rozbalí na více než `max_uncompressed_size` nebo jejichž list má více než `max_rows` datových řádků, se odmítnou s chybou `SPREADSHEET-LIMIT-ERROR`."
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.display_name": {
           "source": "Spreadsheet Data",
@@ -40,28 +112,28 @@
           "message": "Tabulka Excel (`.xlsx`, `.xls`) nebo OpenDocument (`.ods`) ke čtení jako bajty nebo řetězec Base64"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.display_name": {
-          "source": "Worksheet",
-          "message": "Pracovní list"
+          "source": "Worksheet Name",
+          "message": "Název pracovního listu"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.short_desc": {
-          "source": "The name of the worksheet to read; the first worksheet if not set",
-          "message": "Název listu ke čtení; první list, pokud není nastaven"
+          "source": "The name of the worksheet to iterate",
+          "message": "Název pracovního listu k iteraci"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.desc": {
-          "source": "The name of the worksheet to read; the first worksheet if not set; conflicts with `worksheet_index`",
-          "message": "Název listu ke čtení; první list, pokud není nastaven; nelze kombinovat s `worksheet_index`"
+          "source": "The name of the worksheet to iterate, matched without regard to case; a name only, also a name such as `0` or `2024` (a position is given with `worksheet_index`); if missing, the first worksheet is processed; conflicts with `worksheet_pattern` and `worksheet_index`.  An unknown worksheet raises `SPREADSHEET-WORKSHEET-ERROR`, which lists the worksheets of the spreadsheet",
+          "message": "Název listu, který se má procházet, porovnávaný bez ohledu na velikost písmen; pouze název, i název jako `0` nebo `2024` (pozice se zadává pomocí `worksheet_index`); pokud chybí, zpracuje se první list; nelze kombinovat s `worksheet_pattern` a `worksheet_index`.  Neznámý list vyvolá `SPREADSHEET-WORKSHEET-ERROR`, která vypíše listy tabulky"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
-          "message": "Řádek záhlaví"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.display_name": {
+          "source": "Header Names?",
+          "message": "Názvy ze záhlaví?"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.short_desc": {
-          "source": "Whether the first row with a value holds the column names",
-          "message": "Zda první řádek s hodnotou obsahuje názvy sloupců"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.short_desc": {
+          "source": "Should header rows be used as output field names?",
+          "message": "Mají být řádky záhlaví použity jako názvy výstupních polí?"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.desc": {
-          "source": "If `True` (the default), the first row with a value (at or after `start_row`) holds the column names; otherwise the columns are named by their letters (`A`, `B`, ...) unless `headers` names them",
-          "message": "Pokud je `True` (výchozí), první řádek s hodnotou (na řádku `start_row` nebo za ním) obsahuje názvy sloupců; jinak se sloupce pojmenují svými písmeny (`A`, `B`, ...), pokud je nepojmenuje `headers`"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.desc": {
+          "source": "If `True` then the object will parse the header names from the first header row, in this case if `header_cells` is not set explicitly, it will be assumed to be the first row",
+          "message": "Pokud je `True`, objekt naparsuje názvy záhlaví z prvního řádku záhlaví; v tomto případě, pokud není `header_cells` výslovně nastaveno, bude se předpokládat, že jde o první řádek"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.display_name": {
           "source": "Spreadsheet Format",
@@ -108,32 +180,92 @@
           "message": "Index listu ke čtení počítaný od 0"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.desc": {
-          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet`",
-          "message": "Index listu ke čtení počítaný od 0, v pořadí sešitu; nelze kombinovat s `worksheet`"
+          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet` and `worksheet_pattern`.  An index that is not a worksheet raises `SPREADSHEET-WORKSHEET-ERROR`",
+          "message": "Index listu ke čtení počítaný od 0 v pořadí sešitu; nelze kombinovat s `worksheet` a `worksheet_pattern`.  Index, který neodpovídá žádnému listu, vyvolá `SPREADSHEET-WORKSHEET-ERROR`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.display_name": {
+          "source": "Worksheet Name Pattern",
+          "message": "Vzor názvu listu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.short_desc": {
+          "source": "A regular expression matching the name of the worksheet to iterate",
+          "message": "Regulární výraz odpovídající názvu listu ke zpracování"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.desc": {
+          "source": "A regular expression that the name of exactly one worksheet must match, for files whose worksheet name changes from file to file, such as `Jan 2026` and `Feb 2026`: use `^\\w+ \\d{4}$`, or `(?i)^export` to match without regard to case; the pattern is searched in the name, so anchor it with `^` and `$` to match the whole name.  No match raises `SPREADSHEET-WORKSHEET-ERROR` and more than one match raises `SPREADSHEET-WORKSHEET-AMBIGUOUS`, both listing the worksheets of the spreadsheet; conflicts with `worksheet`",
+          "message": "Regulární výraz, kterému musí odpovídat název právě jednoho listu, pro soubory, jejichž název listu se mění soubor od souboru, například `Jan 2026` a `Feb 2026`: použijte `^\\w+ \\d{4}$` nebo `(?i)^export` pro shodu bez ohledu na velikost písmen; vzor se hledá v názvu, proto jej ukotvěte pomocí `^` a `$`, aby odpovídal celému názvu.  Žádná shoda vyvolá `SPREADSHEET-WORKSHEET-ERROR` a více shod vyvolá `SPREADSHEET-WORKSHEET-AMBIGUOUS`, obě se seznamem listů souboru; je v konfliktu s `worksheet`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.display_name": {
+          "source": "Header Cells",
+          "message": "Buňky záhlaví"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.short_desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Oblast buněk záhlaví nebo číslo řádku"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Oblast buněk záhlaví nebo číslo řádku"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.display_name": {
-          "source": "Column Names",
-          "message": "Názvy sloupců"
+          "source": "Output Headers",
+          "message": "Výstupní záhlaví"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.short_desc": {
-          "source": "The names of the columns, in order",
-          "message": "Názvy sloupců v pořadí"
+          "source": "List of header / column names for the data iterated",
+          "message": "Seznam názvů záhlaví / sloupců pro iterovaná data"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.desc": {
-          "source": "The names of the columns, in order from the first column; with a header row, they replace its names",
-          "message": "Názvy sloupců v pořadí od prvního sloupce; s řádkem záhlaví nahrazují jeho názvy"
+          "source": "List of header / column names for the data iterated; if this is present, then `header_names` must be `False`",
+          "message": "Seznam názvů záhlaví / sloupců pro iterovaná data; pokud je přítomen, `header_names` musí být `False`"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.display_name": {
-          "source": "Start Row",
-          "message": "Počáteční řádek"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.display_name": {
+          "source": "Data Cells",
+          "message": "Datové buňky"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.short_desc": {
-          "source": "The 1-based number of the first row read",
-          "message": "Číslo prvního čteného řádku počítané od 1"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.short_desc": {
+          "source": "The range of cells for data to process",
+          "message": "Oblast buněk s daty ke zpracování"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.desc": {
-          "source": "The 1-based number of the first row read; rows above it, such as titles above a table, are not read",
-          "message": "Číslo prvního čteného řádku počítané od 1; řádky nad ním, například nadpisy nad tabulkou, se nečtou"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.desc": {
+          "source": "The range of cells for data to process",
+          "message": "Oblast buněk s daty ke zpracování"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.display_name": {
+          "source": "Ignore Empty Rows",
+          "message": "Ignorovat prázdné řádky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.short_desc": {
+          "source": "Skip empty rows instead of stopping at the first one",
+          "message": "Přeskakovat prázdné řádky místo zastavení na prvním z nich"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.desc": {
+          "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
+          "message": "Pokud je `True`, prázdné řádky se přeskakují a čtení pokračuje až do konce `data_cells` nebo do posledního řádku listu; pokud je `False` (výchozí), čtení skončí na prvním prázdném řádku"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.display_name": {
+          "source": "Preserve Empty Rows",
+          "message": "Zachovat prázdné řádky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.short_desc": {
+          "source": "Return empty rows as records",
+          "message": "Vracet prázdné řádky jako záznamy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.desc": {
+          "source": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. Use this to verify exports containing records whose fields are all empty. Takes precedence over `ignore_empty`; `False` by default.",
+          "message": "Pokud je `True`, vrátí prázdné řádky až po poslední uložený řádek listu v rozsahu `data_cells`. Slouží k ověření exportů obsahujících záznamy se všemi poli prázdnými. Má přednost před `ignore_empty`; výchozí hodnota je `False`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.display_name": {
+          "source": "Formula Field",
+          "message": "Pole vzorců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.short_desc": {
+          "source": "Return the formulas of each row's cells in a field with this name",
+          "message": "Vracet vzorce buněk každého řádku v poli s tímto názvem"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.desc": {
+          "source": "The name of an extra field added to every record with the formulas of the row's cells, so the process reading the file can tell rows calculated by formulas from rows of data.  The most common use is recognizing a **totals row made only of `SUM` formulas**, with no `Total` label, at run time in the same way as the spreadsheet profile does at design time: pass the field's value to `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Value:** a hash of the formula text (as Excel shows it, without the leading `=`) by the cell's reference in the worksheet (for example `{\"B5\": \"SUM(B2:B4)\"}`), with one entry for each cell of the record that holds a formula; `NOTHING` if none of the record's cells holds a formula.  References are those of the worksheet, whatever the `data_cells` range.\n\nValues of formula cells are still returned as their calculated results.  The name must not be the name of a column of the worksheet; a name that is raises `SPREADSHEET-FORMULA-FIELD-ERROR`.  If not set, records have no formula field and formulas are not read.",
+          "message": "Název dalšího pole, které se přidá ke každému záznamu se vzorci buněk řádku, aby proces čtoucí soubor rozlišil řádky počítané vzorci od řádků s daty.  Nejčastějším použitím je rozpoznání **řádku součtů tvořeného pouze vzorci `SUM`**, bez popisku `Total`, za běhu stejně, jako to dělá profil tabulky při návrhu: předejte hodnotu pole funkci `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Hodnota:** hash textu vzorce (jak jej zobrazuje Excel, bez úvodního `=`) podle odkazu na buňku v listu (například `{\"B5\": \"SUM(B2:B4)\"}`), s jednou položkou pro každou buňku záznamu, která obsahuje vzorec; `NOTHING`, pokud žádná buňka záznamu vzorec neobsahuje.  Odkazy jsou odkazy listu bez ohledu na rozsah `data_cells`.\n\nHodnoty buněk se vzorci se nadále vracejí jako jejich vypočtené výsledky.  Název nesmí být názvem sloupce listu; takový název vyvolá `SPREADSHEET-FORMULA-FIELD-ERROR`.  Pokud není nastaveno, záznamy nemají pole vzorců a vzorce se nečtou."
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.display_name": {
           "source": "Column Types",
@@ -196,16 +328,16 @@
           "message": "Číst text chyby"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
-          "source": "Time Zone",
-          "message": "Časové pásmo"
+          "source": "Timezone Region",
+          "message": "Oblast časového pásma"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.short_desc": {
-          "source": "The time zone of the dates read",
-          "message": "Časové pásmo čtených datumů"
+          "source": "The timezone region to use when parsing dates",
+          "message": "Oblast časového pásma použitá při zpracování dat"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.desc": {
-          "source": "The time zone of the dates read, as a region such as `Europe/Prague` or an offset such as `+01:00`; the current time zone if not set, as the dates of a spreadsheet have no time zone",
-          "message": "Časové pásmo čtených datumů jako oblast, například `Europe/Prague`, nebo jako posun, například `+01:00`; aktuální časové pásmo, pokud není nastaveno, protože datumy v tabulce nemají časové pásmo"
+          "source": "The timezone region to use when parsing dates",
+          "message": "Oblast časového pásma použitá při zpracování dat"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",
@@ -388,28 +520,88 @@
           "message": "Název zapisovaného listu; výchozí `Sheet1`.  Název listu Excel má nejvýše 31 znaků a neobsahuje žádný ze znaků `: \\ / ? * [ ]`."
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.display_name": {
-          "source": "Column Names",
-          "message": "Názvy sloupců"
+          "source": "Column Headers",
+          "message": "Záhlaví sloupců"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.short_desc": {
-          "source": "The names of the columns, in order",
-          "message": "Názvy sloupců v pořadí"
+          "source": "List of header / column names for the data",
+          "message": "Seznam názvů záhlaví / sloupců pro data"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.desc": {
-          "source": "The names of the columns, in order; the fields of the first record if not set.  A record field that is not a column raises `SPREADSHEET-WRITE-ERROR`, and a column that a record does not have is an empty cell.",
-          "message": "Názvy sloupců v pořadí; pole prvního záznamu, pokud nejsou nastaveny.  Pole záznamu, které není sloupcem, vyvolá `SPREADSHEET-WRITE-ERROR` a sloupec, který záznam nemá, je prázdná buňka."
+          "source": "List of header / column names for the data; if not provided, headers will be auto-detected from the first record",
+          "message": "Seznam názvů záhlaví / sloupců pro data; pokud není zadán, záhlaví budou automaticky zjištěna z prvního záznamu"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.display_name": {
-          "source": "Write Column Names",
-          "message": "Zapsat názvy sloupců"
+          "source": "Write Header Row",
+          "message": "Zapsat řádek záhlaví"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.short_desc": {
-          "source": "Whether the column names are written as the first row",
-          "message": "Zda se názvy sloupců zapisují jako první řádek"
+          "source": "Write the column headers as the first row",
+          "message": "Zapsat záhlaví sloupců jako první řádek"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.desc": {
-          "source": "If `True` (the default), the column names are written as the first row",
-          "message": "Pokud je `True` (výchozí), názvy sloupců se zapisují jako první řádek"
+          "source": "Set to `false` to write no header row: the first record is written in the first row of the worksheet; the default is `true`",
+          "message": "Nastavte na `false`, aby se nezapsal žádný řádek záhlaví: první záznam se zapíše do prvního řádku listu; výchozí hodnota je `true`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Formáty zobrazení sloupců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format of each column, such as dd.mm.yyyy or #,##0.00",
+          "message": "Formát zobrazení každého sloupce, například dd.mm.yyyy nebo #,##0.00"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format of columns by their header name, so that whoever opens the file sees each value as intended: a date as `dd.mm.yyyy`, an amount as `#,##0.00`, or a share as `0.0%`.  The cells keep their real values (a date stays a date and a number a number); only the way they are shown changes.  A column without a format is written as without this option: dates as `yyyy-mm-dd hh:mm:ss` and numbers without a format.\n\nFormat codes are written as in Excel and LibreOffice:\n- **numbers**: `0` (a digit that is always shown), `#` (a digit shown when significant), `,` between digits (thousands grouping), `,` after the last digit (divide by 1000), `.` (the decimal point), and `E+00` (scientific notation); up to three sections for positive, negative and zero values separated by `;`, such as `#,##0.00;(#,##0.00)` or `#,##0.00;#,##0.00-`\n- **percentages**: a `%` in each section, such as `0.0%`; the value is a fraction, so `0.25` is shown as `25.0%`\n- **dates and times**: `yy` or `yyyy` (year), `m`, `mm`, `mmm` or `mmmm` (month as a number or a name), `d` or `dd` (day), `ddd` or `dddd` (weekday name), `h` or `hh` (hour), `m` or `mm` directly after an hour or before a second (minute), `s` or `ss` (second), `.0` to `.000` after the second (fractions of a second), and `AM/PM`, such as `dd.mm.yyyy hh:mm`\n- **text**: `@`\n\nText in a code is written in double quotes (`\"EUR\"`), escaped with a backslash (`\\x`), as a currency symbol in brackets (`[$€-407]`), or as itself for `$ - + / ( ) :`, spaces and symbols such as `€`; a section can start with a color such as `[Red]`.\n\nA value that its column's code does not show, such as a string in a number column, is written without the format.  An invalid or unsupported code (`General`, fractions, fill characters, conditions, or elapsed times), or a column that is not written, raises `SPREADSHEET-OPTION-ERROR` naming the column and the problem",
+          "message": "Formát zobrazení sloupců podle názvu jejich záhlaví, aby každý, kdo soubor otevře, viděl každou hodnotu tak, jak je zamýšleno: datum jako `dd.mm.yyyy`, částku jako `#,##0.00` nebo podíl jako `0.0%`. Buňky si zachovávají své skutečné hodnoty (datum zůstává datem a číslo číslem); mění se pouze způsob jejich zobrazení. Sloupec bez formátu se zapíše jako bez této volby: data jako `yyyy-mm-dd hh:mm:ss` a čísla bez formátu.\n\nKódy formátů se zapisují stejně jako v aplikacích Excel a LibreOffice:\n- **čísla**: `0` (číslice, která se zobrazí vždy), `#` (číslice zobrazená, je-li významná), `,` mezi číslicemi (seskupení tisíců), `,` za poslední číslicí (dělení 1000), `.` (desetinná tečka) a `E+00` (vědecký zápis); až tři oddíly pro kladné, záporné a nulové hodnoty oddělené `;`, například `#,##0.00;(#,##0.00)` nebo `#,##0.00;#,##0.00-`\n- **procenta**: `%` v každém oddílu, například `0.0%`; hodnota je zlomek, takže `0.25` se zobrazí jako `25.0%`\n- **data a časy**: `yy` nebo `yyyy` (rok), `m`, `mm`, `mmm` nebo `mmmm` (měsíc jako číslo nebo název), `d` nebo `dd` (den), `ddd` nebo `dddd` (název dne v týdnu), `h` nebo `hh` (hodina), `m` nebo `mm` přímo za hodinou nebo před sekundou (minuta), `s` nebo `ss` (sekunda), `.0` až `.000` za sekundou (zlomky sekundy) a `AM/PM`, například `dd.mm.yyyy hh:mm`\n- **text**: `@`\n\nText v kódu se zapisuje ve dvojitých uvozovkách (`\"EUR\"`), escapuje se zpětným lomítkem (`\\x`), zapisuje se jako symbol měny v hranatých závorkách (`[$€-407]`) nebo přímo v případě `$ - + / ( ) :`, mezer a symbolů jako `€`; oddíl může začínat barvou, například `[Red]`.\n\nHodnota, kterou kód jejího sloupce nezobrazuje, například řetězec v číselném sloupci, se zapíše bez formátu. Neplatný nebo nepodporovaný kód (`General`, zlomky, výplňové znaky, podmínky nebo uplynulé časy) nebo sloupec, který se nezapisuje, vyvolá `SPREADSHEET-OPTION-ERROR` s uvedením sloupce a problému"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Masky sloupců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of each column as a mask, such as DD.MM.YYYY or #.##0,00 €",
+          "message": "Formát zobrazení každého sloupce jako maska, například DD.MM.YYYY nebo #.##0,00 €"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of columns by column name as masks of the [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html) module, the masks that CSV files and sheet contracts are read and written with: a date as `DD.MM.YYYY`, a time as `hh:mm AM`, an amount as `#.##0,00 €` or a share as `0.#%`.  Each mask becomes the display format code of its column (`DD.MM.YYYY` is `dd\\.mm\\.yyyy`, `#.##0,00 €` is `#,##0.00\" €\"`), so the cells keep their real values (a date stays a date and a number a number) and are shown as the mask describes, with these differences from text:\n- the group separator and decimal mark are shown as the language of whoever opens the file uses them; the mask's separators only say whether digits are grouped and how many decimals are shown\n- `Mon` shows the month name in the language of whoever opens the file\n- a final `#` shows at most 10 decimals, and a whole number with the decimal mark after it (`12.`)\n\nA mask without a display format raises `SPREADSHEET-OPTION-ERROR` naming the column and the reason: `ZZ` (a cell holds no UTC offset), `MON` (there is no upper-case month name), `sss` not directly after `SS.`, a minute that is not directly after an hour or before the seconds, and a numeric month that is.  A column cannot have both a mask and a format code in `column_formats`",
+          "message": "Formát zobrazení sloupců podle názvu sloupce jako masky modulu [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html), tedy masky, se kterými se čtou a zapisují soubory CSV a smlouvy listů: datum jako `DD.MM.YYYY`, čas jako `hh:mm AM`, částka jako `#.##0,00 €` nebo podíl jako `0.#%`.  Každá maska se stane kódem formátu zobrazení svého sloupce (`DD.MM.YYYY` je `dd\\.mm\\.yyyy`, `#.##0,00 €` je `#,##0.00\" €\"`), takže buňky si ponechají své skutečné hodnoty (datum zůstane datem a číslo číslem) a zobrazí se tak, jak maska popisuje, s těmito rozdíly oproti textu:\n- oddělovač skupin a desetinná značka se zobrazují tak, jak je používá jazyk toho, kdo soubor otevře; oddělovače masky určují jen, zda se číslice seskupují a kolik desetinných míst se zobrazí\n- `Mon` zobrazí název měsíce v jazyce toho, kdo soubor otevře\n- koncový `#` zobrazí nejvýše 10 desetinných míst a celé číslo s desetinnou značkou za ním (`12.`)\n\nMaska bez formátu zobrazení vyvolá `SPREADSHEET-OPTION-ERROR` s názvem sloupce a důvodem: `ZZ` (buňka neobsahuje posun od UTC), `MON` (neexistuje název měsíce velkými písmeny), `sss` ne bezprostředně za `SS.`, minuta, která není bezprostředně za hodinou nebo před sekundami, a číselný měsíc, který tam je.  Sloupec nemůže mít současně masku i kód formátu v `column_formats`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Text záhlaví sloupců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of each column whose header is not its name",
+          "message": "Text záhlaví každého sloupce, jehož záhlaví není jeho název"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of columns by column name, for columns whose header is not their name.  The records are written by column name, so `headers` and the other column options name the columns as the records do; this option only changes the text of the header row",
+          "message": "Text záhlaví sloupců podle názvu sloupce, pro sloupce, jejichž záhlaví není jejich název.  Záznamy se zapisují podle názvu sloupce, takže `headers` a ostatní volby sloupců pojmenovávají sloupce stejně jako záznamy; tato volba mění pouze text řádku záhlaví"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Číslo řádku záhlaví"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row containing the column headers",
+          "message": "Řádek obsahující záhlaví sloupců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row containing the column headers; `1` by default. Earlier rows are blank, and records follow the header row. A value after row `1` requires `write_headers` to be `true`.",
+          "message": "Řádek obsahující záhlaví sloupců, číslovaný od 1; výchozí hodnota je `1`. Předchozí řádky jsou prázdné a záznamy následují za záhlavím. Hodnota větší než `1` vyžaduje `write_headers` nastavené na `true`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Časové pásmo"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Časové pásmo, v jehož místním čase se zapisují data"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague` or `America/New_York`) whose wall-clock time dates are written in, as a cell holds a date and time without a time zone; if not given, a date is written as its own wall-clock time",
+          "message": "Oblast časového pásma (například `Europe/Prague` nebo `America/New_York`), v jehož místním čase se zapisují data, protože buňka obsahuje datum a čas bez časového pásma; pokud není zadána, datum se zapíše ve svém vlastním místním čase"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",
@@ -458,6 +650,54 @@
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.desc": {
           "source": "The worksheets written, in order: each with its `name`, its `records`, and optionally its column names (`headers`)",
           "message": "Zapisované listy v pořadí: každý se svým názvem (`name`), svými záznamy (`records`) a volitelně se svými názvy sloupců (`headers`)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Formáty zobrazení sloupců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format codes of the worksheet's columns, as the 'column_formats'…",
+          "message": "Kódy formátu zobrazení sloupců listu, jako 'column_formats'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format codes of the worksheet's columns, as the `column_formats` option of the `write` action",
+          "message": "Kódy formátu zobrazení sloupců listu, jako volba `column_formats` akce `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Text záhlaví sloupců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as…",
+          "message": "Text záhlaví sloupců listu, jejichž záhlaví není jejich název, jako…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as the `column_headers` option of the `write` action",
+          "message": "Text záhlaví sloupců listu, jejichž záhlaví není jejich název, jako volba `column_headers` akce `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Masky sloupců"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of the worksheet's columns as masks, as the 'column_masks'…",
+          "message": "Formát zobrazení sloupců listu jako masky, jako 'column_masks'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of the worksheet's columns as masks, as the `column_masks` option of the `write` action",
+          "message": "Formát zobrazení sloupců listu jako masky, jako volba `column_masks` akce `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Číslo řádku záhlaví"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the 'header_row'…",
+          "message": "Řádek záhlaví listu počítaný od 1 (výchozí 1), jako 'header_row'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the `header_row` option of the `write` action",
+          "message": "Řádek záhlaví listu počítaný od 1 (výchozí 1), jako volba `header_row` akce `write`"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.display_name": {
           "source": "Column Names",
@@ -542,6 +782,18 @@
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.desc": {
           "source": "If `True` (the default), the column names are written as the first row of each worksheet",
           "message": "Pokud je `True` (výchozí), názvy sloupců se zapisují jako první řádek každého listu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Časové pásmo"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Časové pásmo, v jehož místním čase se zapisují data"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague`) whose wall-clock time dates are written in; if not given, a date is written as its own wall-clock time",
+          "message": "Oblast časového pásma (například `Europe/Prague`), v jejímž místním čase se zapisují data; pokud není zadána, datum se zapíše ve svém vlastním místním čase"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",

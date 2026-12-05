@@ -15,6 +15,78 @@
           "source": "Reads and writes Excel (`.xlsx`, `.xls`) and OpenDocument (`.ods`) spreadsheets that are given and returned as data, without files or network access, so it can be used by sandboxed interfaces.\n\n- records are read from a worksheet with a record type whose fields are the worksheet's columns, with types inferred from the first rows\n- workbooks are written from records, with one or more worksheets\n- the size of a workbook, the size its parts may expand to, and the rows of a worksheet are limited, and a workbook that exceeds a limit is refused with an error",
           "message": "データとして渡され、データとして返される Excel (`.xlsx`、`.xls`) および OpenDocument (`.ods`) スプレッドシートを、ファイルやネットワークにアクセスせずに読み書きするため、サンドボックス化されたインターフェイスでも使用できます。\n\n- レコードはワークシートから、そのワークシートの列をフィールドとするレコード型で読み取られ、型は最初の行から推論されます\n- ブックはレコードから、1 つ以上のワークシートで書き込まれます\n- ブックのサイズ、その各部分の展開後のサイズ、およびワークシートの行数は制限されており、制限を超えるブックはエラーで拒否されます"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.display_name": {
+          "source": "Profile Spreadsheet",
+          "message": "スプレッドシートのプロファイル"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.short_desc": {
+          "source": "Describe the layout and columns of every worksheet of a spreadsheet given as data",
+          "message": "データとして渡されたスプレッドシートの各ワークシートのレイアウトと列を記述します"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.desc": {
+          "source": "Describes how every worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data is laid out, so it can be read correctly before an integration is built around it, as the `Excel` app's `profile` action does for a file.\n\n**Detects:**\n- hidden worksheets, named ranges, merged cells, and formulas\n- the header row, title rows and banners above it, and the data region\n- totals and subtotal rows and blank-row gaps\n- each column's type with a confidence and counter-examples\n- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\nSample values are redacted to their shape by default (`redact`), so a profile can be shared without the data itself.  The spreadsheet is given as `data`; `path` is refused.",
+          "message": "データとして渡された Excel (`.xlsx`、`.xls`) または OpenDocument (`.ods`) スプレッドシートの各ワークシートのレイアウトを記述し、統合を構築する前に正しく読み取れるようにします。これは `Excel` アプリの `profile` アクションがファイルに対して行うのと同じです。\n\n**検出する内容:**\n- 非表示のワークシート、名前付き範囲、結合セル、および数式\n- ヘッダー行、その上のタイトル行とバナー、およびデータ領域\n- 合計行と小計行、および空白行による隙間\n- 各列の型と、その信頼度および反例\n- ローカル形式のテキストとして格納された日付と数値、および先頭にゼロが付いた識別子\n\nサンプル値は既定でその形状にマスクされる (`redact`) ため、データそのものを含めずにプロファイルを共有できます。スプレッドシートは `data` として渡します。`path` は拒否されます。"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "スプレッドシートのデータ"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet content to profile",
+          "message": "プロファイルするスプレッドシートの内容"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.desc": {
+          "source": "The spreadsheet content to profile, as bytes or as a Base64 string; conflicts with `path`",
+          "message": "プロファイルするスプレッドシートの内容 (バイトまたは Base64 文字列)。`path` とは併用できません"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "最大行数"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The maximum number of rows read per sheet",
+          "message": "シートごとに読み取る最大行数"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.desc": {
+          "source": "The maximum number of rows read and profiled per sheet; the total row count is still reported, and a `partial_profile` finding notes that the sheet has more rows",
+          "message": "シートごとに読み取ってプロファイルする最大行数。行の総数は引き続き報告され、シートにさらに行があることが `partial_profile` の検出結果で示されます"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
+          "source": "Sample Rows",
+          "message": "サンプル行数"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
+          "source": "The number of sample rows returned per sheet",
+          "message": "シートごとに返すサンプル行の数"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.desc": {
+          "source": "The number of sample data rows returned per sheet",
+          "message": "シートごとに返すサンプル データ行の数"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row",
+          "message": "ヘッダー行"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row holding the column names, or 0 for none",
+          "message": "列名を含む行。列名がない場合は 0"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row holding the column names in every sheet, or `0` if the sheets have none; when not given, the header row is found from the sheet's content. Use it when the person who knows the file says where the column names are",
+          "message": "各シートで列名を含む 1 から始まる行番号。シートに列名がない場合は `0`。指定しない場合、ヘッダー行はシートの内容から特定されます。ファイルを把握している人が列名の位置を示す場合に使用します"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
+          "source": "Redact Samples",
+          "message": "サンプルのマスク"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
+          "source": "Return sample values redacted to their shape",
+          "message": "サンプル値をその形状にマスクして返す"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.desc": {
+          "source": "If `True` (the default), sample values and counter-examples are redacted to their shape: letters become `x` or `X` and digits `9`, so a profile can be shared without the data",
+          "message": "`True` (既定) の場合、サンプル値と反例はその形状にマスクされます。文字は `x` または `X` に、数字は `9` になるため、データを含めずにプロファイルを共有できます"
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.display_name": {
           "source": "Read Spreadsheet Records",
           "message": "スプレッドシートのレコードの読み取り"
@@ -24,8 +96,8 @@
           "message": "データとして渡されたスプレッドシートのワークシートのレコードを読み取ります"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.desc": {
-          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe first row with a value holds the column names unless `header_row` is `False`, and the type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved, and rows without a value are not records.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
-          "message": "データとして渡された Excel (`.xlsx`、`.xls`) または OpenDocument (`.ods`) スプレッドシートのワークシートのレコードを読み取ります。`format` が設定されていない場合、形式はデータから検出されます。\n\n`header_row` が `False` でない限り、値を含む最初の行に列名が含まれます。また、`column_types` で設定されていない限り、各列の型は最初のデータ行 (`type_sample_rows`) から推論されます。数式セルの値は、ブックが最後に保存されたときに計算された値であり、値のない行はレコードになりません。\n\n`max_size` より大きいブック、各部分が `max_uncompressed_size` を超えて展開されるブック、またはワークシートのデータ行が `max_rows` を超えるブックは、`SPREADSHEET-LIMIT-ERROR` で拒否されます。"
+          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe column names are read from the first row with `header_names` (or from `header_cells`), or given with `headers`, or else are the column letters; the data follows the header row unless `data_cells` gives it, and ends at the first empty row unless `ignore_empty` or `preserve_empty_rows` is set.  The type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved; `formula_field` returns the formulas too.  The options have the names and meaning of the options of the `Excel` app's `read` action.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "データとして渡された Excel (`.xlsx`、`.xls`) または OpenDocument (`.ods`) スプレッドシートのワークシートのレコードを読み取ります。`format` が設定されていない場合、形式はデータから検出されます。\n\n列名は、`header_names` を使用する場合は最初の行から (または `header_cells` から) 読み取られるか、`headers` で指定されます。それ以外の場合は列の文字になります。`data_cells` で指定しない限りデータはヘッダー行の後に続き、`ignore_empty` または `preserve_empty_rows` が設定されていない限り最初の空の行で終わります。`column_types` で設定されていない限り、各列の型は最初のデータ行 (`type_sample_rows`) から推論されます。数式セルの値は、ブックが最後に保存されたときに計算された値です。`formula_field` を使用すると数式も返されます。オプションの名前と意味は、`Excel` アプリの `read` アクションのオプションと同じです。\n\n`max_size` より大きいブック、各部分の展開後のサイズが `max_uncompressed_size` を超えるブック、またはワークシートのデータ行が `max_rows` を超えるブックは、`SPREADSHEET-LIMIT-ERROR` で拒否されます。"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.display_name": {
           "source": "Spreadsheet Data",
@@ -40,28 +112,28 @@
           "message": "読み取る Excel (`.xlsx`、`.xls`) または OpenDocument (`.ods`) スプレッドシート (バイトまたは Base64 文字列)"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.display_name": {
-          "source": "Worksheet",
-          "message": "ワークシート"
+          "source": "Worksheet Name",
+          "message": "ワークシート名"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.short_desc": {
-          "source": "The name of the worksheet to read; the first worksheet if not set",
-          "message": "読み取るワークシートの名前。設定されていない場合は最初のワークシート"
+          "source": "The name of the worksheet to iterate",
+          "message": "反復処理するワークシートの名前"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.desc": {
-          "source": "The name of the worksheet to read; the first worksheet if not set; conflicts with `worksheet_index`",
-          "message": "読み取るワークシートの名前。設定されていない場合は最初のワークシート。`worksheet_index` とは併用できません"
+          "source": "The name of the worksheet to iterate, matched without regard to case; a name only, also a name such as `0` or `2024` (a position is given with `worksheet_index`); if missing, the first worksheet is processed; conflicts with `worksheet_pattern` and `worksheet_index`.  An unknown worksheet raises `SPREADSHEET-WORKSHEET-ERROR`, which lists the worksheets of the spreadsheet",
+          "message": "反復処理するワークシートの名前 (大文字と小文字を区別せずに照合)。名前のみを指定し、`0` や `2024` のような値も名前として扱われます (位置は `worksheet_index` で指定します)。指定しない場合は最初のワークシートが処理されます。`worksheet_pattern` および `worksheet_index` とは併用できません。不明なワークシートを指定すると、スプレッドシートのワークシートの一覧を示す `SPREADSHEET-WORKSHEET-ERROR` が発生します"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
-          "message": "ヘッダー行"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.display_name": {
+          "source": "Header Names?",
+          "message": "ヘッダー名を使用するか"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.short_desc": {
-          "source": "Whether the first row with a value holds the column names",
-          "message": "値を含む最初の行に列名が含まれるかどうか"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.short_desc": {
+          "source": "Should header rows be used as output field names?",
+          "message": "ヘッダー行を出力フィールド名として使用するかどうか"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.desc": {
-          "source": "If `True` (the default), the first row with a value (at or after `start_row`) holds the column names; otherwise the columns are named by their letters (`A`, `B`, ...) unless `headers` names them",
-          "message": "`True` (既定) の場合、値を含む最初の行 (`start_row` 以降) に列名が含まれます。それ以外の場合、`headers` で名前を指定しない限り、列には列の文字 (`A`、`B`、...) で名前が付けられます"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.desc": {
+          "source": "If `True` then the object will parse the header names from the first header row, in this case if `header_cells` is not set explicitly, it will be assumed to be the first row",
+          "message": "`True` の場合、オブジェクトは最初のヘッダー行からヘッダー名を解析します。この場合、`header_cells` が明示的に設定されていないと、最初の行であるとみなされます"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.display_name": {
           "source": "Spreadsheet Format",
@@ -108,32 +180,92 @@
           "message": "読み取るワークシートの 0 から始まるインデックス"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.desc": {
-          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet`",
-          "message": "読み取るワークシートの、ブック内の順序での 0 から始まるインデックス。`worksheet` とは併用できません"
+          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet` and `worksheet_pattern`.  An index that is not a worksheet raises `SPREADSHEET-WORKSHEET-ERROR`",
+          "message": "読み取るワークシートのブック内の順序による 0 から始まるインデックス。`worksheet` および `worksheet_pattern` とは併用できません。ワークシートに対応しないインデックスを指定すると `SPREADSHEET-WORKSHEET-ERROR` が発生します"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.display_name": {
+          "source": "Worksheet Name Pattern",
+          "message": "ワークシート名のパターン"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.short_desc": {
+          "source": "A regular expression matching the name of the worksheet to iterate",
+          "message": "反復処理するワークシートの名前に一致する正規表現"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.desc": {
+          "source": "A regular expression that the name of exactly one worksheet must match, for files whose worksheet name changes from file to file, such as `Jan 2026` and `Feb 2026`: use `^\\w+ \\d{4}$`, or `(?i)^export` to match without regard to case; the pattern is searched in the name, so anchor it with `^` and `$` to match the whole name.  No match raises `SPREADSHEET-WORKSHEET-ERROR` and more than one match raises `SPREADSHEET-WORKSHEET-AMBIGUOUS`, both listing the worksheets of the spreadsheet; conflicts with `worksheet`",
+          "message": "ファイルごとにワークシート名が変わるファイル（`Jan 2026` と `Feb 2026` など）で、ちょうど 1 つのワークシートの名前が一致する必要がある正規表現。`^\\w+ \\d{4}$` を使用し、大文字と小文字を区別しない場合は `(?i)^export` を使用します。パターンは名前の中で検索されるため、名前全体に一致させるには `^` と `$` で固定してください。一致がない場合は `SPREADSHEET-WORKSHEET-ERROR`、複数一致した場合は `SPREADSHEET-WORKSHEET-AMBIGUOUS` が発生し、どちらもファイルのワークシートを一覧表示します。`worksheet` と競合します"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.display_name": {
+          "source": "Header Cells",
+          "message": "ヘッダー セル"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.short_desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "ヘッダーのセル範囲または行番号"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "ヘッダーのセル範囲または行番号"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.display_name": {
-          "source": "Column Names",
-          "message": "列名"
+          "source": "Output Headers",
+          "message": "出力ヘッダー"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.short_desc": {
-          "source": "The names of the columns, in order",
-          "message": "列の名前 (順番どおり)"
+          "source": "List of header / column names for the data iterated",
+          "message": "反復処理されるデータのヘッダー/列名のリスト"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.desc": {
-          "source": "The names of the columns, in order from the first column; with a header row, they replace its names",
-          "message": "最初の列から順番に並べた列の名前。ヘッダー行がある場合は、その名前を置き換えます"
+          "source": "List of header / column names for the data iterated; if this is present, then `header_names` must be `False`",
+          "message": "反復処理されるデータのヘッダー/列名のリスト。これが存在する場合、`header_names` は `False` である必要があります"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.display_name": {
-          "source": "Start Row",
-          "message": "開始行"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.display_name": {
+          "source": "Data Cells",
+          "message": "データ セル"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.short_desc": {
-          "source": "The 1-based number of the first row read",
-          "message": "読み取る最初の行の 1 から始まる番号"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.short_desc": {
+          "source": "The range of cells for data to process",
+          "message": "処理するデータのセル範囲"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.desc": {
-          "source": "The 1-based number of the first row read; rows above it, such as titles above a table, are not read",
-          "message": "読み取る最初の行の 1 から始まる番号。表の上のタイトルなど、それより上の行は読み取られません"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.desc": {
+          "source": "The range of cells for data to process",
+          "message": "処理するデータのセル範囲"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.display_name": {
+          "source": "Ignore Empty Rows",
+          "message": "空の行を無視"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.short_desc": {
+          "source": "Skip empty rows instead of stopping at the first one",
+          "message": "最初の空の行で停止せずに空の行をスキップする"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.desc": {
+          "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
+          "message": "`True` の場合、空の行はスキップされ、`data_cells` の末尾またはワークシートの最終行まで読み取りが続きます。`False` (既定) の場合、最初の空の行で読み取りが停止します"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.display_name": {
+          "source": "Preserve Empty Rows",
+          "message": "空の行を保持"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.short_desc": {
+          "source": "Return empty rows as records",
+          "message": "空の行をレコードとして返す"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.desc": {
+          "source": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. Use this to verify exports containing records whose fields are all empty. Takes precedence over `ignore_empty`; `False` by default.",
+          "message": "`True` の場合、`data_cells` の範囲内で、ワークシートに保存された最後の行まで空の行を返します。すべてのフィールドが空のレコードを含むエクスポートの検証に使用します。`ignore_empty` より優先され、デフォルトは `False` です。"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.display_name": {
+          "source": "Formula Field",
+          "message": "数式フィールド"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.short_desc": {
+          "source": "Return the formulas of each row's cells in a field with this name",
+          "message": "各行のセルの数式をこの名前のフィールドで返す"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.desc": {
+          "source": "The name of an extra field added to every record with the formulas of the row's cells, so the process reading the file can tell rows calculated by formulas from rows of data.  The most common use is recognizing a **totals row made only of `SUM` formulas**, with no `Total` label, at run time in the same way as the spreadsheet profile does at design time: pass the field's value to `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Value:** a hash of the formula text (as Excel shows it, without the leading `=`) by the cell's reference in the worksheet (for example `{\"B5\": \"SUM(B2:B4)\"}`), with one entry for each cell of the record that holds a formula; `NOTHING` if none of the record's cells holds a formula.  References are those of the worksheet, whatever the `data_cells` range.\n\nValues of formula cells are still returned as their calculated results.  The name must not be the name of a column of the worksheet; a name that is raises `SPREADSHEET-FORMULA-FIELD-ERROR`.  If not set, records have no formula field and formulas are not read.",
+          "message": "行のセルの数式を持つ追加フィールドの名前です。各レコードに追加され、ファイルを読み取る処理が数式で計算された行とデータ行を区別できるようにします。最も一般的な用途は、`Total` ラベルのない **`SUM` 数式だけで構成された合計行** を、設計時のスプレッドシート プロファイルと同じ方法で実行時に認識することです。フィールドの値を `DataProvider::TabularProfiler::hasTotalsFormula()` に渡してください。\n\n**値:** ワークシート内のセル参照をキーとする数式テキスト (Excel の表示どおり、先頭の `=` なし) のハッシュ (例: `{\"B5\": \"SUM(B2:B4)\"}`) で、数式を含むレコードのセルごとに 1 つのエントリがあります。レコードのどのセルにも数式がない場合は `NOTHING` です。参照は `data_cells` の範囲に関係なくワークシートの参照です。\n\n数式セルの値は引き続き計算結果として返されます。名前をワークシートの列の名前にすることはできません。その場合は `SPREADSHEET-FORMULA-FIELD-ERROR` が発生します。設定しない場合、レコードに数式フィールドはなく、数式は読み取られません。"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.display_name": {
           "source": "Column Types",
@@ -196,16 +328,16 @@
           "message": "エラーのテキストを読み取る"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
-          "source": "Time Zone",
-          "message": "タイムゾーン"
+          "source": "Timezone Region",
+          "message": "タイムゾーン地域"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.short_desc": {
-          "source": "The time zone of the dates read",
-          "message": "読み取る日付のタイムゾーン"
+          "source": "The timezone region to use when parsing dates",
+          "message": "日付の解析時に使用するタイムゾーン地域"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.desc": {
-          "source": "The time zone of the dates read, as a region such as `Europe/Prague` or an offset such as `+01:00`; the current time zone if not set, as the dates of a spreadsheet have no time zone",
-          "message": "読み取る日付のタイムゾーン。`Europe/Prague` などの地域、または `+01:00` などのオフセットで指定します。スプレッドシートの日付にはタイムゾーンがないため、設定されていない場合は現在のタイムゾーンになります"
+          "source": "The timezone region to use when parsing dates",
+          "message": "日付の解析時に使用するタイムゾーン地域"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",
@@ -388,28 +520,88 @@
           "message": "書き込むワークシートの名前。既定は `Sheet1` です。Excel のワークシート名は最大 31 文字で、`: \\ / ? * [ ]` のいずれも含めることはできません。"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.display_name": {
-          "source": "Column Names",
-          "message": "列名"
+          "source": "Column Headers",
+          "message": "列ヘッダー"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.short_desc": {
-          "source": "The names of the columns, in order",
-          "message": "列の名前 (順番どおり)"
+          "source": "List of header / column names for the data",
+          "message": "データのヘッダー/列名のリスト"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.desc": {
-          "source": "The names of the columns, in order; the fields of the first record if not set.  A record field that is not a column raises `SPREADSHEET-WRITE-ERROR`, and a column that a record does not have is an empty cell.",
-          "message": "列の名前 (順番どおり)。設定されていない場合は最初のレコードのフィールドです。列ではないレコードのフィールドは `SPREADSHEET-WRITE-ERROR` を発生させ、レコードにない列は空のセルになります。"
+          "source": "List of header / column names for the data; if not provided, headers will be auto-detected from the first record",
+          "message": "データのヘッダー/列名のリスト。指定されない場合、ヘッダーは最初のレコードから自動検出されます"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.display_name": {
-          "source": "Write Column Names",
-          "message": "列名の書き込み"
+          "source": "Write Header Row",
+          "message": "見出し行を書き込む"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.short_desc": {
-          "source": "Whether the column names are written as the first row",
-          "message": "列名を最初の行として書き込むかどうか"
+          "source": "Write the column headers as the first row",
+          "message": "列見出しを 1 行目に書き込みます"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.desc": {
-          "source": "If `True` (the default), the column names are written as the first row",
-          "message": "`True` (既定) の場合、列名が最初の行として書き込まれます"
+          "source": "Set to `false` to write no header row: the first record is written in the first row of the worksheet; the default is `true`",
+          "message": "`false` に設定すると見出し行を書き込みません。最初のレコードがワークシートの 1 行目に書き込まれます。既定値は `true` です"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "列の表示形式"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format of each column, such as dd.mm.yyyy or #,##0.00",
+          "message": "各列の表示形式 (dd.mm.yyyy や #,##0.00 など)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format of columns by their header name, so that whoever opens the file sees each value as intended: a date as `dd.mm.yyyy`, an amount as `#,##0.00`, or a share as `0.0%`.  The cells keep their real values (a date stays a date and a number a number); only the way they are shown changes.  A column without a format is written as without this option: dates as `yyyy-mm-dd hh:mm:ss` and numbers without a format.\n\nFormat codes are written as in Excel and LibreOffice:\n- **numbers**: `0` (a digit that is always shown), `#` (a digit shown when significant), `,` between digits (thousands grouping), `,` after the last digit (divide by 1000), `.` (the decimal point), and `E+00` (scientific notation); up to three sections for positive, negative and zero values separated by `;`, such as `#,##0.00;(#,##0.00)` or `#,##0.00;#,##0.00-`\n- **percentages**: a `%` in each section, such as `0.0%`; the value is a fraction, so `0.25` is shown as `25.0%`\n- **dates and times**: `yy` or `yyyy` (year), `m`, `mm`, `mmm` or `mmmm` (month as a number or a name), `d` or `dd` (day), `ddd` or `dddd` (weekday name), `h` or `hh` (hour), `m` or `mm` directly after an hour or before a second (minute), `s` or `ss` (second), `.0` to `.000` after the second (fractions of a second), and `AM/PM`, such as `dd.mm.yyyy hh:mm`\n- **text**: `@`\n\nText in a code is written in double quotes (`\"EUR\"`), escaped with a backslash (`\\x`), as a currency symbol in brackets (`[$€-407]`), or as itself for `$ - + / ( ) :`, spaces and symbols such as `€`; a section can start with a color such as `[Red]`.\n\nA value that its column's code does not show, such as a string in a number column, is written without the format.  An invalid or unsupported code (`General`, fractions, fill characters, conditions, or elapsed times), or a column that is not written, raises `SPREADSHEET-OPTION-ERROR` naming the column and the problem",
+          "message": "ファイルを開いたユーザーに各値が意図どおりに表示されるよう、ヘッダー名で指定する列の表示形式です。日付は `dd.mm.yyyy`、金額は `#,##0.00`、割合は `0.0%` のように表示できます。セルは実際の値を保持し (日付は日付、数値は数値のまま)、表示方法のみが変わります。形式を指定しない列は、このオプションがない場合と同様に書き込まれます。日付は `yyyy-mm-dd hh:mm:ss`、数値は形式なしで書き込まれます。\n\n形式コードは Excel および LibreOffice と同じように記述します:\n- **数値**: `0` (常に表示される桁)、`#` (有効な場合に表示される桁)、桁の間の `,` (桁区切り)、最後の桁の後の `,` (1000 で除算)、`.` (小数点)、`E+00` (指数表記)。正の値、負の値、ゼロ値に対して最大 3 つのセクションを `;` で区切って指定できます。例: `#,##0.00;(#,##0.00)` や `#,##0.00;#,##0.00-`\n- **パーセント**: 各セクションに `%` を含めます。例: `0.0%`。値は小数であるため、`0.25` は `25.0%` と表示されます\n- **日付と時刻**: `yy` または `yyyy` (年)、`m`、`mm`、`mmm` または `mmmm` (数値または名前による月)、`d` または `dd` (日)、`ddd` または `dddd` (曜日名)、`h` または `hh` (時)、時の直後または秒の直前の `m` または `mm` (分)、`s` または `ss` (秒)、秒の後の `.0` から `.000` (秒の小数部)、および `AM/PM`。例: `dd.mm.yyyy hh:mm`\n- **テキスト**: `@`\n\nコード内のテキストは、二重引用符で囲む (`\"EUR\"`)、バックスラッシュでエスケープする (`\\x`)、角かっこ内の通貨記号として記述する (`[$€-407]`) のいずれかで記述し、`$ - + / ( ) :`、スペース、`€` などの記号はそのまま記述します。セクションの先頭には `[Red]` などの色を指定できます。\n\n列のコードで表示できない値 (数値列の文字列など) は、形式なしで書き込まれます。無効またはサポートされていないコード (`General`、分数、埋め文字、条件、経過時間) や、書き込まれない列を指定すると、列と問題を示す `SPREADSHEET-OPTION-ERROR` が発生します"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "列マスク"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of each column as a mask, such as DD.MM.YYYY or #.##0,00 €",
+          "message": "各列の表示形式をマスクで指定します (DD.MM.YYYY や #.##0,00 € など)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of columns by column name as masks of the [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html) module, the masks that CSV files and sheet contracts are read and written with: a date as `DD.MM.YYYY`, a time as `hh:mm AM`, an amount as `#.##0,00 €` or a share as `0.#%`.  Each mask becomes the display format code of its column (`DD.MM.YYYY` is `dd\\.mm\\.yyyy`, `#.##0,00 €` is `#,##0.00\" €\"`), so the cells keep their real values (a date stays a date and a number a number) and are shown as the mask describes, with these differences from text:\n- the group separator and decimal mark are shown as the language of whoever opens the file uses them; the mask's separators only say whether digits are grouped and how many decimals are shown\n- `Mon` shows the month name in the language of whoever opens the file\n- a final `#` shows at most 10 decimals, and a whole number with the decimal mark after it (`12.`)\n\nA mask without a display format raises `SPREADSHEET-OPTION-ERROR` naming the column and the reason: `ZZ` (a cell holds no UTC offset), `MON` (there is no upper-case month name), `sss` not directly after `SS.`, a minute that is not directly after an hour or before the seconds, and a numeric month that is.  A column cannot have both a mask and a format code in `column_formats`",
+          "message": "列名ごとの列の表示形式を、[ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html) モジュールのマスク (CSV ファイルとシートコントラクトの読み書きに使うマスク) で指定します。例: 日付は `DD.MM.YYYY`、時刻は `hh:mm AM`、金額は `#.##0,00 €`、比率は `0.#%`。各マスクはその列の表示形式コードになり (`DD.MM.YYYY` は `dd\\.mm\\.yyyy`、`#.##0,00 €` は `#,##0.00\" €\"`)、セルは実際の値を保持し (日付は日付、数値は数値のまま)、マスクのとおりに表示されます。テキストとの違いは次のとおりです。\n- 桁区切り記号と小数点記号は、ファイルを開く人の言語での使い方で表示されます。マスクの区切り記号は、桁をグループ化するかどうかと表示する小数点以下の桁数だけを決めます\n- `Mon` は、ファイルを開く人の言語で月名を表示します\n- 末尾の `#` は小数点以下を最大 10 桁表示し、整数は後ろに小数点記号を付けて表示します (`12.`)\n\n表示形式のないマスクは、列名と理由を示して `SPREADSHEET-OPTION-ERROR` を発生させます: `ZZ` (セルは UTC オフセットを保持しません)、`MON` (大文字の月名はありません)、`SS.` の直後にない `sss`、時の直後または秒の直前にない分、およびそこにある数値の月。1 つの列にマスクと `column_formats` の書式コードの両方を指定することはできません"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "列ヘッダーのテキスト"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of each column whose header is not its name",
+          "message": "ヘッダーが列名と異なる各列のヘッダー テキスト"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of columns by column name, for columns whose header is not their name.  The records are written by column name, so `headers` and the other column options name the columns as the records do; this option only changes the text of the header row",
+          "message": "見出しが列名と異なる列の、列名ごとの見出しテキスト。レコードは列名で書き込まれるため、`headers` やその他の列オプションはレコードと同じ名前で列を指定します。このオプションは見出し行のテキストだけを変更します"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "ヘッダー行番号"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row containing the column headers",
+          "message": "列ヘッダーを含む行"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row containing the column headers; `1` by default. Earlier rows are blank, and records follow the header row. A value after row `1` requires `write_headers` to be `true`.",
+          "message": "列ヘッダーを含む行を1から数えた番号です。デフォルトは `1` です。それより前の行は空白になり、レコードはヘッダー行の後に続きます。`1` より大きい値には `write_headers` を `true` にする必要があります。"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "タイムゾーン"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "日付をその現地時刻で書き込むタイムゾーン"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague` or `America/New_York`) whose wall-clock time dates are written in, as a cell holds a date and time without a time zone; if not given, a date is written as its own wall-clock time",
+          "message": "日付をその現地時刻で書き込むタイムゾーンの地域 (`Europe/Prague`、`America/New_York` など)。セルはタイムゾーンのない日付と時刻を保持するためです。指定しない場合、日付はそれ自身の現地時刻で書き込まれます"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",
@@ -458,6 +650,54 @@
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.desc": {
           "source": "The worksheets written, in order: each with its `name`, its `records`, and optionally its column names (`headers`)",
           "message": "書き込むワークシート (順番どおり)。それぞれに名前 (`name`)、レコード (`records`)、および必要に応じて列名 (`headers`) を指定します"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "列の表示形式"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format codes of the worksheet's columns, as the 'column_formats'…",
+          "message": "ワークシートの列の表示形式コード。'column_formats'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format codes of the worksheet's columns, as the `column_formats` option of the `write` action",
+          "message": "ワークシートの列の表示形式コード。`write` アクションの `column_formats` オプションと同じです"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "列ヘッダーのテキスト"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as…",
+          "message": "ワークシートの列のうち、ヘッダーが列名と異なる列のヘッダー テキスト…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as the `column_headers` option of the `write` action",
+          "message": "ワークシートの列のうち、ヘッダーが列名と異なる列のヘッダー テキスト。`write` アクションの `column_headers` オプションと同じです"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "列マスク"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of the worksheet's columns as masks, as the 'column_masks'…",
+          "message": "ワークシートの列の表示形式をマスクで指定します。'column_masks'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of the worksheet's columns as masks, as the `column_masks` option of the `write` action",
+          "message": "ワークシートの列の表示形式をマスクで指定します。`write` アクションの `column_masks` オプションと同じです"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "ヘッダー行番号"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the 'header_row'…",
+          "message": "ワークシートのヘッダー行の 1 から始まる行番号 (既定は 1)。'header_row'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the `header_row` option of the `write` action",
+          "message": "ワークシートのヘッダー行の 1 から始まる行番号 (既定は 1)。`write` アクションの `header_row` オプションと同じです"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.display_name": {
           "source": "Column Names",
@@ -542,6 +782,18 @@
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.desc": {
           "source": "If `True` (the default), the column names are written as the first row of each worksheet",
           "message": "`True` (既定) の場合、列名が各ワークシートの最初の行として書き込まれます"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "タイムゾーン"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "日付をその現地時刻で書き込むタイムゾーン"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague`) whose wall-clock time dates are written in; if not given, a date is written as its own wall-clock time",
+          "message": "日付をその地域の現地時刻で書き込むタイムゾーン地域 (`Europe/Prague` など)。指定しない場合、日付はその日付自体の現地時刻で書き込まれます"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",

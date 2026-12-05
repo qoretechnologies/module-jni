@@ -15,6 +15,78 @@
           "source": "Reads and writes Excel (`.xlsx`, `.xls`) and OpenDocument (`.ods`) spreadsheets that are given and returned as data, without files or network access, so it can be used by sandboxed interfaces.\n\n- records are read from a worksheet with a record type whose fields are the worksheet's columns, with types inferred from the first rows\n- workbooks are written from records, with one or more worksheets\n- the size of a workbook, the size its parts may expand to, and the rows of a worksheet are limited, and a workbook that exceeds a limit is refused with an error",
           "message": "Liest und schreibt Excel- (`.xlsx`, `.xls`) und OpenDocument-Tabellen (`.ods`), die als Daten übergeben und zurückgegeben werden, ohne Dateien oder Netzwerkzugriff, sodass es von Schnittstellen in einer Sandbox verwendet werden kann.\n\n- Datensätze werden aus einem Arbeitsblatt mit einem Datensatztyp gelesen, dessen Felder die Spalten des Arbeitsblatts sind, mit aus den ersten Zeilen abgeleiteten Typen\n- Arbeitsmappen werden aus Datensätzen geschrieben, mit einem oder mehreren Arbeitsblättern\n- die Größe einer Arbeitsmappe, die Größe, auf die sich ihre Teile entpacken dürfen, und die Zeilen eines Arbeitsblatts sind begrenzt, und eine Arbeitsmappe, die eine Grenze überschreitet, wird mit einem Fehler abgelehnt"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.display_name": {
+          "source": "Profile Spreadsheet",
+          "message": "Tabelle profilieren"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.short_desc": {
+          "source": "Describe the layout and columns of every worksheet of a spreadsheet given as data",
+          "message": "Das Layout und die Spalten jedes Arbeitsblatts einer als Daten übergebenen Tabelle beschreiben"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.desc": {
+          "source": "Describes how every worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data is laid out, so it can be read correctly before an integration is built around it, as the `Excel` app's `profile` action does for a file.\n\n**Detects:**\n- hidden worksheets, named ranges, merged cells, and formulas\n- the header row, title rows and banners above it, and the data region\n- totals and subtotal rows and blank-row gaps\n- each column's type with a confidence and counter-examples\n- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\nSample values are redacted to their shape by default (`redact`), so a profile can be shared without the data itself.  The spreadsheet is given as `data`; `path` is refused.",
+          "message": "Beschreibt, wie jedes Arbeitsblatt einer als Daten übergebenen Excel- (`.xlsx`, `.xls`) oder OpenDocument-Tabelle (`.ods`) aufgebaut ist, damit sie korrekt gelesen werden kann, bevor eine Integration darauf aufgebaut wird, so wie es die Aktion `profile` der App `Excel` für eine Datei tut.\n\n**Erkennt:**\n- ausgeblendete Arbeitsblätter, benannte Bereiche, verbundene Zellen und Formeln\n- die Header-Zeile, Titelzeilen und Banner darüber sowie den Datenbereich\n- Summen- und Zwischensummenzeilen sowie Lücken aus leeren Zeilen\n- den Typ jeder Spalte mit einer Konfidenz und Gegenbeispielen\n- als Text in einem lokalen Format gespeicherte Datums- und Zahlenwerte sowie Kennungen mit führenden Nullen\n\nBeispielwerte werden standardmäßig auf ihre Form reduziert (`redact`), sodass ein Profil ohne die Daten selbst weitergegeben werden kann.  Die Tabelle wird als `data` übergeben; `path` wird abgelehnt."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
+          "source": "Spreadsheet Data",
+          "message": "Tabellendaten"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
+          "source": "The spreadsheet content to profile",
+          "message": "Der zu profilierende Tabelleninhalt"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.desc": {
+          "source": "The spreadsheet content to profile, as bytes or as a Base64 string; conflicts with `path`",
+          "message": "Der zu profilierende Tabelleninhalt, als Bytes oder als Base64-Zeichenkette; schließt `path` aus"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
+          "source": "Maximum Rows",
+          "message": "Maximale Zeilen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
+          "source": "The maximum number of rows read per sheet",
+          "message": "Die maximale Anzahl der pro Blatt gelesenen Zeilen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.desc": {
+          "source": "The maximum number of rows read and profiled per sheet; the total row count is still reported, and a `partial_profile` finding notes that the sheet has more rows",
+          "message": "Die maximale Anzahl der pro Blatt gelesenen und profilierten Zeilen; die Gesamtzahl der Zeilen wird trotzdem gemeldet, und ein Befund `partial_profile` vermerkt, dass das Blatt mehr Zeilen hat"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
+          "source": "Sample Rows",
+          "message": "Beispielzeilen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
+          "source": "The number of sample rows returned per sheet",
+          "message": "Die Anzahl der pro Blatt zurückgegebenen Beispielzeilen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.desc": {
+          "source": "The number of sample data rows returned per sheet",
+          "message": "Die Anzahl der pro Blatt zurückgegebenen Beispieldatenzeilen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row",
+          "message": "Header-Zeile"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row holding the column names, or 0 for none",
+          "message": "Die Zeile mit den Spaltennamen oder 0, wenn keine vorhanden sind"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row holding the column names in every sheet, or `0` if the sheets have none; when not given, the header row is found from the sheet's content. Use it when the person who knows the file says where the column names are",
+          "message": "Die 1-basierte Zeile, die in jedem Blatt die Spaltennamen enthält, oder `0`, wenn die Blätter keine haben; wenn nicht angegeben, wird die Header-Zeile aus dem Inhalt des Blatts ermittelt. Verwenden Sie dies, wenn die Person, die die Datei kennt, angibt, wo die Spaltennamen stehen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
+          "source": "Redact Samples",
+          "message": "Beispielwerte schwärzen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
+          "source": "Return sample values redacted to their shape",
+          "message": "Beispielwerte auf ihre Form reduziert zurückgeben"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.desc": {
+          "source": "If `True` (the default), sample values and counter-examples are redacted to their shape: letters become `x` or `X` and digits `9`, so a profile can be shared without the data",
+          "message": "Wenn `True` (Standard), werden Beispielwerte und Gegenbeispiele auf ihre Form reduziert: Buchstaben werden zu `x` oder `X` und Ziffern zu `9`, sodass ein Profil ohne die Daten weitergegeben werden kann"
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.display_name": {
           "source": "Read Spreadsheet Records",
           "message": "Tabellendatensätze lesen"
@@ -24,8 +96,8 @@
           "message": "Die Datensätze eines Arbeitsblatts einer als Daten übergebenen Tabelle lesen"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.desc": {
-          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe first row with a value holds the column names unless `header_row` is `False`, and the type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved, and rows without a value are not records.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
-          "message": "Liest die Datensätze eines Arbeitsblatts einer als Daten übergebenen Excel- (`.xlsx`, `.xls`) oder OpenDocument-Tabelle (`.ods`); das Format wird aus den Daten erkannt, sofern `format` nicht gesetzt ist.\n\nDie erste Zeile mit einem Wert enthält die Spaltennamen, sofern `header_row` nicht `False` ist, und der Typ jeder Spalte wird aus den ersten Datenzeilen (`type_sample_rows`) abgeleitet, sofern `column_types` ihn nicht festlegt.  Eine Formelzelle hat den Wert, der beim letzten Speichern der Arbeitsmappe berechnet wurde, und Zeilen ohne Wert sind keine Datensätze.\n\nArbeitsmappen, die größer als `max_size` sind, deren Teile sich auf mehr als `max_uncompressed_size` entpacken oder deren Arbeitsblatt mehr als `max_rows` Datenzeilen hat, werden mit `SPREADSHEET-LIMIT-ERROR` abgelehnt."
+          "source": "Reads the records of a worksheet of an Excel (`.xlsx`, `.xls`) or OpenDocument (`.ods`) spreadsheet given as data; the format is detected from the data unless `format` is set.\n\nThe column names are read from the first row with `header_names` (or from `header_cells`), or given with `headers`, or else are the column letters; the data follows the header row unless `data_cells` gives it, and ends at the first empty row unless `ignore_empty` or `preserve_empty_rows` is set.  The type of each column is inferred from the first data rows (`type_sample_rows`) unless `column_types` sets it.  A formula cell has the value calculated when the workbook was last saved; `formula_field` returns the formulas too.  The options have the names and meaning of the options of the `Excel` app's `read` action.\n\nWorkbooks larger than `max_size`, whose parts expand to more than `max_uncompressed_size`, or whose worksheet has more than `max_rows` data rows are refused with `SPREADSHEET-LIMIT-ERROR`.",
+          "message": "Liest die Datensätze eines Arbeitsblatts einer als Daten übergebenen Excel- (`.xlsx`, `.xls`) oder OpenDocument-Tabelle (`.ods`); das Format wird aus den Daten erkannt, sofern `format` nicht gesetzt ist.\n\nDie Spaltennamen werden mit `header_names` aus der ersten Zeile (oder aus `header_cells`) gelesen oder mit `headers` angegeben, andernfalls sind es die Spaltenbuchstaben; die Daten folgen der Header-Zeile, sofern `data_cells` sie nicht angibt, und enden bei der ersten leeren Zeile, sofern weder `ignore_empty` noch `preserve_empty_rows` gesetzt ist.  Der Typ jeder Spalte wird aus den ersten Datenzeilen (`type_sample_rows`) abgeleitet, sofern `column_types` ihn nicht festlegt.  Eine Formelzelle hat den Wert, der beim letzten Speichern der Arbeitsmappe berechnet wurde; `formula_field` gibt auch die Formeln zurück.  Die Optionen haben die Namen und die Bedeutung der Optionen der Aktion `read` der App `Excel`.\n\nArbeitsmappen, die größer als `max_size` sind, deren Teile sich auf mehr als `max_uncompressed_size` entpacken oder deren Arbeitsblatt mehr als `max_rows` Datenzeilen hat, werden mit `SPREADSHEET-LIMIT-ERROR` abgelehnt."
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YQ.display_name": {
           "source": "Spreadsheet Data",
@@ -40,28 +112,28 @@
           "message": "Die zu lesende Excel- (`.xlsx`, `.xls`) oder OpenDocument-Tabelle (`.ods`), als Bytes oder als Base64-Zeichenkette"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.display_name": {
-          "source": "Worksheet",
-          "message": "Arbeitsblatt"
+          "source": "Worksheet Name",
+          "message": "Arbeitsblattname"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.short_desc": {
-          "source": "The name of the worksheet to read; the first worksheet if not set",
-          "message": "Der Name des zu lesenden Arbeitsblatts; das erste Arbeitsblatt, wenn nicht gesetzt"
+          "source": "The name of the worksheet to iterate",
+          "message": "Der Name des zu iterierenden Arbeitsblatts"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0.desc": {
-          "source": "The name of the worksheet to read; the first worksheet if not set; conflicts with `worksheet_index`",
-          "message": "Der Name des zu lesenden Arbeitsblatts; das erste Arbeitsblatt, wenn nicht gesetzt; schließt `worksheet_index` aus"
+          "source": "The name of the worksheet to iterate, matched without regard to case; a name only, also a name such as `0` or `2024` (a position is given with `worksheet_index`); if missing, the first worksheet is processed; conflicts with `worksheet_pattern` and `worksheet_index`.  An unknown worksheet raises `SPREADSHEET-WORKSHEET-ERROR`, which lists the worksheets of the spreadsheet",
+          "message": "Der Name des zu durchlaufenden Arbeitsblatts, ohne Berücksichtigung der Groß-/Kleinschreibung verglichen; nur ein Name, auch ein Name wie `0` oder `2024` (eine Position wird mit `worksheet_index` angegeben); fehlt er, wird das erste Arbeitsblatt verarbeitet; schließt `worksheet_pattern` und `worksheet_index` aus.  Ein unbekanntes Arbeitsblatt löst `SPREADSHEET-WORKSHEET-ERROR` aus, das die Arbeitsblätter der Tabelle auflistet"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
-          "message": "Header-Zeile"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.display_name": {
+          "source": "Header Names?",
+          "message": "Header-Namen?"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.short_desc": {
-          "source": "Whether the first row with a value holds the column names",
-          "message": "Ob die erste Zeile mit einem Wert die Spaltennamen enthält"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.short_desc": {
+          "source": "Should header rows be used as output field names?",
+          "message": "Sollen Header-Zeilen als Ausgabefeldnamen verwendet werden?"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX3Jvdw.desc": {
-          "source": "If `True` (the default), the first row with a value (at or after `start_row`) holds the column names; otherwise the columns are named by their letters (`A`, `B`, ...) unless `headers` names them",
-          "message": "Wenn `True` (Standard), enthält die erste Zeile mit einem Wert (ab `start_row`) die Spaltennamen; andernfalls werden die Spalten nach ihren Buchstaben benannt (`A`, `B`, ...), sofern `headers` sie nicht benennt"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX25hbWVz.desc": {
+          "source": "If `True` then the object will parse the header names from the first header row, in this case if `header_cells` is not set explicitly, it will be assumed to be the first row",
+          "message": "Wenn `True`, parst das Objekt die Header-Namen aus der ersten Header-Zeile; wenn in diesem Fall `header_cells` nicht explizit gesetzt ist, wird angenommen, dass es sich um die erste Zeile handelt"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybWF0.display_name": {
           "source": "Spreadsheet Format",
@@ -108,32 +180,92 @@
           "message": "Der 0-basierte Index des zu lesenden Arbeitsblatts"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X2luZGV4.desc": {
-          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet`",
-          "message": "Der 0-basierte Index des zu lesenden Arbeitsblatts in der Reihenfolge der Arbeitsmappe; schließt `worksheet` aus"
+          "source": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet` and `worksheet_pattern`.  An index that is not a worksheet raises `SPREADSHEET-WORKSHEET-ERROR`",
+          "message": "Der 0-basierte Index des zu lesenden Arbeitsblatts in der Reihenfolge der Arbeitsmappe; schließt `worksheet` und `worksheet_pattern` aus.  Ein Index, der keinem Arbeitsblatt entspricht, löst `SPREADSHEET-WORKSHEET-ERROR` aus"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.display_name": {
+          "source": "Worksheet Name Pattern",
+          "message": "Muster für Arbeitsblattnamen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.short_desc": {
+          "source": "A regular expression matching the name of the worksheet to iterate",
+          "message": "Ein regulärer Ausdruck für den Namen des zu durchlaufenden Arbeitsblatts"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.d29ya3NoZWV0X3BhdHRlcm4.desc": {
+          "source": "A regular expression that the name of exactly one worksheet must match, for files whose worksheet name changes from file to file, such as `Jan 2026` and `Feb 2026`: use `^\\w+ \\d{4}$`, or `(?i)^export` to match without regard to case; the pattern is searched in the name, so anchor it with `^` and `$` to match the whole name.  No match raises `SPREADSHEET-WORKSHEET-ERROR` and more than one match raises `SPREADSHEET-WORKSHEET-AMBIGUOUS`, both listing the worksheets of the spreadsheet; conflicts with `worksheet`",
+          "message": "Ein regulärer Ausdruck, dem der Name genau eines Arbeitsblatts entsprechen muss, für Dateien, deren Arbeitsblattname sich von Datei zu Datei ändert, etwa `Jan 2026` und `Feb 2026`: verwenden Sie `^\\w+ \\d{4}$` oder `(?i)^export` für einen Vergleich ohne Beachtung der Groß-/Kleinschreibung; das Muster wird im Namen gesucht, verankern Sie es daher mit `^` und `$`, um den ganzen Namen zu vergleichen.  Keine Übereinstimmung löst `SPREADSHEET-WORKSHEET-ERROR` aus und mehrere Übereinstimmungen lösen `SPREADSHEET-WORKSHEET-AMBIGUOUS` aus, beide mit der Liste der Arbeitsblätter der Datei; steht im Konflikt mit `worksheet`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.display_name": {
+          "source": "Header Cells",
+          "message": "Header-Zellen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.short_desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Der Zellbereich der Überschriften oder eine Zeilennummer"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVyX2NlbGxz.desc": {
+          "source": "The range of cells for headers or a row number",
+          "message": "Der Zellbereich der Überschriften oder eine Zeilennummer"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.display_name": {
-          "source": "Column Names",
-          "message": "Spaltennamen"
+          "source": "Output Headers",
+          "message": "Ausgabe-Header"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.short_desc": {
-          "source": "The names of the columns, in order",
-          "message": "Die Namen der Spalten, in Reihenfolge"
+          "source": "List of header / column names for the data iterated",
+          "message": "Liste der Header- / Spaltennamen für die iterierten Daten"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aGVhZGVycw.desc": {
-          "source": "The names of the columns, in order from the first column; with a header row, they replace its names",
-          "message": "Die Namen der Spalten, in Reihenfolge ab der ersten Spalte; bei einer Header-Zeile ersetzen sie deren Namen"
+          "source": "List of header / column names for the data iterated; if this is present, then `header_names` must be `False`",
+          "message": "Liste der Header- / Spaltennamen für die iterierten Daten; wenn dies vorhanden ist, muss `header_names` `False` sein"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.display_name": {
-          "source": "Start Row",
-          "message": "Startzeile"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.display_name": {
+          "source": "Data Cells",
+          "message": "Datenzellen"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.short_desc": {
-          "source": "The 1-based number of the first row read",
-          "message": "Die 1-basierte Nummer der ersten gelesenen Zeile"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.short_desc": {
+          "source": "The range of cells for data to process",
+          "message": "Der Zellbereich der zu verarbeitenden Daten"
         },
-        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c3RhcnRfcm93.desc": {
-          "source": "The 1-based number of the first row read; rows above it, such as titles above a table, are not read",
-          "message": "Die 1-basierte Nummer der ersten gelesenen Zeile; Zeilen darüber, etwa Titel über einer Tabelle, werden nicht gelesen"
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.ZGF0YV9jZWxscw.desc": {
+          "source": "The range of cells for data to process",
+          "message": "Der Zellbereich der zu verarbeitenden Daten"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.display_name": {
+          "source": "Ignore Empty Rows",
+          "message": "Leere Zeilen ignorieren"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.short_desc": {
+          "source": "Skip empty rows instead of stopping at the first one",
+          "message": "Leere Zeilen überspringen, statt bei der ersten anzuhalten"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.aWdub3JlX2VtcHR5.desc": {
+          "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
+          "message": "Wenn `True`, werden leere Zeilen übersprungen, und das Lesen wird bis zum Ende von `data_cells` oder bis zur letzten Zeile des Arbeitsblatts fortgesetzt; wenn `False` (Standard), endet das Lesen bei der ersten leeren Zeile"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.display_name": {
+          "source": "Preserve Empty Rows",
+          "message": "Leere Zeilen beibehalten"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.short_desc": {
+          "source": "Return empty rows as records",
+          "message": "Leere Zeilen als Datensätze zurückgeben"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.cHJlc2VydmVfZW1wdHlfcm93cw.desc": {
+          "source": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. Use this to verify exports containing records whose fields are all empty. Takes precedence over `ignore_empty`; `False` by default.",
+          "message": "Bei `True` werden leere Zeilen bis zur letzten gespeicherten Arbeitsblattzeile innerhalb von `data_cells` zurückgegeben. Damit lassen sich Exporte mit Datensätzen prüfen, deren Felder alle leer sind. Hat Vorrang vor `ignore_empty`; Standard ist `False`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.display_name": {
+          "source": "Formula Field",
+          "message": "Formelfeld"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.short_desc": {
+          "source": "Return the formulas of each row's cells in a field with this name",
+          "message": "Die Formeln der Zellen jeder Zeile in einem Feld mit diesem Namen zurückgeben"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Zm9ybXVsYV9maWVsZA.desc": {
+          "source": "The name of an extra field added to every record with the formulas of the row's cells, so the process reading the file can tell rows calculated by formulas from rows of data.  The most common use is recognizing a **totals row made only of `SUM` formulas**, with no `Total` label, at run time in the same way as the spreadsheet profile does at design time: pass the field's value to `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Value:** a hash of the formula text (as Excel shows it, without the leading `=`) by the cell's reference in the worksheet (for example `{\"B5\": \"SUM(B2:B4)\"}`), with one entry for each cell of the record that holds a formula; `NOTHING` if none of the record's cells holds a formula.  References are those of the worksheet, whatever the `data_cells` range.\n\nValues of formula cells are still returned as their calculated results.  The name must not be the name of a column of the worksheet; a name that is raises `SPREADSHEET-FORMULA-FIELD-ERROR`.  If not set, records have no formula field and formulas are not read.",
+          "message": "Der Name eines zusätzlichen Felds, das jedem Datensatz mit den Formeln der Zellen der Zeile hinzugefügt wird, damit der Prozess, der die Datei liest, durch Formeln berechnete Zeilen von Datenzeilen unterscheiden kann.  Der häufigste Einsatz ist das Erkennen einer **Summenzeile, die nur aus `SUM`-Formeln besteht**, ohne Beschriftung `Total`, zur Laufzeit auf dieselbe Weise wie das Tabellenprofil zur Entwurfszeit: Übergeben Sie den Wert des Felds an `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n**Wert:** ein Hash des Formeltexts (wie Excel ihn anzeigt, ohne das führende `=`) nach dem Zellbezug im Arbeitsblatt (zum Beispiel `{\"B5\": \"SUM(B2:B4)\"}`), mit einem Eintrag für jede Zelle des Datensatzes, die eine Formel enthält; `NOTHING`, wenn keine Zelle des Datensatzes eine Formel enthält.  Die Bezüge sind die des Arbeitsblatts, unabhängig vom Bereich `data_cells`.\n\nDie Werte von Formelzellen werden weiterhin als ihre berechneten Ergebnisse zurückgegeben.  Der Name darf nicht der Name einer Spalte des Arbeitsblatts sein; ein solcher Name löst `SPREADSHEET-FORMULA-FIELD-ERROR` aus.  Wenn nicht gesetzt, haben die Datensätze kein Formelfeld und Formeln werden nicht gelesen."
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.Y29sdW1uX3R5cGVz.display_name": {
           "source": "Column Types",
@@ -196,16 +328,16 @@
           "message": "Den Text des Fehlers lesen"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
-          "source": "Time Zone",
-          "message": "Zeitzone"
+          "source": "Timezone Region",
+          "message": "Zeitzonenregion"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.short_desc": {
-          "source": "The time zone of the dates read",
-          "message": "Die Zeitzone der gelesenen Datumswerte"
+          "source": "The timezone region to use when parsing dates",
+          "message": "Die beim Parsen von Datumsangaben zu verwendende Zeitzonenregion"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.desc": {
-          "source": "The time zone of the dates read, as a region such as `Europe/Prague` or an offset such as `+01:00`; the current time zone if not set, as the dates of a spreadsheet have no time zone",
-          "message": "Die Zeitzone der gelesenen Datumswerte, als Region wie `Europe/Prague` oder als Versatz wie `+01:00`; die aktuelle Zeitzone, wenn nicht gesetzt, da die Datumswerte einer Tabelle keine Zeitzone haben"
+          "source": "The timezone region to use when parsing dates",
+          "message": "Die beim Parsen von Datumsangaben zu verwendende Zeitzonenregion"
         },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",
@@ -388,28 +520,88 @@
           "message": "Der Name des geschriebenen Arbeitsblatts; Standard `Sheet1`.  Ein Excel-Arbeitsblattname hat höchstens 31 Zeichen und keines der Zeichen `: \\ / ? * [ ]`."
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.display_name": {
-          "source": "Column Names",
-          "message": "Spaltennamen"
+          "source": "Column Headers",
+          "message": "Spalten-Header"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.short_desc": {
-          "source": "The names of the columns, in order",
-          "message": "Die Namen der Spalten, in Reihenfolge"
+          "source": "List of header / column names for the data",
+          "message": "Liste der Header- / Spaltennamen für die Daten"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVycw.desc": {
-          "source": "The names of the columns, in order; the fields of the first record if not set.  A record field that is not a column raises `SPREADSHEET-WRITE-ERROR`, and a column that a record does not have is an empty cell.",
-          "message": "Die Namen der Spalten, in Reihenfolge; die Felder des ersten Datensatzes, wenn nicht gesetzt.  Ein Datensatzfeld, das keine Spalte ist, löst `SPREADSHEET-WRITE-ERROR` aus, und eine Spalte, die ein Datensatz nicht hat, ist eine leere Zelle."
+          "source": "List of header / column names for the data; if not provided, headers will be auto-detected from the first record",
+          "message": "Liste der Header- / Spaltennamen für die Daten; falls nicht angegeben, werden die Header automatisch aus dem ersten Datensatz erkannt"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.display_name": {
-          "source": "Write Column Names",
-          "message": "Spaltennamen schreiben"
+          "source": "Write Header Row",
+          "message": "Kopfzeile schreiben"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.short_desc": {
-          "source": "Whether the column names are written as the first row",
-          "message": "Ob die Spaltennamen als erste Zeile geschrieben werden"
+          "source": "Write the column headers as the first row",
+          "message": "Die Spaltenköpfe als erste Zeile schreiben"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.d3JpdGVfaGVhZGVycw.desc": {
-          "source": "If `True` (the default), the column names are written as the first row",
-          "message": "Wenn `True` (Standard), werden die Spaltennamen als erste Zeile geschrieben"
+          "source": "Set to `false` to write no header row: the first record is written in the first row of the worksheet; the default is `true`",
+          "message": "Auf `false` setzen, um keine Kopfzeile zu schreiben: Der erste Datensatz wird in die erste Zeile des Arbeitsblatts geschrieben; der Standardwert ist `true`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Spaltenanzeigeformate"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format of each column, such as dd.mm.yyyy or #,##0.00",
+          "message": "Das Anzeigeformat jeder Spalte, etwa dd.mm.yyyy oder #,##0.00"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format of columns by their header name, so that whoever opens the file sees each value as intended: a date as `dd.mm.yyyy`, an amount as `#,##0.00`, or a share as `0.0%`.  The cells keep their real values (a date stays a date and a number a number); only the way they are shown changes.  A column without a format is written as without this option: dates as `yyyy-mm-dd hh:mm:ss` and numbers without a format.\n\nFormat codes are written as in Excel and LibreOffice:\n- **numbers**: `0` (a digit that is always shown), `#` (a digit shown when significant), `,` between digits (thousands grouping), `,` after the last digit (divide by 1000), `.` (the decimal point), and `E+00` (scientific notation); up to three sections for positive, negative and zero values separated by `;`, such as `#,##0.00;(#,##0.00)` or `#,##0.00;#,##0.00-`\n- **percentages**: a `%` in each section, such as `0.0%`; the value is a fraction, so `0.25` is shown as `25.0%`\n- **dates and times**: `yy` or `yyyy` (year), `m`, `mm`, `mmm` or `mmmm` (month as a number or a name), `d` or `dd` (day), `ddd` or `dddd` (weekday name), `h` or `hh` (hour), `m` or `mm` directly after an hour or before a second (minute), `s` or `ss` (second), `.0` to `.000` after the second (fractions of a second), and `AM/PM`, such as `dd.mm.yyyy hh:mm`\n- **text**: `@`\n\nText in a code is written in double quotes (`\"EUR\"`), escaped with a backslash (`\\x`), as a currency symbol in brackets (`[$€-407]`), or as itself for `$ - + / ( ) :`, spaces and symbols such as `€`; a section can start with a color such as `[Red]`.\n\nA value that its column's code does not show, such as a string in a number column, is written without the format.  An invalid or unsupported code (`General`, fractions, fill characters, conditions, or elapsed times), or a column that is not written, raises `SPREADSHEET-OPTION-ERROR` naming the column and the problem",
+          "message": "Das Anzeigeformat von Spalten nach ihrem Spaltenkopfnamen, damit jeder, der die Datei öffnet, jeden Wert wie beabsichtigt sieht: ein Datum als `dd.mm.yyyy`, einen Betrag als `#,##0.00` oder einen Anteil als `0.0%`.  Die Zellen behalten ihre tatsächlichen Werte (ein Datum bleibt ein Datum und eine Zahl eine Zahl); nur ihre Darstellung ändert sich.  Eine Spalte ohne Format wird wie ohne diese Option geschrieben: Datumswerte als `yyyy-mm-dd hh:mm:ss` und Zahlen ohne Format.\n\nFormatcodes werden wie in Excel und LibreOffice geschrieben:\n- **Zahlen**: `0` (eine Ziffer, die immer angezeigt wird), `#` (eine Ziffer, die angezeigt wird, wenn sie signifikant ist), `,` zwischen Ziffern (Tausendergruppierung), `,` nach der letzten Ziffer (Division durch 1000), `.` (das Dezimaltrennzeichen) und `E+00` (wissenschaftliche Notation); bis zu drei durch `;` getrennte Abschnitte für positive, negative und Nullwerte, etwa `#,##0.00;(#,##0.00)` oder `#,##0.00;#,##0.00-`\n- **Prozentwerte**: ein `%` in jedem Abschnitt, etwa `0.0%`; der Wert ist ein Bruchteil, daher wird `0.25` als `25.0%` angezeigt\n- **Datum und Uhrzeit**: `yy` oder `yyyy` (Jahr), `m`, `mm`, `mmm` oder `mmmm` (Monat als Zahl oder Name), `d` oder `dd` (Tag), `ddd` oder `dddd` (Name des Wochentags), `h` oder `hh` (Stunde), `m` oder `mm` direkt nach einer Stunde oder vor einer Sekunde (Minute), `s` oder `ss` (Sekunde), `.0` bis `.000` nach der Sekunde (Sekundenbruchteile) und `AM/PM`, etwa `dd.mm.yyyy hh:mm`\n- **Text**: `@`\n\nText in einem Code wird in doppelten Anführungszeichen (`\"EUR\"`), mit einem Backslash maskiert (`\\x`), als Währungssymbol in eckigen Klammern (`[$€-407]`) oder unverändert für `$ - + / ( ) :`, Leerzeichen und Symbole wie `€` geschrieben; ein Abschnitt kann mit einer Farbe wie `[Red]` beginnen.\n\nEin Wert, den der Code seiner Spalte nicht darstellt, etwa eine Zeichenkette in einer Zahlenspalte, wird ohne das Format geschrieben.  Ein ungültiger oder nicht unterstützter Code (`General`, Brüche, Füllzeichen, Bedingungen oder verstrichene Zeiten) oder eine Spalte, die nicht geschrieben wird, löst `SPREADSHEET-OPTION-ERROR` aus, mit Angabe der Spalte und des Problems"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Spaltenmasken"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of each column as a mask, such as DD.MM.YYYY or #.##0,00 €",
+          "message": "Das Anzeigeformat jeder Spalte als Maske, z. B. DD.MM.YYYY oder #.##0,00 €"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of columns by column name as masks of the [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html) module, the masks that CSV files and sheet contracts are read and written with: a date as `DD.MM.YYYY`, a time as `hh:mm AM`, an amount as `#.##0,00 €` or a share as `0.#%`.  Each mask becomes the display format code of its column (`DD.MM.YYYY` is `dd\\.mm\\.yyyy`, `#.##0,00 €` is `#,##0.00\" €\"`), so the cells keep their real values (a date stays a date and a number a number) and are shown as the mask describes, with these differences from text:\n- the group separator and decimal mark are shown as the language of whoever opens the file uses them; the mask's separators only say whether digits are grouped and how many decimals are shown\n- `Mon` shows the month name in the language of whoever opens the file\n- a final `#` shows at most 10 decimals, and a whole number with the decimal mark after it (`12.`)\n\nA mask without a display format raises `SPREADSHEET-OPTION-ERROR` naming the column and the reason: `ZZ` (a cell holds no UTC offset), `MON` (there is no upper-case month name), `sss` not directly after `SS.`, a minute that is not directly after an hour or before the seconds, and a numeric month that is.  A column cannot have both a mask and a format code in `column_formats`",
+          "message": "Das Anzeigeformat von Spalten nach Spaltenname als Masken des Moduls [ValueMask](https://qoretechnologies.com/manual/qorus/current/qore/modules/ValueMask/html/index.html), der Masken, mit denen CSV-Dateien und Tabellenverträge gelesen und geschrieben werden: ein Datum als `DD.MM.YYYY`, eine Uhrzeit als `hh:mm AM`, ein Betrag als `#.##0,00 €` oder ein Anteil als `0.#%`.  Jede Maske wird zum Anzeigeformatcode ihrer Spalte (`DD.MM.YYYY` ist `dd\\.mm\\.yyyy`, `#.##0,00 €` ist `#,##0.00\" €\"`), sodass die Zellen ihre echten Werte behalten (ein Datum bleibt ein Datum und eine Zahl eine Zahl) und so angezeigt werden, wie die Maske es beschreibt, mit diesen Unterschieden zum Text:\n- Gruppentrennzeichen und Dezimalzeichen werden so angezeigt, wie die Sprache derjenigen Person sie verwendet, die die Datei öffnet; die Trennzeichen der Maske legen nur fest, ob Ziffern gruppiert werden und wie viele Dezimalstellen angezeigt werden\n- `Mon` zeigt den Monatsnamen in der Sprache derjenigen Person an, die die Datei öffnet\n- ein abschließendes `#` zeigt höchstens 10 Dezimalstellen an, und eine ganze Zahl mit dem Dezimalzeichen danach (`12.`)\n\nEine Maske ohne Anzeigeformat löst `SPREADSHEET-OPTION-ERROR` mit dem Spaltennamen und dem Grund aus: `ZZ` (eine Zelle enthält keinen UTC-Offset), `MON` (es gibt keinen Monatsnamen in Großbuchstaben), `sss` nicht direkt nach `SS.`, eine Minute, die nicht direkt nach einer Stunde oder vor den Sekunden steht, und ein numerischer Monat, der dort steht.  Eine Spalte kann nicht zugleich eine Maske und einen Formatcode in `column_formats` haben"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Text der Spaltenüberschriften"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of each column whose header is not its name",
+          "message": "Der Überschriftstext jeder Spalte, deren Überschrift nicht ihr Name ist"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of columns by column name, for columns whose header is not their name.  The records are written by column name, so `headers` and the other column options name the columns as the records do; this option only changes the text of the header row",
+          "message": "Der Kopfzeilentext von Spalten nach Spaltenname, für Spalten, deren Kopfzeile nicht ihr Name ist.  Die Datensätze werden nach Spaltenname geschrieben, sodass `headers` und die anderen Spaltenoptionen die Spalten so benennen wie die Datensätze; diese Option ändert nur den Text der Kopfzeile"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Nummer der Header-Zeile"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The row containing the column headers",
+          "message": "Die Zeile mit den Spaltenüberschriften"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row containing the column headers; `1` by default. Earlier rows are blank, and records follow the header row. A value after row `1` requires `write_headers` to be `true`.",
+          "message": "Die Zeile mit den Spaltenüberschriften, ab 1 gezählt; Standard ist `1`. Vorherige Zeilen sind leer, Datensätze folgen auf die Kopfzeile. Ein Wert größer als `1` erfordert `write_headers` auf `true`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Zeitzone"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Die Zeitzone, in deren Ortszeit Datumswerte geschrieben werden"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague` or `America/New_York`) whose wall-clock time dates are written in, as a cell holds a date and time without a time zone; if not given, a date is written as its own wall-clock time",
+          "message": "Die Zeitzonenregion (z. B. `Europe/Prague` oder `America/New_York`), in deren Ortszeit Datumswerte geschrieben werden, da eine Zelle Datum und Uhrzeit ohne Zeitzone enthält; ohne Angabe wird ein Datum in seiner eigenen Ortszeit geschrieben"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGU.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",
@@ -458,6 +650,54 @@
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.desc": {
           "source": "The worksheets written, in order: each with its `name`, its `records`, and optionally its column names (`headers`)",
           "message": "Die geschriebenen Arbeitsblätter, in Reihenfolge: jedes mit seinem Namen (`name`), seinen Datensätzen (`records`) und optional seinen Spaltennamen (`headers`)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.display_name": {
+          "source": "Column Display Formats",
+          "message": "Spaltenanzeigeformate"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.short_desc": {
+          "source": "The display format codes of the worksheet's columns, as the 'column_formats'…",
+          "message": "Die Anzeigeformatcodes der Spalten des Arbeitsblatts, wie 'column_formats'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2Zvcm1hdHM.desc": {
+          "source": "The display format codes of the worksheet's columns, as the `column_formats` option of the `write` action",
+          "message": "Die Anzeigeformatcodes der Spalten des Arbeitsblatts, wie die Option `column_formats` der Aktion `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.display_name": {
+          "source": "Column Header Text",
+          "message": "Text der Spaltenüberschriften"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.short_desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as…",
+          "message": "Der Überschriftstext der Spalten des Arbeitsblatts, deren Überschrift nicht ihr Name ist, wie…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX2hlYWRlcnM.desc": {
+          "source": "The header text of the worksheet's columns whose header is not their name, as the `column_headers` option of the `write` action",
+          "message": "Der Überschriftstext der Spalten des Arbeitsblatts, deren Überschrift nicht ihr Name ist, wie die Option `column_headers` der Aktion `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.display_name": {
+          "source": "Column Masks",
+          "message": "Spaltenmasken"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.short_desc": {
+          "source": "The display format of the worksheet's columns as masks, as the 'column_masks'…",
+          "message": "Das Anzeigeformat der Spalten des Arbeitsblatts als Masken, wie 'column_masks'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.Y29sdW1uX21hc2tz.desc": {
+          "source": "The display format of the worksheet's columns as masks, as the `column_masks` option of the `write` action",
+          "message": "Das Anzeigeformat der Spalten des Arbeitsblatts als Masken, wie die Option `column_masks` der Aktion `write`"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.display_name": {
+          "source": "Header Row Number",
+          "message": "Nummer der Header-Zeile"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.short_desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the 'header_row'…",
+          "message": "Die 1-basierte Zeile der Header-Zeile des Arbeitsblatts (Standard 1), wie 'header_row'…"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVyX3Jvdw.desc": {
+          "source": "The 1-based row of the worksheet's header row (default 1), as the `header_row` option of the `write` action",
+          "message": "Die 1-basierte Zeile der Header-Zeile des Arbeitsblatts (Standard 1), wie die Option `header_row` der Aktion `write`"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.c2hlZXRz.field.aGVhZGVycw.display_name": {
           "source": "Column Names",
@@ -542,6 +782,18 @@
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.d3JpdGVfaGVhZGVycw.desc": {
           "source": "If `True` (the default), the column names are written as the first row of each worksheet",
           "message": "Wenn `True` (Standard), werden die Spaltennamen als erste Zeile jedes Arbeitsblatts geschrieben"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.display_name": {
+          "source": "Time Zone",
+          "message": "Zeitzone"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.short_desc": {
+          "source": "The time zone whose wall-clock time dates are written in",
+          "message": "Die Zeitzone, in deren Ortszeit Datumswerte geschrieben werden"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.dGltZXpvbmU.desc": {
+          "source": "The time zone region (such as `Europe/Prague`) whose wall-clock time dates are written in; if not given, a date is written as its own wall-clock time",
+          "message": "Die Zeitzonenregion (wie `Europe/Prague`), in deren Ortszeit Datumswerte geschrieben werden; wenn nicht angegeben, wird ein Datum in seiner eigenen Ortszeit geschrieben"
         },
         "app.U3ByZWFkc2hlZXQ.action.d3JpdGUtd29ya2Jvb2s.option.bWF4X3NpemU.display_name": {
           "source": "Maximum Size",
