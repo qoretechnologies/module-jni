@@ -5848,7 +5848,8 @@ void Globals::stopNativeCleanupThreadIntern() {
 #endif
     // Capture all registered handles before waking the worker. The sentinel may
     // overtake queued references, and live wrappers may never have been enqueued.
-    Env env;
+    // The module's teardown needs no Java context: it is not set (qore#8285)
+    Env env(false);
     LocalReference<jobjectArray> pending = env.callStaticObjectMethod(nativeCleanupClass,
         methodNativeCleanupShutdown, nullptr).as<jobjectArray>();
 

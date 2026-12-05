@@ -326,13 +326,12 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", "c
 
         # but not for the objects of a Qore class of the child that inherits the class: they are called through the
         # child's class loader, while their members are checked against the module of the parent's, which the package
-        # is open to: the member with package access is taken, and Java refuses the call, as before qore#8285, unless
-        # an earlier call made the member accessible: a call that Java allows makes the member's reflection object,
-        # which all Programs share, accessible to every caller (here pkgOnly(), called above)
+        # is open to: the member with package access is taken, and Java refuses the call, as before qore#8285 (h() is
+        # called by nothing else, as a call that Java allows makes the member's reflection object, which all Programs
+        # share, accessible to every caller)
         Program ps = subclassProgram("SubS");
         assertFalse(call_static_method(path, "isOpenTo", ps.callFunction("child_module")));
         hash<auto> h = ps.callFunction("call_sub");
         assertRegex("^JNI-ERROR: .*IllegalAccessException", h.h);
-        assertEq("package-only", h.pkgOnly);
     }
 }

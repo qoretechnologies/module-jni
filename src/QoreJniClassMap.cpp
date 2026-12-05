@@ -7074,7 +7074,9 @@ JniExternalProgramData::~JniExternalProgramData() {
     // pending cancellation, so the loader kept a pointer to the destroyed Program
     QoreCancelDeferralHelper cancel_deferral;
     try {
-        Env env;
+        // clearing the pointer needs no Java context: it is not set, as setting it in a Program's teardown could look
+        // up or create the global Java context Program (qore#8285)
+        Env env(false);
         env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderClearProgramPtr, nullptr);
 #ifdef DEBUG
         // a test fail point: the release of the class loader raises an error (once the class loader's pointer to the
@@ -7499,7 +7501,9 @@ void JniExternalProgramData::doDeref() {
         // also be released elsewhere)
         QoreCancelDeferralHelper cancel_deferral;
         try {
-            Env env;
+            // the hint needs no Java context: it is not set, as setting it in a Program's teardown could look up or
+            // create the global Java context Program (qore#8285)
+            Env env(false);
             env.callStaticVoidMethod(Globals::classSystem, Globals::methodSystemGC, nullptr);
         } catch (UnableToAttachException&) {
         } catch (AbstractException& e) {

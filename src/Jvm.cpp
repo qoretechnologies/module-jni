@@ -650,9 +650,12 @@ JNIEnv* Jvm::attachAndGetEnv(bool& new_attach, bool take_context) {
             throw UnableToAttachException(err);
         }
         new_attach = true;
+        // a caller that does not set the attach context leaves it to the next one that does (qore#8285)
+        attached_without_context = !take_context;
         printd(LogLevel, "JNI - thread %d attached, env: %p\n", q_gettid(), env);
     } else if (take_context && attached_without_context) {
-        // attached without a context: the caller sets it (qore#8285)
+        // attached without a context: the caller sets it (qore#8285); the mark is cleared first, so a context that
+        // cannot be set is not tried again
         attached_without_context = false;
         new_attach = true;
     } else {

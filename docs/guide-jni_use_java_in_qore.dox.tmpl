@@ -1112,8 +1112,8 @@ System::out.println("testing...");
     not it can be called when its class is imported.
 
     With a %Qore library that supports it (see \c Jni::org::qore::jni::conditional_access_supported()), a call takes
-    a package-private constructor or method only while Java allows calling it (qore#8285): when the class is imported,
-    each such member whose package is not open to the code that calls it is marked, and the variants of a marked
+    a package-private constructor or method only while Java allows calling it (qore#8285): when its %Qore class is
+    built, each such member whose package is not open to the code that calls it is marked, and the variants of a marked
     member are taken by the run-time variant search of a call only once its package is open; while it is not, the
     call takes another variant that matches it, such as a public overload taking a more general type.  A call that
     only a marked member matches still calls it, and Java raises a \c java.lang.IllegalAccessException, as before.

@@ -73,21 +73,28 @@ public:
 
     /**
      * \brief Returns the Env object associated with this thread. Attaches the thread to the JVM if needed.
+     *
+     * The first caller on a thread that sets the attach context sets it (qore#8285): a thread that this function
+     * attaches with \a take_context false, or that attachAndGetEnv() attaches, is marked as attached without a
+     * context, and the next call with \a take_context true reports it as a new attachment and clears the mark.  The
+     * mark is cleared before the caller sets the context, so a context that cannot be set (ex: setAttachContext()
+     * raises an exception) is not tried again on the thread, as for a thread that this function attaches with
+     * \a take_context true.  Threads that are attached otherwise are not marked, as before: the thread that creates
+     * the JVM, and a thread whose JNI environment the JVM gives to a native method (Env(JNIEnv*)), whose Java caller
+     * has its own context.
      * \param new_attach an output variable: true if this thread is attaching to the JVM for the first time, or if
-     * \a take_context is true and the thread was attached by attachAndGetEnv() without a context, which has not been
-     * set since (qore#8285); the caller then sets the attach context of the thread
-     * \param take_context true if the caller sets the attach context of the thread when \a new_attach is true, so
-     * that a thread attached without a context is reported once, to a caller that sets it
+     * \a take_context is true and the thread is marked as attached without a context
+     * \param take_context true if the caller sets the attach context of the thread when \a new_attach is true
      * \return the Env object associated with this thread
      * \throws UnableToAttachException if the thread cannot be attached to the JVM
      */
-    static JNIEnv* attachAndGetEnv(bool& new_attach, bool take_context = true);
+    static JNIEnv* attachAndGetEnv(bool& new_attach, bool take_context);
 
     /**
      * \brief Returns the Env object associated with this thread. Attaches the thread to the JVM if needed.
      *
      * A thread attached here gets no attach context: it is marked, and the next Env that sets the attach context of
-     * its thread sees the attachment as new and sets it (qore#8285).
+     * its thread sees the attachment as new and sets it (qore#8285; see attachAndGetEnv(bool&, bool)).
      * \return the Env object associated with this thread
      * \throws UnableToAttachException if the thread cannot be attached to the JVM
      */
