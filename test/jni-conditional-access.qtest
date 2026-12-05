@@ -1,0 +1,192 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# A Java constructor or method with package access can be called through reflection only if the module of its class
+# opens its package to the caller: the class QoreJavaDynamicApi of the Program's class loader, in that loader's
+# unnamed module.  The variants of such a member whose package is not open have QCF_CONDITIONAL_ACCESS: a call takes
+# another variant that matches it while the member cannot be called, and the member once its package is opened; a
+# call that only the member matches still calls it, and Java raises an IllegalAccessException (qore#8285).  Before,
+# a call took the member whenever it was the best match, and Java raised an IllegalAccessException, also when a public
+# member matched the call.
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires jni
+%requires QUnit
+%requires reflection
+
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import java.lang.ClassLoader
+%module-cmd(jni) import java.math.BigInteger
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import org.qore.jni.test.ModuleLayerLoader
+%module-cmd(jni) import org.qore.jni.test.PackageAccess
+
+%exec-class ConditionalAccessTest
+
+public class ConditionalAccessTest inherits QUnit::Test {
+    private {
+        const Module = "org.qore.jni.test.modfix";
+        const FixtureClass = Module + ".ModFixture";
+
+        #! the fixture object, created with the public constructor: its class is in a named module of its own layer
+        object fixture;
+        #! the path of the Qore class of the fixture
+        string path;
+        #! true if the module was built with a Qore library that has QCF_CONDITIONAL_ACCESS
+        bool supported;
+    }
+
+    constructor() : Test("jni members with package access of a package that is not open", "1.0") {
+        # the test cases with a closed package run before the package is opened, which cannot be undone
+        addTestCase("a public member is taken while a member with package access cannot be called",
+            \closedPackageTest());
+        addTestCase("a member with package access that only matches a call is called", \packageOnlyTest());
+        addTestCase("a child Program takes the public member while the package is not open", \childProgramTest());
+        addTestCase("the members with package access of a class on the classpath are called", \classpathTest());
+        addTestCase("the members with package access of a JDK class are as before", \jdkTest());
+        addTestCase("the members with package access are taken once the package is opened", \openPackageTest());
+
+        supported = conditionalAccessSupported();
+        # the fixture is in a modular jar that is on no classpath, loaded in a module layer of its own
+        string jar = get_script_dir() + "jni-modfix.jar";
+        fixture = ModuleLayerLoader::newInstance(jar, Module, FixtureClass, "x");
+        path = Class::getClass(fixture).getPathName();
+        set_return_value(main());
+    }
+
+    #! Returns true if the module was built with a Qore library that has QCF_CONDITIONAL_ACCESS
+    /** A module that has no conditional_access_supported() predates qore#8285: the test cases run, and fail
+    */
+    private static bool conditionalAccessSupported() {
+        try {
+            return call_function("Jni::org::qore::jni::conditional_access_supported");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+        }
+        return True;
+    }
+
+    private skipIfNotSupported() {
+        if (!supported) {
+            testSkip("the jni module was built with a Qore library without QCF_CONDITIONAL_ACCESS");
+        }
+    }
+
+    #! Makes the same calls of the fixture's members; each returns "public" or "package" for the member called
+    private hash<auto> callAll() {
+        code f = \fixture.f();
+        return {
+            "method": fixture.f(1),
+            "call_object_method": call_object_method(fixture, "f", 1),
+            "call reference": f(1),
+            "static method": call_static_method(path, "sf", 1),
+            "create_object": create_object(path, 1).how(),
+            "newObject": Class::forName(path).newObject(1).how(),
+            "varargs": fixture.va(1, 2),
+            "list": fixture.g((1, 2)),
+            "Java list": fixture.g(new ArrayList()),
+        };
+    }
+
+    #! Returns the expected results of callAll()
+    private static hash<auto> expected(string how) {
+        return map {$1: how}, ("method", "call_object_method", "call reference", "static method", "create_object",
+            "newObject", "varargs", "list", "Java list");
+    }
+
+    #! Returns the unnamed module of the Program's class loader, which calls the Java members
+    private static object programModule() {
+        ClassLoader loader = get_class_loader();
+        return loader.getUnnamedModule();
+    }
+
+    closedPackageTest() {
+        skipIfNotSupported();
+        # the class is in a named module that exports its package but does not open it
+        assertTrue(fixture.getClass().getModule().isNamed());
+        assertFalse(call_static_method(path, "isOpenTo", programModule()));
+        assertEq(expected("public"), callAll());
+        # the calls are made again: the member that cannot be called is checked at every call
+        assertEq(expected("public"), callAll());
+        # the variable arguments given as a Java array
+        assertEq("public", fixture.va(new ArrayList().toArray()));
+    }
+
+    packageOnlyTest() {
+        skipIfNotSupported();
+        # no other variant matches the call: the member is called, and Java refuses the call
+        assertThrows("JNI-ERROR", "IllegalAccessException.*with package access", \call_object_method(),
+            (fixture, "pkgOnly"));
+        assertThrows("JNI-ERROR", "IllegalAccessException.*with package access",
+            sub () { fixture.pkgOnly(); });
+    }
+
+    childProgramTest() {
+        skipIfNotSupported();
+        # a child Program has a copy of the Jni namespace of its parent, with copies of its classes, which have the
+        # check of the class, and calls the members through its own class loader
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.loadModule("reflection");
+        assertEq(path, Class::forName(p, path).getPathName());
+        p.parse("hash<auto> sub call_all(object o, string path) {
+    return {
+        \"method\": o.f(1),
+        \"call_object_method\": call_object_method(o, \"f\", 1),
+        \"static method\": call_static_method(path, \"sf\", 1),
+        \"create_object\": create_object(path, 1).how(),
+        \"newObject\": Class::forName(path).newObject(1).how(),
+        \"varargs\": o.va(1, 2),
+    };
+}", "child");
+        assertEq({
+            "method": "public",
+            "call_object_method": "public",
+            "static method": "public",
+            "create_object": "public",
+            "newObject": "public",
+            "varargs": "public",
+        }, p.callFunction("call_all", fixture, path));
+    }
+
+    classpathTest() {
+        # a class of a jar on the classpath is in an unnamed module, whose packages are all open: its members with
+        # package access are made accessible and called
+        object p = create_object("Jni::org::qore::jni::test::PackageAccess", 5);
+        assertEq(5, p.value());
+        PackageAccess q();
+        assertEq(0, q.value());
+        assertEq(6, call_object_method(q, "twice", 3));
+        assertEq(8, q.twice(4));
+    }
+
+    jdkTest() {
+        # BigInteger.add(long) has package access in java.base, which does not open java.math: the public
+        # add(BigInteger) does not take an int, so the member is called, and Java refuses the call, as before
+        BigInteger b("10");
+        assertThrows("JNI-ERROR", "IllegalAccessException.*with package access", sub () { b.add(1); });
+        assertThrows("JNI-ERROR", "IllegalAccessException.*with package access", \call_object_method(),
+            (b, "add", 1));
+        # the public members are called as before
+        assertEq("20", b.add(b).toString());
+        BigInteger big("12345678901234567890");
+        assertEq("12345678901234567890", big.toString());
+    }
+
+    openPackageTest() {
+        skipIfNotSupported();
+        assertEq(expected("public"), callAll());
+        # the module opens the package to the module of the Program's class loader: the same calls take the members
+        # with package access, which are the better matches
+        call_static_method(path, "openTo", programModule());
+        assertTrue(call_static_method(path, "isOpenTo", programModule()));
+        assertEq(expected("package"), callAll());
+        assertEq("package-only", fixture.pkgOnly());
+        assertEq("package-only", call_object_method(fixture, "pkgOnly"));
+    }
+}

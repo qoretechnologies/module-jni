@@ -232,6 +232,13 @@ jmethodID Globals::methodProxyNewProxyInstance;
 
 GlobalReference<jclass> Globals::classClassLoader;
 jmethodID Globals::methodClassLoaderLoadClass;
+jmethodID Globals::methodClassLoaderGetUnnamedModule;
+
+GlobalReference<jclass> Globals::classModule;
+jmethodID Globals::methodClassGetModule;
+jmethodID Globals::methodClassGetPackageName;
+jmethodID Globals::methodModuleIsOpen;
+GlobalReference<jobject> Globals::allUnnamedModule;
 
 GlobalReference<jclass> Globals::classQoreURLClassLoader;
 jmethodID Globals::ctorQoreURLClassLoader;
@@ -4804,6 +4811,26 @@ bool Globals::init() {
 
     classClassLoader = env.findClass("java/lang/ClassLoader").makeGlobal();
     methodClassLoaderLoadClass = env.getMethod(classClassLoader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+    methodClassLoaderGetUnnamedModule = env.getMethod(classClassLoader, "getUnnamedModule", "()Ljava/lang/Module;");
+
+    // the access of the members with package access (qore#8285): see BaseMethod::initPackageAccess()
+    classModule = env.findClass("java/lang/Module").makeGlobal();
+    methodClassGetModule = env.getMethod(classClass, "getModule", "()Ljava/lang/Module;");
+    methodClassGetPackageName = env.getMethod(classClass, "getPackageName", "()Ljava/lang/String;");
+    methodModuleIsOpen = env.getMethod(classModule, "isOpen", "(Ljava/lang/String;Ljava/lang/Module;)Z");
+    {
+        // a class loader that loads nothing (no URLs and no parent), which no code is given: its unnamed module is
+        // the module that no package is opened to by name
+        LocalReference<jclass> url_cls = env.findClass("java/net/URL");
+        LocalReference<jobjectArray> urls = env.newObjectArray(0, url_cls);
+        LocalReference<jclass> ucl_cls = env.findClass("java/net/URLClassLoader");
+        jmethodID ucl_ctor = env.getMethod(ucl_cls, "<init>", "([Ljava/net/URL;Ljava/lang/ClassLoader;)V");
+        std::vector<jvalue> jargs(2);
+        jargs[0].l = urls;
+        jargs[1].l = nullptr;
+        LocalReference<jobject> loader = env.newObject(ucl_cls, ucl_ctor, &jargs[0]);
+        allUnnamedModule = env.callObjectMethod(loader, methodClassLoaderGetUnnamedModule, nullptr).makeGlobal();
+    }
 
     classQoreObjectBase = findDefineClass(env, "org.qore.jni.QoreObjectBase", nullptr,
         java_org_qore_jni_QoreObjectBase_class, java_org_qore_jni_QoreObjectBase_class_len).makeGlobal();
@@ -5892,6 +5919,8 @@ void Globals::cleanup() {
     classJavaCollectionTypes = nullptr;
     classProxy = nullptr;
     classClassLoader = nullptr;
+    allUnnamedModule = nullptr;
+    classModule = nullptr;
     classQoreURLClassLoader = nullptr;
     classQoreURLClassLoaderResolvedClasspath = nullptr;
     classJavaClassBuilder = nullptr;

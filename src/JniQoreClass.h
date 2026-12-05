@@ -46,6 +46,11 @@ public:
         setGateAccessFlag();
         setLanguage("Java");
         setRelaxedAbstractMatch();
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+        // the variants of Java members with package access whose package is not open have QCF_CONDITIONAL_ACCESS
+        // (qore#8285); a copy of the class (ex: imported into another Program) has the check of the class
+        setVariantCallableCheck(memberCallableNow);
+#endif
     }
 
     DLLLOCAL JniQoreClass(const JniQoreClass& old) : QoreBuiltinClass(old), jname(old.jname),
@@ -95,6 +100,17 @@ public:
 
     static QoreValue memberGate(const QoreMethod& meth, void* m, QoreObject* self, QoreJniPrivateData* jd,
         const QoreListNode* args, q_rt_flags_t rtflags, ExceptionSink* xsink);
+
+    //! Returns true if the Java member of a variant with QCF_CONDITIONAL_ACCESS can be called now (qore#8285)
+    /** The callable check of every Java class: \a ptr is the BaseMethod of the variant; a Java constructor or method
+        with package access can be called only while its package is open to the code calling it (see
+        BaseMethod::initPackageAccess()); called by the run-time variant search of any thread: it calls no %Qore code,
+        takes no lock and raises nothing
+
+        @param qc the class of the variant
+        @param ptr the BaseMethod of the variant; nullptr for a variant with no Java member, which can be called
+    */
+    DLLLOCAL static bool memberCallableNow(const QoreClass& qc, const void* ptr) noexcept;
 
 private:
     // java dot name for the class; ex: "java.lang.Object"; a nested class has "__" instead of '$'

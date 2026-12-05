@@ -228,6 +228,19 @@ public:
 
     DLLLOCAL static GlobalReference<jclass> classClassLoader;                     // java.lang.ClassLoader
     DLLLOCAL static jmethodID methodClassLoaderLoadClass;                         // Class loadClass(String)
+    DLLLOCAL static jmethodID methodClassLoaderGetUnnamedModule;                  // Module ClassLoader.getUnnamedModule()
+
+    DLLLOCAL static GlobalReference<jclass> classModule;                          // java.lang.Module
+    DLLLOCAL static jmethodID methodClassGetModule;                               // Module Class.getModule()
+    DLLLOCAL static jmethodID methodClassGetPackageName;                          // String Class.getPackageName()
+    DLLLOCAL static jmethodID methodModuleIsOpen;                                 // boolean Module.isOpen(String, Module)
+    //! the unnamed module of a class loader of the module's own, which no code is given (qore#8285)
+    /** A package is open to it exactly when it is open to every unnamed module (unconditionally, or to
+        \c ALL-UNNAMED, as \c --add-opens opens it): so to the code of every %Program, which calls Java members through
+        the class \c QoreJavaDynamicApi of its own class loader, in the unnamed module of that loader; see
+        BaseMethod::initPackageAccess()
+    */
+    DLLLOCAL static GlobalReference<jobject> allUnnamedModule;
 
     DLLLOCAL static GlobalReference<jclass> classQoreURLClassLoader;              // org.qore.jni.QoreURLClassLoader
     DLLLOCAL static jmethodID ctorQoreURLClassLoader;                             // QoreURLClassLoader(long)

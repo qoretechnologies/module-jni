@@ -32,6 +32,68 @@
 
 namespace jni {
 
+bool JavaPackageAccess::isOpenNow() const noexcept {
+    if (open.load(std::memory_order_acquire)) {
+        return true;
+    }
+    // the JVM cannot be called in a child process created with fork() or once it ends the process
+    if (Jvm::isForkedChild() || Jvm::isExiting()) {
+        return false;
+    }
+    JNIEnv* e = Jvm::getEnvIfAttached();
+    if (!e) {
+        try {
+            e = Jvm::attachAndGetEnv();
+        } catch (...) {
+            return false;
+        }
+    }
+    // a Java exception of the calling code is not cleared here; JNI cannot be called while it is pending
+    if (e->ExceptionCheck()) {
+        return false;
+    }
+    jboolean rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, (jstring)package, (jobject)target);
+    if (e->ExceptionCheck()) {
+        e->ExceptionClear();
+        return false;
+    }
+    if (rv) {
+        open.store(true, std::memory_order_release);
+        return true;
+    }
+    return false;
+}
+
+void BaseMethod::initPackageAccess(Env& env, jobject target) {
+    assert(target);
+    assert(!package_access);
+    // without QCF_CONDITIONAL_ACCESS, the variants cannot be marked, so the state would never be used
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+    // only a member with package access (no access modifier) can be in a package that is not open
+    if (mods & (JVM_ACC_PUBLIC | JVM_ACC_PROTECTED | JVM_ACC_PRIVATE)) {
+        return;
+    }
+    // the class that declares the member: the class of a constructor, the declaring class of a method
+    LocalReference<jclass> decl_ref;
+    jclass decl = cls->getJavaObject();
+    if (kind != Kind::Constructor) {
+        decl_ref = env.callObjectMethod(method, Globals::methodMethodGetDeclaringClass, nullptr).as<jclass>();
+        decl = decl_ref;
+    }
+    LocalReference<jobject> mod = env.callObjectMethod(decl, Globals::methodClassGetModule, nullptr);
+    LocalReference<jstring> pkg = env.callObjectMethod(decl, Globals::methodClassGetPackageName,
+        nullptr).as<jstring>();
+    std::vector<jvalue> jargs(2);
+    jargs[0].l = pkg;
+    jargs[1].l = target;
+    if (env.callBooleanMethod(mod, Globals::methodModuleIsOpen, &jargs[0])) {
+        return;
+    }
+    package_access.reset(new JavaPackageAccess(mod.makeGlobal(), pkg.makeGlobal(),
+        GlobalReference<jobject>::fromLocal(target)));
+#endif
+}
+
 void BaseMethod::init(Env &env) {
     bool is_constructor = kind == Kind::Constructor;
     if (is_constructor) {

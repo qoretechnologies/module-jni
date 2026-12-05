@@ -36,12 +36,52 @@
 #include "Globals.h"
 #include "Env.h"
 
+#include <atomic>
+#include <memory>
+
 #include <classfile_constants.h>
 
 namespace jni {
 
 class QoreJniClassMap;
 class JniExternalProgramData;
+
+//! The access of a Java member with package access whose package was not open to its callers (qore#8285)
+/** Java allows reflective access to a constructor or method with package access only if the module of its class
+    opens its package to the module of the code that calls it: here the class \c QoreJavaDynamicApi of a %Program's
+    class loader, in that loader's unnamed module.  A package opened later (by the module itself with
+    \c Module.addOpens(), or by a Java agent) stays open, so once it is open, it is not checked again.
+*/
+class JavaPackageAccess {
+public:
+    //! Creates the state of a member whose package is not open to \a target
+    /** @param module the module of the member's class
+        @param package the name of the package of the member's class
+        @param target the module that the package must be open to
+    */
+    DLLLOCAL JavaPackageAccess(GlobalReference<jobject> module, GlobalReference<jstring> package,
+            GlobalReference<jobject> target) : module(std::move(module)), package(std::move(package)),
+            target(std::move(target)) {
+    }
+
+    //! Returns true if the package is open to the target module now
+    /** Called by the run-time variant search of any thread, without a %Qore lock held: it calls no %Qore code and
+        raises nothing; a package that is not open yet is checked with \c Module.isOpen() on the calling thread, which
+        is attached to the JVM if necessary; if that is not possible, or Java raises an exception, the member is not
+        callable (the variant search then calls it only if no other variant matches, and Java raises its own error)
+    */
+    DLLLOCAL bool isOpenNow() const noexcept;
+
+private:
+    //! the module of the member's class
+    GlobalReference<jobject> module;
+    //! the name of the package of the member's class
+    GlobalReference<jstring> package;
+    //! the module that the package must be open to
+    GlobalReference<jobject> target;
+    //! true once the package is open to the target module (a package opened stays open)
+    mutable std::atomic<bool> open{false};
+};
 
 /**
  * \brief Represents a Java method.
@@ -220,7 +260,52 @@ public:
         // NOTE: do not set or return QCF_USES_EXTRA_ARGS when varargs is set; this causes a trailing "softlist auto"
         // param to be created instead; only the variant taking the variable arguments as separate arguments uses
         // extra arguments (see jni_add_loose_varargs_variants() in QoreJniClassMap.cpp)
-        return getPartialArgsFlags(getFullArity());
+        return getVariantFlags(getFullArity());
+    }
+
+    //! Returns the code flags of a variant of the method with the given arity: getPartialArgsFlags() | getAccessFlags()
+    /** Every %Qore variant of the method has the flags of getAccessFlags(), also the variants taking Java objects for
+        list and map arguments and the variants taking the variable arguments as separate arguments
+
+        @param arity the number of parameters of the variant that have no default value
+    */
+    int64 getVariantFlags(unsigned arity) const {
+        return getPartialArgsFlags(arity) | getAccessFlags();
+    }
+
+    //! Returns \c QCF_CONDITIONAL_ACCESS if the method has package access and its package was not open to its callers
+    /** See initPackageAccess() (qore#8285)
+    */
+    int64 getAccessFlags() const {
+        return package_access ? QORE_JNI_CONDITIONAL_ACCESS_FLAG : QCF_NO_FLAGS;
+    }
+
+    //! Records whether a method or constructor with package access can be called by the code that calls it
+    /** A Java constructor or method with package access can be called through reflection only if the module of its
+        class opens its package to the module of the code that calls it (qore#8285).  The members of a class in an
+        unnamed module (ex: a class of a jar on the classpath) can always be called, as all its packages are open; a
+        class in a named module (ex: a JDK class in \c java.base, or a class of a module layer) has the packages that
+        the module opens.  If the package is not open to \a target, the method gets the state that
+        isCallableNow() checks, and its variants have \c QCF_CONDITIONAL_ACCESS (getAccessFlags()), so that the
+        run-time variant search takes another variant that matches the call while it cannot be called.
+
+        Called once, when the %Qore class of the method's class is built, before its variants are added.
+
+        @param env the JNI environment
+        @param target the module that calls the method: the unnamed module of the class loader of the %Program of
+        a class created for a %Program, and Globals::allUnnamedModule for a class of the shared class loader, whose
+        members the code of every %Program calls
+
+        @throw JavaException if the module or package of the method's class cannot be read
+    */
+    DLLLOCAL void initPackageAccess(Env& env, jobject target);
+
+    //! Returns true if the method can be called now by the code that calls it (see initPackageAccess())
+    /** Called by the run-time variant search for its variants with \c QCF_CONDITIONAL_ACCESS, from any thread, without
+        a %Qore lock held; see JavaPackageAccess::isOpenNow()
+    */
+    DLLLOCAL bool isCallableNow() const noexcept {
+        return !package_access || package_access->isOpenNow();
     }
 
     //! Returns the code flags that keep a call with partial arguments from matching a variant of the method
@@ -330,6 +415,10 @@ protected:
     int mods;
     // varargs flag
     bool varargs;
+    //! the access of a method with package access whose package was not open to its callers (qore#8285)
+    /** nullptr for every other method; see initPackageAccess()
+    */
+    std::unique_ptr<JavaPackageAccess> package_access;
     //! the smallest number of arguments, from 1, that an overload takes; 0 for none (qore#7990)
     unsigned min_overload_arity = 0;
     // reflected executable type

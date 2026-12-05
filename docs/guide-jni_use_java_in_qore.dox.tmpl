@@ -1092,8 +1092,9 @@ System::out.println("testing...");
     |<b><tt>public</tt></b>|<b><tt>public</tt></b>|the %Qore types of the Java types
     |<b><tt>protected</tt></b>|<b><tt>private</tt></b> (or <b><tt>private:hierarchy</tt></b>)|the %Qore types of \
         the Java types
-    |package-private (no modifier)|<b><tt>public</tt></b> (see @ref jni_package_private)|the %Qore types of the \
-        Java types
+    |package-private (no modifier)|<b><tt>public</tt></b>; a constructor or method is taken by a call only while \
+        Java allows calling it, if another variant matches the call (see @ref jni_package_private)|the %Qore types \
+        of the Java types
     |<b><tt>private</tt></b>|<b><tt>private:internal</tt></b>|\c auto (see @ref jni_member_types)
 
     @subsection jni_package_private Package-Private Java Members
@@ -1109,6 +1110,31 @@ System::out.println("testing...");
 
     As this access can change while the JVM runs, a package-private member is always \c public in %Qore, whether or
     not it can be called when its class is imported.
+
+    With a %Qore library that supports it (see \c Jni::org::qore::jni::conditional_access_supported()), a call takes
+    a package-private constructor or method only while Java allows calling it (qore#8285): when the class is imported,
+    each such member whose package is not open to the code that calls it is marked, and the variants of a marked
+    member are taken by the run-time variant search of a call only once its package is open; while it is not, the
+    call takes another variant that matches it, such as a public overload taking a more general type.  A call that
+    only a marked member matches still calls it, and Java raises a \c java.lang.IllegalAccessException, as before.
+    The package is checked with \c Module.isOpen() when a call considers a marked member; once it is open, it is not
+    checked again, as a package that is opened stays open.  The code that calls a member is:
+    - for a class of a class loader of a %Program (ex: a jar added to the %Program's classpath, or a class loader
+      created by its code), the unnamed module of the %Program's class loader: \c Module.addOpens() with
+      <tt>get_class_loader().getUnnamedModule()</tt> opens a package to it
+    - for a class of the shared class loader (the JDK's classes and the jars of the classpath of the process), the
+      code of every %Program: such a member is taken only if its package is open to every unnamed module, either
+      unconditionally or to \c ALL-UNNAMED, as \c --add-opens opens it
+
+    A child %Program shares the classes of its parent; a member that its parent marked is checked against the module
+    of its parent's class loader.
+
+    For example, for a class of a named module that exports but does not open its package, with a public method
+    <tt>f(Object)</tt> and a package-private method <tt>f(int)</tt>, <tt>obj.f(1)</tt> calls <tt>f(Object)</tt>
+    while the package is not open, and <tt>f(int)</tt> once it is.  \c java.math.BigInteger has the public method
+    <tt>add(BigInteger)</tt> and the package-private method <tt>add(long)</tt>; \c java.base does not open
+    \c java.math, and only <tt>add(long)</tt> matches an \c int argument, so <tt>b.add(1)</tt> raises a
+    \c java.lang.IllegalAccessException.
 
     @subsection jni_member_types Declared Types of Java Members
 
