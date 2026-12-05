@@ -21,13 +21,8 @@ if (POLICY CMP0042)
     cmake_policy(SET CMP0042 NEW)
 endif()
 
-if(NOT Qore_DIR AND DEFINED ENV{QORE_GIT_ROOT})
-    # Prefer build-tree QoreConfig for local debug builds without install.
-    set(_qore_build_cmake "$ENV{QORE_GIT_ROOT}/qore/build/cmake")
-    if(EXISTS "${_qore_build_cmake}/QoreConfig.cmake")
-        set(Qore_DIR "${_qore_build_cmake}")
-    endif()
-endif()
+# a Qore build tree named by QORE_GIT_ROOT, if any (cached: see the helper)
+include(${CMAKE_SOURCE_DIR}/cmake/QoreDirFromGitRoot.cmake)
 # accessor-backed static class variables (QoreClass::addBuiltinStaticVarWithAccessors()) and union types are
 # required to mirror mutable Java static fields
 find_package(Qore 3.0 REQUIRED)
@@ -1958,3 +1953,9 @@ foreach(_java_profile_boundary_case IN ITEMS undeclared duplicate)
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/java-provider-profile-${_java_profile_boundary_case}
             -P ${CMAKE_SOURCE_DIR}/test/test-java-provider-profile-boundary.cmake)
 endforeach()
+# the Qore build tree selected with QORE_GIT_ROOT stays selected when the tree reconfigures without it (qore#8631)
+add_test(NAME qore_dir_from_git_root
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreDirFromGitRoot.cmake
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/qore-dir-from-git-root
+        -P ${CMAKE_SOURCE_DIR}/test/test-qore-dir-from-git-root.cmake)
