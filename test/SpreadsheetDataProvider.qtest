@@ -87,6 +87,10 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         #! The fixture workbooks by format
         hash<string, binary> fixtures;
 
+        #! Whether the library-module relief has been probed, and why the test of it is skipped, if it is
+        bool relief_probed;
+        *string relief_skip;
+
         #! The directory of the external targets of the crafted workbooks, and their files by kind
         TmpDir ext_dir;
         hash<string, string> ext_files;
@@ -1024,7 +1028,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
 
     restrictedGenericJavaTest() {
         # a caller restricted from uncontrolled APIs is refused the generic Java classes and the module's own Java
-        # classes directly; the capability-domain relief of qore#8624 must not widen this
+        # classes directly; the library-module relief of the bridge module (qore#8523) must not widen this
         foreach hash<auto> i in (GenericJavaCode.pairIterator()) {
             # the code is valid: a Program without the restrictions parses it, and runs the generic Java code
             Program control(PO_NEW_STYLE);
@@ -1041,13 +1045,11 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
                     Program p;
                     string err;
                     if (sandboxed) {
-%ifdef HAVE_SYSTEM_POLICY_CALL_RELIEF
-                        # the relieved capability runs for the caller, and the caller is refused as before
-                        if (!sandboxSkipReason()) {
+                        # where the relieved operations run for the caller, the caller is refused as before
+                        if (!sandboxSkipReason() && !reliefSkipReason()) {
                             assertEq(({"a": 1, "b": "x"},),
                                 getSandboxedProgram(po).callFunction("roundTrip", "xlsx").records, what);
                         }
-%endif
                         # the provider's code and the code that uses Java directly in one sandboxed Program
                         try {
                             p = getSandboxedProgram(po, "\n" + i.value);
@@ -1493,11 +1495,37 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
     #! Returns why the sandboxed tests cannot run with this jni module, or nothing if they can
     static *string sandboxSkipReason() {
         # module-jni with qore#7832 step 1 refuses Java to code that a sandbox restricts from the file system, also in
-        # a capability, until the declared capability-domain relief of qore#8624
+        # a capability, until the library-module relief (qore#8523) covers step 1's classes, with qore#8634
         if (get_module_hash().jni.info.uncontrolled_api_enforcement) {
-            return "this jni module enforces qore#7832 step 1, so a sandboxed caller needs the capability-domain "
-                "relief of qore#8624";
+            return "this jni module enforces qore#7832 step 1, so a sandboxed caller needs the library-module relief "
+                "of qore#8523 for its classes, with qore#8634";
         }
+    }
+
+    #! Returns why a sandboxed caller with PO_NO_UNCONTROLLED_APIS cannot use the provider with this Qore, or
+    #! nothing if it can
+    /** The library-module relief (qore#8523) of the bridge module, which declares UNCONTROLLED_API, decides its own
+        code by the running code's Program with qore#8634, and the Java variants resolved at run time inside a
+        capability follow it with qore#8495.  Whether this Qore has them is found by their behaviour: a sandboxed
+        caller with PO_NO_UNCONTROLLED_APIS writes and reads a spreadsheet; a refusal for the uncontrolled-API domain
+        means that the Qore does not have them, and any other error is not a reason to skip.
+    */
+    *string reliefSkipReason() {
+        if (relief_probed) {
+            return relief_skip;
+        }
+        relief_probed = True;
+        try {
+            getSandboxedProgram(PO_NO_UNCONTROLLED_APIS).callFunction("roundTrip", "xlsx");
+        } catch (hash<ExceptionInfo> ex) {
+            string err = ex.err + ": " + ex.desc;
+            if (err =~ /UNCONTROLLED_API|INVALID-FUNCTION-ACCESS|ILLEGAL-CLASS-INSTANTIATION/) {
+                relief_skip = "a sandboxed caller with PO_NO_UNCONTROLLED_APIS needs the library-module relief of "
+                    "qore#8523 with qore#8634 and qore#8495, which this Qore does not have (" + err.substr(0, 160)
+                    + ")";
+            }
+        }
+        return relief_skip;
     }
 
     #! The code of a sandboxed Program that uses the provider
@@ -1627,12 +1655,11 @@ hash<auto> sub readError(binary data, *hash<auto> opts) {
     }
 
     sandboxNoUncontrolledApisTest() {
-        # the capability lifts a caller's PO_NO_UNCONTROLLED_APIS for its own code with the capability-domain relief
-        # of qore#8624; without it, the Java variants resolved at run time are refused (qore#8495)
-%ifndef HAVE_SYSTEM_POLICY_CALL_RELIEF
-        testSkip("a sandboxed caller with PO_NO_UNCONTROLLED_APIS needs the capability-domain relief of qore#8624, "
-            "which this Qore does not have");
-%endif
+        # the bridge module's library-module relief (qore#8523) lifts a caller's PO_NO_UNCONTROLLED_APIS for the
+        # module's own code, with qore#8634 and qore#8495; on a Qore without them, the test is skipped
+        if (*string reason = reliefSkipReason()) {
+            testSkip(reason);
+        }
         if (*string reason = sandboxSkipReason()) {
             testSkip(reason);
         }
