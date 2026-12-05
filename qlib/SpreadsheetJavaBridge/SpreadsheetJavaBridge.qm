@@ -53,13 +53,9 @@ module SpreadsheetJavaBridge {
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
     license = "MIT";
-    init = sub () {
-        # the capabilities of the operations, registered while no sandbox governs the module
-        SpreadsheetJavaBridge::init();
-    };
-    # UNCONTROLLED_API: the module calls Java, and declares the capability-domain relief of qore#8624 for its fixed
-    # operations, which a module may do only when it declares the domain; the module holds nothing else, as the
-    # relief of a module that declares the domain applies to all of its code
+    # UNCONTROLLED_API: the module calls Java; a library module that declares the domain is relieved of a caller's
+    # restriction from uncontrolled APIs (qore#8523) for all of its code, so the module holds nothing but fixed
+    # operations
     # PROCESS_CONTROL: the ceilings of the limits are process-wide settings
     domains = "PROCESS_CONTROL,UNCONTROLLED_API";
 }
@@ -108,27 +104,28 @@ public const MaxUncompressedSizeCeiling = 1024 * 1024 * 1024;
 public const MaxColumns = 16384;
 
 #! The fixed Java operations of the SpreadsheetDataProvider module
-/** Each operation is a system-policy capability with the capability-domain relief of qore#8624, where the Qore
-    library has it; see @ref spreadsheetjavabridgeintro.
+/** Each operation is a system-policy capability of the module, which declares the \c UNCONTROLLED_API domain; see
+    @ref spreadsheetjavabridgeintro.
 
     @throw SPREADSHEET-OPTION-ERROR an argument is not plain data, or a limit is not valid
     @throw SPREADSHEET-BRIDGE-ERROR a handle does not name a reader or writer of the module
 */
 public final class SpreadsheetJavaBridge {
     private:internal {
-        # the capabilities of the operations
-        static code cap_open_reader;
-        static code cap_worksheets;
-        static code cap_open_worksheet;
-        static code cap_next;
-        static code cap_grid;
-        static code cap_close_reader;
-        static code cap_open_writer;
-        static code cap_add_worksheet;
-        static code cap_write_rows;
-        static code cap_finish;
-        static code cap_close_writer;
-        static code cap_format_code_issue;
+        # the capabilities of the operations, created when the class is initialized, while no sandbox governs the
+        # module
+        static code cap_open_reader = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenReader());
+        static code cap_worksheets = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runWorksheets());
+        static code cap_open_worksheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenWorksheet());
+        static code cap_next = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runNext());
+        static code cap_grid = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runGrid());
+        static code cap_close_reader = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runCloseReader());
+        static code cap_open_writer = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenWriter());
+        static code cap_add_worksheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runAddWorksheet());
+        static code cap_write_rows = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runWriteRows());
+        static code cap_finish = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runFinish());
+        static code cap_close_writer = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runCloseWriter());
+        static code cap_format_code_issue = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runFormatCodeIssue());
 
         # the Java readers and writers by handle, and the lock of the handles
         static hash<string, object> handles = {};
@@ -141,25 +138,6 @@ public final class SpreadsheetJavaBridge {
             "max_rows": MaxRowsLimit,
         };
         static Mutex ceiling_lck();
-    }
-
-    #! Registers the capabilities; called once, by the module's initialization
-    static init() {
-        if (cap_open_reader) {
-            throw "SPREADSHEET-BRIDGE-ERROR", "the spreadsheet capabilities are already registered";
-        }
-        cap_open_reader = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenReader());
-        cap_worksheets = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runWorksheets());
-        cap_open_worksheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenWorksheet());
-        cap_next = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runNext());
-        cap_grid = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runGrid());
-        cap_close_reader = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runCloseReader());
-        cap_open_writer = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenWriter());
-        cap_add_worksheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runAddWorksheet());
-        cap_write_rows = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runWriteRows());
-        cap_finish = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runFinish());
-        cap_close_writer = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runCloseWriter());
-        cap_format_code_issue = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runFormatCodeIssue());
     }
 
     #! Opens a reader of a spreadsheet given as data and returns its handle
@@ -281,10 +259,10 @@ public final class SpreadsheetJavaBridge {
         ceilings = c;
     }
 
-    #! Checks that a value is plain data, so that no object or callback of a caller runs in an operation
-    /** @throw SPREADSHEET-OPTION-ERROR the value is or holds a value that is not plain data
+    # checks that a value is plain data, so that no object or callback of a caller runs in an operation
+    /*  @throw SPREADSHEET-OPTION-ERROR the value is or holds a value that is not plain data
     */
-    static checkData(auto v) {
+    private:internal static checkData(auto v) {
         switch (v.typeCode()) {
             case NT_LIST:
                 map SpreadsheetJavaBridge::checkData($1), v;
@@ -301,8 +279,8 @@ public final class SpreadsheetJavaBridge {
             v.type());
     }
 
-    #! Returns True if a value is plain data: strings, numbers, booleans, dates, binary, and lists and hashes of them
-    static bool isPlainData(auto v) {
+    # returns True if a value is plain data: strings, numbers, booleans, dates, binary, and lists and hashes of them
+    private:internal static bool isPlainData(auto v) {
         switch (v.typeCode()) {
             case NT_NOTHING:
             case NT_NULL:
@@ -332,17 +310,11 @@ public final class SpreadsheetJavaBridge {
         return False;
     }
 
-    # creates the capability of an operation; the only place where capabilities are created: with the relief of
-    # qore#8624, a caller's PO_NO_UNCONTROLLED_APIS is lifted for the capability's own code, and the restriction
-    # classes that qore#7832 step 1 implies for the Java classes that it calls; the class bits relieve nothing on a
-    # Qore without step 1
+    # creates the capability of an operation; the only place where capabilities are created; a caller restricted from
+    # uncontrolled APIs can use the capability as the module declares the domain (the library-module relief of
+    # qore#8523), which covers the module's own code only
     private:internal static code capability(code call) {
-%ifdef HAVE_SYSTEM_POLICY_CALL_RELIEF
-        return SandboxManager::createSystemPolicyCall(call, QDOM_UNCONTROLLED_API | QDOM_FILESYSTEM | QDOM_NETWORK
-            | QDOM_EXTERNAL_PROCESS);
-%else
         return SandboxManager::createSystemPolicyCall(call);
-%endif
     }
 
     # the operations; each raises its errors with plain data only, outside the handler, so that an error does not

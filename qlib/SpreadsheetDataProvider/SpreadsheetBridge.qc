@@ -26,8 +26,9 @@
 public namespace SpreadsheetDataProvider {
 # Runs the module's Java operations; not exported
 /*  The Java operations are the fixed operations of the SpreadsheetJavaBridge module, which declares the
-    UNCONTROLLED_API functional domain and runs each operation in a system-policy capability with the
-    capability-domain relief of qore#8624; this module declares no such domain, so none of its own code is relieved.
+    UNCONTROLLED_API functional domain, and so is relieved of a caller's restriction from uncontrolled APIs for its
+    own code (qore#8523), and runs each operation in a system-policy capability; this module declares no such
+    domain, so none of its own code is relieved.
     The operation is chosen by this module's code; the handles of the Java readers and writers are random strings
     that name objects held by the bridge module.
 */
