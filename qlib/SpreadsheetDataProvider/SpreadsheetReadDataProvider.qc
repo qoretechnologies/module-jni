@@ -92,43 +92,121 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
                 "allowed_values": SpreadsheetReadDataProvider::FormatValues,
             },
             "worksheet": <DataProviderOptionInfo>{
-                "display_name": "Worksheet",
-                "short_desc": "The name of the worksheet to read; the first worksheet if not set",
-                "type": AbstractDataProviderType::get(StringOrNothingType),
-                "desc": "The name of the worksheet to read; the first worksheet if not set; conflicts with "
-                    "`worksheet_index`",
-                "example_value": "Orders",
+                "display_name": "Worksheet Name",
+                "short_desc": "The name of the worksheet to iterate",
+                "type": AbstractDataProviderType::get(StringType),
+                "desc": "The name of the worksheet to iterate, matched without regard to case; a name only, also "
+                    "a name such as `0` or `2024` (a position is given with `worksheet_index`); if missing, the first "
+                    "worksheet is processed; conflicts with `worksheet_pattern` and `worksheet_index`.  An unknown "
+                    "worksheet raises `SPREADSHEET-WORKSHEET-ERROR`, which lists the worksheets of the spreadsheet",
+                "metadata": {
+                    OptionInteractionsKey: (<DataProviderOptionInteraction>{
+                        "kind": OI_Conflicts,
+                        "option": "worksheet_pattern",
+                        "desc": "a worksheet is chosen either by name or by pattern",
+                    },),
+                },
             },
             "worksheet_index": <DataProviderOptionInfo>{
                 "display_name": "Worksheet Index",
                 "short_desc": "The 0-based index of the worksheet to read",
                 "type": AbstractDataProviderType::get(IntOrNothingType),
-                "desc": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet`",
+                "desc": "The 0-based index of the worksheet to read, in workbook order; conflicts with `worksheet` "
+                    "and `worksheet_pattern`.  An index that is not a worksheet raises "
+                    "`SPREADSHEET-WORKSHEET-ERROR`",
+                "example_value": 0,
             },
-            "header_row": <DataProviderOptionInfo>{
-                "display_name": "Header Row",
-                "short_desc": "Whether the first row with a value holds the column names",
+            "worksheet_pattern": <DataProviderOptionInfo>{
+                "display_name": "Worksheet Name Pattern",
+                "short_desc": "A regular expression matching the name of the worksheet to iterate",
+                "type": AbstractDataProviderType::get(StringType),
+                "desc": "A regular expression that the name of exactly one worksheet must match, for files whose "
+                    "worksheet name changes from file to file, such as `Jan 2026` and `Feb 2026`: use `^\\w+ \\d{4}$`, "
+                    "or `(?i)^export` to match without regard to case; the pattern is searched in the name, so "
+                    "anchor it with `^` and `$` to match the whole name.  No match raises "
+                    "`SPREADSHEET-WORKSHEET-ERROR` and more than one match raises "
+                    "`SPREADSHEET-WORKSHEET-AMBIGUOUS`, both "
+                    "listing the worksheets of the spreadsheet; conflicts with `worksheet`",
+                "example_value": "^Export_\\d{8}$",
+                "metadata": {
+                    OptionInteractionsKey: (<DataProviderOptionInteraction>{
+                        "kind": OI_Conflicts,
+                        "option": "worksheet",
+                        "desc": "a worksheet is chosen either by name or by pattern",
+                    },),
+                },
+            },
+            "header_names": <DataProviderOptionInfo>{
+                "display_name": "Header Names?",
+                "short_desc": "Should header rows be used as output field names?",
                 "type": AbstractDataProviderType::get(SoftBoolType),
-                "desc": "If `True` (the default), the first row with a value (at or after `start_row`) holds the "
-                    "column names; otherwise the columns are named by their letters (`A`, `B`, ...) unless "
-                    "`headers` names them",
-                "default_value": True,
+                "desc": "If `True` then the object will parse the header names from the first header row, in this "
+                    "case if `header_cells` is not set explicitly, it will be assumed to be the first row",
+            },
+            "header_cells": <DataProviderOptionInfo>{
+                "display_name": "Header Cells",
+                "short_desc": "The range of cells for headers or a row number",
+                "type": AbstractDataProviderType::get(SoftStringType),
+                "desc": "The range of cells for headers or a row number",
+                "example_value": "a1:f10",
             },
             "headers": <DataProviderOptionInfo>{
-                "display_name": "Column Names",
-                "short_desc": "The names of the columns, in order",
-                "type": AbstractDataProviderType::get(new Type("*softlist<string>")),
-                "desc": "The names of the columns, in order from the first column; with a header row, they replace "
-                    "its names",
-                "example_value": ("Order No", "Item", "Quantity"),
+                "display_name": "Output Headers",
+                "short_desc": "List of header / column names for the data iterated",
+                "type": AbstractDataProviderType::get(new Type("softlist<string>")),
+                "desc": "List of header / column names for the data iterated; if this is present, then "
+                    "`header_names` must be `False`",
             },
-            "start_row": <DataProviderOptionInfo>{
-                "display_name": "Start Row",
-                "short_desc": "The 1-based number of the first row read",
-                "type": AbstractDataProviderType::get(IntOrNothingType),
-                "desc": "The 1-based number of the first row read; rows above it, such as titles above a table, "
-                    "are not read",
-                "example_value": 3,
+            "data_cells": <DataProviderOptionInfo>{
+                "display_name": "Data Cells",
+                "short_desc": "The range of cells for data to process",
+                "type": AbstractDataProviderType::get(StringType),
+                "desc": "The range of cells for data to process",
+                "example_value": "b2:f10",
+            },
+            "ignore_empty": <DataProviderOptionInfo>{
+                "display_name": "Ignore Empty Rows",
+                "short_desc": "Skip empty rows instead of stopping at the first one",
+                "type": AbstractDataProviderType::get(SoftBoolType),
+                "desc": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the "
+                    "last row of the worksheet; if `False` (the default), reading stops at the first empty row",
+                "default_value": False,
+                "metadata": {
+                    # what each value does with an empty row: with the default, an empty row ends the data
+                    "empty_row_handling": {
+                        "false": "stop",
+                        "true": "skip",
+                    },
+                },
+            },
+            "preserve_empty_rows": <DataProviderOptionInfo>{
+                "display_name": "Preserve Empty Rows",
+                "short_desc": "Return empty rows as records",
+                "type": AbstractDataProviderType::get(SoftBoolType),
+                "desc": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. "
+                    "Use this to verify exports containing records whose fields are all empty. Takes precedence "
+                    "over `ignore_empty`; `False` by default.",
+                "default_value": False,
+            },
+            "formula_field": <DataProviderOptionInfo>{
+                "display_name": "Formula Field",
+                "short_desc": "Return the formulas of each row's cells in a field with this name",
+                "type": AbstractDataProviderType::get(StringType),
+                "desc": "The name of an extra field added to every record with the formulas of the row's cells, "
+                    "so the process reading the file can tell rows calculated by formulas from rows of data.  The "
+                    "most common use is recognizing a **totals row made only of `SUM` formulas**, with no "
+                    "`Total` label, at run time in the same way as the spreadsheet profile does at design time: "
+                    "pass the field's value to `DataProvider::TabularProfiler::hasTotalsFormula()`.\n\n"
+                    "**Value:** a hash of the formula text (as Excel shows it, without the leading `=`) by the "
+                    "cell's reference in the worksheet (for example `{\"B5\": \"SUM(B2:B4)\"}`), with one "
+                    "entry for each cell of the record that holds a formula; `NOTHING` if none of the record's "
+                    "cells holds a formula.  References are those of the worksheet, whatever the `data_cells` "
+                    "range.\n\n"
+                    "Values of formula cells are still returned as their calculated results.  The name must not "
+                    "be the name of a column of the worksheet; a name that is raises "
+                    "`SPREADSHEET-FORMULA-FIELD-ERROR`.  If not set, records have no formula field and formulas are "
+                    "not read.",
+                "example_value": "_formulas",
             },
             "column_types": <DataProviderOptionInfo>{
                 "display_name": "Column Types",
@@ -165,11 +243,10 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
                 ),
             },
             "timezone": <DataProviderOptionInfo>{
-                "display_name": "Time Zone",
-                "short_desc": "The time zone of the dates read",
-                "type": AbstractDataProviderType::get(StringOrNothingType),
-                "desc": "The time zone of the dates read, as a region such as `Europe/Prague` or an offset such as "
-                    "`+01:00`; the current time zone if not set, as the dates of a spreadsheet have no time zone",
+                "display_name": "Timezone Region",
+                "short_desc": "The timezone region to use when parsing dates",
+                "type": AbstractDataProviderType::get(StringType),
+                "desc": "The timezone region to use when parsing dates",
                 "example_value": "Europe/Prague",
             },
         } + SpreadsheetReadDataProvider::ReadLimitOptions;
@@ -243,9 +320,20 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
     */
     constructor(*hash<auto> options) {
         opts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options) ?? {};
-        if (exists opts.worksheet && exists opts.worksheet_index) {
-            throw "SPREADSHEET-OPTION-ERROR", "the \"worksheet\" and \"worksheet_index\" options conflict; give only "
-                "one of them";
+        if (opts.worksheet.val() && exists opts.worksheet_pattern) {
+            throw "SPREADSHEET-OPTION-ERROR", "cannot provide both \"worksheet\" and \"worksheet_pattern\" "
+                "options; use either one or the other";
+        }
+        if (exists opts.worksheet_index && (opts.worksheet.val() || exists opts.worksheet_pattern)) {
+            throw "SPREADSHEET-OPTION-ERROR", "the \"worksheet_index\" option conflicts with \"worksheet\" and "
+                "\"worksheet_pattern\"; give only one of them";
+        }
+        if (opts.headers && opts.header_names) {
+            throw "SPREADSHEET-OPTION-ERROR", "cannot provide both \"headers\" and \"header_names\" options; use "
+                "either one or the other";
+        }
+        if (exists opts.formula_field && !opts.formula_field.val()) {
+            throw "SPREADSHEET-FORMULA-FIELD-ERROR", "the \"formula_field\" option must not be empty";
         }
         SpreadsheetOptions::checkFormat(opts.format);
         # check the limits before the data is read
@@ -272,7 +360,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
         \a columns is given
     */
     private hash<auto> openWorksheet(*reference<list<hash<auto>>> columns) {
-        int reader = bridge("open-reader", NOTHING, {
+        string reader = bridge("open-reader", NOTHING, {
             "data": data,
             "format": opts.format,
             "limits": SpreadsheetOptions::getLimits(opts),
@@ -281,12 +369,20 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
         on_exit if (!ok || exists columns) {
             bridge("close-reader", reader);
         }
+        int index = opts.worksheet_index ?? 0;
+        if (opts.worksheet.val() || exists opts.worksheet_pattern) {
+            list<string> names = map $1.name, bridge("worksheets", reader).worksheets;
+            index = SpreadsheetReadDataProvider::resolveWorksheet(names, opts.worksheet, opts.worksheet_pattern);
+        }
         hash<auto> info = bridge("open-worksheet", reader, {
-            "worksheet": opts.worksheet,
-            "worksheet_index": opts.worksheet_index,
-            "header_row": opts.header_row ?? True,
+            "worksheet_index": index,
+            "header_names": opts.header_names,
             "headers": opts.headers,
-            "start_row": opts.start_row,
+            "header_cells": opts.header_cells,
+            "data_cells": opts.data_cells,
+            "ignore_empty": opts.ignore_empty,
+            "preserve_empty_rows": opts.preserve_empty_rows,
+            "formula_field": opts.formula_field,
             "column_types": opts.column_types,
             "type_sample_rows": opts.type_sample_rows,
             "error_cells": opts.error_cells,
@@ -299,6 +395,60 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
         return info + {"reader": reader};
     }
 
+    #! Returns the 0-based index of the worksheet to read, given the worksheets of a spreadsheet
+    /** @param names the names of the worksheets, in order
+        @param sheet the worksheet option: a name, matched exactly or else without regard to case; a name only, never
+        a position
+        @param pattern a regular expression that the name of exactly one worksheet must match, if any
+
+        @throw SPREADSHEET-WORKSHEET-ERROR no worksheet has the name or position, or matches the pattern; \c arg has
+        the \c worksheet or \c worksheet_pattern and the \c available worksheet names
+        @throw SPREADSHEET-OPTION-ERROR the pattern is not a valid regular expression
+        @throw SPREADSHEET-WORKSHEET-AMBIGUOUS more than one worksheet matches the pattern; \c arg has the
+        \c worksheet_pattern, the \c matches, and the \c available worksheet names
+    */
+    static int resolveWorksheet(list<string> names, *string sheet, *string pattern) {
+        if (!exists pattern && !sheet.val()) {
+            return 0;
+        }
+        if (exists pattern) {
+            list<int> matches = ();
+            try {
+                for (int i = 0; i < names.size(); ++i) {
+                    if (regex(names[i], pattern)) {
+                        matches += i;
+                    }
+                }
+            } catch (hash<ExceptionInfo> ex) {
+                throw "SPREADSHEET-OPTION-ERROR", sprintf("invalid \"worksheet_pattern\" regular expression %y: "
+                    "%s", pattern, ex.desc);
+            }
+            if (!matches) {
+                throw "SPREADSHEET-WORKSHEET-ERROR", sprintf("no worksheet name matches %y; the worksheets of the "
+                    "spreadsheet are: %y", pattern, names), {"worksheet_pattern": pattern, "available": names};
+            }
+            if (matches.size() > 1) {
+                list<string> matched = map names[$1], matches;
+                throw "SPREADSHEET-WORKSHEET-AMBIGUOUS", sprintf("%d worksheet names match %y: %y; the pattern must "
+                    "match exactly one of the worksheets of the spreadsheet: %y", matches.size(), pattern, matched,
+                    names), {"worksheet_pattern": pattern, "matches": matched, "available": names};
+            }
+            return matches[0];
+        }
+        for (int i = 0; i < names.size(); ++i) {
+            if (names[i] == sheet) {
+                return i;
+            }
+        }
+        for (int i = 0; i < names.size(); ++i) {
+            if (names[i].lwr() == sheet.lwr()) {
+                return i;
+            }
+        }
+        throw "SPREADSHEET-WORKSHEET-ERROR", sprintf("the spreadsheet has no worksheet %y; its worksheets are: %y",
+            sheet, names), {"worksheet": sheet, "available": names};
+    }
+
     #! Returns the names of the worksheets of the spreadsheet
     /** @return the names of the worksheets in workbook order
     */
@@ -307,7 +457,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
             return ();
         }
         if (!exists worksheet_names) {
-            int reader = bridge("open-reader", NOTHING, {
+            string reader = bridge("open-reader", NOTHING, {
                 "data": data,
                 "format": opts.format,
                 "limits": SpreadsheetOptions::getLimits(opts),
@@ -348,6 +498,11 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
             }
             rv{col.name} = new QoreDataField(field);
         }
+        if (rv && exists opts.formula_field) {
+            rv{opts.formula_field} = new QoreDataField(opts.formula_field, "The formulas of the cells of the row "
+                "by their references, or no value if none of them has a formula",
+                AbstractDataProviderType::get(new Type("*hash<string, string>")));
+        }
         return rv;
     }
 
@@ -361,7 +516,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
         if (!inlist(child_name, getWorksheetNames())) {
             return;
         }
-        return new SpreadsheetReadDataProvider(opts - "worksheet_index" + {
+        return new SpreadsheetReadDataProvider(opts - ("worksheet_pattern", "worksheet_index") + {
             "data": data,
             "worksheet": child_name,
         });
@@ -373,7 +528,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
     }
 
     #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
-    private auto bridge(string op, *int handle, *hash<auto> args) {
+    private auto bridge(string op, *string handle, *hash<auto> args) {
         return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, handle, args);
     }
 }
@@ -382,7 +537,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
 class SpreadsheetRecordIterator inherits AbstractIterator {
     private {
         # the handle of the Java reader; no value once the worksheet has been read
-        *int reader;
+        *string reader;
         # the current batch and the position in it
         list<hash<auto>> batch = ();
         int pos = -1;
@@ -391,7 +546,7 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
         string cls;
     }
 
-    constructor(int reader, code log, string cls) {
+    constructor(string reader, code log, string cls) {
         self.reader = reader;
         self.log = log;
         self.cls = cls;
@@ -442,7 +597,7 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
     # closes the Java reader of the handle
     private close() {
         if (reader) {
-            int r = remove reader;
+            string r = remove reader;
             SpreadsheetBridge::callLogged(log, cls, "close-reader", r);
         }
     }

@@ -152,6 +152,34 @@ public class SpreadsheetWorkbookSheetDataType inherits HashDataType {
                 "desc": "The records written to the worksheet, in order; each field must be a column",
                 "example_value": ({"Order No": "PO-1001", "Item": "A-100", "Quantity": 5},),
             },
+            "column_formats": {
+                "display_name": "Column Display Formats",
+                "type": new Type("*hash<string, string>"),
+                "desc": "The display format codes of the worksheet's columns, as the `column_formats` option of the "
+                    "`write` action",
+                "example_value": {"Date": "dd.mm.yyyy", "Amount": "#,##0.00"},
+            },
+            "column_masks": {
+                "display_name": "Column Masks",
+                "type": new Type("*hash<string, string>"),
+                "desc": "The display format of the worksheet's columns as masks, as the `column_masks` option of "
+                    "the `write` action",
+                "example_value": {"Date": "DD.MM.YYYY", "Amount": "#.##0,00 €"},
+            },
+            "column_headers": {
+                "display_name": "Column Header Text",
+                "type": new Type("*hash<string, string>"),
+                "desc": "The header text of the worksheet's columns whose header is not their name, as the "
+                    "`column_headers` option of the `write` action",
+                "example_value": {"order_id": "Order No."},
+            },
+            "header_row": {
+                "display_name": "Header Row Number",
+                "type": IntOrNothingType,
+                "desc": "The 1-based row of the worksheet's header row (default 1), as the `header_row` option of "
+                    "the `write` action",
+                "example_value": 3,
+            },
         };
     }
 
@@ -185,6 +213,14 @@ public class SpreadsheetWriteWorkbookRequestDataType inherits HashDataType {
                 "short_desc": "Whether the column names are written as the first row of each worksheet",
                 "type": SoftBoolOrNothingType,
                 "desc": "If `True` (the default), the column names are written as the first row of each worksheet",
+            },
+            "timezone": {
+                "display_name": "Time Zone",
+                "short_desc": "The time zone whose wall-clock time dates are written in",
+                "type": StringOrNothingType,
+                "desc": "The time zone region (such as `Europe/Prague`) whose wall-clock time dates are written in; "
+                    "if not given, a date is written as its own wall-clock time",
+                "example_value": "Europe/Prague",
             },
             "max_size": {
                 "display_name": "Maximum Size",
@@ -313,7 +349,7 @@ public class SpreadsheetListWorksheetsDataProvider inherits AbstractDataProvider
     private hash<auto> doRequestImpl(auto req, *hash<auto> request_options) {
         SpreadsheetOptions::checkFormat(req.format);
         hash<auto> limits = SpreadsheetOptions::getLimits(req);
-        int reader = bridge("open-reader", NOTHING, {
+        string reader = bridge("open-reader", NOTHING, {
             "data": SpreadsheetOptions::getData(req.data),
             "format": req.format,
             "limits": limits,
@@ -333,7 +369,7 @@ public class SpreadsheetListWorksheetsDataProvider inherits AbstractDataProvider
     }
 
     #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
-    private auto bridge(string op, *int handle, *hash<auto> args) {
+    private auto bridge(string op, *string handle, *hash<auto> args) {
         return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, handle, args);
     }
 }
@@ -403,7 +439,13 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
             throw "SPREADSHEET-WRITE-ERROR", "no worksheet is given in \"sheets\"";
         }
         bool write_headers = req.write_headers ?? True;
-        int writer = bridge("open-writer", NOTHING, {
+        *TimeZone timezone = SpreadsheetWriteDataProvider::getTimeZone(req.timezone);
+        # the options of every worksheet are checked before anything is written
+        foreach hash<auto> sheet in (req.sheets) {
+            SpreadsheetWriteDataProvider::getFormats(sheet.column_formats, sheet.column_masks, sheet.name);
+            SpreadsheetWriteDataProvider::checkHeaderRow(sheet.header_row, write_headers, format, sheet.name);
+        }
+        string writer = bridge("open-writer", NOTHING, {
             "format": format,
             "limits": limits,
         });
@@ -419,15 +461,21 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
                 }
                 headers = keys sheet.records[0];
             }
+            SpreadsheetWriteDataProvider::checkColumns(sheet{"column_formats", "column_masks", "column_headers"},
+                headers, sheet.name);
             bridge("add-worksheet", writer, {
                 "name": sheet.name,
                 "headers": headers,
                 "write_headers": write_headers,
+                "column_headers": sheet.column_headers,
+                "column_formats": SpreadsheetWriteDataProvider::getFormats(sheet.column_formats,
+                    sheet.column_masks, sheet.name),
+                "header_row": sheet.header_row,
             });
             list<list<auto>> rows = ();
             int n = 0;
             foreach hash<auto> rec in (sheet.records) {
-                rows += (SpreadsheetWriteDataProvider::getRow(headers, rec, ++n),);
+                rows += (SpreadsheetWriteDataProvider::getRow(headers, rec, ++n, timezone),);
                 if (rows.size() >= SpreadsheetWriteDataProvider::BatchSize) {
                     bridge("write-rows", writer, {"rows": rows});
                     rows = ();
@@ -457,7 +505,7 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
     }
 
     #! Runs a Java operation of the module; a spreadsheet refused for a limit is logged as well
-    private auto bridge(string op, *int handle, *hash<auto> args) {
+    private auto bridge(string op, *string handle, *hash<auto> args) {
         return SpreadsheetBridge::callLogged(\logCaughtError(), self.className(), op, handle, args);
     }
 }
