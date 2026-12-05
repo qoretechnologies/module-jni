@@ -653,6 +653,29 @@ static QoreValue f_dbg_jni_thread_context(const QoreListNode* args, RuntimeConfi
     }
 }
 
+//! Clears the Java class loader context of the current thread, with an Env that does not set it (qore#8285)
+/** The Env made here does not set the attach context of the thread, as the module's teardown paths do: when this
+    call is the thread's first jni use, on a thread that the module attaches, or that runs with a
+    KnownThreadContextHelper, the next Env that sets the context sets it again; returns true if the thread had a
+    context
+*/
+static QoreValue f_dbg_jni_clear_thread_context(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    try {
+        jni::Env env(false);
+        jni::LocalReference<jobject> cl = env.callStaticObjectMethod(jni::Globals::classQoreURLClassLoader,
+            jni::Globals::methodQoreURLClassLoaderGetCurrent, nullptr);
+        if (!cl) {
+            return false;
+        }
+        env.callVoidMethod(cl, jni::Globals::methodQoreURLClassLoaderClearContext, nullptr);
+        return true;
+    } catch (jni::Exception& e) {
+        e.convert(xsink);
+        return QoreValue();
+    }
+}
+
 //! Returns the number of global context Programs created and deleted in the process (qore#6799)
 /** Returns a hash with the keys \c created and \c deleted; see dbg_jni_report_context_programs() for the counts at
     the module's shutdown
@@ -1694,6 +1717,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_thread_context", f_dbg_jni_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
         hashTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_clear_thread_context", f_dbg_jni_clear_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
+        boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_context_program_counts", f_dbg_jni_context_program_counts, QCF_NO_FLAGS,
         QDOM_DEFAULT, hashTypeInfo);
     ns.addBuiltinVariant("dbg_jni_set_shutdown_window_hook", f_dbg_jni_set_shutdown_window_hook, QCF_NO_FLAGS,

@@ -25,6 +25,7 @@
 %module-cmd(jni) import java.math.BigInteger
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import org.qore.jni.test.ModuleLayerLoader
+%module-cmd(jni) import org.qore.jni.test.NativeHandleProbe
 %module-cmd(jni) import org.qore.jni.test.PackageAccess
 
 %exec-class ConditionalAccessTest
@@ -51,6 +52,8 @@ public class ConditionalAccessTest inherits QUnit::Test {
         addTestCase("a thread attached by the check gets its Java context later", \attachContextTest());
         addTestCase("a thread attached by a Program's teardown gets its Java context later",
             \teardownAttachContextTest());
+        addTestCase("the NativeCleanup thread gets its Java context after a Program's teardown",
+            \nativeCleanupAttachContextTest());
         addTestCase("the members with package access of a class on the classpath are called", \classpathTest());
         addTestCase("the members with package access of a JDK class are as before", \jdkTest());
         addTestCase("a public member of a JDK class is taken while a member with package access matches better",
@@ -265,6 +268,52 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", cn
         }, r.get());
     }
 
+    nativeCleanupAttachContextTest() {
+        if (!dbgCall("dbg_jni_package_access_live_checks").typeCode()) {
+            testSkip("the jni module was not built with DEBUG");
+        }
+        # the NativeCleanup thread attached itself to the JVM, and no Java code calls it: the release of a closure that
+        # holds the only reference to an object runs the object's destructor on it; the destructor's first jni uses
+        # (clearing the thread's Java context, then the teardown of a Program that uses the module) set no Java
+        # context, which Java code that the module runs later in the dispatch with a plain Env must see
+        Queue q();
+        {
+            Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+            p.parse("%requires jni\nint sub get() { return Jni::java::lang::Integer::parseInt(\"7\"); }", "child");
+            assertEq(7, p.callFunction("get"));
+            TeardownProbe probe(p, q);
+            # the closure holds the only reference to the probe, and the probe the only reference to the Program,
+            # after this block
+            code c = int sub () { return probe ? 1 : 0; };
+            NativeHandleProbe::aliasClosureDeferred(c);
+        }
+        # the probe's static references are cleared when the test case fails before the check at the end, so that
+        # they do not keep the closure until the module's shutdown
+        bool checked;
+        on_exit {
+            if (!checked) {
+                NativeHandleProbe::afterAliasRelease();
+            }
+        }
+        # the release is requested only now that this thread holds no reference to the closure: the Java wrappers
+        # hold the last one, so the cleanup thread's release runs the probe's destructor
+        NativeHandleProbe::enqueueAlias();
+        # the timeout only turns a release that never happens into a failure
+        hash<auto> h = q.get(10m);
+        # the destructor ran on the NativeCleanup thread, not on this one
+        assertNeq(gettid(), h.tid);
+        # "cleared" is not checked: the thread is detached after each dispatch that used the JVM and attached again
+        # for the next one, so it normally has no context to clear; the clear only keeps a context that survived from
+        # an earlier dispatch from hiding a missing one
+        assertEq({
+            "ctx": {"attached": True, "context": True},
+        }, h - ("tid", "cleared"));
+        # the closure's handle was released by the cleanup thread; the call also clears the probe's static references
+        checked = True;
+        string after = NativeHandleProbe::afterAliasRelease();
+        assertRegex("^exception: .*invalid or released", after);
+    }
+
     classpathTest() {
         # a class of a jar on the classpath is in an unnamed module, whose packages are all open: its members with
         # package access are made accessible and called
@@ -371,5 +420,37 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", "c
         assertFalse(call_static_method(path, "isOpenTo", ps.callFunction("child_module")));
         hash<auto> h = ps.callFunction("call_sub");
         assertRegex("^JNI-ERROR: .*IllegalAccessException", h.h);
+    }
+}
+
+#! Releases a Program, then reports the Java context of the thread that runs its destructor
+class TeardownProbe {
+    private {
+        *Program p;
+        Queue q;
+    }
+
+    constructor(Program p, Queue q) {
+        self.p = p;
+        self.q = q;
+    }
+
+    destructor() {
+        # not a hash literal, whose value type (int) would refuse the other values
+        hash<auto> h;
+        # the NativeCleanup thread drops an exception that leaves the destructor: the result is always pushed, so that
+        # an error is reported instead of the caller waiting for it
+        on_exit q.push(h);
+        h.tid = gettid();
+        try {
+            # the dispatch's first jni use sets no Java context; it also removes a context that the thread kept from an
+            # earlier dispatch, so that only a context set again in this dispatch is seen below
+            h.cleared = call_function("Jni::org::qore::jni::dbg_jni_clear_thread_context");
+            # the teardown of the Program, as this object holds the last reference to it, sets no Java context either
+            remove p;
+            h.ctx = call_function("Jni::org::qore::jni::dbg_jni_thread_context");
+        } catch (hash<ExceptionInfo> ex) {
+            h.err = ex.err + ": " + ex.desc;
+        }
     }
 }

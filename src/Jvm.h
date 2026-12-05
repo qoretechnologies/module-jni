@@ -81,8 +81,9 @@ public:
      * raises an exception) is not tried again on the thread, as for a thread that this function attaches with
      * \a take_context true.  Threads that are not attached here are not marked, as before: the thread that creates
      * the JVM, a thread that the JVM already knew when the module first used it (ex: the Java thread that loads the
-     * module in JVM-primary mode, which the module may not be initialized enough to give a context), and a thread
-     * whose JNI environment the JVM gives to a native method (Env(JNIEnv*)), whose Java caller has its own context.
+     * module in JVM-primary mode, which the module may not be initialized enough to give a context) unless a
+     * KnownThreadContextHelper exists on the thread, and a thread whose JNI environment the JVM gives to a native
+     * method (Env(JNIEnv*)), whose Java caller has its own context.
      * \param new_attach an output variable: true if this module uses the thread with the JVM for the first time, or if
      * \a take_context is true and the thread is marked as attached without a context
      * \param take_context true if the caller sets the attach context of the thread when \a new_attach is true
@@ -96,7 +97,8 @@ public:
      *
      * A thread attached here gets no attach context: it is marked, and the next Env that sets the attach context of
      * its thread sees the attachment as new and sets it (qore#8285; see attachAndGetEnv(bool&, bool)).  A thread that
-     * the JVM already knew is not attached here, and is not marked.
+     * the JVM already knew is not attached here, and is not marked unless a KnownThreadContextHelper exists on the
+     * thread.
      * \return the Env object associated with this thread
      * \throws UnableToAttachException if the thread cannot be attached to the JVM
      */
@@ -187,6 +189,29 @@ public:
         return vm;
     }
 
+    //! Makes a thread that the JVM knows, and that no Java code calls, count as attached by the module (qore#8285)
+    /** While an object of this class exists on a thread, the first use of the thread by the module treats it as a
+        thread that the module attached: it is marked as attached without a context when its first user does not set
+        the attach context, so that the next user that does sets it.  It is for a native thread that attaches itself to
+        the JVM and runs the module's code (the NativeCleanup thread), which has no Java caller to give it a context
+    */
+    class KnownThreadContextHelper {
+    public:
+        DLLLOCAL KnownThreadContextHelper() : prev(known_thread_without_context) {
+            known_thread_without_context = true;
+        }
+
+        DLLLOCAL ~KnownThreadContextHelper() {
+            known_thread_without_context = prev;
+        }
+
+        KnownThreadContextHelper(const KnownThreadContextHelper&) = delete;
+        KnownThreadContextHelper& operator=(const KnownThreadContextHelper&) = delete;
+
+    private:
+        bool prev;
+    };
+
 private:
     /**
      * \brief This is a static class - no instances are allowed.
@@ -201,9 +226,9 @@ private:
 
     /**
      * \brief Sets the JNI environment of a thread that has none in this module, attaching it if needed
-     * \return true if the thread was attached here; false if the JVM already knew the thread (ex: a Java thread that
-     * calls native code before this module stored its environment), whose environment is stored and which is not
-     * attached again
+     * \return true if the thread was attached here, or if the JVM already knew it and a KnownThreadContextHelper
+     * exists on the thread; false if the JVM already knew the thread otherwise (ex: the Java thread that loads the
+     * module in JVM-primary mode); the environment of a known thread is stored, and the thread is not attached again
      * \throws UnableToAttachException if the thread cannot be attached to the JVM
      */
     static bool attachThread();
@@ -213,6 +238,8 @@ private:
     static thread_local JNIEnv* env;
     //! true if the thread was attached by attachAndGetEnv() without an attach context, which is not set yet
     static thread_local bool attached_without_context;
+    //! true while a KnownThreadContextHelper exists on the thread
+    static thread_local bool known_thread_without_context;
     static bool native_access_option_enabled;
     //! true in a child process created with fork() after the JVM was created or set; see isForkedChild()
     /** Set by forkChild() while only the forking thread exists in the child, so every thread created later in the

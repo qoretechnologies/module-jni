@@ -424,7 +424,22 @@ public final class NativeHandleProbe {
         enqueue(alias);
     }
 
-    //! Calls the closure kept by aliasClosure()
+    //! Makes a second wrapper over the handle of a closure without having it released yet
+    /** The caller drops its own references to the closure, then calls enqueueAlias(), so that the release of the
+        second wrapper by the cleanup thread drops the last reference to the closure; afterAliasRelease() clears the
+        references kept here
+    */
+    public static void aliasClosureDeferred(QoreClosure closure) throws Throwable {
+        kept = closure;
+        alias = wrapClosure(handleOf(closure));
+    }
+
+    //! Has the cleanup thread release the second wrapper made by aliasClosureDeferred()
+    public static void enqueueAlias() throws Throwable {
+        enqueue(alias);
+    }
+
+    //! Calls the closure kept by aliasClosure() or aliasClosureDeferred(), then clears the references kept by them
     public static String afterAliasRelease() {
         QoreClosure closure = (QoreClosure)kept;
         String rv = attempt(closure::call);

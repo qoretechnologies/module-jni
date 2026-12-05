@@ -5680,6 +5680,12 @@ void native_cleanup_dispatch(jlong ptr, jint kind) {
     // so the derefs are safe.  Registration is scoped to the dispatch only (never
     // held across the blocking queue.remove() wait in native_cleanup_thread_main).
     QoreForeignThreadHelper qfth;
+    // on the NativeCleanup thread, which attached itself to the JVM and which no Java code calls: when the first jni
+    // use of the dispatch sets no Java context (ex: the teardown of a Program), the next one that sets the context
+    // sets it (qore#8285); the helper ends before qfth deregisters the thread, so jni uses in that deregistration are
+    // not covered, where a context is not needed; it has no effect when the module's teardown calls this function,
+    // as that thread's environment is already set
+    jni::Jvm::KnownThreadContextHelper ktch;
     switch (kind) {
         case 0: {  // NativeCleanup.KIND_INVOCATION_HANDLER
             jni_handle_consume<Dispatcher>(ptr);

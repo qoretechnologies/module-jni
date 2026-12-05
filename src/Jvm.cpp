@@ -240,6 +240,7 @@ void enforce_jvm_stack_on_primary_thread(const JavaVMInitArgs& vm_args) {
 JavaVM* Jvm::vm = nullptr;
 thread_local JNIEnv* Jvm::env;
 thread_local bool Jvm::attached_without_context = false;
+thread_local bool Jvm::known_thread_without_context = false;
 bool Jvm::native_access_option_enabled = false;
 bool Jvm::forked_child = false;
 std::atomic<bool> Jvm::exiting{false};
@@ -634,12 +635,13 @@ JNIEnv *Jvm::attachAndGetEnv() {
 bool Jvm::attachThread() {
     assert(!env);
     // a thread that the JVM already knows (ex: the Java thread that loads the module in JVM-primary mode) is not
-    // attached here, and is not marked as attached without a context (qore#8285): its Java code has its own context,
-    // and the module may not be initialized enough to set one (Globals::init() uses Env objects before the
-    // QoreURLClassLoader class is defined)
+    // attached here, and is not marked as attached without a context (qore#8285): the module may not be initialized
+    // enough to set one (Globals::init() uses Env objects before the QoreURLClassLoader class is defined); a native
+    // thread that attached itself and runs the module's code with a KnownThreadContextHelper (the NativeCleanup
+    // thread, which no Java code calls) counts as attached here
     jint err = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_21);
     if (err == JNI_OK) {
-        return false;
+        return known_thread_without_context;
     }
     env = nullptr;
     if (err != JNI_EDETACHED) {
