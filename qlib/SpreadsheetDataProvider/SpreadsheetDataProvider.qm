@@ -284,7 +284,7 @@ module SpreadsheetDataProvider {
 %requires SpreadsheetDataProvider
 
 binary data = get_uploaded_workbook();
-SpreadsheetReadDataProvider dp({"data": data, "worksheet": "Orders"});
+SpreadsheetReadDataProvider dp({"data": data, "worksheet": "Orders", "header_names": True});
 # the record type: a field for each column, with its inferred type and an example value
 hash<string, AbstractDataField> fields = dp.getRecordType();
 foreach hash<auto> rec in (dp.searchRecords()) {
@@ -340,11 +340,22 @@ foreach hash<auto> rec in (dp.searchRecords()) {
       none
     - \c max_size, \c max_uncompressed_size, \c max_rows: see @ref spreadsheetdataprovider_limits
 
-    Rows without a value are not records, so empty rows between the records and at the end of a worksheet are
-    skipped.  A cell of a column without a name in the header row is named by its column letters, and a repeated name
-    is given a suffix (\c Name, \c Name_2).  Cells to the right of the last named column are not read.  Without a
-    header row, the columns are those of the rows that the type sample reads; a later row with a value in another
-    column raises \c SPREADSHEET-READ-ERROR.
+    Empty rows: by default the data ends at the first empty row (a row with no value in the data columns, or a row
+    that the worksheet does not store), and the rows after it are not read; with \c ignore_empty, empty rows are
+    skipped and reading continues to the end of \c data_cells or the last row of the worksheet; with
+    \c preserve_empty_rows, empty rows up to the last row that the worksheet stores (within \c data_cells) are
+    returned as records whose fields have no value (\c NOTHING), whether or not \c ignore_empty is set.
+
+    Column names: with \c header_names (or \c header_cells), the names are read from the header row, from its first
+    column up to the first cell without a value; a header cell with only spaces is named by its column letters, and a
+    repeated name is given a suffix (\c Name, \c Name_2); cells to the right of the last named column are not read,
+    and the data starts below the header row.  Without \c header_names, \c header_cells and \c headers (the
+    default), no row is a header row: the data starts in the first row, so a header row in the worksheet is read as
+    data, and the columns are named by their letters (\c A, \c B, ...); a worksheet with \c Name and \c Qty in row 1
+    and \c x and \c 1 in row 2 gives <tt>({"A": "Name", "B": "Qty"}, {"A": "x", "B": 1.0})</tt>.  The columns
+    named by their letters are those of the rows that the type sample reads (at least the first 100 data rows); a
+    later row with a value in another column raises \c SPREADSHEET-READ-ERROR, unless \c data_cells gives the last
+    column.
 
     A formula cell is read with the value that the spreadsheet application calculated when the workbook was saved;
     formulas are not calculated.
@@ -513,12 +524,13 @@ workbook may expand to when it is read; all parts read together may expand to fo
     their own, SpreadsheetJavaBridge, which declares the \c UNCONTROLLED_API functional domain and holds nothing but
     fixed operations: open a reader of a workbook given as data, list its worksheets, open a worksheet, read records,
     read the raw grid of the worksheets, open a writer, add a worksheet, write rows, finish, close.  Each operation is
-    a capability that the bridge module registers in its initialization
-    (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()"), with the
-    capability-domain relief of the uncontrolled APIs (and of the restriction classes that the Java classes imply)
-    where the Qore library has it (\c HAVE_SYSTEM_POLICY_CALL_RELIEF), so that a caller restricted from uncontrolled
-    APIs (\c PO_NO_UNCONTROLLED_APIS) can use the module while the Java classes themselves stay refused to it.  The
-    SpreadsheetDataProvider module itself declares no such domain, so none of its own code is relieved.
+    a capability that the bridge module creates when its class is initialized
+    (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()").  As the bridge
+    module declares the domain, the Qore library relieves its own code of a caller's restriction from uncontrolled
+    APIs (\c PO_NO_UNCONTROLLED_APIS), so that such a caller can use the module while the Java classes themselves stay
+    refused to it; this needs a Qore library with the library-module relief deciding a module's own code by the
+    running code's Program (qore#8634) and run-time variants following it (qore#8495).  The SpreadsheetDataProvider
+    module itself declares no such domain, so none of its own code is relieved.
 
     No operation is selected by a name that a caller gives, and no class, method, file, path or URL is taken from a
     caller; the arguments only tune how a workbook is read or written.  A Java reader or writer stays in the bridge

@@ -28,12 +28,11 @@ The jar is `qore-dataprovider-spreadsheet.jar`; Apache POI and its dependencies 
 
 Java classes are `QDOM_UNCONTROLLED_API`; a sandbox that refuses uncontrolled APIs (the default) refuses them to the
 code it governs, also when library module code calls them for that code.  Every Java call is therefore made in a
-system-policy capability (`SandboxManager::createSystemPolicyCall()`), one per fixed operation, which the
-`SpreadsheetJavaBridge` module's initialization registers; where the Qore library has
-`HAVE_SYSTEM_POLICY_CALL_RELIEF` (qore#8624), each declares the relief
-`QDOM_UNCONTROLLED_API | QDOM_FILESYSTEM | QDOM_NETWORK | QDOM_EXTERNAL_PROCESS` (the class bits relieve only the
-restriction classes that qore#7832 step 1 implies for the Java classes, and nothing before part 2 of qore#8624).
-`SpreadsheetJavaBridge::capability()` is the one place that creates them.
+system-policy capability (the 1-argument `SandboxManager::createSystemPolicyCall()`), one per fixed operation, which
+the `SpreadsheetJavaBridge` class creates in its static initializers, in one place (`capability()`), so no
+registration function is public.  A caller restricted from uncontrolled APIs (`PO_NO_UNCONTROLLED_APIS`) is relieved
+for the bridge module's own code because the module declares `UNCONTROLLED_API` in its header (the library-module
+relief, qore#8523); the module code that a sandboxed caller loads first is still library code.
 
 The relief of a library module that declares `UNCONTROLLED_API` (qore#8523) applies to every function of the module
 for every caller, so the declaring module is minimal:
@@ -52,19 +51,19 @@ for every caller, so the declaring module is minimal:
   `SPREADSHEET-*` error with a string description and plain-data `arg`, outside the handler, so the original error
   (which can hold a Java `Throwable`) is not chained;
 - the operations start no thread, pool task or asynchronous I/O (none of the POI, commons-compress or JDK XML code
-  used does), as those would get no relief.
+  used does).
 
 The app declares no `external_io`: it does no I/O, so the catalog offers it to sandboxed callers.
 
 ## Callers with `PO_NO_UNCONTROLLED_APIS`
 
-With a sandbox and `PO_NO_UNCONTROLLED_APIS` on the caller, a Java variant resolved at run time inside the capability
-is refused on the caller's parse options, while one resolved at parse time is not (qore#8495), unless the capability
-declares the relief of qore#8624; its test runs where the Qore library has `HAVE_SYSTEM_POLICY_CALL_RELIEF` and is
-skipped otherwise.  The relief covers only the capabilities' own code: the test that a restricted caller is still
-refused the generic Java classes (`Jni::java::io::File`, `Jni::java::lang::Runtime`, `load_class()` of any class,
-also after a relieved operation has run) runs on every Qore and guards it.  Final verification needs a Qore with
-qore#8624 part 1 and qore#8634 (the library-module relief decided by the running code's Program).
+A sandboxed caller with `PO_NO_UNCONTROLLED_APIS` can use the provider on a Qore library whose library-module relief
+decides a module's own code by the running code's Program (qore#8634) and whose run-time variant checks follow it
+(qore#8495).  The test of such a caller finds whether the Qore has them by their behaviour (a sandboxed round trip;
+a refusal for the uncontrolled-API domain skips the test with a reason naming them, any other error fails it), so it
+runs without change on a Qore that has them.  The relief covers only the bridge module's own code: the test that a
+restricted caller is still refused the generic Java classes (`Jni::java::io::File`, `Jni::java::lang::Runtime`,
+`load_class()` of any class, also after the relieved operations have run) runs on every Qore and guards it.
 
 ## Option parity with the ExcelDataProvider module
 
