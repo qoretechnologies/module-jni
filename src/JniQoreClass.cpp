@@ -33,12 +33,18 @@
 #include "JniQoreClass.h"
 #include "Utf8String.h"
 #include "QoreJniClassMap.h"
+#include "Method.h"
 
 #include <classfile_constants.h>
 
 namespace jni {
 
 type_vec_t JniQoreClass::paramTypeInfo = { stringTypeInfo, boolTypeInfo };
+
+bool JniQoreClass::memberCallableNow(const QoreClass& qc, const void* ptr) noexcept {
+    // only the variants of Java members have QCF_CONDITIONAL_ACCESS, and their pointer is their BaseMethod
+    return !ptr || static_cast<const BaseMethod*>(ptr)->isCallableNow();
+}
 
 // static method
 QoreValue JniQoreClass::memberGate(const QoreMethod& meth, void* m, QoreObject* self, QoreJniPrivateData* jd,

@@ -465,9 +465,13 @@ protected:
     // class loader
     GlobalReference<jobject> baseClassLoader;
 
-    DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
+    //! Adds the variants of the methods of a Java class
+    /** @param access_target the module that the package of a method with package access must be open to (see
+        BaseMethod::initPackageAccess())
+    */
+    DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
     DLLLOCAL void doMethodsIntern(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray);
+        jobjectArray mArray, jobject access_target);
 
     //! Adds the variants of the default methods that a class inherits from its interfaces and that implement an
     //! abstract declaration of a supertype
@@ -476,7 +480,8 @@ protected:
         before the default method of another interface, which would make the class abstract (qore#7702).  The
         variant of the class calls the method of the object, as Java does.
     */
-    DLLLOCAL void doInheritedDefaultMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env);
+    DLLLOCAL void doInheritedDefaultMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
+        jobject access_target);
 
     //! Adds a variant for an inherited public Java method with fixed parameters and the given parameter types
     /** A variant that a parent class has for a public Java method with fixed parameters (ex: \c A.m(String)) is added
@@ -498,20 +503,32 @@ protected:
         parameter types (ex: the parent's variant is one of a varargs method)
         @param partial_flags the flags that keep a call with partial arguments from matching the variant (see
         BaseMethod::getPartialArgsFlags())
+        @param access_target the module that the package of a method with package access must be open to (see
+        BaseMethod::initPackageAccess())
     */
     DLLLOCAL bool addInheritedFixedArityVariant(JniQoreClass& qc, Class* jc, const char* name, bool is_static,
-            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags);
+            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, jobject access_target);
 
     DLLLOCAL void doFields(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
 
-    DLLLOCAL void doConstructors(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
+    //! Adds the variants of the constructors of a Java class
+    /** @param access_target the module that the package of a constructor with package access must be open to (see
+        BaseMethod::initPackageAccess())
+    */
+    DLLLOCAL void doConstructors(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
 
     // add Java parent classes and interfaces as Qore parent classes
     DLLLOCAL void addSuperClasses(JniQoreClass* qc, Class* jc, const char* jpath, QoreProgram* pgm = nullptr,
         JniExternalProgramData* jpc = nullptr);
 
-    // populate the Qore class with methods and members from the Java class
-    DLLLOCAL void populateQoreClass(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
+    //! Populates the %Qore class with the constructors, methods and fields of the Java class
+    /** @param access_target the module that the package of a constructor or method with package access must be open
+        to for the member to be called: the unnamed module of the class loader of the %Program that the class is
+        created for, whose class \c QoreJavaDynamicApi calls the members, or Globals::allUnnamedModule for a class of
+        the shared class loader, whose members the code of every %Program calls (qore#8285, see
+        BaseMethod::initPackageAccess())
+    */
+    DLLLOCAL void populateQoreClass(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
 
     DLLLOCAL void addSuperClass(Env& env, JniQoreClass& qc, Class* parent, bool interface,
         QoreProgram* pgm = nullptr, JniExternalProgramData* jpc = nullptr);
