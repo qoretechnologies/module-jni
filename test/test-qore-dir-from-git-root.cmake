@@ -1,8 +1,16 @@
-# Checks that the Qore build tree selected with QORE_GIT_ROOT stays selected when CMake reconfigures the tree by itself
-# without QORE_GIT_ROOT in the environment (as "sudo make install" does), and that the outputs of a rule that runs
-# that Qore's scripts are therefore not deleted as stale (qore#8631).
+# Checks the selection of the Qore build tree of QORE_GIT_ROOT (cmake/QoreDirFromGitRoot.cmake, qore#8631):
+# - it stays selected when CMake reconfigures the tree by itself without QORE_GIT_ROOT in the environment (as
+#   "sudo make install" does), and the outputs of a rule that runs that Qore's scripts are therefore not deleted as
+#   stale
+# - it replaces the Qore_DIR-NOTFOUND that a configure that found no Qore left in the cache
+# - it never replaces a Qore_DIR that the user gave, also after it selected one itself
+# - it is selected again when QORE_GIT_ROOT names another root, stays when that root has no Qore build tree, with a
+#   warning, and -UQore_DIR clears it
+# - a QORE_GIT_ROOT without a Qore build tree is a warning
 #
-# Run with: cmake -DHELPER=<cmake/QoreDirFromGitRoot.cmake> -DWORK=<scratch dir> -P test-qore-dir-from-git-root.cmake
+# Run with: cmake -DHELPER=<cmake/QoreDirFromGitRoot.cmake> -DWORK=<scratch dir> [-DCASE=<n>]
+#     -P test-qore-dir-from-git-root.cmake
+# CASE runs only the numbered case (1-5) below, the default all of them.
 #
 # Copyright 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
@@ -20,10 +28,12 @@ endif()
 
 file(REMOVE_RECURSE "${WORK}")
 
-# two Qore installations: the build tree under QORE_GIT_ROOT and an installed one that find_package() finds otherwise
-foreach(_qore IN ITEMS git installed)
+# three Qore installations: the build trees under two roots and an installed one that find_package() finds otherwise
+foreach(_qore IN ITEMS git git2 installed)
     if(_qore STREQUAL "git")
         set(_dir "${WORK}/gitroot/qore/build/cmake")
+    elseif(_qore STREQUAL "git2")
+        set(_dir "${WORK}/gitroot2/qore/build/cmake")
     else()
         set(_dir "${WORK}/prefix/lib/cmake/Qore")
     endif()
@@ -32,6 +42,8 @@ foreach(_qore IN ITEMS git installed)
     file(WRITE "${_dir}/QoreConfigVersion.cmake"
         "set(PACKAGE_VERSION 3.0.0)\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n")
 endforeach()
+# a root without a Qore build tree
+file(MAKE_DIRECTORY "${WORK}/emptyroot/qore")
 
 # a project that, like module-jni, puts the Qore found into the rule of a generated file, and whose source
 # directory has a CONFIGURE_DEPENDS glob that the build changes
@@ -49,39 +61,142 @@ file(WRITE "${WORK}/src/CMakeLists.txt"
     "    COMMAND \${CMAKE_COMMAND} -E touch \${CMAKE_SOURCE_DIR}/jar/out.jar)\n"
     "add_custom_target(jars ALL DEPENDS \${CMAKE_BINARY_DIR}/out.jar)\n")
 
+# find_package() searches only the paths that a step gives it, never a Qore installed on the system
+set(_hermetic
+    -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
+    -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
+    -DCMAKE_FIND_USE_CMAKE_SYSTEM_PATH=OFF
+    -DCMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF
+    -DCMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH=OFF)
+
+# runs a command, which must succeed (or fail with EXPECT_FAILURE); its output is in _out of the caller
 function(run_step _what)
-    execute_process(COMMAND ${ARGN} RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
-    if(NOT _rc EQUAL 0)
-        message(FATAL_ERROR "${_what} failed (${_rc}):\n${_out}")
+    cmake_parse_arguments(_step "EXPECT_FAILURE" "" "" ${ARGN})
+    execute_process(COMMAND ${_step_UNPARSED_ARGUMENTS} RESULT_VARIABLE _rc OUTPUT_VARIABLE _output
+        ERROR_VARIABLE _output)
+    if(_step_EXPECT_FAILURE)
+        if(_rc EQUAL 0)
+            message(FATAL_ERROR "${_what} succeeded, but should have failed:\n${_output}")
+        endif()
+    elseif(NOT _rc EQUAL 0)
+        message(FATAL_ERROR "${_what} failed (${_rc}):\n${_output}")
+    endif()
+    set(_out "${_output}" PARENT_SCOPE)
+endfunction()
+
+# configures the tree \a _build with QORE_GIT_ROOT=\a _root (none if empty) and the further cmake arguments; with
+# EXPECT_FAILURE, the configure must fail
+function(configure _what _build _root)
+    cmake_parse_arguments(_cfg "EXPECT_FAILURE" "" "" ${ARGN})
+    if(_root STREQUAL "")
+        set(_env --unset=QORE_GIT_ROOT)
+    else()
+        set(_env "QORE_GIT_ROOT=${_root}")
+    endif()
+    set(_expect "")
+    if(_cfg_EXPECT_FAILURE)
+        set(_expect EXPECT_FAILURE)
+    endif()
+    run_step("${_what}" ${_expect} ${CMAKE_COMMAND} -E env ${_env}
+        ${CMAKE_COMMAND} -G "Unix Makefiles" -DCMAKE_MAKE_PROGRAM=${_make} ${_hermetic} ${_cfg_UNPARSED_ARGUMENTS}
+        -S "${WORK}/src" -B "${WORK}/${_build}")
+    set(_out "${_out}" PARENT_SCOPE)
+endfunction()
+
+function(check_origin _when _build _expected)
+    file(READ "${WORK}/${_build}/origin.txt" _origin)
+    if(NOT _origin STREQUAL _expected)
+        message(FATAL_ERROR "${_when}: the Qore used is the ${_origin} one, not the ${_expected} one")
     endif()
 endfunction()
 
-function(check_origin _when)
-    file(READ "${WORK}/build/origin.txt" _origin)
-    if(NOT _origin STREQUAL "git")
-        message(FATAL_ERROR "${_when}: the Qore used is the ${_origin} one, not the build tree of QORE_GIT_ROOT")
+# the output of the last step has the text of the further arguments, with any whitespace for a space
+function(check_output _when)
+    string(CONCAT _expected ${ARGN})
+    string(REGEX REPLACE "[ \t\r\n]+" " " _flat "${_out}")
+    string(FIND "${_flat}" "${_expected}" _pos)
+    if(_pos EQUAL -1)
+        message(FATAL_ERROR "${_when}: the output does not have '${_expected}':\n${_out}")
     endif()
 endfunction()
 
-# configured and built with QORE_GIT_ROOT
-run_step("configure" ${CMAKE_COMMAND} -E env "QORE_GIT_ROOT=${WORK}/gitroot"
-    ${CMAKE_COMMAND} -G "Unix Makefiles" -DCMAKE_MAKE_PROGRAM=${_make} "-DCMAKE_PREFIX_PATH=${WORK}/prefix"
-    -S "${WORK}/src" -B "${WORK}/build")
-check_origin("first configure")
-run_step("build" ${CMAKE_COMMAND} -E env "QORE_GIT_ROOT=${WORK}/gitroot"
-    ${CMAKE_COMMAND} --build "${WORK}/build")
-if(NOT EXISTS "${WORK}/build/out.jar")
-    message(FATAL_ERROR "the build made no out.jar")
+foreach(_case RANGE 1 5)
+    if(NOT DEFINED CASE OR CASE STREQUAL "" OR CASE EQUAL _case)
+        set(_run_${_case} TRUE)
+    else()
+        set(_run_${_case} FALSE)
+    endif()
+endforeach()
+
+set(_prefix "-DCMAKE_PREFIX_PATH=${WORK}/prefix")
+set(_installed "${WORK}/prefix/lib/cmake/Qore")
+
+# 1. configured and built with QORE_GIT_ROOT
+if(_run_1)
+    configure("configure" build "${WORK}/gitroot" ${_prefix})
+    check_origin("first configure" build git)
+    run_step("build" ${CMAKE_COMMAND} -E env "QORE_GIT_ROOT=${WORK}/gitroot"
+        ${CMAKE_COMMAND} --build "${WORK}/build")
+    if(NOT EXISTS "${WORK}/build/out.jar")
+        message(FATAL_ERROR "the build made no out.jar")
+    endif()
+    # the build put a jar in the source tree, so the next build reconfigures; here without QORE_GIT_ROOT, as the
+    # "install" target of "sudo make install" does first; like that target, it builds nothing, so a deleted out.jar
+    # is not made again
+    run_step("check of the build system without QORE_GIT_ROOT" ${CMAKE_COMMAND} -E env --unset=QORE_GIT_ROOT
+        ${_make} -C "${WORK}/build" cmake_check_build_system)
+    check_origin("reconfigure without QORE_GIT_ROOT" build git)
+    if(NOT EXISTS "${WORK}/build/out.jar")
+        message(FATAL_ERROR "the reconfigure without QORE_GIT_ROOT deleted out.jar as the output of a changed rule")
+    endif()
+    # the user gives another Qore_DIR: it is used, and QORE_GIT_ROOT does not replace it afterwards
+    configure("configure with -DQore_DIR after the selection" build "${WORK}/gitroot" "-DQore_DIR=${_installed}")
+    check_origin("-DQore_DIR after the selection" build installed)
+    configure("reconfigure with QORE_GIT_ROOT after -DQore_DIR" build "${WORK}/gitroot")
+    check_origin("reconfigure with QORE_GIT_ROOT after -DQore_DIR" build installed)
+    check_output("reconfigure with QORE_GIT_ROOT after -DQore_DIR" "QORE_GIT_ROOT is ignored: Qore_DIR was given")
 endif()
 
-# the build put a jar in the source tree: the next build reconfigures, here without QORE_GIT_ROOT
-# reconfigures without QORE_GIT_ROOT, as the "install" target of "sudo make install" does first; like that target, it
-# builds nothing, so a deleted out.jar is not made again
-run_step("check of the build system without QORE_GIT_ROOT" ${CMAKE_COMMAND} -E env --unset=QORE_GIT_ROOT
-    ${_make} -C "${WORK}/build" cmake_check_build_system)
-check_origin("reconfigure without QORE_GIT_ROOT")
-if(NOT EXISTS "${WORK}/build/out.jar")
-    message(FATAL_ERROR "the reconfigure without QORE_GIT_ROOT deleted out.jar as the output of a changed rule")
+# 2. a configure that found no Qore left Qore_DIR-NOTFOUND in the cache; QORE_GIT_ROOT replaces it
+if(_run_2)
+    configure("configure without any Qore" notfound "" EXPECT_FAILURE)
+    configure("configure with QORE_GIT_ROOT after Qore_DIR-NOTFOUND" notfound "${WORK}/gitroot")
+    check_origin("configure with QORE_GIT_ROOT after Qore_DIR-NOTFOUND" notfound git)
 endif()
 
-message(STATUS "Qore_DIR from QORE_GIT_ROOT survives a reconfigure without it")
+# 3. a Qore_DIR that the user gives in the first configure is never replaced
+if(_run_3)
+    configure("configure with -DQore_DIR and QORE_GIT_ROOT" explicit "${WORK}/gitroot" "-DQore_DIR=${_installed}")
+    check_origin("configure with -DQore_DIR and QORE_GIT_ROOT" explicit installed)
+    configure("reconfigure with QORE_GIT_ROOT" explicit "${WORK}/gitroot")
+    check_origin("reconfigure with QORE_GIT_ROOT" explicit installed)
+endif()
+
+# 4. another QORE_GIT_ROOT selects its build tree; one without a build tree keeps the selection, with a warning;
+# -UQore_DIR clears the selection
+if(_run_4)
+    configure("configure with the first root" changed "${WORK}/gitroot" ${_prefix})
+    check_origin("configure with the first root" changed git)
+    configure("configure with the second root" changed "${WORK}/gitroot2")
+    check_origin("configure with the second root" changed git2)
+    configure("reconfigure without QORE_GIT_ROOT" changed "")
+    check_origin("reconfigure without QORE_GIT_ROOT after the second root" changed git2)
+    configure("configure with a root without a Qore build tree" changed "${WORK}/emptyroot")
+    check_origin("configure with a root without a Qore build tree" changed git2)
+    check_output("configure with a root without a Qore build tree"
+        "QORE_GIT_ROOT is '${WORK}/emptyroot', but ${WORK}/emptyroot/qore/build/cmake/QoreConfig.cmake does not exist: "
+        "keeping the Qore build tree selected before")
+    configure("configure with -UQore_DIR" changed "" -UQore_DIR)
+    check_origin("configure with -UQore_DIR" changed installed)
+endif()
+
+# 5. a QORE_GIT_ROOT without a Qore build tree is a warning; the Qore that find_package() finds is used
+if(_run_5)
+    configure("configure with a root without a Qore build tree" warn "${WORK}/emptyroot" ${_prefix})
+    check_origin("configure with a root without a Qore build tree" warn installed)
+    check_output("configure with a root without a Qore build tree"
+        "QORE_GIT_ROOT is '${WORK}/emptyroot', but ${WORK}/emptyroot/qore/build/cmake/QoreConfig.cmake does not exist: "
+        "using the Qore that find_package() finds")
+endif()
+
+message(STATUS "the Qore build tree of QORE_GIT_ROOT is selected as documented")

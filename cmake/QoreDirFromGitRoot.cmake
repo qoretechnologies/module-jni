@@ -1,20 +1,54 @@
-# Selects the QoreConfig.cmake of a Qore build tree when QORE_GIT_ROOT is set in the environment and Qore_DIR is not
-# given: $QORE_GIT_ROOT/qore/build/cmake, for local debug builds against an uninstalled Qore.
+# Selects the QoreConfig.cmake of a Qore build tree when QORE_GIT_ROOT is set in the environment:
+# $QORE_GIT_ROOT/qore/build/cmake, for local debug builds against an uninstalled Qore.
 #
-# The choice is cached.  CMake reconfigures a tree by itself when one of its inputs changes, for example when a jar
-# copied into the source qlib changes a CONFIGURE_DEPENDS glob, and that reconfigure can run with another environment:
-# "sudo make install" resets it, so QORE_GIT_ROOT is not set there.  A Qore_DIR that was only a normal variable would
-# then fall back to the installed Qore, which changes the rules of the targets that run that Qore's scripts, and the
-# Makefile generator deletes the outputs of a rule that changed as stale: the jars were deleted before they were
-# installed (qore#8631).
+# The choice is cached (Qore_DIR, and the root it came from in QORE_JNI_QORE_DIR_GIT_ROOT).  CMake reconfigures a tree
+# by itself when one of its inputs changes, for example when a jar copied into the source qlib changes a
+# CONFIGURE_DEPENDS glob, and that reconfigure can run with another environment: "sudo make install" resets it, so
+# QORE_GIT_ROOT is not set there.  A Qore_DIR that was only a normal variable would then fall back to the installed
+# Qore, which changes the rules of the targets that run that Qore's scripts, and the Makefile generator deletes the
+# outputs of a rule that changed as stale: the jars were deleted before they were installed (qore#8631).
+#
+# - without QORE_GIT_ROOT, the cached choice stays
+# - a Qore_DIR that is not set, or Qore_DIR-NOTFOUND (left by a configure that did not find Qore), is replaced
+# - a Qore_DIR that this file selected is selected again when QORE_GIT_ROOT names another root
+# - a Qore_DIR given otherwise (-DQore_DIR=...) is never replaced; -UQore_DIR clears it and the choice
+# - a QORE_GIT_ROOT without qore/build/cmake/QoreConfig.cmake is a warning, and changes nothing
 #
 # Copyright 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
 
-if(NOT Qore_DIR AND DEFINED ENV{QORE_GIT_ROOT})
-    set(_qore_build_cmake "$ENV{QORE_GIT_ROOT}/qore/build/cmake")
-    if(EXISTS "${_qore_build_cmake}/QoreConfig.cmake")
-        set(Qore_DIR "${_qore_build_cmake}" CACHE PATH "The directory of the QoreConfig.cmake of the Qore used")
+# a Qore_DIR that is not the one selected from the root recorded was given by the user: forget the root
+# (get_property(... SET) rather than DEFINED CACHE{}, which needs CMake 3.14)
+get_property(_qore_dir_from_git_root CACHE QORE_JNI_QORE_DIR_GIT_ROOT PROPERTY VALUE SET)
+if(_qore_dir_from_git_root AND NOT "${Qore_DIR}" STREQUAL "${QORE_JNI_QORE_DIR_GIT_ROOT}/qore/build/cmake")
+    unset(QORE_JNI_QORE_DIR_GIT_ROOT CACHE)
+    set(_qore_dir_from_git_root FALSE)
+endif()
+
+if(NOT "$ENV{QORE_GIT_ROOT}" STREQUAL "")
+    set(_qore_git_root "$ENV{QORE_GIT_ROOT}")
+    set(_qore_build_cmake "${_qore_git_root}/qore/build/cmake")
+    if(NOT Qore_DIR OR _qore_dir_from_git_root)
+        if(EXISTS "${_qore_build_cmake}/QoreConfig.cmake")
+            if(NOT "${Qore_DIR}" STREQUAL "${_qore_build_cmake}")
+                message(STATUS "Qore_DIR: the Qore build tree of QORE_GIT_ROOT: ${_qore_build_cmake}")
+            endif()
+            # FORCE replaces a Qore_DIR-NOTFOUND, and the choice from an earlier root
+            set(Qore_DIR "${_qore_build_cmake}" CACHE PATH "The directory of the QoreConfig.cmake of the Qore used"
+                FORCE)
+            set(QORE_JNI_QORE_DIR_GIT_ROOT "${_qore_git_root}" CACHE INTERNAL
+                "The QORE_GIT_ROOT that Qore_DIR was selected from")
+        elseif(Qore_DIR)
+            message(WARNING "QORE_GIT_ROOT is '${_qore_git_root}', but ${_qore_build_cmake}/QoreConfig.cmake does "
+                "not exist: keeping the Qore build tree selected before (Qore_DIR=${Qore_DIR})")
+        else()
+            message(WARNING "QORE_GIT_ROOT is '${_qore_git_root}', but ${_qore_build_cmake}/QoreConfig.cmake does "
+                "not exist: using the Qore that find_package() finds")
+        endif()
+    elseif(NOT "${Qore_DIR}" STREQUAL "${_qore_build_cmake}")
+        message(STATUS "QORE_GIT_ROOT is ignored: Qore_DIR was given (${Qore_DIR}); -UQore_DIR clears it")
     endif()
     unset(_qore_build_cmake)
+    unset(_qore_git_root)
 endif()
+unset(_qore_dir_from_git_root)
