@@ -10,7 +10,7 @@
 #
 # Run with: cmake -DHELPER=<cmake/QoreDirFromGitRoot.cmake> -DWORK=<scratch dir> [-DCASE=<n>]
 #     -P test-qore-dir-from-git-root.cmake
-# CASE runs only the numbered case (1-5) below, the default all of them.
+# CASE runs only the numbered case (1-7) below, the default all of them.
 #
 # Copyright 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
@@ -61,18 +61,28 @@ file(WRITE "${WORK}/src/CMakeLists.txt"
     "    COMMAND \${CMAKE_COMMAND} -E touch \${CMAKE_SOURCE_DIR}/jar/out.jar)\n"
     "add_custom_target(jars ALL DEPENDS \${CMAKE_BINARY_DIR}/out.jar)\n")
 
-# find_package() searches only the paths that a step gives it, never a Qore installed on the system
+# find_package() searches only the paths that a step gives it, never a Qore installed on the system, nor one that
+# the environment of the test names
+foreach(_var IN ITEMS QORE_GIT_ROOT Qore_DIR Qore_ROOT QORE_ROOT CMAKE_PREFIX_PATH CMAKE_FIND_ROOT_PATH)
+    unset(ENV{${_var}})
+endforeach()
 set(_hermetic
+    -DCMAKE_FIND_USE_PACKAGE_ROOT_PATH=OFF
     -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
     -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
     -DCMAKE_FIND_USE_CMAKE_SYSTEM_PATH=OFF
     -DCMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF
     -DCMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH=OFF)
 
-# runs a command, which must succeed (or fail with EXPECT_FAILURE); its output is in _out of the caller
+# runs a command in WORK (or in the directory of CWD), which must succeed (or fail with EXPECT_FAILURE); its output is
+# in _out of the caller
 function(run_step _what)
-    cmake_parse_arguments(_step "EXPECT_FAILURE" "" "" ${ARGN})
-    execute_process(COMMAND ${_step_UNPARSED_ARGUMENTS} RESULT_VARIABLE _rc OUTPUT_VARIABLE _output
+    cmake_parse_arguments(_step "EXPECT_FAILURE" "CWD" "" ${ARGN})
+    if(NOT _step_CWD)
+        set(_step_CWD "${WORK}")
+    endif()
+    execute_process(COMMAND ${_step_UNPARSED_ARGUMENTS} WORKING_DIRECTORY "${_step_CWD}"
+        RESULT_VARIABLE _rc OUTPUT_VARIABLE _output
         ERROR_VARIABLE _output)
     if(_step_EXPECT_FAILURE)
         if(_rc EQUAL 0)
@@ -85,9 +95,9 @@ function(run_step _what)
 endfunction()
 
 # configures the tree \a _build with QORE_GIT_ROOT=\a _root (none if empty) and the further cmake arguments; with
-# EXPECT_FAILURE, the configure must fail
+# EXPECT_FAILURE, the configure must fail; CWD <dir> runs it in that directory
 function(configure _what _build _root)
-    cmake_parse_arguments(_cfg "EXPECT_FAILURE" "" "" ${ARGN})
+    cmake_parse_arguments(_cfg "EXPECT_FAILURE" "CWD" "" ${ARGN})
     if(_root STREQUAL "")
         set(_env --unset=QORE_GIT_ROOT)
     else()
@@ -96,6 +106,9 @@ function(configure _what _build _root)
     set(_expect "")
     if(_cfg_EXPECT_FAILURE)
         set(_expect EXPECT_FAILURE)
+    endif()
+    if(_cfg_CWD)
+        list(APPEND _expect CWD "${_cfg_CWD}")
     endif()
     run_step("${_what}" ${_expect} ${CMAKE_COMMAND} -E env ${_env}
         ${CMAKE_COMMAND} -G "Unix Makefiles" -DCMAKE_MAKE_PROGRAM=${_make} ${_hermetic} ${_cfg_UNPARSED_ARGUMENTS}
@@ -120,7 +133,7 @@ function(check_output _when)
     endif()
 endfunction()
 
-foreach(_case RANGE 1 5)
+foreach(_case RANGE 1 7)
     if(NOT DEFINED CASE OR CASE STREQUAL "" OR CASE EQUAL _case)
         set(_run_${_case} TRUE)
     else()
@@ -197,6 +210,36 @@ if(_run_5)
     check_output("configure with a root without a Qore build tree"
         "QORE_GIT_ROOT is '${WORK}/emptyroot', but ${WORK}/emptyroot/qore/build/cmake/QoreConfig.cmake does not exist: "
         "using the Qore that find_package() finds")
+endif()
+
+# 6. a root with a trailing slash is the same root: a later root still selects its build tree, and the same root
+# written otherwise changes nothing
+if(_run_6)
+    configure("configure with a root with a trailing slash" slash "${WORK}/gitroot/" ${_prefix})
+    check_origin("configure with a root with a trailing slash" slash git)
+    configure("configure with another root with a trailing slash" slash "${WORK}/gitroot2/")
+    check_origin("configure with another root with a trailing slash" slash git2)
+    configure("configure with the same root written otherwise" slash "${WORK}/gitroot2//qore/..")
+    check_origin("configure with the same root written otherwise" slash git2)
+    string(FIND "${_out}" "QORE_GIT_ROOT is ignored" _pos)
+    if(NOT _pos EQUAL -1)
+        message(FATAL_ERROR "the root that selected Qore_DIR was taken for a Qore_DIR that the user gave:\n${_out}")
+    endif()
+endif()
+
+# 7. a relative root is relative to the source directory, whatever directory CMake runs in: here src/jar
+# for the configure, and the build directory for the reconfigure that make runs
+if(_run_7)
+    configure("configure with a relative root" rel/build "../gitroot" ${_prefix} CWD "${WORK}/src/jar")
+    check_origin("configure with a relative root" rel/build git)
+    file(TOUCH "${WORK}/src/jar/rel.jar")
+    run_step("check of the build system with a relative root" ${CMAKE_COMMAND} -E env "QORE_GIT_ROOT=../gitroot"
+        ${_make} -C "${WORK}/rel/build" cmake_check_build_system CWD "${WORK}/rel/build")
+    check_origin("reconfigure with a relative root" rel/build git)
+    string(FIND "${_out}" "does not exist" _pos)
+    if(NOT _pos EQUAL -1)
+        message(FATAL_ERROR "the relative root was not found in the reconfigure:\n${_out}")
+    endif()
 endif()
 
 message(STATUS "the Qore build tree of QORE_GIT_ROOT is selected as documented")
