@@ -345,6 +345,106 @@ public final class SpreadsheetTestHelper {
     }
 
     /**
+     * Returns the display format code of a cell of an .xlsx or .xls workbook, as POI reads it, or null if there is no
+     * such cell
+     *
+     * @param data the workbook
+     * @param sheet the worksheet name
+     * @param row the 0-based row
+     * @param col the 0-based column
+     */
+    public static String readCellFormat(byte[] data, String sheet, int row, int col) throws IOException {
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(data))) {
+            Sheet s = wb.getSheet(sheet);
+            Row r = s == null ? null : s.getRow(row);
+            Cell c = r == null ? null : r.getCell(col);
+            return c == null ? null : c.getCellStyle().getDataFormatString();
+        }
+    }
+
+    /**
+     * Describes the data style of a cell of the first table of an .ods spreadsheet written by the provider: the
+     * value type of the cell, then the elements of its data style in order, each as its local name with its
+     * {@code number:style} or text in parentheses, such as {@code date:day(long),text(.),month(long)}; the value type
+     * alone if the cell has no data style, or null if there is no such cell
+     *
+     * The rows and cells are counted as written, without repetition, which the provider does not write.
+     *
+     * @param data the spreadsheet
+     * @param row the 0-based row
+     * @param col the 0-based column
+     */
+    public static String odsCellFormat(byte[] data, int row, int col) throws Exception {
+        java.util.Map<String, byte[]> parts = new java.util.HashMap<String, byte[]>();
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(new ByteArrayInputStream(data))) {
+            for (ZipEntry e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                parts.put(e.getName(), zip.readAllBytes());
+            }
+        }
+        javax.xml.parsers.DocumentBuilderFactory f = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        f.setNamespaceAware(true);
+        f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        org.w3c.dom.Document content = f.newDocumentBuilder().parse(new ByteArrayInputStream(parts.get("content.xml")));
+        org.w3c.dom.Document styles = f.newDocumentBuilder().parse(new ByteArrayInputStream(parts.get("styles.xml")));
+        String table = OdsSource.NS_TABLE;
+        org.w3c.dom.Element t = (org.w3c.dom.Element)content.getElementsByTagNameNS(table, "table").item(0);
+        org.w3c.dom.NodeList rows = t.getElementsByTagNameNS(table, "table-row");
+        if (row >= rows.getLength()) {
+            return null;
+        }
+        org.w3c.dom.NodeList cells = ((org.w3c.dom.Element)rows.item(row)).getElementsByTagNameNS(table,
+            "table-cell");
+        if (col >= cells.getLength()) {
+            return null;
+        }
+        org.w3c.dom.Element cell = (org.w3c.dom.Element)cells.item(col);
+        String type = cell.getAttributeNS(OdsSource.NS_OFFICE, "value-type");
+        String style = cell.getAttributeNS(table, "style-name");
+        if (style.isEmpty()) {
+            return type;
+        }
+        // the cell style, a common style in styles.xml or an automatic one in content.xml, and its data style
+        String data_style = null;
+        for (org.w3c.dom.Document d : new org.w3c.dom.Document[] {styles, content}) {
+            org.w3c.dom.NodeList l = d.getElementsByTagNameNS(OdsSource.NS_STYLE, "style");
+            for (int i = 0; i < l.getLength(); ++i) {
+                org.w3c.dom.Element e = (org.w3c.dom.Element)l.item(i);
+                if (style.equals(e.getAttributeNS(OdsSource.NS_STYLE, "name"))) {
+                    data_style = e.getAttributeNS(OdsSource.NS_STYLE, "data-style-name");
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder(type);
+        String ns_number = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0";
+        for (org.w3c.dom.Document d : new org.w3c.dom.Document[] {styles, content}) {
+            org.w3c.dom.NodeList l = d.getElementsByTagNameNS(ns_number, "*");
+            for (int i = 0; i < l.getLength(); ++i) {
+                org.w3c.dom.Element e = (org.w3c.dom.Element)l.item(i);
+                if (data_style == null || !data_style.equals(e.getAttributeNS(OdsSource.NS_STYLE, "name"))) {
+                    continue;
+                }
+                sb.append(':').append(e.getLocalName());
+                String sep = "=";
+                for (org.w3c.dom.Node n = e.getFirstChild(); n != null; n = n.getNextSibling()) {
+                    if (!(n instanceof org.w3c.dom.Element)) {
+                        continue;
+                    }
+                    org.w3c.dom.Element p = (org.w3c.dom.Element)n;
+                    String ln = p.getLocalName();
+                    String detail = "text".equals(ln) ? p.getTextContent() : p.getAttributeNS(ns_number, "style");
+                    if ("number".equals(ln)) {
+                        detail = p.getAttributeNS(ns_number, "decimal-places")
+                            + ("true".equals(p.getAttributeNS(ns_number, "grouping")) ? "g" : "");
+                    }
+                    sb.append(sep).append(ln).append('(').append(detail).append(')');
+                    sep = ",";
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
      * Reads a cell of a workbook written by the provider with Apache POI's user model, as it would show it
      *
      * @param data the .xlsx or .xls workbook

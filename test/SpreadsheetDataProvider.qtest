@@ -15,6 +15,8 @@
 %requires SpreadsheetDataProvider
 %requires ExcelDataProvider
 %requires OdsDataProvider
+%requires ValueMask
+%requires SpreadsheetJavaBridge
 %requires FsUtil
 
 # the fixture helper, with the classpath of the module, after the module so that it shares its POI classpath
@@ -112,6 +114,13 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("xls external links and OLE objects", \externalLinkXlsTest());
         addTestCase("archive compression ratio and entries", \zipRatioTest());
         addTestCase("restricted caller refused generic Java", \restrictedGenericJavaTest());
+        addTestCase("read options shared with the Excel and ODS data providers", \readParityTest());
+        addTestCase("read options", \readOptionTest());
+        addTestCase("write options", \writeOptionTest());
+        addTestCase("profile", \profileTest());
+        addTestCase("worksheet selection", \worksheetSelectionTest());
+        addTestCase("empty rows", \emptyRowTest());
+        addTestCase("column headers", \columnHeaderTest());
         set_return_value(main());
     }
 
@@ -144,8 +153,14 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
 
     #! Reads all records of a spreadsheet
     static list<hash<auto>> read(auto data, *hash<auto> opts) {
-        SpreadsheetReadDataProvider r({"data": data, "timezone": Zone} + opts);
+        SpreadsheetReadDataProvider r({"data": data, "timezone": Zone} + Names(opts) + opts);
         return map $1, r.searchRecords();
+    }
+
+    #! Returns the option that reads the column names from the header row, unless the options name the columns
+    static hash<auto> Names(*hash<auto> opts) {
+        return exists opts.header_names || exists opts.headers || exists opts.header_cells ? {}
+            : {"header_names": True};
     }
 
     #! Returns the record expected back from a record written
@@ -164,7 +179,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             assertEq(Records.size(), rv.record_count, format);
             SpreadsheetListWorksheetsDataProvider lister();
             assertEq(format, lister.doRequest({"data": rv.data}).format, format);
-            SpreadsheetReadDataProvider r({"data": rv.data, "timezone": Zone});
+            SpreadsheetReadDataProvider r({"data": rv.data, "timezone": Zone, "header_names": True});
             assertEq("Round Trip", r.getName(), format);
             list<hash<auto>> recs = map $1, r.searchRecords();
             assertEq(Records.size(), recs.size(), format);
@@ -177,10 +192,10 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             # the format is detected; giving it explicitly reads the same records
             assertEq(recs, read(rv.data, {"format": format}), format);
             # a search with a limit stops early
-            SpreadsheetReadDataProvider r2({"data": rv.data, "timezone": Zone});
+            SpreadsheetReadDataProvider r2({"data": rv.data, "timezone": Zone, "header_names": True});
             assertEq(1, (map $1, r2.searchRecords(NOTHING, {"limit": 1})).size(), format);
             # without the header row, the header is a record and the columns are named by their letters
-            list<hash<auto>> raw = read(rv.data, {"header_row": False});
+            list<hash<auto>> raw = read(rv.data, {"header_names": False});
             assertEq(Records.size() + 1, raw.size(), format);
             assertEq("Id", raw[0].A, format);
             assertEq("Note", raw[0].F, format);
@@ -189,7 +204,8 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
 
     typedRecordsTest() {
         foreach string format in (Formats) {
-            SpreadsheetReadDataProvider r({"data": fixtures{format}, "worksheet": "Data", "timezone": Zone});
+            SpreadsheetReadDataProvider r({"header_names": True, "data": fixtures{format}, "worksheet": "Data",
+                "timezone": Zone});
             hash<string, AbstractDataField> fields = r.getRecordType();
             assertEq(("Id", "Name", "Price", "Paid", "Shipped", "Mixed", "Total"), keys fields, format);
             hash<string, string> types = map {$1.key: $1.value.getType().getName()}, fields.pairIterator();
@@ -245,7 +261,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             "<row r=\"2\"><c r=\"A2\"><v>1</v></c></row>"
             "<row r=\"3\"><c r=\"A3\"><v>2</v></c></row>"
             "<row r=\"4\"><c r=\"A4\" t=\"inlineStr\"><is><t>three</t></is></c></row>");
-        SpreadsheetReadDataProvider r({"data": data, "type_sample_rows": 2});
+        SpreadsheetReadDataProvider r({"header_names": True, "data": data, "type_sample_rows": 2});
         assertEq("*int", r.getRecordType().N.getType().getName());
         assertThrows("SPREADSHEET-COLUMN-TYPE-ERROR", "cell A4.*column_types", sub () {
             map $1, r.searchRecords();
@@ -256,7 +272,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
     cornerCaseTest() {
         foreach string format in (Formats) {
             # an empty worksheet has no records and no columns
-            SpreadsheetReadDataProvider r({"data": fixtures{format}, "worksheet": "Empty"});
+            SpreadsheetReadDataProvider r({"header_names": True, "data": fixtures{format}, "worksheet": "Empty"});
             assertEq({}, r.getRecordType(), format);
             assertEq((), (map $1, r.searchRecords()), format);
 
@@ -271,12 +287,21 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             assertEq(({"A": 1, "B": "#DIV/0!"},), read(fixtures{format}, {"worksheet": "Errors",
                 "error_cells": "text"}), format);
 
-            # rows above the start row are not read, and empty rows are not records
+            # the header cells: rows above them are not read; the data ends at the first empty row unless empty
+            # rows are skipped or returned
+            assertEq(({"X": "a", "Y": "b"},), read(fixtures{format}, {"worksheet": "Gaps", "header_cells": "3"}),
+                format);
             assertEq(({"X": "a", "Y": "b"}, {"X": "c", "Y": "d"}), read(fixtures{format}, {"worksheet": "Gaps",
-                "start_row": 3}), format);
-            # the headers option names the columns; without a header row, the first row is a record
+                "header_cells": "a3", "ignore_empty": True}), format);
+            assertEq(({"X": "a", "Y": "b"}, {"X": NOTHING, "Y": NOTHING}, {"X": "c", "Y": "d"}),
+                read(fixtures{format}, {"worksheet": "Gaps", "header_cells": "a3:b3", "preserve_empty_rows": True,
+                "ignore_empty": False}), format);
+            # the headers option names the columns, and the data cells give the first data row
             assertEq(({"P": "X", "Q": "Y"}, {"P": "a", "Q": "b"}, {"P": "c", "Q": "d"}), read(fixtures{format},
-                {"worksheet": "Gaps", "start_row": 3, "header_row": False, "headers": ("P", "Q")}), format);
+                {"worksheet": "Gaps", "data_cells": "3", "headers": ("P", "Q"), "ignore_empty": True}), format);
+            # the default header row is the first row, which holds the title here
+            assertEq(({"Title": NOTHING},), read(fixtures{format}, {"worksheet": "Gaps", "headers": ("Title",),
+                "preserve_empty_rows": True, "data_cells": "a2:a2"}), format);
         }
 
         # a repeated and an empty header name
@@ -284,7 +309,13 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>N</t></is></c><c r=\"C1\" t=\"inlineStr\"><is><t>N</t>"
             "</is></c></row><row r=\"2\"><c r=\"A2\"><v>1</v></c><c r=\"B2\"><v>2</v></c><c r=\"C2\"><v>3</v></c>"
             "</row>");
-        assertEq(({"N": 1, "B": 2, "N_2": 3},), read(data));
+        # the header names end at the first cell without a value, as the Excel data provider reads them
+        assertEq(({"N": 1},), read(data));
+        # a repeated name gets a suffix
+        data = SpreadsheetTestHelper::createXlsx(
+            "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>N</t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>N</t>"
+            "</is></c></row><row r=\"2\"><c r=\"A2\"><v>1</v></c><c r=\"B2\"><v>2</v></c></row>");
+        assertEq(({"N": 1, "N_2": 2},), read(data));
 
         # a date cell (t="d") and a rich inline string with a phonetic run, which is not part of the text
         data = SpreadsheetTestHelper::createXlsx(
@@ -322,7 +353,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             assertEq(({"H": "h"},), read(fixtures{format}, {"worksheet": "Hidden"}), format);
 
             # the worksheets are the children of the provider
-            SpreadsheetReadDataProvider r({"data": fixtures{format}});
+            SpreadsheetReadDataProvider r({"header_names": True, "data": fixtures{format}});
             assertEq(("Data", "Empty", "Single", "Hidden", "Errors", "Gaps"), r.getChildProviderNames(), format);
             AbstractDataProvider child = r.getChildProvider("Single");
             assertEq(({"Key": "k", "Value": 42},), (map $1, child.searchRecords()), format);
@@ -354,7 +385,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             # without write_headers, the first row is data
             rv = w.doRequest({"format": format, "write_headers": False,
                 "sheets": ({"name": "S", "records": ({"a": "x", "b": 1},)},)});
-            assertEq(({"A": "x", "B": 1},), read(rv.data, {"header_row": False}), format);
+            assertEq(({"A": "x", "B": 1},), read(rv.data, {"header_names": False}), format);
 
             assertThrows("SPREADSHEET-WRITE-ERROR", "already has a worksheet", \w.doRequest(), ({"format": format,
                 "sheets": ({"name": "A", "headers": ("x",)}, {"name": "a", "headers": ("x",)})},), format);
@@ -430,7 +461,8 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             {"Id": "integer"}}));
         assertThrows("OPTION-VALUE-ERROR", "error_cells", \read(), (fixtures.xlsx, {"error_cells": "skip"}));
         assertThrows("SPREADSHEET-OPTION-ERROR", "time zone", \read(), (fixtures.xlsx, {"timezone": "Mars/Base"}));
-        assertThrows("SPREADSHEET-OPTION-ERROR", "start row", \read(), (fixtures.xlsx, {"start_row": 0}));
+        assertThrows("CONSTRUCTOR-ERROR", "start_row", \read(), (fixtures.xlsx, {"start_row": 1}));
+        assertThrows("CONSTRUCTOR-ERROR", "header_row", \read(), (fixtures.xlsx, {"header_row": True}));
         assertThrows("SPREADSHEET-OPTION-ERROR", "type_sample_rows", \read(), (fixtures.xlsx,
             {"type_sample_rows": 10001}));
         assertThrows("BASE64-PARSE-ERROR", \read(), ("not base64!",));
@@ -494,7 +526,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             # rows: refused when the next row is read, so a search that stops before it is not refused
             assertThrows("SPREADSHEET-LIMIT-ERROR", "more than 2 data rows \\(max_rows\\)", \read(),
                 (fixtures{format}, {"max_rows": 2}), format);
-            SpreadsheetReadDataProvider r({"data": fixtures{format}, "max_rows": 2});
+            SpreadsheetReadDataProvider r({"header_names": True, "data": fixtures{format}, "max_rows": 2});
             assertEq(2, (map $1, r.searchRecords(NOTHING, {"limit": 2})).size(), format);
             # output size and rows written
             list<hash<auto>> many = map ("n": $1, "s": "value " + $1), xrange(2000);
@@ -546,7 +578,8 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         SpreadsheetTestLogAppender log();
         Logger logger("spreadsheet-test", LoggerLevel::getLevelInfo());
         logger.addAppender(log);
-        SpreadsheetReadDataProvider r({"data": fixtures.xlsx, "worksheet": "Data", "max_rows": 1});
+        SpreadsheetReadDataProvider r({"header_names": True, "data": fixtures.xlsx, "worksheet": "Data",
+            "max_rows": 1});
         r.setLogger(logger);
         assertThrows("SPREADSHEET-LIMIT-ERROR", sub () { map $1, r.searchRecords(); });
         list<string> msgs = log.get();
@@ -612,7 +645,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         # a server thread serving a sandboxed caller may use the app
         DataProviderActionCatalog::checkSandboxAccess(AppName, True);
         list<string> actions = sort(map $1.action, DataProviderActionCatalog::getActions(AppName));
-        assertEq(("list-worksheets", "read", "write", "write-workbook"), actions);
+        assertEq(("list-worksheets", "profile", "read", "write", "write-workbook"), actions);
         foreach hash<auto> action in (DataProviderActionCatalog::getActions(AppName)) {
             assertTrue(action.display_name.val(), action.action);
             assertTrue(action.short_desc.val(), action.action);
@@ -621,7 +654,8 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         }
         # the factories
         assertEq("spreadsheetread", DataProvider::getFactoryEx("spreadsheetread").getName());
-        AbstractDataProvider dp = DataProvider::getFactoryEx("spreadsheetread").create({"data": fixtures.ods});
+        AbstractDataProvider dp = DataProvider::getFactoryEx("spreadsheetread").create({"header_names": True,
+            "data": fixtures.ods});
         assertEq(3, (map $1, dp.searchRecords()).size());
         dp = DataProvider::getFactoryEx("spreadsheetwrite").create({"format": "ods"});
         dp.createRecord({"a": 1});
@@ -1096,6 +1130,366 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
     const RestrictedErrorRegex = "^(PARSE-EXCEPTION|ILLEGAL-CLASS-INSTANTIATION|ILLEGAL-[A-Z-]+|INVALID-[A-Z-]+): "
         ".*(UNCONTROLLED_API|cannot resolve call|cannot find class)";
 
+    #! Read option sets that the read action shares with the Excel and ODS data providers, as Qorus's sheet
+    #! contracts give them, with the expected number of records of the fixtures' worksheet
+    const ParityReadOptions = (
+        # a contract's reader: the columns by place, the data from its first cell, typed by the contract
+        {"header_names": False, "headers": ("Id", "Name", "Price", "Paid", "Shipped", "Mixed", "Total"),
+         "ignore_empty": True, "worksheet": "Data", "data_cells": "A2", "type_sample_rows": 0, "error_cells": "text",
+         "timezone": "Europe/Prague", "formula_field": "sheet-formulas"},
+        # the header row as the names, by a worksheet pattern
+        {"header_names": True, "worksheet_pattern": "^Da", "formula_field": "_f", "timezone": "UTC"},
+        # a range of data cells with names given, and the end of the data at the first empty row
+        {"header_names": False, "headers": ("Name", "Price"), "data_cells": "b2:c3", "worksheet": "Data",
+         "timezone": "UTC"},
+        # header cells, and the data ending at an empty row, skipped or returned
+        {"header_names": True, "header_cells": "a3:b3", "worksheet": "Gaps", "timezone": "UTC"},
+        {"header_names": True, "header_cells": "a3", "worksheet": "Gaps", "ignore_empty": True, "timezone": "UTC"},
+        {"header_names": True, "header_cells": "3", "worksheet": "Gaps", "preserve_empty_rows": True,
+         "timezone": "UTC"},
+        {"header_names": False, "headers": ("P", "Q"), "data_cells": "a3", "worksheet": "Gaps", "ignore_empty": True,
+         "timezone": "UTC"},
+    );
+
+    #! Returns the records that the Excel or ODS data provider reads with the given options
+    static list<hash<auto>> readOther(string format, binary data, hash<auto> opts) {
+        AbstractDataProvider dp = format == "ods"
+            ? new OdsReadDataProvider({"data": data} + opts)
+            : new ExcelReadDataProvider({"data": data} + opts);
+        return map $1, dp.searchRecords();
+    }
+
+    readParityTest() {
+        foreach hash<auto> opts in (ParityReadOptions) {
+            # the Excel data provider's records of the .xlsx fixture
+            list<hash<auto>> exp = readOther("xlsx", fixtures.xlsx, opts);
+            assertTrue(exp.size() > 0, sprintf("%y", opts));
+            # the same records from each format, as the fixtures hold the same cells
+            foreach string format in (Formats) {
+                string what = sprintf("%s %y", format, opts);
+                if (format == "xls") {
+                    assertEq(exp, readOther(format, fixtures{format}, opts), what);
+                }
+                assertEq(exp, read(fixtures{format}, opts), what);
+            }
+        }
+    }
+
+    readOptionTest() {
+        foreach string format in (Formats) {
+            # data_cells: the first data cell and a range; only its columns are read
+            assertEq(({"Name": "item-1", "Price": 1.25}, {"Name": "item-2", "Price": 2.5}),
+                read(fixtures{format}, {"headers": ("Name", "Price"), "data_cells": "B2:C3"}), format);
+            assertEq(3, read(fixtures{format}, {"headers": ("Name", "Price"), "data_cells": "b2"}).size(), format);
+            # the columns of a data range end at its last column, also with names from the header row
+            assertEq(("Id", "Name"), keys read(fixtures{format}, {"data_cells": "a2:b4"})[0], format);
+
+            # worksheet: by name without regard to case, or by position as a string; worksheet_pattern
+            assertEq(({"Key": "k", "Value": 42},), read(fixtures{format}, {"worksheet": "SINGLE"}), format);
+            assertEq(({"Key": "k", "Value": 42},), read(fixtures{format}, {"worksheet_index": 2}), format);
+            assertEq(({"Key": "k", "Value": 42},), read(fixtures{format}, {"worksheet_pattern": "^Sing"}), format);
+            assertEq("Single", (new SpreadsheetReadDataProvider({"header_names": True, "data": fixtures{format},
+                "worksheet_pattern": "(?i)^single$"})).getName(), format);
+            assertThrows("SPREADSHEET-WORKSHEET-AMBIGUOUS", "Empty.*Errors", \read(), (fixtures{format},
+                {"worksheet_pattern": "^E"}), format);
+            assertThrows("SPREADSHEET-WORKSHEET-ERROR", "no worksheet name matches", \read(), (fixtures{format},
+                {"worksheet_pattern": "^Nothing"}), format);
+            assertThrows("SPREADSHEET-WORKSHEET-ERROR", "no worksheet \"9\"", \read(), (fixtures{format},
+                {"worksheet": "9"}), format);
+            hash<auto> arg;
+            try {
+                read(fixtures{format}, {"worksheet_pattern": "^E"});
+            } catch (hash<ExceptionInfo> ex) {
+                arg = ex.arg;
+            }
+            assertEq({"worksheet_pattern": "^E", "matches": ("Empty", "Errors"), "available": ("Data", "Empty",
+                "Single", "Hidden", "Errors", "Gaps")}, arg, format);
+
+            # formula_field: the formulas of each record's cells by reference
+            list<hash<auto>> recs = read(fixtures{format}, {"formula_field": "_f"});
+            assertEq(({"G2": "A2+C2"}, {"G3": "A3+C3"}, {"G4": "A4+C4"}), (map $1._f, recs), format);
+            assertEq(2.25, recs[0].Total, format);
+            assertEq((NOTHING,), (map $1._f, read(fixtures{format}, {"worksheet": "Single", "formula_field": "_f"})),
+                format);
+            SpreadsheetReadDataProvider r({"header_names": True, "data": fixtures{format}, "formula_field": "_f"});
+            assertEq("*hash<string, string>", r.getRecordType()._f.getType().getName(), format);
+            assertThrows("SPREADSHEET-FORMULA-FIELD-ERROR", "column", \read(), (fixtures{format},
+                {"formula_field": "Total"}), format);
+            assertThrows("SPREADSHEET-FORMULA-FIELD-ERROR", "empty", \read(), (fixtures{format},
+                {"formula_field": ""}), format);
+
+            # ignore_empty and preserve_empty_rows, with the data ending at the first empty row by default
+            assertEq(1, read(fixtures{format}, {"worksheet": "Gaps", "header_cells": "3"}).size(), format);
+            assertEq(2, read(fixtures{format}, {"worksheet": "Gaps", "header_cells": "3", "ignore_empty": True})
+                .size(), format);
+            assertEq(3, read(fixtures{format}, {"worksheet": "Gaps", "header_cells": "3", "ignore_empty": True,
+                "preserve_empty_rows": True}).size(), format);
+
+            # invalid ranges and option combinations
+            foreach string range in ("b0", "zzzz1", "c4:b5", "b5:b4", "x", "1:", "a1048577") {
+                assertThrows("SPREADSHEET-INVALID-LOCATION", \read(), (fixtures{format}, {"data_cells": range}),
+                    format + " " + range);
+                assertThrows("SPREADSHEET-INVALID-LOCATION", \read(), (fixtures{format}, {"header_cells": range}),
+                    format + " " + range);
+            }
+            assertThrows("SPREADSHEET-INVALID-LOCATION", "header row", \read(), (fixtures{format},
+                {"header_cells": "a3", "data_cells": "a2"}), format);
+            assertThrows("SPREADSHEET-INVALID-LOCATION", "first column", \read(), (fixtures{format},
+                {"header_cells": "c1", "data_cells": "b2"}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "headers.*header_names", \read(), (fixtures{format},
+                {"headers": ("a",), "header_names": True}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "both.*worksheet_pattern", \read(), (fixtures{format},
+                {"worksheet": "Data", "worksheet_pattern": "^D"}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "worksheet_pattern", \read(), (fixtures{format},
+                {"worksheet_pattern": "("}), format);
+        }
+
+        # a shared formula: each cell has the formula of its first cell moved to it, absolute references are not
+        # moved, and a reference moved outside the worksheet is #REF!
+        binary data = SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>A</t></is>"
+            "</c><c r=\"B1\" t=\"inlineStr\"><is><t>F</t></is></c></row>"
+            "<row r=\"2\"><c r=\"A2\"><v>1</v></c><c r=\"B2\"><f t=\"shared\" ref=\"B2:B4\" si=\"0\">"
+            "A2*$A$2+SUM(A$2:A2)+\"A1\"+Sheet1!A1+LOG10(A2)-A1</f><v>1</v></c></row>"
+            "<row r=\"3\"><c r=\"A3\"><v>2</v></c><c r=\"B3\"><f t=\"shared\" si=\"0\"/><v>2</v></c></row>"
+            "<row r=\"4\"><c r=\"A4\"><v>3</v></c><c r=\"B4\"><f t=\"shared\" si=\"0\"/><v>3</v></c></row>");
+        assertEq(({"B2": "A2*$A$2+SUM(A$2:A2)+\"A1\"+Sheet1!A1+LOG10(A2)-A1"},
+            {"B3": "A3*$A$2+SUM(A$2:A3)+\"A1\"+Sheet1!A2+LOG10(A3)-A2"},
+            {"B4": "A4*$A$2+SUM(A$2:A4)+\"A1\"+Sheet1!A3+LOG10(A4)-A3"}),
+            map $1.f, read(data, {"formula_field": "f"}));
+        data = SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>A</t></is></c>"
+            "</row><row r=\"2\"><c r=\"A2\"><f t=\"shared\" ref=\"A2:A3\" si=\"1\">A1</f><v>1</v></c></row>"
+            "<row r=\"3\"><c r=\"A3\"><f t=\"shared\" si=\"1\"/><v>1</v></c></row>");
+        # the shared formula of the first cell refers to the row above; moved up it has no row
+        assertEq(({"A2": "A1"}, {"A3": "A2"}), map $1.f, read(data, {"formula_field": "f"}));
+        data = SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>A</t></is></c>"
+            "</row><row r=\"2\"><c r=\"A2\"><f t=\"shared\" ref=\"A2:A3\" si=\"1\">A1</f><v>1</v></c></row>"
+            "<row r=\"3\"><c r=\"A3\"><f t=\"shared\" ref=\"A3:A3\" si=\"2\">A1048576</f><v>1</v></c></row>"
+            "<row r=\"4\"><c r=\"A4\"><f t=\"shared\" si=\"2\"/><v>1</v></c></row>");
+        assertEq(({"A2": "A1"}, {"A3": "A1048576"}, {"A4": "#REF!"}), map $1.f, read(data, {"formula_field": "f"}));
+    }
+
+    #! Writes records with the Excel or ODS data provider with the given options and returns the spreadsheet
+    static binary writeOther(string format, list<hash<auto>> recs, hash<auto> opts) {
+        AbstractDataProvider dp = format == "ods"
+            ? new OdsWriteDataProvider(opts)
+            : new ExcelWriteDataProvider({"format": format} + opts);
+        map dp.createRecord($1), recs;
+        return dp.finishCreate().data;
+    }
+
+    #! Returns the display format of a cell of the first worksheet of a spreadsheet written
+    static *string cellFormat(string format, binary data, int row, int col) {
+        return format == "ods"
+            ? SpreadsheetTestHelper::odsCellFormat(data, row, col)
+            : SpreadsheetTestHelper::readCellFormat(data, "Sheet1", row, col);
+    }
+
+    writeOptionTest() {
+        hash<string, string> Masks = {"d": "DD.MM.YYYY", "n": "#.##0,00", "p": "0.#%"};
+        list<hash<auto>> recs = (
+            {"d": 2026-01-02T03:04:05+01:00, "n": 1234.5, "p": 0.25},
+            {"d": "not a date", "n": "not a number", "p": 1},
+        );
+        foreach string format in (Formats) {
+            hash<auto> opts = {"column_masks": Masks, "column_headers": {"n": "Amount"}, "header_row": 3,
+                "timezone": "UTC", "headers": ("d", "n", "p")};
+            binary data = write(format, recs, opts);
+            # the header row is row 3, with the header text of the column_headers option; the rows above it are
+            # empty, and the values keep their types
+            list<hash<auto>> raw = read(data, {"header_names": False, "preserve_empty_rows": True,
+                "type_sample_rows": 0, "timezone": "UTC"});
+            assertEq(({"A": NOTHING, "B": NOTHING, "C": NOTHING}, {"A": NOTHING, "B": NOTHING, "C": NOTHING}),
+                raw[0..1], format);
+            assertEq({"A": "d", "B": "Amount", "C": "p"}, raw[2], format);
+            # dates are written as their wall-clock time in the time zone
+            assertEq({"A": 2026-01-02T02:04:05Z, "B": 1234.5, "C": 0.25}, raw[3], format);
+            # a number is stored as a floating-point number
+            assertEq({"A": "not a date", "B": "not a number", "C": 1.0}, raw[4], format);
+            # each masked column has the display format of its mask, as the Excel or ODS data provider writes it;
+            # a value that the mask does not show is written without it
+            binary other = writeOther(format, recs, opts);
+            for (int c = 0; c < 3; ++c) {
+                *string fmt = cellFormat(format, data, 3, c);
+                assertEq(cellFormat(format, other, 3, c), fmt, sprintf("%s column %d", format, c));
+                # the ODS data provider gives a string cell the column's style, which does not apply to it
+                if (format != "ods") {
+                    assertEq(cellFormat(format, other, 4, c), cellFormat(format, data, 4, c),
+                        sprintf("%s column %d text", format, c));
+                }
+            }
+            if (format != "ods") {
+                assertEq(ValueMask::toSpreadsheetFormat(Masks.d), cellFormat(format, data, 3, 0), format);
+                assertEq(ValueMask::toSpreadsheetFormat(Masks.n), cellFormat(format, data, 3, 1), format);
+                assertEq("General", cellFormat(format, data, 4, 1), format);
+            } else {
+                assertRegex("^date:date-style=day\\(long\\),text\\(\\.\\),month\\(long\\)", cellFormat(format,
+                    data, 3, 0));
+                assertEq("float:number-style=number(2g)", cellFormat(format, data, 3, 1));
+                assertRegex("^percentage:percentage-style=", cellFormat(format, data, 3, 2));
+                assertEq("string", cellFormat(format, data, 4, 1));
+            }
+            # the records read back with the header row
+            assertEq(({"d": 2026-01-02T02:04:05Z, "Amount": 1234.5, "p": 0.25},), read(data, {"header_cells": "3",
+                "timezone": "UTC", "type_sample_rows": 0})[0..0], format);
+            # the same with the columns taken from the first record
+            data = write(format, recs, opts - "headers");
+            assertEq({"A": "d", "B": "Amount", "C": "p"}, read(data, {"header_names": False,
+                "data_cells": "3"})[0], format);
+
+            # invalid options
+            assertThrows("SPREADSHEET-OPTION-ERROR", "column_masks.*ZZ|ZZ", \write(), (format, recs,
+                {"column_masks": {"d": "DD.MM.YYYY ZZ"}}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "\"x\".*not.*written", \write(), (format, recs,
+                {"headers": ("d", "n", "p"), "column_masks": {"x": "DD.MM.YYYY"}}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "\"x\".*not.*written", \write(), (format, recs,
+                {"column_headers": {"x": "X"}}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "header_row 0", \write(), (format, recs, {"header_row": 0}),
+                format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "write_headers", \write(), (format, recs, {"header_row": 2,
+                "write_headers": False}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "timezone", \write(), (format, recs, {"timezone": "Mars/Base"}),
+                format);
+        }
+        assertThrows("SPREADSHEET-OPTION-ERROR", "header_row 65537", \write(), ("xls", recs,
+            {"header_row": 65537}));
+
+        # write-workbook: the options of each worksheet, and the time zone
+        SpreadsheetWriteWorkbookDataProvider wb();
+        foreach string format in (Formats) {
+            hash<auto> rv = wb.doRequest({"format": format, "timezone": "UTC", "sheets": (
+                {"name": "A", "records": recs[0..0], "column_masks": {"d": "DD.MM.YYYY"}, "header_row": 2,
+                 "column_headers": {"n": "Amount"}},
+                {"name": "B", "records": ({"x": 1},)},
+            )});
+            assertEq(({"d": 2026-01-02T02:04:05Z, "Amount": 1234.5, "p": 0.25},), read(rv.data,
+                {"worksheet": "A", "header_cells": "2", "timezone": "UTC"}), format);
+            assertEq(({"x": 1},), read(rv.data, {"worksheet": "B"}), format);
+            if (format != "ods") {
+                assertEq("dd\\.mm\\.yyyy", SpreadsheetTestHelper::readCellFormat(rv.data, "A", 2, 0), format);
+            }
+            assertThrows("SPREADSHEET-OPTION-ERROR", "worksheet \"A\"", \wb.doRequest(), ({"format": format,
+                "sheets": ({"name": "A", "records": recs, "header_row": 0},)},), format);
+        }
+    }
+
+    worksheetSelectionTest() {
+        SpreadsheetWriteWorkbookDataProvider wb();
+        foreach string format in (Formats) {
+            # a worksheet named "0" at index 1 and one named "2024"
+            binary data = wb.doRequest({"format": format, "sheets": (
+                {"name": "First", "records": ({"v": "first"},)},
+                {"name": "0", "records": ({"v": "zero"},)},
+                {"name": "2024", "records": ({"v": "year"},)},
+            )}).data;
+            # worksheet is a name only, also when it looks like a number
+            assertEq(({"v": "zero"},), read(data, {"worksheet": "0"}), format);
+            assertEq(({"v": "year"},), read(data, {"worksheet": "2024"}), format);
+            assertThrows("SPREADSHEET-WORKSHEET-ERROR", "no worksheet \"1\"", \read(), (data, {"worksheet": "1"}),
+                format);
+            # worksheet_index is the 0-based position
+            assertEq(({"v": "first"},), read(data, {"worksheet_index": 0}), format);
+            assertEq(({"v": "zero"},), read(data, {"worksheet_index": 1}), format);
+            assertThrows("SPREADSHEET-WORKSHEET-ERROR", "index 3", \read(), (data, {"worksheet_index": 3}), format);
+            assertThrows("SPREADSHEET-WORKSHEET-ERROR", "index -1", \read(), (data, {"worksheet_index": -1}),
+                format);
+            # the options conflict
+            assertThrows("SPREADSHEET-OPTION-ERROR", "worksheet_index", \read(), (data, {"worksheet": "0",
+                "worksheet_index": 0}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "worksheet_index", \read(), (data, {"worksheet_pattern": "^F",
+                "worksheet_index": 0}), format);
+            # the pattern matches names
+            assertEq(({"v": "year"},), read(data, {"worksheet_pattern": "^\\d{4}$"}), format);
+        }
+    }
+
+    emptyRowTest() {
+        foreach string format in (Formats) {
+            # rows 2 and 4 hold data, row 3 is empty and row 5 holds data after two empty rows
+            binary data = write(format, ({"a": 1, "b": "x"}, {}, {"a": 3, "b": "z"}, {}, {}, {"a": 6, "b": "w"}),
+                {"headers": ("a", "b")});
+            list<hash<auto>> stop = read(data);
+            list<hash<auto>> skip = read(data, {"ignore_empty": True});
+            list<hash<auto>> keep = read(data, {"preserve_empty_rows": True});
+            # the default stops at the first empty row
+            assertEq(({"a": 1, "b": "x"},), stop, format);
+            # ignore_empty skips the empty rows
+            assertEq(({"a": 1, "b": "x"}, {"a": 3, "b": "z"}, {"a": 6, "b": "w"}), skip, format);
+            # preserve_empty_rows returns them as records without values, also with ignore_empty
+            list<hash<auto>> exp = ({"a": 1, "b": "x"}, {"a": NOTHING, "b": NOTHING}, {"a": 3, "b": "z"},
+                {"a": NOTHING, "b": NOTHING}, {"a": NOTHING, "b": NOTHING}, {"a": 6, "b": "w"});
+            assertEq(exp, keep, format);
+            assertEq(exp, read(data, {"preserve_empty_rows": True, "ignore_empty": True}), format);
+            # three different results
+            assertEq(3, (map {sprintf("%y", $1): True}, (stop, skip, keep)).size(), format);
+            # within the data cells only
+            assertEq(({"a": 1, "b": "x"}, {"a": NOTHING, "b": NOTHING}), read(data, {"preserve_empty_rows": True,
+                "headers": ("a", "b"), "data_cells": "a2:b3"}), format);
+        }
+    }
+
+    columnHeaderTest() {
+        foreach string format in (Formats) {
+            # the records are written by field name; column_headers gives the text of the header row only
+            binary data = write(format, ({"order_id": 1, "amount": 2.5},), {"column_headers": {"order_id":
+                "Order No.", "amount": "Amount (EUR)"}});
+            assertEq(({"Order No.": 1, "Amount (EUR)": 2.5},), read(data), format);
+            assertEq(({"order_id": 1, "amount": 2.5},), read(data, {"headers": ("order_id", "amount"),
+                "data_cells": "2"}), format);
+            # a column without header text has its name as its header
+            data = write(format, ({"order_id": 1, "amount": 2.5},), {"column_headers": {"amount": "Amount"}});
+            assertEq(({"order_id": 1, "Amount": 2.5},), read(data), format);
+            # column_formats: display format codes, as the Excel data provider takes them
+            data = write(format, ({"order_id": 1, "amount": 2.5},), {"column_formats": {"amount": "#,##0.00"}});
+            if (format != "ods") {
+                assertEq("#,##0.00", SpreadsheetTestHelper::readCellFormat(data, "Sheet1", 1, 1), format);
+            } else {
+                assertEq("float:number-style=number(2g)", SpreadsheetTestHelper::odsCellFormat(data, 1, 1));
+            }
+            assertThrows("SPREADSHEET-OPTION-ERROR", "column_formats", \write(), (format, ({"a": 1},),
+                {"column_formats": {"a": "General"}}), format);
+            assertThrows("SPREADSHEET-OPTION-ERROR", "one or the other", \write(), (format, ({"a": 1},),
+                {"column_formats": {"a": "0.00"}, "column_masks": {"a": "#.##0,00"}}), format);
+        }
+    }
+
+    profileTest() {
+        SpreadsheetProfileDataProvider p();
+        foreach string format in (Formats) {
+            hash<auto> ours = p.doRequest({"data": fixtures{format}, "max_rows": 50});
+            # the profile of the Excel or ODS data provider, which reads the same grid; an .ods error cell, which
+            # the ODS data provider's profile reads as its stored value, has no value, as in the Excel profile
+            hash<auto> theirs = (format == "ods" ? new OdsProfileDataProvider() : new ExcelProfileDataProvider())
+                .doRequest({"data": fixtures{format}, "max_rows": 50});
+            assertEq(("Data", "Empty", "Single", "Hidden", "Errors", "Gaps"), map $1.name, ours.sheets, format);
+            assertTrue(ours.sheets[3].hidden, format);
+            if (format == "ods") {
+                ours.sheets = select ours.sheets, $1.name != "Errors";
+                theirs.sheets = select theirs.sheets, $1.name != "Errors";
+            }
+            assertEq(theirs, ours, format);
+            # the samples are redacted by default
+            assertEq("xxxx-9", ours.sheets[0].samples[0][1], format);
+            hash<auto> raw = p.doRequest({"data": fixtures{format}, "redact": False, "sample_rows": 1});
+            assertEq("item-1", raw.sheets[0].samples[0][1], format);
+            assertEq(1, raw.sheets[0].samples.size(), format);
+            # the rows read are bounded; the others are counted
+            hash<auto> partial = p.doRequest({"data": fixtures{format}, "max_rows": 2});
+            assertEq(4, partial.sheets[0].row_count, format);
+            assertTrue((select partial.sheets[0].findings, $1.code == "partial_profile").size() > 0, format);
+            # the data is given as data only
+            assertThrows("SPREADSHEET-OPTION-ERROR", "path", \p.doRequest(), ({"path": get_script_path()},),
+                format);
+            assertThrows("TABULAR-PROFILE-ERROR", \p.doRequest(), ({"data": fixtures{format}, "max_rows": 0},),
+                format);
+            assertThrows("SPREADSHEET-FORMAT-ERROR", \p.doRequest(), ({"data": binary("not a spreadsheet")},),
+                format);
+        }
+        # the catalog's action
+        AbstractDataProvider dp = DataProviderActionCatalog::getDataProviderForAction(
+            DataProviderActionCatalog::getAppActionEx(AppName, "profile"));
+        assertEq("SpreadsheetProfileDataProvider", dp.className());
+    }
+
     #! Returns why the sandboxed tests cannot run with this jni module, or nothing if they can
     static *string sandboxSkipReason() {
         # module-jni with qore#7832 step 1 refuses Java to code that a sandbox restricts from the file system, also in
@@ -1113,7 +1507,7 @@ hash<auto> sub roundTrip(string format) {
     SpreadsheetWriteDataProvider w({\"format\": format});
     w.createRecord({\"a\": 1, \"b\": \"x\"});
     binary data = w.finishCreate().data;
-    SpreadsheetReadDataProvider r({\"data\": data});
+    SpreadsheetReadDataProvider r({\"data\": data, \"header_names\": True});
     hash<auto> types = map {$1.key: $1.value.getType().getName()}, r.getRecordType().pairIterator();
     list<auto> recs = map $1, r.searchRecords();
     SpreadsheetListWorksheetsDataProvider lister();
@@ -1128,6 +1522,14 @@ hash<auto> sub catalog() {
 }
 auto sub readPath(string path) {
     SpreadsheetReadDataProvider r({\"data\": path});
+    return map $1, r.searchRecords();
+}
+hash<auto> sub profile(binary data) {
+    SpreadsheetProfileDataProvider p();
+    return p.doRequest({\"data\": data, \"sample_rows\": 1});
+}
+list<hash<auto>> sub readOpts(binary data, hash<auto> opts) {
+    SpreadsheetReadDataProvider r({\"data\": data} + opts);
     return map $1, r.searchRecords();
 }
 hash<auto> sub readError(binary data, *hash<auto> opts) {
@@ -1175,6 +1577,17 @@ hash<auto> sub readError(binary data, *hash<auto> opts) {
         }
         # results hold plain data only
         assertFalse(hasObject(p.callFunction("roundTrip", "xlsx")));
+        # the profile action and the options shared with the Excel data provider
+        foreach string format in (Formats) {
+            hash<auto> prof = p.callFunction("profile", fixtures{format});
+            assertEq("Data", prof.sheets[0].name, format);
+            assertEq("xxxx-9", prof.sheets[0].samples[0][1], format);
+            assertFalse(hasObject(prof), format);
+            list<hash<auto>> recs = p.callFunction("readOpts", fixtures{format}, {"worksheet_pattern": "^Da",
+                "data_cells": "b2:c3", "headers": ("Name", "Price"), "formula_field": "_f"});
+            assertEq(({"Name": "item-1", "Price": 1.25, "_f": NOTHING}, {"Name": "item-2", "Price": 2.5,
+                "_f": NOTHING}), recs, format);
+        }
         # a path is data, never a location: no file is read for it
         string path = get_script_path();
         assertTrue(is_file(path));
@@ -1185,6 +1598,14 @@ hash<auto> sub readError(binary data, *hash<auto> opts) {
         p2.setSandboxManager(new SandboxManager());
         assertThrows("PARSE-EXCEPTION", \p2.parse(), ("%requires SpreadsheetDataProvider\nauto sub f() { return "
             "SpreadsheetDataProvider::SpreadsheetBridge::call(\"open-writer\"); }", "bridge"));
+        # the bridge module's operations name readers and writers by random handles: a handle that an operation did
+        # not return names nothing
+        string forged = strmul("0", 32);
+        foreach code c in (\SpreadsheetJavaBridge::SpreadsheetJavaBridge::worksheets(),
+                \SpreadsheetJavaBridge::SpreadsheetJavaBridge::finish(),
+                \SpreadsheetJavaBridge::SpreadsheetJavaBridge::closeReader()) {
+            assertThrows("SPREADSHEET-BRIDGE-ERROR", "handle", c, (forged,));
+        }
         Program p3(PO_NEW_STYLE | po);
         p3.setSandboxManager(new SandboxManager());
         assertThrows("PARSE-EXCEPTION", \p3.parse(), ("%requires SpreadsheetDataProvider\nauto sub f() { return "
