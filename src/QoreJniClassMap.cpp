@@ -4013,7 +4013,7 @@ jobject JniExternalProgramData::getJavaParamList(Env& env, jobject class_loader,
 
     for (const QoreTypeInfo* i : params) {
         LocalReference<jobject> ptype = getJavaTypeDefinition(env, class_loader, i, true, generic_context);
-        printd(5, "%s: adding %s -> %p\n", v.getSignatureText(), type_get_name(i), *ptype);
+        printd(5, "%s: adding %s -> %p\n", v.getSignatureText(), type_get_name(i), static_cast<jobject>(ptype));
 
         jvalue jarg;
         jarg.l = ptype;
@@ -4487,7 +4487,7 @@ int JniExternalProgramData::addStaticMethodVariant(Env& env, jobject class_loade
                 "pgm: %p cpgm: %p varargs: %d\n",
                 v.getAccessString(), qore_type_get_name(v.getReturnTypeInfo()), qcls.getName(), m.getName(),
                 v.getSignatureText(), len, getProgram(), qore_get_call_program_context(),
-                v.getCodeFlags() & QCF_USES_EXTRA_ARGS);
+                static_cast<bool>(v.getCodeFlags() & QCF_USES_EXTRA_ARGS));
             bb = env.callStaticObjectMethod(Globals::classJavaClassBuilder,
                 Globals::methodJavaClassBuilderAddStaticMethod, &jargs[0]);
             printd(5, "JniExternalProgramData::addStaticMethodVariant() bb: %p\n", (jobject)bb);
@@ -5396,9 +5396,9 @@ LocalReference<jbyteArray> JniExternalProgramData::generateByteCodeIntern(Env& e
     class_binding->cls = qcls;
     jlong cptr = register_generated_binding(std::move(class_binding));
 
-    printd(5, "JniExternalProgramData::generateByteCodeIntern() ns path: '%s': %p (abstract: %d) " \
-        "jparent: %p (jname: %p)\n", qcls->getNamespacePath(true).c_str(), cptr, qcls->isAbstract(),
-        parent_ptr, jname);
+    printd(5, "JniExternalProgramData::generateByteCodeIntern() ns path: '%s': " QLLD " (abstract: %d) " \
+        "jparent: %p (jname: %p)\n", qcls->getNamespacePath(true).c_str(), static_cast<int64>(cptr),
+        qcls->isAbstract(), parent_ptr, jname);
 
     bool has_jname = (bool)jname;
 
@@ -5487,7 +5487,7 @@ LocalReference<jbyteArray> JniExternalProgramData::generateByteCodeIntern(Env& e
     }
 
     printd(5, "JniExternalProgramData::generateByteCodeIntern() %s methods added bb: %p; building class with " \
-        "cl: %p pgm: %p\n", qcls->getPath(), (jobject)bb,
+        "cl: %x pgm: %p\n", qcls->getPath(), (jobject)bb,
         env.callIntMethod((jobject)class_loader, jni::Globals::methodObjectHashCode, nullptr), pgm);
 
     jargs[0].l = bb;
@@ -5575,7 +5575,7 @@ LocalReference<jobject> JniExternalProgramData::getJavaRawClassTypeDefinition(En
             LocalReference<jobject> rv = env.callStaticObjectMethod(Globals::classJavaClassBuilder,
                 Globals::methodJavaClassBuilderGetTypeDescriptionCls, &jargs[0]);
             printd(5, "JniExternalProgramData::getJavaRawClassTypeDefinition() got Java class for '%s' (%p): %p\n",
-                cls->getPath(), cls, *rv);
+                cls->getPath(), cls, static_cast<jobject>(rv));
             return rv.release();
         } catch (jni::Exception& e) {
             e.ignore();
