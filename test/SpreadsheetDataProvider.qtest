@@ -15,6 +15,7 @@
 %requires SpreadsheetDataProvider
 %requires ExcelDataProvider
 %requires OdsDataProvider
+%requires FsUtil
 
 # the fixture helper, with the classpath of the module, after the module so that it shares its POI classpath
 %module-cmd(jni) add-relative-classpath ../qlib/SpreadsheetDataProvider/jar/qore-dataprovider-spreadsheet.jar
@@ -83,6 +84,13 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
     private {
         #! The fixture workbooks by format
         hash<string, binary> fixtures;
+
+        #! The directory of the external targets of the crafted workbooks, and their files by kind
+        TmpDir ext_dir;
+        hash<string, string> ext_files;
+        #! A listening socket that the crafted workbooks refer to, which must never get a connection, and its port
+        Socket listener;
+        int port;
     }
 
     constructor() : QUnit::Test("SpreadsheetDataProvider", "1.0", \ARGV) {
@@ -98,6 +106,12 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("catalog", \catalogTest());
         addTestCase("sandboxed caller", \sandboxTest());
         addTestCase("sandboxed caller with PO_NO_UNCONTROLLED_APIS", \sandboxNoUncontrolledApisTest());
+        addTestCase("xlsx XML external entities and DTDs", \xxeXlsxTest());
+        addTestCase("ods XML external entities and DTDs", \xxeOdsTest());
+        addTestCase("xlsx external links and OLE objects", \externalLinkXlsxTest());
+        addTestCase("xls external links and OLE objects", \externalLinkXlsTest());
+        addTestCase("archive compression ratio and entries", \zipRatioTest());
+        addTestCase("restricted caller refused generic Java", \restrictedGenericJavaTest());
         set_return_value(main());
     }
 
@@ -490,14 +504,16 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
                 format);
             assertEq(2000, read(write(format, many, {"max_rows": 2000})).size(), format);
         }
-        # uncompressed size: compressed parts that expand to more than the limit
-        binary ods = SpreadsheetTestHelper::createOds("<table:table table:name=\"T\"/>", 2 * 1024 * 1024);
-        assertLt(64 * 1024, ods.size());
+        # uncompressed size: compressed parts that expand to more than the limit, and less than 100 times
+        string text = filler(2 * 1024 * 1024);
+        binary ods = SpreadsheetTestHelper::createZip(odsParts(NOTHING, NOTHING, "<!--" + text + "-->"));
+        # the archive is smaller than the limit that its part expands past
+        assertLt(1024 * 1024, ods.size());
         assertThrows("SPREADSHEET-LIMIT-ERROR", "max_uncompressed_size", \read(), (ods,
             {"max_uncompressed_size": 1024 * 1024}));
-        assertEq((), read(ods));
+        assertEq(({"A": "x", "B": 5},), read(ods));
         binary xlsx = SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>"
-            + strmul(" ", 2 * 1024 * 1024) + "x</t></is></c></row>");
+            + text + "x</t></is></c></row>");
         assertThrows("SPREADSHEET-LIMIT-ERROR", "max_uncompressed_size", \read(), (xlsx,
             {"max_uncompressed_size": 1024 * 1024}));
         SpreadsheetListWorksheetsDataProvider lister();
@@ -614,13 +630,479 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         assertEq({}, (new SpreadsheetReadDataProvider()).getRecordType());
     }
 
+    #! The XML declaration of a crafted part
+    const XmlDecl = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
+    #! The namespaces of crafted .xlsx parts
+    const NsMain = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const NsRel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const NsPkgRel = "http://schemas.openxmlformats.org/package/2006/relationships";
+    const CtPrefix = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
+
+    #! The marker that the files of the external targets hold: it must never appear in what a read returns
+    const Marker = "XXE-MARKER-8486-7f3c1e";
+
+    #! Creates the external targets of the crafted workbooks: files holding the marker and a listening socket
+    prepareExternalTargets() {
+        if (ext_dir) {
+            return;
+        }
+        ext_dir = new TmpDir("spreadsheet-xxe-");
+        ext_files = {
+            "txt": join_paths(ext_dir.path, "marker.txt"),
+            "dtd": join_paths(ext_dir.path, "marker.dtd"),
+            "sheet": join_paths(ext_dir.path, "marker-sheet.xml"),
+            "xlsx": join_paths(ext_dir.path, "marker.xlsx"),
+        };
+        File f();
+        f.open2(ext_files.txt, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(Marker);
+        f.close();
+        f.open2(ext_files.dtd, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write("<!ENTITY xxe \"" + Marker + "\">");
+        f.close();
+        f.open2(ext_files.sheet, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(XmlDecl + "<worksheet xmlns=\"" + NsMain + "\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\">"
+            "<is><t>" + Marker + "</t></is></c></row></sheetData></worksheet>");
+        f.close();
+        f.open2(ext_files.xlsx, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(write("xlsx", ({"A": Marker},)));
+        f.close();
+        listener = new Socket();
+        listener.bind("127.0.0.1:0");
+        listener.listen();
+        port = listener.getSocketInfo().port;
+    }
+
+    #! Returns a file URL of a marker file
+    string fileUrl(string key) {
+        return "file://" + ext_files{key};
+    }
+
+    #! Returns a URL of the listening socket
+    string netUrl(string path) {
+        return sprintf("http://127.0.0.1:%d/%s", port, path);
+    }
+
+    #! Checks that nothing connected to the listening socket
+    /** A connection from the reader's thread is complete, and so pending on the listening socket, before the read
+        returns, so a check with no timeout after the read is deterministic
+    */
+    assertNoConnection(string what) {
+        *Socket s = listener.accept(0);
+        if (s) {
+            s.close();
+        }
+        assertNothing(s, what + ": no connection to the external URL");
+    }
+
+    #! Reads crafted data and returns the records or the error, which must not hold the marker
+    auto readCrafted(binary data, string what) {
+        auto rv;
+        try {
+            rv = read(data, {"timezone": Zone});
+        } catch (hash<ExceptionInfo> ex) {
+            rv = ex.err + ": " + ex.desc;
+        }
+        assertFalse(sprintf("%y", rv) =~ /XXE-MARKER/, what + ": the marker is not read");
+        assertNoConnection(what);
+        return rv;
+    }
+
+    #! Returns the parts of a crafted .xlsx workbook
+    /** @param doctype the document type declaration of each part, by part name
+        @param entity the entity reference in the text of each part that has text, by part name
+        @param extra extra parts, and the extra content of parts: \c "workbook" (after the worksheet list),
+        \c "workbook-rels", \c "sheet-header" and \c "sheet-row" (cells), \c "sheet" (after the sheet data),
+        \c "sheet-rels", \c "sheet-ns" (namespace declarations), \c "sheet-target" (the target of the worksheet's
+        relationship) and \c "content-types"
+    */
+    static hash<auto> xlsxParts(*hash<auto> doctype, *hash<auto> entity, *hash<auto> extra) {
+        hash<auto> parts = {
+            "[Content_Types].xml": XmlDecl + doctype."[Content_Types].xml"
+                + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                "<Default Extension=\"bin\" ContentType=\"application/vnd.openxmlformats-officedocument.oleObject\"/>"
+                "<Override PartName=\"/xl/workbook.xml\" ContentType=\"" + CtPrefix + "sheet.main+xml\"/>"
+                "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"" + CtPrefix + "worksheet+xml\"/>"
+                "<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"" + CtPrefix + "sharedStrings+xml\"/>"
+                "<Override PartName=\"/xl/styles.xml\" ContentType=\"" + CtPrefix + "styles+xml\"/>"
+                "<Override PartName=\"/docProps/core.xml\" "
+                "ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>"
+                + extra."content-types" + "</Types>",
+            "_rels/.rels": XmlDecl + doctype."_rels/.rels" + "<Relationships xmlns=\"" + NsPkgRel + "\">"
+                "<Relationship Id=\"rId1\" Type=\"" + NsRel + "/officeDocument\" Target=\"xl/workbook.xml\"/>"
+                "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/"
+                "metadata/core-properties\" Target=\"docProps/core.xml\"/></Relationships>",
+            "docProps/core.xml": XmlDecl + doctype."docProps/core.xml" + "<cp:coreProperties "
+                "xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" "
+                "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>t" + entity."docProps/core.xml"
+                + "</dc:title></cp:coreProperties>",
+            "xl/workbook.xml": XmlDecl + doctype."xl/workbook.xml" + "<workbook xmlns=\"" + NsMain + "\" "
+                "xmlns:r=\"" + NsRel + "\"><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets>"
+                + extra.workbook + "<definedNames><definedName name=\"n\">Sheet1!$A$1" + entity."xl/workbook.xml"
+                + "</definedName></definedNames></workbook>",
+            "xl/_rels/workbook.xml.rels": XmlDecl + doctype."xl/_rels/workbook.xml.rels" + "<Relationships xmlns=\""
+                + NsPkgRel + "\">"
+                + (extra."sheet-target" ?? "<Relationship Id=\"rId1\" Type=\"" + NsRel + "/worksheet\" "
+                    "Target=\"worksheets/sheet1.xml\"/>")
+                + "<Relationship Id=\"rId2\" Type=\"" + NsRel + "/sharedStrings\" Target=\"sharedStrings.xml\"/>"
+                "<Relationship Id=\"rId3\" Type=\"" + NsRel + "/styles\" Target=\"styles.xml\"/>"
+                + extra."workbook-rels" + "</Relationships>",
+            # A1 is a shared string, B1 to D1 inline strings; B2 has a custom date format, C2 a built-in one, D2 none
+            "xl/worksheets/sheet1.xml": XmlDecl + doctype."xl/worksheets/sheet1.xml" + "<worksheet xmlns=\""
+                + NsMain + "\" xmlns:r=\"" + NsRel + "\"" + extra."sheet-ns" + "><sheetData><row r=\"1\">"
+                "<c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"inlineStr\"><is><t>B</t></is></c>"
+                "<c r=\"C1\" t=\"inlineStr\"><is><t>C</t></is></c><c r=\"D1\" t=\"inlineStr\"><is><t>D</t></is></c>"
+                + extra."sheet-header" + "</row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>x"
+                + entity."xl/worksheets/sheet1.xml" + "</t></is></c><c r=\"B2\" s=\"1\"><v>46000</v></c>"
+                "<c r=\"C2\" s=\"2\"><v>46001</v></c><c r=\"D2\" s=\"0\"><v>1.5</v></c>" + extra."sheet-row"
+                + "</row></sheetData>" + extra.sheet + "</worksheet>",
+            "xl/sharedStrings.xml": XmlDecl + doctype."xl/sharedStrings.xml" + "<sst xmlns=\"" + NsMain + "\" "
+                "count=\"1\" uniqueCount=\"1\"><si><t>A" + entity."xl/sharedStrings.xml" + "</t></si></sst>",
+            # a cell style format with a date format, which is not a cell format, must not shift the cell formats
+            "xl/styles.xml": XmlDecl + doctype."xl/styles.xml" + "<styleSheet xmlns=\"" + NsMain + "\">"
+                "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"yyyy-mm-dd" + entity."xl/styles.xml"
+                + "\"/></numFmts><cellStyleXfs count=\"1\"><xf numFmtId=\"14\"/></cellStyleXfs>"
+                "<cellXfs count=\"3\"><xf numFmtId=\"0\"/><xf numFmtId=\"164\"/><xf numFmtId=\"14\"/></cellXfs>"
+                "</styleSheet>",
+        };
+        if (extra."sheet-rels") {
+            parts."xl/worksheets/_rels/sheet1.xml.rels" = XmlDecl + "<Relationships xmlns=\"" + NsPkgRel + "\">"
+                + extra."sheet-rels" + "</Relationships>";
+        }
+        return parts + extra.parts;
+    }
+
+    #! Returns the parts of a crafted .ods workbook
+    /** @param doctype the document type declaration of each XML part
+        @param entity the entity reference in the text of a cell
+        @param extra_content content at the start of the table
+        @param extra_rows rows after the data row
+    */
+    static hash<auto> odsParts(*string doctype, *string entity, *string extra_content, *string extra_rows) {
+        return {
+            "mimetype": "application/vnd.oasis.opendocument.spreadsheet",
+            "content.xml": XmlDecl + doctype + "<office:document-content "
+                "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+                "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" "
+                "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" "
+                "xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" "
+                "xmlns:xlink=\"http://www.w3.org/1999/xlink\" office:version=\"1.2\"><office:body>"
+                "<office:spreadsheet><table:table table:name=\"S\">" + extra_content + "<table:table-row>"
+                "<table:table-cell office:value-type=\"string\"><text:p>A</text:p></table:table-cell>"
+                "<table:table-cell office:value-type=\"string\"><text:p>B</text:p></table:table-cell>"
+                "</table:table-row><table:table-row><table:table-cell office:value-type=\"string\"><text:p>x"
+                + entity + "</text:p></table:table-cell><table:table-cell office:value-type=\"float\" "
+                "office:value=\"5\" table:formula=\"of:=['other.ods'#$Sheet1.A1]\"><text:p>5</text:p>"
+                "</table:table-cell></table:table-row>" + extra_rows + "</table:table>"
+                "</office:spreadsheet></office:body></office:document-content>",
+            "META-INF/manifest.xml": XmlDecl + doctype + "<manifest:manifest "
+                "xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">"
+                "<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.2\" "
+                "manifest:media-type=\"application/vnd.oasis.opendocument.spreadsheet\"/>"
+                "<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>"
+                "</manifest:manifest>",
+        };
+    }
+
+    #! The document type declarations that try to make a parser read a file or connect, and their entity references
+    hash<string, list<string>> getDoctypes() {
+        return {
+            # an external entity of a local file
+            "file-entity": ("<!DOCTYPE r [<!ENTITY xxe SYSTEM \"" + fileUrl("txt") + "\">]>", "&xxe;"),
+            # an external DTD in a local file, which declares the entity with the marker
+            "file-dtd": ("<!DOCTYPE r SYSTEM \"" + fileUrl("dtd") + "\">", "&xxe;"),
+            # an external parameter entity of a local file
+            "file-parameter": ("<!DOCTYPE r [<!ENTITY % p SYSTEM \"" + fileUrl("dtd") + "\"> %p;]>", "&xxe;"),
+            # an external DTD, an external parameter entity and an external entity of a URL
+            "net-dtd": ("<!DOCTYPE r SYSTEM \"" + netUrl("x.dtd") + "\">", ""),
+            "net-parameter": ("<!DOCTYPE r [<!ENTITY % p SYSTEM \"" + netUrl("p.dtd") + "\"> %p;]>", ""),
+            "net-entity": ("<!DOCTYPE r [<!ENTITY xxe SYSTEM \"" + netUrl("e") + "\">]>", "&xxe;"),
+        };
+    }
+
+    xxeXlsxTest() {
+        prepareExternalTargets();
+        # the crafted workbook without a document type declaration is read, with the date formats of its styles
+        auto rv = readCrafted(SpreadsheetTestHelper::createZip(xlsxParts()), "plain");
+        assertEq(1, rv.size(), "plain");
+        assertEq("x", rv[0].A);
+        assertEq(Type::Date, rv[0].B.type());
+        assertEq("2025-12-09", rv[0].B.format("YYYY-MM-DD"));
+        assertEq(Type::Date, rv[0].C.type());
+        assertEq("2025-12-10", rv[0].C.format("YYYY-MM-DD"));
+        assertEq(1.5, rv[0].D);
+
+        # each part with each document type declaration: refused or ignored, and nothing is read or connected to
+        list<string> parts = keys xlsxParts();
+        foreach hash<auto> i in (getDoctypes().pairIterator()) {
+            foreach string part in (parts) {
+                string what = sprintf("xlsx %s in %s", i.key, part);
+                rv = readCrafted(SpreadsheetTestHelper::createZip(xlsxParts({part: i.value[0]},
+                    {part: i.value[1]})), what);
+                if (rv.typeCode() == NT_STRING) {
+                    assertRegex("^SPREADSHEET-(FORMAT|READ)-ERROR: ", rv, what);
+                } else {
+                    # an ignored declaration: the record is read without the entity's text
+                    assertEq("x", rv[0].A, what);
+                }
+            }
+        }
+    }
+
+    xxeOdsTest() {
+        prepareExternalTargets();
+        auto rv = readCrafted(SpreadsheetTestHelper::createZip(odsParts()), "plain");
+        assertEq(({"A": "x", "B": 5},), rv, "plain");
+        foreach hash<auto> i in (getDoctypes().pairIterator()) {
+            string what = sprintf("ods %s", i.key);
+            rv = readCrafted(SpreadsheetTestHelper::createZip(odsParts(i.value[0], i.value[1])), what);
+            if (rv.typeCode() == NT_STRING) {
+                assertRegex("^SPREADSHEET-(FORMAT|READ)-ERROR: ", rv, what);
+            } else {
+                assertEq("x", rv[0].A, what);
+            }
+        }
+        # linked content: a table linked to a file, an object and a hyperlink of a URL, and a formula that refers to
+        # another workbook: the cached values are read, and nothing is fetched
+        foreach string target in (fileUrl("xlsx"), netUrl("linked.ods")) {
+            string what = "ods links to " + target;
+            string source = "<table:table-source xlink:type=\"simple\" xlink:href=\"" + target + "\" "
+                "table:mode=\"copy-all\" table:refresh-delay=\"PT0S\"/>";
+            string row = "<table:table-row><table:table-cell office:value-type=\"string\"><draw:frame>"
+                "<draw:object xlink:type=\"simple\" xlink:href=\"" + target + "\" xlink:show=\"embed\" "
+                "xlink:actuate=\"onLoad\"/></draw:frame><text:p><text:a xlink:type=\"simple\" xlink:href=\""
+                + target + "\">l</text:a></text:p></table:table-cell></table:table-row>";
+            rv = readCrafted(SpreadsheetTestHelper::createZip(odsParts(NOTHING, NOTHING, source, row)), what);
+            if (rv.typeCode() == NT_STRING) {
+                throw "TEST-ERROR", sprintf("%s: %s", what, rv);
+            }
+            assertEq(2, rv.size(), what);
+            assertEq({"A": "x", "B": 5}, rv[0], what);
+            # the link's text, not its target
+            assertEq("l", rv[1].A, what);
+        }
+    }
+
+    externalLinkXlsxTest() {
+        prepareExternalTargets();
+        foreach string target in (fileUrl("xlsx"), netUrl("ext.xlsx")) {
+            string what = "xlsx links to " + target;
+            # an external workbook link, whose cached value is read, a linked and an embedded OLE object, and a
+            # hyperlink
+            hash<auto> extra = {
+                "content-types": "<Override PartName=\"/xl/externalLinks/externalLink1.xml\" ContentType=\""
+                    + CtPrefix + "externalLink+xml\"/>",
+                "workbook": "<externalReferences><externalReference r:id=\"rId9\"/></externalReferences>",
+                "workbook-rels": "<Relationship Id=\"rId9\" Type=\"" + NsRel + "/externalLink\" "
+                    "Target=\"externalLinks/externalLink1.xml\"/>",
+                "sheet-header": "<c r=\"E1\" t=\"inlineStr\"><is><t>E</t></is></c>",
+                "sheet-row": "<c r=\"E2\"><f>[1]Sheet1!A1</f><v>5</v></c>",
+                "sheet": "<hyperlinks><hyperlink ref=\"A2\" r:id=\"rId3\"/></hyperlinks><oleObjects>"
+                    "<oleObject progId=\"Excel.Sheet.12\" link=\"[1]!''''\" oleUpdate=\"OLEUPDATE_ALWAYS\" "
+                    "r:id=\"rId1\" shapeId=\"1025\"/><oleObject progId=\"Package\" oleUpdate=\"OLEUPDATE_ALWAYS\" "
+                    "r:id=\"rId2\" shapeId=\"1026\"/></oleObjects>",
+                "sheet-rels": "<Relationship Id=\"rId1\" Type=\"" + NsRel + "/oleObject\" Target=\"" + target
+                    + "\" TargetMode=\"External\"/><Relationship Id=\"rId2\" Type=\"" + NsRel + "/oleObject\" "
+                    "Target=\"../embeddings/oleObject1.bin\"/><Relationship Id=\"rId3\" Type=\"" + NsRel
+                    + "/hyperlink\" Target=\"" + target + "\" TargetMode=\"External\"/>",
+                "parts": {
+                    "xl/externalLinks/externalLink1.xml": XmlDecl + "<externalLink xmlns=\"" + NsMain + "\" "
+                        "xmlns:r=\"" + NsRel + "\"><externalBook r:id=\"rId1\"><sheetNames><sheetName val=\"Sheet1\"/>"
+                        "</sheetNames><sheetDataSet><sheetData sheetId=\"0\"><row r=\"1\"><cell r=\"A1\"><v>5</v>"
+                        "</cell></row></sheetData></sheetDataSet></externalBook></externalLink>",
+                    "xl/externalLinks/_rels/externalLink1.xml.rels": XmlDecl + "<Relationships xmlns=\"" + NsPkgRel
+                        + "\"><Relationship Id=\"rId1\" Type=\"" + NsRel + "/externalLinkPath\" Target=\"" + target
+                        + "\" TargetMode=\"External\"/></Relationships>",
+                    "xl/embeddings/oleObject1.bin": target,
+                },
+            };
+            auto rv = readCrafted(SpreadsheetTestHelper::createZip(xlsxParts(NOTHING, NOTHING, extra)), what);
+            if (rv.typeCode() == NT_STRING) {
+                throw "TEST-ERROR", sprintf("%s: %s", what, rv);
+            }
+            assertEq(1, rv.size(), what);
+            assertEq("x", rv[0].A, what);
+            assertEq(5.0, float(rv[0].E), what);
+        }
+        # a worksheet whose relationship is external is refused, and its target is not read
+        foreach string target in (fileUrl("sheet"), netUrl("sheet1.xml")) {
+            string what = "xlsx worksheet at " + target;
+            auto rv = readCrafted(SpreadsheetTestHelper::createZip(xlsxParts(NOTHING, NOTHING, {
+                "sheet-target": "<Relationship Id=\"rId1\" Type=\"" + NsRel + "/worksheet\" Target=\"" + target
+                    + "\" TargetMode=\"External\"/>",
+            })), what);
+            assertEq(Type::String, rv.type(), what);
+            assertRegex("^SPREADSHEET-(FORMAT|READ)-ERROR: ", rv, what);
+        }
+    }
+
+    externalLinkXlsTest() {
+        prepareExternalTargets();
+        # an external workbook reference and an embedded OLE package object that name the target
+        foreach string target in (ext_files.xlsx, fileUrl("xlsx"), netUrl("ext.xls")) {
+            string what = "xls links to " + target;
+            auto rv = readCrafted(SpreadsheetTestHelper::createXlsWithExternalLink(target), what);
+            if (rv.typeCode() == NT_STRING) {
+                throw "TEST-ERROR", sprintf("%s: %s", what, rv);
+            }
+            # the formula's cached value, which is never calculated from the external workbook
+            assertEq(1, rv.size(), what);
+            assertEq(("A",), keys rv[0], what);
+            assertFalse(rv[0].A === 7 || rv[0].A === 7.0, what);
+        }
+    }
+
+    zipRatioTest() {
+        # a part that expands more than 100 times is refused once it has expanded to more than 100 KiB, also within
+        # the size limits
+        binary ods = SpreadsheetTestHelper::createOds("<table:table table:name=\"T\"/>", 2 * 1024 * 1024);
+        assertThrows("SPREADSHEET-LIMIT-ERROR", "expands more than 100 times", \read(), (ods,));
+        binary xlsx = SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>"
+            + strmul(" ", 2 * 1024 * 1024) + "x</t></is></c></row>");
+        assertThrows("SPREADSHEET-LIMIT-ERROR", "expands more than 100 times", \read(), (xlsx,));
+        # a highly compressible part under 100 KiB is read
+        ods = SpreadsheetTestHelper::createOds("<table:table table:name=\"T\"/>", 90 * 1024);
+        assertEq((), read(ods));
+        # a large part that compresses less than 100 times is read
+        ods = SpreadsheetTestHelper::createZip(odsParts(NOTHING, NOTHING, "<!--" + filler(2 * 1024 * 1024)
+            + "-->"));
+        assertEq(({"A": "x", "B": 5},), read(ods));
+        # more archive entries than allowed
+        hash<auto> parts = odsParts();
+        map parts{"extra/" + $1} = "", xrange(10000);
+        assertThrows("SPREADSHEET-LIMIT-ERROR", "more than 10000 archive entries", \read(),
+            (SpreadsheetTestHelper::createZip(parts),));
+    }
+
+    #! Returns text of at least the given size that compresses less than 100 times
+    static string filler(int size) {
+        list<string> l = ();
+        int len = 0;
+        for (int i = 0; len < size; ++i) {
+            string s = sprintf("%d ", i * 7919);
+            l += s;
+            len += s.size();
+        }
+        return join("", l);
+    }
+
+    restrictedGenericJavaTest() {
+        # a caller restricted from uncontrolled APIs is refused the generic Java classes and the module's own Java
+        # classes directly; the capability-domain relief of qore#8624 must not widen this
+        foreach hash<auto> i in (GenericJavaCode.pairIterator()) {
+            # the code is valid: a Program without the restrictions parses it, and runs the generic Java code
+            Program control(PO_NEW_STYLE);
+            control.parse(i.value, i.key);
+            if (i.key !~ /^module-/) {
+                assertTrue(exists control.callFunction("f"), i.key);
+            }
+        }
+        foreach int po in (PO_NO_UNCONTROLLED_APIS, PO_NO_UNCONTROLLED_APIS | PO_NO_FILESYSTEM | PO_NO_NETWORK
+                | PO_NO_PROCESS_CONTROL | PO_NO_EXTERNAL_PROCESS) {
+            foreach bool sandboxed in (False, True) {
+                foreach hash<auto> i in (GenericJavaCode.pairIterator()) {
+                    string what = sprintf("po 0x%x sandboxed %y %s", po, sandboxed, i.key);
+                    Program p;
+                    string err;
+                    if (sandboxed) {
+%ifdef HAVE_SYSTEM_POLICY_CALL_RELIEF
+                        # the relieved capability runs for the caller, and the caller is refused as before
+                        if (!sandboxSkipReason()) {
+                            assertEq(({"a": 1, "b": "x"},),
+                                getSandboxedProgram(po).callFunction("roundTrip", "xlsx").records, what);
+                        }
+%endif
+                        # the provider's code and the code that uses Java directly in one sandboxed Program
+                        try {
+                            p = getSandboxedProgram(po, "\n" + i.value);
+                        } catch (hash<ExceptionInfo> ex) {
+                            err = ex.err + ": " + ex.desc;
+                        }
+                        if (!p) {
+                            assertRegex(RestrictedErrorRegex, err, what);
+                            continue;
+                        }
+                    } else {
+                        p = new Program(PO_NEW_STYLE | po);
+                    }
+                    err = error(sub () {
+                        if (!sandboxed) {
+                            p.parse(i.value, i.key);
+                        }
+                        p.callFunction("f");
+                    });
+                    assertRegex(RestrictedErrorRegex, err, what);
+                }
+            }
+        }
+    }
+
+    #! Returns spreadsheets that are refused, with the read options, by name
+    static hash<string, list<auto>> getErrorInputs() {
+        return {
+            # a Java XML parser error
+            "invalid-xml": (SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\"><v>1</v></row>"), NOTHING),
+            # a Java error of the reader
+            "invalid-shared-string": (SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\" t=\"s\">"
+                "<v>7</v></c></row>"), NOTHING),
+            # a Java archive error
+            "not-a-workbook": (binary("PK\x03\x04 not a zip archive"), {"format": "xlsx"}),
+            "corrupt-xls": (binary("\xd0\xcf\x11\xe0 not an OLE2 file"), {"format": "xls"}),
+            # a limit refusal
+            "limit": (SpreadsheetTestHelper::createOds("<table:table table:name=\"T\"/>", 2 * 1024 * 1024),
+                NOTHING),
+        };
+    }
+
+    #! Returns True if a value is or holds an object
+    static bool hasObject(auto v) {
+        switch (v.typeCode()) {
+            case NT_OBJECT:
+            case NT_CLOSURE:
+            case NT_CALLREF:
+                return True;
+            case NT_LIST:
+                foreach auto e in (v) {
+                    if (hasObject(e)) {
+                        return True;
+                    }
+                }
+                break;
+            case NT_HASH:
+                foreach auto e in (v.iterator()) {
+                    if (hasObject(e)) {
+                        return True;
+                    }
+                }
+                break;
+        }
+        return False;
+    }
+
+    #! Code that uses Java classes directly; a key with the prefix "module-" names a class of the module
+    const GenericJavaCode = {
+        "file": "%requires jni\nauto sub f() { return (new Jni::java::io::File(\"/\")).exists(); }",
+        "system": "%requires jni\nauto sub f() { return Jni::java::lang::System::getProperty(\"user.home\"); }",
+        "runtime": "%requires jni\nauto sub f() { return Jni::java::lang::Runtime::getRuntime(); }",
+        "load-class": "%requires jni\nauto sub f() { return load_class(\"java.io.File\"); }",
+        "module-load-class": "%requires jni\nauto sub f() { return load_class("
+            "\"org.qore.dataprovider.spreadsheet.SpreadsheetReader\"); }",
+    };
+
+    #! The errors of a restricted caller's use of Java: refused for its functional domain, or not visible to it (the
+    #! control Program shows that the code is valid)
+    const RestrictedErrorRegex = "^(PARSE-EXCEPTION|ILLEGAL-CLASS-INSTANTIATION|ILLEGAL-[A-Z-]+|INVALID-[A-Z-]+): "
+        ".*(UNCONTROLLED_API|cannot resolve call|cannot find class)";
+
     #! Returns why the sandboxed tests cannot run with this jni module, or nothing if they can
     static *string sandboxSkipReason() {
         # module-jni with qore#7832 step 1 refuses Java to code that a sandbox restricts from the file system, also in
-        # a capability, until the capability-domain relief of qore#8495 (the pending D1 decision of qore#8486)
+        # a capability, until the declared capability-domain relief of qore#8624
         if (get_module_hash().jni.info.uncontrolled_api_enforcement) {
             return "this jni module enforces qore#7832 step 1, so a sandboxed caller needs the capability-domain "
-                "relief of qore#8495 (pending decision D1 of qore#8486)";
+                "relief of qore#8624";
         }
     }
 
@@ -648,16 +1130,25 @@ auto sub readPath(string path) {
     SpreadsheetReadDataProvider r({\"data\": path});
     return map $1, r.searchRecords();
 }
+hash<auto> sub readError(binary data, *hash<auto> opts) {
+    try {
+        SpreadsheetReadDataProvider r({\"data\": data} + opts);
+        map $1, r.searchRecords();
+    } catch (hash<ExceptionInfo> ex) {
+        return ex;
+    }
+    return {};
+}
 ";
 
     #! Creates a sandboxed Program with the given parse options
-    static Program getSandboxedProgram(int po) {
+    static Program getSandboxedProgram(int po, *string extra) {
         SandboxManager mgr();
         mgr.setFilesystemDefaultPolicy(False);
         mgr.setNetworkDefaultPolicy(False);
         Program p(PO_NEW_STYLE | po);
         p.setSandboxManager(mgr);
-        p.parse(SandboxedCode, "sandboxed-spreadsheet");
+        p.parse(SandboxedCode + extra, "sandboxed-spreadsheet");
         return p;
     }
 
@@ -672,6 +1163,18 @@ auto sub readPath(string path) {
         }
         # the catalog gives a sandboxed caller the providers of the app's actions
         assertThrows("SPREADSHEET-FORMAT-ERROR", \p.callFunction(), ("catalog",));
+        # an error inside the capability, also one that Java raises, reaches the caller as a SPREADSHEET-* error with
+        # plain data only: no Java exception object, and no chained error
+        foreach hash<auto> i in (getErrorInputs().pairIterator()) {
+            string what = sprintf("%s po 0x%x", i.key, po);
+            hash<auto> ex = p.callFunction("readError", i.value[0], i.value[1]);
+            assertRegex("^SPREADSHEET-", ex.err, what);
+            assertEq(Type::String, ex.desc.type(), what);
+            assertNothing(ex.next, what);
+            assertFalse(hasObject(ex), what);
+        }
+        # results hold plain data only
+        assertFalse(hasObject(p.callFunction("roundTrip", "xlsx")));
         # a path is data, never a location: no file is read for it
         string path = get_script_path();
         assertTrue(is_file(path));
@@ -703,10 +1206,15 @@ auto sub readPath(string path) {
     }
 
     sandboxNoUncontrolledApisTest() {
-        # the capability does not lift a caller's PO_NO_UNCONTROLLED_APIS for the Java variants resolved at run time
-        # (qore#8495); whether it should is decision D1 of qore#8486
-        testSkip("a sandboxed caller with PO_NO_UNCONTROLLED_APIS needs the capability-domain relief of qore#8495 "
-            "(pending decision D1 of qore#8486)");
+        # the capability lifts a caller's PO_NO_UNCONTROLLED_APIS for its own code with the capability-domain relief
+        # of qore#8624; without it, the Java variants resolved at run time are refused (qore#8495)
+%ifndef HAVE_SYSTEM_POLICY_CALL_RELIEF
+        testSkip("a sandboxed caller with PO_NO_UNCONTROLLED_APIS needs the capability-domain relief of qore#8624, "
+            "which this Qore does not have");
+%endif
+        if (*string reason = sandboxSkipReason()) {
+            testSkip(reason);
+        }
         sandboxChecks(PO_NO_UNCONTROLLED_APIS | PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL
             | PO_NO_EXTERNAL_PROCESS);
     }

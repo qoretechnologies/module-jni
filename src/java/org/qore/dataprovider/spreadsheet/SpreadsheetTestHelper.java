@@ -26,10 +26,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.apache.poi.hssf.usermodel.HSSFClientAnchor;
+import org.apache.poi.hssf.usermodel.HSSFPatriarch;
+import org.apache.poi.hssf.usermodel.HSSFSheet;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -277,6 +281,61 @@ public final class SpreadsheetTestHelper {
             entry(zip, "readme.txt", "not a workbook");
         }
         return out.toByteArray();
+    }
+
+    /**
+     * Returns a ZIP archive with the given entries, in their order; an entry named {@code mimetype} is stored
+     * uncompressed, as an .ods workbook has it
+     *
+     * @param entries the text of each entry by name
+     */
+    public static byte[] createZip(Map<String, Object> entries) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (Map.Entry<String, Object> e : entries.entrySet()) {
+                if ("mimetype".equals(e.getKey())) {
+                    byte[] b = e.getValue().toString().getBytes(StandardCharsets.US_ASCII);
+                    ZipEntry ze = new ZipEntry("mimetype");
+                    ze.setMethod(ZipEntry.STORED);
+                    ze.setSize(b.length);
+                    ze.setCompressedSize(b.length);
+                    CRC32 crc = new CRC32();
+                    crc.update(b);
+                    ze.setCrc(crc.getValue());
+                    zip.putNextEntry(ze);
+                    zip.write(b);
+                    zip.closeEntry();
+                } else {
+                    entry(zip, e.getKey(), e.getValue().toString());
+                }
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Returns an .xls workbook whose worksheet "Sheet1" has the header {@code A} and a data row with a formula that
+     * refers to a cell of the external workbook {@code target}, and an embedded OLE package object whose file name
+     * and command are {@code target}
+     *
+     * @param target the external workbook and the OLE object's file: a path or a URL
+     */
+    public static byte[] createXlsWithExternalLink(String target) throws IOException {
+        try (HSSFWorkbook wb = new HSSFWorkbook(); HSSFWorkbook ext = new HSSFWorkbook()) {
+            ext.createSheet("Ext").createRow(0).createCell(0).setCellValue(7);
+            HSSFSheet s = wb.createSheet("Sheet1");
+            s.createRow(0).createCell(0).setCellValue("A");
+            wb.linkExternalWorkbook(target, ext);
+            s.createRow(1).createCell(0).setCellFormula("[" + target + "]Ext!A1");
+            int ole = wb.addOlePackage(target.getBytes(StandardCharsets.UTF_8), target, target, target);
+            int pic = wb.addPicture(new byte[] {(byte)0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'},
+                Workbook.PICTURE_TYPE_PNG);
+            HSSFPatriarch p = s.createDrawingPatriarch();
+            p.createObjectData(new HSSFClientAnchor(0, 0, 0, 0, (short)2, 2, (short)4, 4), ole, pic);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            wb.write(out);
+            return out.toByteArray();
+        }
     }
 
     private static void entry(ZipOutputStream zip, String name, String text) throws IOException {
