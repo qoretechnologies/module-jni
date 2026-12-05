@@ -2656,7 +2656,7 @@ const QoreNamespace* find_ns_path(const QoreNamespace* ns, const char* ns_path) 
         }
         ns = nns;
     }
-    printd(5, "find_ns_path() resolved '%s' -> %p (%s)\n", ns_path, ns->getPath(true).c_str());
+    printd(5, "find_ns_path() resolved '%s' -> %p (%s)\n", ns_path, ns, ns->getPath(true).c_str());
     return ns;
 }
 
@@ -3178,7 +3178,8 @@ static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobje
     if (pcreated) {
         env.callVoidMethod(created, Globals::methodBooleanWrapperSetTrue, nullptr);
     }
-    printd(5, "qore_url_classloader_get_context_program() rv: %p created: %d\n", rv, pcreated);
+    printd(5, "qore_url_classloader_get_context_program() rv: %p created: %d\n",
+        reinterpret_cast<void*>(static_cast<intptr_t>(rv)), pcreated);
     return rv;
 }
 
@@ -5371,7 +5372,7 @@ bool Globals::init() {
             throw BasicException("the jni module is being shut down; it cannot be initialized");
         }
         jarg.j = (jlong)pgm;
-        printd(5, "Global syscl pgm: %p\n", jarg.j);
+        printd(5, "Global syscl pgm: %p\n", pgm);
         syscl = env.newObject(classQoreURLClassLoader, ctorQoreURLClassLoaderSys, &jarg).makeGlobal();
 
         {

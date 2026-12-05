@@ -1062,7 +1062,7 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
 
             printd(5, "QoreJdbcConnection::setOption() %p '%s' jpc: %p (%x) add classpath: '%s' (driver: %p)\n", this,
                 opt, jpc, env.callIntMethod(jpc->getClassLoader(), jni::Globals::methodObjectHashCode, nullptr),
-                arg.c_str(), *Globals::classDriver);
+                arg.c_str(), static_cast<jclass>(Globals::classDriver));
 
             LocalReference<jobject> sm = jpc->loadServiceLoader(env, Globals::classDriver);
             LocalReference<jobject> iterator = env.callObjectMethod(sm, Globals::methodServiceLoaderIterator,

@@ -1,0 +1,120 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires jni
+%exec-class JdbcDestinationOptionsTest
+
+#! The jdbc driver declares the options that choose the connection target (qore#8343)
+/** The driver declares DBI_CAP_DESTINATION_OPTIONS and registers every option with option flags: the options that
+    choose the connection target with QDBI_OPT_DESTINATION, so that their setters count as code that chose the
+    connection in the sandbox checks, and the setters of its other options do not.  Option flags are shown by the
+    "sensitive" and "showable" keys of dbi_get_driver_options(): an option registered without option flags is
+    neither.
+
+    Needs a Qore with DBI destination options (QORE_HAVE_DBI_DESTINATION_OPTIONS, qore#8343); the test skips
+    otherwise.
+*/
+class JdbcDestinationOptionsTest inherits QUnit::Test {
+    public {
+        #! the driver
+        const Driver = "jdbc";
+
+        #! the options whose values are sensitive (also destination options); every other option is not
+        const Sensitive = {"url": True};
+
+        #! the options that choose the connection target, as the driver registers them
+        const Destination = ("url", "classpath");
+
+        #! values for the options that do not choose the connection target; another option is set to True
+        const Values = {"lob-max-size": 1024};
+
+        #! the code of the sandboxed Program
+        const Source = "%modern
+nothing sub set_option(Datasource ds, string opt, auto val) {
+    ds.setOption(opt, val);
+}
+";
+    }
+
+    constructor() : QUnit::Test("JdbcDestinationOptionsTest", "1.0", \ARGV) {
+        addTestCase("the driver declares its options", \testDeclared());
+        addTestCase("a sandboxed setter of a destination option is refused", \testSetTime());
+        set_return_value(main());
+    }
+
+    setUp() {
+        if (!haveDestinationOptions()) {
+            testSkip("this Qore has no DBI destination options (qore#8343)");
+        }
+    }
+
+    #! returns True if this Qore has DBI destination options (qore#8343)
+    static bool haveDestinationOptions() {
+        Program p(PO_NEW_STYLE);
+        try {
+            p.parse("int sub f() { return DBI_CAP_DESTINATION_OPTIONS; }", "check");
+            return True;
+        } catch (hash<ExceptionInfo> ex) {
+            return False;
+        }
+    }
+
+    testDeclared() {
+        assertTrue(inlist("DestinationOptions", dbi_get_driver_capability_list(Driver)), "the capability");
+        hash<auto> opts = dbi_get_driver_options(Driver);
+        foreach string opt in (keys Sensitive) {
+            assertTrue(opts{opt}.sensitive, sprintf("%y is sensitive", opt));
+        }
+        foreach hash<auto> i in (opts.pairIterator()) {
+            if (Sensitive{i.key}) {
+                continue;
+            }
+            assertFalse(i.value.sensitive, sprintf("%y is not sensitive", i.key));
+            # an option whose name names a credential is masked by its name whatever its flags
+            # (q_dbi_option_name_is_sensitive() in Qore)
+            if (i.key !~ /(pass|pwd|secret|token|key|cred|conn|url|dsn|auth)/i) {
+                assertTrue(i.value.showable, sprintf("%y is registered with option flags", i.key));
+            }
+        }
+    }
+
+    #! sandboxed code that may not choose the connection target may not set a destination option (the set-time rule)
+    /** A sandbox that denies raw datasources (SandboxManager::setRawDatasourcePolicy(False)) refuses the setter of an
+        option that the driver registers with QDBI_OPT_DESTINATION at once: this fails if the driver drops the flag
+        from one of them.  The same names in upper case test Qore's case-insensitive lookup of the option; only the
+        names as the driver registers them prove its flags.  Every other option of the driver
+        (dbi_get_driver_options()) is set: this fails if the driver flags one of them as a destination option.  No
+        database is needed: the datasource is never opened.
+    */
+    testSetTime() {
+        SandboxManager sm();
+        sm.setRawDatasourcePolicy(False);
+        Program p(PO_NO_CHILD_PO_RESTRICTIONS);
+        p.loadModule("jni");
+        p.parse(Source, "jni-destination-options");
+        p.setSandboxManager(sm);
+        foreach string opt in (Destination + (map $1.upr(), Destination)) {
+            Datasource ds({"type": Driver, "db": "x"});
+            assertThrows("DATASOURCE-ACCESS-DENIED", \p.callFunction(), ("set_option", ds, opt, "x"),
+                sprintf("%y chooses the connection target", opt));
+        }
+        list<string> others = select keys dbi_get_driver_options(Driver), !inlist($1, Destination);
+        assertTrue(others.size() > 0, "the driver has options that do not choose the target");
+        foreach string opt in (others) {
+            Datasource ds({"type": Driver, "db": "x"});
+            string err = "NONE";
+            try {
+                p.callFunction("set_option", ds, opt, Values{opt} ?? True);
+            } catch (hash<ExceptionInfo> ex) {
+                err = sprintf("%s: %s", ex.err, ex.desc);
+            }
+            assertEq("NONE", err, sprintf("%y does not choose the connection target", opt));
+        }
+    }
+}

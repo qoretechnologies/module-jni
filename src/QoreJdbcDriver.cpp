@@ -29,7 +29,18 @@
 
 namespace jni {
 
+// the capability is declared only if every option that chooses the connection target is registered with
+// QDBI_OPT_DESTINATION, which for "url" needs the sensitive options too (qore#8343)
+#if defined(QORE_HAVE_DBI_DESTINATION_OPTIONS) && !defined(QORE_HAVE_DBI_SENSITIVE_OPTIONS)
+#error "a Qore with DBI destination options but without sensitive options is not supported"
+#endif
+
 static constexpr int jdbc_caps = DBI_CAP_TRANSACTION_MANAGEMENT
+#ifdef QORE_HAVE_DBI_DESTINATION_OPTIONS
+   // the driver declares the options that choose the connection target ("url", "classpath"), so the setters of its
+   // other options are not counted as code that chose the connection (qore#8343)
+   | DBI_CAP_DESTINATION_OPTIONS
+#endif
    | DBI_CAP_CHARSET_SUPPORT
    | DBI_CAP_STORED_PROCEDURES
    | DBI_CAP_LOB_SUPPORT
@@ -614,11 +625,23 @@ void setup_jdbc_driver() {
     register_plain_option(DBI_OPT_NUMBER_NUMERIC, "when set, numeric/decimal values are returned as "
         "arbitrary-precision number values; the argument is ignored; setting this option turns it on and turns off "
         "'string-numbers' and 'optimal-numbers'");
+    // the classpath chooses the driver code that is loaded (from files or URLs), so its setter counts as code that
+    // chose the connection, as the URL's does (qore#8343)
+#ifdef QORE_HAVE_DBI_DESTINATION_OPTIONS
+    methods.registerOption(JDBC_OPT_CLASSPATH, "set the classpath before loading the driver", stringTypeInfo,
+        QDBI_OPT_DESTINATION);
+#else
     register_plain_option(JDBC_OPT_CLASSPATH, "set the classpath before loading the driver", stringTypeInfo);
+#endif
     // a JDBC URL can hold credentials (ex: user and password properties, keystore and truststore passwords, or
     // tokens, as for Firebird's Jaybird driver), so its value is masked where Qore shows the options of a datasource
     // (qore#7070)
-#ifdef QORE_HAVE_DBI_SENSITIVE_OPTIONS
+    // it also chooses the connection target, so its setter counts as code that chose the connection in the sandbox
+    // checks of the Qore library (qore#8343)
+#if defined(QORE_HAVE_DBI_SENSITIVE_OPTIONS) && defined(QORE_HAVE_DBI_DESTINATION_OPTIONS)
+    methods.registerOption(JDBC_OPT_URL, "override the database string with the jdbc driver URL; it can hold "
+        "credentials and is sensitive", stringTypeInfo, QDBI_OPT_SENSITIVE | QDBI_OPT_DESTINATION);
+#elif defined(QORE_HAVE_DBI_SENSITIVE_OPTIONS)
     methods.registerOption(JDBC_OPT_URL, "override the database string with the jdbc driver URL; it can hold "
         "credentials and is sensitive", stringTypeInfo, QDBI_OPT_SENSITIVE);
 #else
