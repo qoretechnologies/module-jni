@@ -52,7 +52,7 @@
           "message": "El contenido de la hoja de cálculo que se va a perfilar, como bytes o como cadena Base64; incompatible con `path`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Datos de la hoja de cálculo"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "La fila (contada desde 1) con los nombres de las columnas en cada hoja, o `0` si las hojas no tienen ninguna; si no se indica, la fila de encabezado se determina a partir del contenido de la hoja. Úsela cuando la persona que conoce el archivo indique dónde están los nombres de las columnas"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Fila de encabezado"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "El número máximo de filas leídas y perfiladas por hoja; el número total de filas se informa igualmente, y un hallazgo `partial_profile` indica que la hoja tiene más filas"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Número máximo de filas"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "El número de filas de datos de muestra devueltas por hoja"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Filas de muestra"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "La ubicación de la hoja de cálculo que se va a perfilar, por ejemplo `file:///data/stock.xlsx` o una ubicación `sftp://`; incompatible con `data`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Ubicación de la hoja de cálculo"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Si es `True` (predeterminado), los valores de muestra y los contraejemplos se ocultan según su forma: las letras pasan a ser `x` o `X` y los dígitos `9`, para que un perfil pueda compartirse sin los datos"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Ocultar muestras"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

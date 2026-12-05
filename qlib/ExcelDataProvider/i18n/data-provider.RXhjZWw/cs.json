@@ -52,7 +52,7 @@
           "message": "Obsah tabulky k profilování jako bajty nebo řetězec Base64; nelze kombinovat s `path`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Data tabulky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Řádek s názvy sloupců v každém listu číslovaný od 1, nebo `0`, pokud listy žádný nemají; pokud není zadán, řádek záhlaví se zjistí z obsahu listu. Použijte ho, když osoba, která soubor zná, řekne, kde jsou názvy sloupců"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Řádek záhlaví"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Maximální počet čtených a profilovaných řádků na list; celkový počet řádků se přesto vykazuje a nález `partial_profile` upozorňuje, že list má více řádků"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Maximální počet řádků"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Počet vrácených ukázkových datových řádků na list"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Ukázkové řádky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Umístění tabulky k profilování, například `file:///data/stock.xlsx` nebo umístění `sftp://`; nelze kombinovat s `data`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Umístění tabulky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Pokud je `True` (výchozí), ukázkové hodnoty a protipříklady se redigují na svůj tvar: písmena se změní na `x` nebo `X` a číslice na `9`, takže profil lze sdílet bez dat"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Redigovat ukázky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
