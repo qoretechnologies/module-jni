@@ -76,8 +76,8 @@ class JniClasspathGlobalClassTest inherits QUnit::Test {
     private hash<auto> runChild(string mode) {
         string jvm_args = mode != "nocp" ? "-Djava.class.path=" + get_script_dir() + "qore-jni-test.jar" : "";
         string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
-            "QORE_JNI_JVM_ARGS=%s timeout 400 %s -b --enable-debug %s %s 2>&1",
-            shellQuote(jvm_args), shellQuote(QORE_ARGV[0]),
+            "QORE_JNI_JVM_ARGS=%s timeout 400 %s -b --enable-debug%s %s %s 2>&1",
+            shellQuote(jvm_args), shellQuote(QORE_ARGV[0]), execModeOpts(),
             shellQuote(get_script_dir() + "jni-classpath-global-class-child.q"), shellQuote(mode));
         int rc;
         string out = backquote(cmd, \rc);
@@ -85,6 +85,10 @@ class JniClasspathGlobalClassTest inherits QUnit::Test {
             printf("%s: rc %d\n%s\n", mode, rc, out);
         }
         assertFalse(out =~ /Assertion/, mode + ": an assertion failed: " + out);
+        # the child runs in the execution mode given to this process
+        if (*string exec_mode = execModeOptions()."exec-mode") {
+            assertEq(string(ExecModes{exec_mode}), getResult({"out": out}, "exec mode"), mode + ": exec mode");
+        }
         return {"rc": rc, "out": out, "mode": mode};
     }
 
@@ -103,6 +107,37 @@ class JniClasspathGlobalClassTest inherits QUnit::Test {
             }
         }
         return sprintf("<no result %y>", label);
+    }
+
+    #! the values of Qore::ExecMode by the names of the --exec-mode option
+    const ExecModes = {"ast": EM_AST, "ir": EM_IR, "jit": EM_JIT, "tiered": EM_TIERED};
+
+    #! returns the options of this process that set the execution mode (--exec-mode and the JIT thresholds), given as
+    #! "--name=value" or "--name value", by name (ex: "exec-mode": "jit")
+    private static hash<string, string> execModeOptions() {
+        hash<string, string> rv = {};
+        for (int i = 1; i < QORE_ARGV.size(); ++i) {
+            *list<auto> m = (QORE_ARGV[i] =~ x/^--(exec-mode|jit-ir-threshold|jit-jit-threshold)(?:=(.*))?$/);
+            if (!m) {
+                continue;
+            }
+            if (exists m[1]) {
+                rv{m[0]} = m[1];
+            } else if (i + 1 < QORE_ARGV.size()) {
+                rv{m[0]} = QORE_ARGV[++i];
+            }
+        }
+        return rv;
+    }
+
+    #! returns the options of this process that set the execution mode, quoted for the shell: the children, which run
+    #! the checks, get them, so that a test run in a mode runs its checks in it
+    private static string execModeOpts() {
+        string rv = "";
+        foreach hash<auto> i in (execModeOptions().pairIterator()) {
+            rv += " " + shellQuote(sprintf("--%s=%s", i.key, i.value));
+        }
+        return rv;
     }
 
     private static string shellQuote(string str) {

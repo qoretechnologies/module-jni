@@ -6,17 +6,22 @@
 # global class, which a Program does not own, and a class built while its static initializer runs ("init" mode);
 # prints "result: <label>: <value>" lines and "end"
 
-%new-style
-%strict-args
-%require-types
-%enable-all-warnings
+%modern
 %no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
 
 %requires jni
 
 const Ns = "Jni::org::qore::jni::test::";
 
 string mode = shift ARGV;
+# the execution mode of the %modern Programs of this process, which the test checks against the one given to its own
+# process; a Program takes its execution mode when its code is committed
+{
+    Program mode_pgm();
+    mode_pgm.parse("%modern\nint sub f() { return 1; }\n", "exec-mode");
+    printf("result: exec mode: %d\n", mode_pgm.getExecMode());
+}
 
 sub result(string label, auto value) {
     printf("result: %s: %s\n", label, value);

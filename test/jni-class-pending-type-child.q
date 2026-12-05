@@ -10,6 +10,7 @@
 # status 1; "end" is printed at the end.
 
 %modern
+%prepend-module-path "${SCRIPT_DIR}/../build"
 
 %requires jni
 
@@ -122,6 +123,13 @@ sub factory_results(string label, Program p) {
 }
 
 string case_name = shift ARGV;
+# the execution mode of the %modern Programs of this process, which the test checks against the one given to its own
+# process; a Program takes its execution mode when its code is committed
+{
+    Program mode_pgm();
+    mode_pgm.parse("%modern\nint sub f() { return 1; }\n", "exec-mode");
+    printf("result: exec mode: %d\n", mode_pgm.getExecMode());
+}
 switch (case_name) {
     case "8439": {
         # the parent class is imported first, or the subclass is: the subclass gets the methods of its parent class
