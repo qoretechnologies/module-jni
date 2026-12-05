@@ -4,14 +4,14 @@
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 # the library module of the test
 %prepend-module-path "${SCRIPT_DIR}"
 # the Access test helper creates the databases of the test
-%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/jackcess-4.0.7.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/commons-lang3-3.10.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/commons-logging-1.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/qore-dataprovider-access.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AccessDataProvider/jar/jackcess-4.0.7.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AccessDataProvider/jar/commons-lang3-3.10.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AccessDataProvider/jar/commons-logging-1.2.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AccessDataProvider/jar/qore-dataprovider-access.jar
 %requires jni
 %requires QUnit
 %requires Util

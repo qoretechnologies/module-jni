@@ -4,7 +4,7 @@
 %modern
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires Util
 %requires QUnit
 %requires FsUtil

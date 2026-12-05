@@ -26,19 +26,19 @@
 
 # Add classpaths BEFORE module requires to ensure the JNI classpath is available
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/qore-dataprovider-avro.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/avro-1.12.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-core-2.17.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-databind-2.17.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-annotations-2.17.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-compress-1.26.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-codec-1.17.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-io-2.16.1.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-lang3-3.14.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/slf4j-api-2.0.13.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/slf4j-nop-2.0.13.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/qore-dataprovider-avro.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/avro-1.12.0.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/jackson-core-2.17.2.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/jackson-databind-2.17.2.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/jackson-annotations-2.17.2.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/commons-compress-1.26.2.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/commons-codec-1.17.0.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/commons-io-2.16.1.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/commons-lang3-3.14.0.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/slf4j-api-2.0.13.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/AvroDataProvider/jar/slf4j-nop-2.0.13.jar
 
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider

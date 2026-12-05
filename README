@@ -41,6 +41,21 @@ Edit the Info.plist file to look as follows:
 
 After this JNI programs should work normally.
 
+Running the tests
+-----------------
+
+The tests load the user modules of the build: the AOT-compiled modules in build/qlib-qmod,
+next to which the build stages each module's jars, including the data provider jars that it
+generates. Build the module first, then run a test from the repository root:
+
+    cmake --build build
+    qore --enable-debug test/ExcelDataProvider.qtest -v
+
+The build does not write the generated jars into the source qlib/ directory, so the .qm
+sources there cannot load the data providers whose jars are generated; a script that loads
+them outside of the tests should use QORE_MODULE_DIR=build/qlib-qmod. A data provider jar
+left in qlib/ by an older build is removed when the build is configured.
+
 Documentation qualification
 ---------------------------
 

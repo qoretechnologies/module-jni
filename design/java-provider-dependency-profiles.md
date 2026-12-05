@@ -39,6 +39,14 @@ Generated first-party `qore-dataprovider-*.jar` files are compared across stagin
 from the committed checksum file because ZIP timestamps make rebuilt output non-reproducible. Every third-party JAR
 is committed and checksummed.
 
+The generated JARs are built in the build directory and staged next to the AOT qmods
+(`build/qlib-qmod/<module>/jar/`); the build never writes them into the source `qlib/`. A file added there would
+change the `CONFIGURE_DEPENDS` glob with which the module's jar directory is staged, so the next build would
+reconfigure the tree, and a reconfigure in another environment (`sudo make install`) can change the rules of the
+JAR targets, whose outputs CMake then deletes (qore#8631). The validator therefore looks a generated JAR up in the
+`--generated-root` directory (the build directory) instead of the source root, both for the source check and as the
+reference for the AOT and install copies; copies left in `qlib/` by an older build are removed at configure time.
+
 The `validate-java-provider-profiles` target runs in both source and AOT builds. It depends on `qore-jni`, which
 builds and stages all generated provider JARs before validation, including when the target is requested directly
 in a parallel build. With `QORE_BUILD_AOT_MODULES=ON`, validation additionally requires every provider's `-qmod`

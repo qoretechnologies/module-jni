@@ -11,7 +11,7 @@
 %requires DataProvider
 %requires ConnectionProvider
 %requires Logger
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires OpcUaDataProvider
 
 # in-process Milo 1.1.4 OPC UA test server (rebuild with test/java/build-test-server.sh)
@@ -2134,7 +2134,7 @@ sub sandboxProbe() {
             p.setSandboxManager(sm);
             p.parse("
 %modern
-%prepend-module-path \"${SCRIPT_DIR}/../qlib\"
+%prepend-module-path \"${SCRIPT_DIR}/../build/qlib-qmod\"
 %requires OpcUaDataProvider
 
 *string sub cycle(int port) {
@@ -2313,7 +2313,7 @@ sub sandboxProbe() {
         p.setSandboxManager(sm);
         p.parse("
 %modern
-%prepend-module-path \"${SCRIPT_DIR}/../qlib\"
+%prepend-module-path \"${SCRIPT_DIR}/../build/qlib-qmod\"
 %requires OpcUaDataProvider
 
 hash<auto> sub sandboxRuntimeSchema() {

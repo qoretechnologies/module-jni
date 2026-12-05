@@ -107,6 +107,8 @@ function(qore_finalize_java_provider_profiles)
             "${CMAKE_SOURCE_DIR}/test/docker_test/validate-java-provider-profiles.py"
             --profiles "${QORE_JAVA_PROVIDER_PROFILE_FILE}"
             --root "${CMAKE_SOURCE_DIR}/qlib"
+            # the generated JARs are built in the build directory, not copied into qlib/ (qore#8631)
+            --generated-root "${CMAKE_BINARY_DIR}"
             --checksums "${CMAKE_SOURCE_DIR}/qlib/java-provider-dependencies.sha256"
             ${_inventory_mode}
         # qore-jni builds and stages every generated provider JAR, including

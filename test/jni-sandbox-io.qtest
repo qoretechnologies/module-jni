@@ -3,7 +3,7 @@
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
 %module-cmd(jni) add-relative-classpath qore-jni-test.jar
 %module-cmd(jni) import org.qore.jni.QoreSandbox

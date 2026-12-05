@@ -3,7 +3,7 @@
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 
@@ -102,7 +102,7 @@ string sub flyway(hash<auto> opts) {
         };
 
         #! the directories that this test adds to its module path with %prepend-module-path, searched first
-        const PrependedDirs = ("../qlib", "../build");
+        const PrependedDirs = ("../build/qlib-qmod", "../build");
 
         #! the extensions of a module's file
         const ModuleExtensions = (".qm", ".qmod");

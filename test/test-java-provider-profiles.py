@@ -128,6 +128,55 @@ class JavaProviderProfileTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn("differs from source", result.stderr)
 
+    def make_generated(self, directory, marker):
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "qore-dataprovider-example.jar"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("fixture", marker)
+        return path
+
+    def test_generated_jar_is_found_in_the_generated_root(self):
+        # the build does not copy the generated JAR into the source qlib/ (qore#8631)
+        build = self.base / "build"
+        self.make_generated(build, b"built")
+        self.write_profile("none", ("qore-dataprovider-example.jar",))
+        result = self.run_validator()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing runtime JAR", result.stderr)
+        result = self.run_validator("--generated-root", build)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_generated_root_does_not_apply_to_dependency_jars(self):
+        build = self.base / "build"
+        build.mkdir()
+        with zipfile.ZipFile(build / "dependency-1.0.jar", "w") as archive:
+            archive.writestr("fixture", b"built")
+        self.write_profile("none", ("dependency-1.0.jar",))
+        result = self.run_validator("--generated-root", build)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing runtime JAR", result.stderr)
+
+    def test_staged_generated_jar_must_match_the_generated_root(self):
+        build = self.base / "build"
+        self.make_generated(build, b"built")
+        self.write_profile("none", ("qore-dataprovider-example.jar",))
+        staged_root = self.base / "staged"
+        staged_dir = staged_root / "ExampleDataProvider" / "jar"
+        staged = self.make_generated(staged_dir, b"built")
+        result = self.run_validator(
+            "--root", staged_root, "--reference-root", self.root, "--generated-root", build)
+        self.assertEqual(0, result.returncode, result.stderr)
+        staged.unlink()
+        self.make_generated(staged_dir, b"different")
+        result = self.run_validator(
+            "--root", staged_root, "--reference-root", self.root, "--generated-root", build)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("differs from source", result.stderr)
+        # the source tree has no copy of the generated JAR: without the generated root there is no reference
+        result = self.run_validator("--root", staged_root, "--reference-root", self.root)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("reference runtime JAR missing", result.stderr)
+
     def test_structured_report_is_atomic_and_records_success_or_failure(self):
         report = self.base / "qualification" / "profile.json"
         self.make_valid_slf4j()

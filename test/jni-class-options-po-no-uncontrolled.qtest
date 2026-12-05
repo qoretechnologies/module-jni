@@ -4,7 +4,7 @@
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
 %requires QUnit
 %requires DataProvider
@@ -138,7 +138,7 @@ class JniClassOptionsPoNoUncontrolledTest inherits QUnit::Test {
         # string "0" must also be refused by the strict provider allowlist before any load or classpath add
         {
             string mod_build = get_script_dir() + "/../build";
-            string mod_qlib = get_script_dir() + "/../qlib";
+            string mod_qlib = get_script_dir() + "/../build/qlib-qmod";
             string child_cmd = sprintf(
                 "env -u QORE_JNI_PROVIDER_ALLOWED_CLASSES -u QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS "
                 "QORE_JNI_PROVIDER_ALLOWED_CLASSES=com.example.Allowed '%s' -b --enable-debug -e '%s' 2>&1",

@@ -12,7 +12,7 @@
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %prepend-module-path "${SCRIPT_DIR}"
 
 #! The options that name classes, and how each reaches the Kafka client: "conn" (a connection option),

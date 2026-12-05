@@ -26,9 +26,9 @@
 
 # Add classpaths BEFORE module requires
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%module-cmd(jni) add-relative-classpath ../qlib/TikaDataProvider/jar/qore-dataprovider-tika.jar
+%module-cmd(jni) add-relative-classpath ../build/qlib-qmod/TikaDataProvider/jar/qore-dataprovider-tika.jar
 
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider

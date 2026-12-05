@@ -6,6 +6,12 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a tree configured and built with \c QORE_GIT_ROOT lost its data provider jars when
+      <tt>sudo make install</tt> reconfigured it without that variable; the build no longer copies the jars that it
+      generates into the source \c qlib/ directory, which made the next build reconfigure the tree, and keeps the
+      %Qore build tree that \c QORE_GIT_ROOT selected.  <b>Behavior change</b> for development checkouts: the \c .qm sources in \c qlib/
+      cannot load the data providers whose jars the build generates; load the modules of the build from
+      \c build/qlib-qmod instead (qore#8631)
     - <b>Behavior change</b> with a %Qore library that has qore#8433: without \c %%strict-args, a method of a %Qore
       class implementing a Java varargs method with the array (ex: <tt>join(*string prefix, softlist&lt;auto&gt;
       values)</tt>) is no longer called with further separate arguments with a value, which it ignored; the class's

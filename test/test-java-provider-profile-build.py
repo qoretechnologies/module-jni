@@ -23,7 +23,8 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
         self.build = self.base / "build"
         self.jar_dir = self.source / "qlib/ExampleDataProvider/jar"
         self.jar_dir.mkdir(parents=True)
-        self.generated = self.jar_dir / "qore-dataprovider-example.jar"
+        # the build generates the JAR in the build directory and does not copy it into qlib/ (qore#8631)
+        self.generated = self.build / "qore-dataprovider-example.jar"
         self.dependency = self.jar_dir / "dependency-1.0.jar"
         for path in (self.source / "generated.jar", self.dependency):
             with zipfile.ZipFile(path, "w") as archive:
@@ -52,8 +53,7 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
             "option(QORE_BUILD_AOT_MODULES \"Build provider qmods\" ON)\n"
             "option(OMIT_QMOD_TARGET \"Simulate a missing AOT rule\" OFF)\n"
             "include(\"${HELPER}\")\n"
-            "set(_jar \"${CMAKE_SOURCE_DIR}/qlib/ExampleDataProvider/jar/"
-            "qore-dataprovider-example.jar\")\n"
+            "set(_jar \"${CMAKE_BINARY_DIR}/qore-dataprovider-example.jar\")\n"
             "add_custom_command(OUTPUT \"${_jar}\"\n"
             "    COMMAND \"${CMAKE_COMMAND}\" -E copy\n"
             "        \"${CMAKE_SOURCE_DIR}/generated.jar\" \"${_jar}\"\n"
@@ -103,6 +103,7 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
         self.assertNotIn("Warning", result.stdout)
         self.assertIn("Java provider profiles passed: 1 modules, 2 runtime JAR declarations", result.stdout)
         self.assertEqual((self.source / "generated.jar").read_bytes(), self.generated.read_bytes())
+        self.assertFalse((self.jar_dir / self.generated.name).exists(), "the build copies no JAR into qlib/")
 
     def test_source_build_generates_jars_and_installs_profiles(self):
         self.configure_success("OFF")

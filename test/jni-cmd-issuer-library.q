@@ -14,7 +14,7 @@
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
-%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 # the jni module of this tree is loaded here, by trusted code, so that the issuer Programs use it: a library module that
 # sandboxed code loads does not resolve its dependencies through that code's module paths, so the fixtures'
 # "%requires jni" would otherwise load an installed jni module instead of this tree's when the tree's build directory

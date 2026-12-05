@@ -24,6 +24,9 @@ class RestrictedProgramLoadTest inherits QUnit::Test {
     private {
         string qore_bin;
         string qlib_dir;
+        #! the AOT-compiled modules of the build, with the jars they load (the build does not copy the jars it
+        #! generates into qlib/: qore#8631)
+        string qmod_dir;
 
         #! modules that are not meant for restricted Programs (CLI tools and REPLs that control the process on purpose)
         const Exempt = ();
@@ -44,6 +47,7 @@ try {
     constructor() : QUnit::Test("RestrictedProgramLoadTest", "1.0", \ARGV) {
         qore_bin = ENV.QORE_BIN ?? ENV.QORE_BINARY ?? QORE_ARGV[0] ?? "qore";
         qlib_dir = realpath(get_script_dir() + "/../qlib");
+        qmod_dir = realpath(get_script_dir() + "/../build/qlib-qmod");
         addTestCase("every user module of the repository loads in a restricted Program", \testRestrictedLoad());
         addTestCase("a module that uses a restricted domain without declaring it is refused", \testUndeclaredRefused());
         set_return_value(main());
@@ -77,7 +81,7 @@ try {
         f.write(ChildScript);
         f.close();
         *string env_dir = ENV.QORE_MODULE_DIR;
-        string mod_dir = env_dir ? qlib_dir + ":" + env_dir : qlib_dir;
+        string mod_dir = env_dir ? qmod_dir + ":" + env_dir : qmod_dir;
         string cmd = sprintf("QORE_MODULE_DIR='%s' %s -b %s '%s' 2>/dev/null", mod_dir, qore_bin, script, mod);
         return backquote(cmd);
     }

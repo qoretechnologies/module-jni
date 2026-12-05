@@ -247,6 +247,10 @@ def main():
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--reference-root", type=Path)
+    parser.add_argument("--generated-root", type=Path,
+                        help="the build directory that holds the generated runtime JARs "
+                             "(qore-dataprovider-*.jar), which are not in the source tree: they are looked up "
+                             "there instead of in the source root (--reference-root if given, else --root)")
     parser.add_argument("--checksums", type=Path)
     inventory = parser.add_mutually_exclusive_group()
     inventory.add_argument("--require-committed", action="store_true")
@@ -286,12 +290,16 @@ def main():
             except ValueError:
                 fail(errors, f"{module}: runtime JAR escapes provider root: {runtime_jar}")
                 continue
+            generated = path.name.startswith("qore-dataprovider-")
+            if generated and args.generated_root and not args.reference_root:
+                # --root is the source tree, which has no generated JARs (qore#8631)
+                path = (args.generated_root / path.name).resolve()
             if not path.is_file():
                 fail(errors, f"{module}: missing runtime JAR: {path}")
                 continue
             resolved.append(path)
             relative_text = (Path("qlib") / relative).as_posix()
-            if not path.name.startswith("qore-dataprovider-"):
+            if not generated:
                 referenced_dependency_paths.add(relative_text)
                 if require_inventory:
                     if relative_text not in committed:
@@ -305,7 +313,10 @@ def main():
                     elif actual is not None and expected != actual:
                         fail(errors, f"{module}: checksum mismatch for {relative_text}")
             if args.reference_root:
-                reference = (args.reference_root / module / runtime_jar).resolve()
+                if generated and args.generated_root:
+                    reference = (args.generated_root / path.name).resolve()
+                else:
+                    reference = (args.reference_root / module / runtime_jar).resolve()
                 if not reference.is_file():
                     fail(errors, f"{module}: reference runtime JAR missing: {reference}")
                 else:
@@ -353,6 +364,9 @@ def main():
                 "root": str(args.root.resolve()),
                 "reference_root": (
                     str(args.reference_root.resolve()) if args.reference_root else None
+                ),
+                "generated_root": (
+                    str(args.generated_root.resolve()) if args.generated_root else None
                 ),
                 "module_count": len(profiles),
                 "runtime_jar_declarations": count,

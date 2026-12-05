@@ -62,7 +62,7 @@ proof=0
 (
     . "${ENV_FILE}"
     export QORE_CLASSPATH=${src_dir}/build/qore-jni.jar
-    export QORE_MODULE_DIR=${src_dir}/qlib:${src_dir}/build:${src_dir}/test/JakartaJms/lib:${QORE_MODULE_DIR}
+    export QORE_MODULE_DIR=${src_dir}/build/qlib-qmod:${src_dir}/build:${src_dir}/test/JakartaJms/lib:${QORE_MODULE_DIR}
     cd "${src_dir}"
     "${script_dir}/check-jdk.sh" "${JDK_MAJOR}" "${JDK_HOME}" built "${src_dir}/build" gosu qore:qore
 ) || proof=$?

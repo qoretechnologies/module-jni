@@ -349,25 +349,32 @@ set(QORE_STREAM_SOURCES
 # split-dir module as ${QORE_AOT_QMOD_DIR}/<module>/<module>.qmod.
 set(QORE_AOT_QMOD_DIR ${CMAKE_BINARY_DIR}/qlib-qmod)
 
-# Every data provider jar generated below is copied twice: into the source-side
-# qlib/<module>/jar/ directory (where the in-tree test suite and the install rules find it),
-# and into ${QORE_AOT_QMOD_DIR}/<module>/jar/ next to the AOT qmod that references it.
+# Every data provider jar generated below is copied into ${QORE_AOT_QMOD_DIR}/<module>/jar/,
+# next to the AOT qmod that references it: the .qm sources bake
+# `%module-cmd(jni) add-relative-classpath ./jar/<jar>` into the AOT qmod and the JNI module
+# resolves that path against the qmod's own directory, so the modules load straight out of the
+# build tree with their jars (QORE_MODULE_DIR=build/qlib-qmod, as the in-tree tests and
+# test/docker_test/check-i18n.sh do), and the install rules install the jar from the build
+# directory.
 #
-# The .qm sources bake `%module-cmd(jni) add-relative-classpath ./jar/<jar>` into the AOT
-# qmod and the JNI module resolves that path against the qmod's own directory, so the second
-# copy is what makes a module loadable straight out of the build tree -- which is exactly
-# what test/docker_test/check-i18n.sh does via QORE_MODULE_DIR=build/qlib-qmod.
+# The jars are not copied into the source-side qlib/<module>/jar/ directory: a file the build
+# adds there changes the CONFIGURE_DEPENDS glob with which qore_external_user_module() stages
+# that directory, so the next build reconfigures the tree, and a reconfigure in another
+# environment ("sudo make install") can change the rules of the jar targets, whose outputs
+# CMake then deletes (qore#8631).  Copies left in qlib/ by an older build are removed below.
 #
-# qore_external_user_module() also stages the source-side jar/ directory there, but it decides
-# at cmake configure time: it skips the copy entirely unless qlib/<module>/jar/ already exists,
-# and the jars it stages come from a configure-time file(GLOB).  Every jar built here is
-# gitignored, so on a clean checkout the six provider directories holding nothing else
-# (Jdbc, Odp, Odt, PowerPoint, Visio, Word) do not exist yet and their jars never reach the
-# build tree at all; for the other providers a jar first created after configure time is
-# missing from the glob, so rebuilding just that jar does not re-stage it.  Copying from the
-# command that produces the jar covers both cases deterministically.
+# qore_external_user_module() stages the source-side jar/ directory (the tracked dependency
+# jars) at cmake configure time, from a file(GLOB), and skips it unless qlib/<module>/jar/
+# exists; the jars generated here are copied from the command that produces them instead, which
+# covers the providers with no tracked jars (Jdbc, Odp, Odt, PowerPoint, Visio, Word) and a jar
+# rebuilt after configure time.
+file(GLOB _stale_source_jars "${CMAKE_SOURCE_DIR}/qlib/*/jar/qore-dataprovider-*.jar")
+if(_stale_source_jars)
+    message(STATUS "removing data provider jars copied into the source qlib/ by an older build: "
+        "${_stale_source_jars}")
+    file(REMOVE ${_stale_source_jars})
+endif()
 
-# ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/qore-dataprovider-excel.jar
 set(EXCEL_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-excel.jar)
 set(EXCEL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar)
 set(EXCEL_ROOT ${CMAKE_SOURCE_DIR}/src/java)
@@ -395,7 +402,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${EXCEL_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-excel ${EXCEL_JAR} ${EXCEL_SOURCES_DIR}
         ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${EXCEL_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EXCEL_JAR} ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/ExcelDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EXCEL_JAR} ${QORE_AOT_QMOD_DIR}/ExcelDataProvider/jar/
     DEPENDS ${module_name} ${EXCEL_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES}
@@ -428,8 +434,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${WORD_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-word ${WORD_JAR} ${WORD_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${WORD_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/WordDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${WORD_JAR} ${CMAKE_SOURCE_DIR}/qlib/WordDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/WordDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${WORD_JAR} ${QORE_AOT_QMOD_DIR}/WordDataProvider/jar/
     DEPENDS ${module_name} ${WORD_SOURCES} ${QORE_STREAM_SOURCES}
@@ -459,8 +463,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${VISIO_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-visio ${VISIO_JAR} ${VISIO_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${VISIO_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/VisioDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VISIO_JAR} ${CMAKE_SOURCE_DIR}/qlib/VisioDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/VisioDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VISIO_JAR} ${QORE_AOT_QMOD_DIR}/VisioDataProvider/jar/
     DEPENDS ${module_name} ${VISIO_SOURCES} ${QORE_STREAM_SOURCES}
@@ -490,8 +492,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ACCESS_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-access ${ACCESS_JAR} ${ACCESS_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${ACCESS_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/AccessDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ACCESS_JAR} ${CMAKE_SOURCE_DIR}/qlib/AccessDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/AccessDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ACCESS_JAR} ${QORE_AOT_QMOD_DIR}/AccessDataProvider/jar/
     DEPENDS ${module_name} ${ACCESS_SOURCES} ${QORE_STREAM_SOURCES}
@@ -524,8 +524,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${EMAIL_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-email ${EMAIL_JAR} ${EMAIL_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${EMAIL_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EMAIL_JAR} ${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/EmailDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EMAIL_JAR} ${QORE_AOT_QMOD_DIR}/EmailDataProvider/jar/
     DEPENDS ${module_name} ${EMAIL_SOURCES} ${QORE_STREAM_SOURCES}
@@ -562,8 +560,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${OPCUA_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-opcua ${OPCUA_JAR} ${OPCUA_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${OPCUA_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OPCUA_JAR} ${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/OpcUaDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OPCUA_JAR} ${QORE_AOT_QMOD_DIR}/OpcUaDataProvider/jar/
     DEPENDS ${module_name} ${OPCUA_SOURCES} ${QORE_STREAM_SOURCES}
@@ -594,8 +590,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${POWERPOINT_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-powerpoint ${POWERPOINT_JAR} ${POWERPOINT_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${POWERPOINT_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/PowerPointDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${POWERPOINT_JAR} ${CMAKE_SOURCE_DIR}/qlib/PowerPointDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/PowerPointDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${POWERPOINT_JAR} ${QORE_AOT_QMOD_DIR}/PowerPointDataProvider/jar/
     DEPENDS ${module_name} ${POWERPOINT_SOURCES} ${QORE_STREAM_SOURCES}
@@ -630,7 +624,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODS_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-ods ${ODS_JAR} ${ODS_SOURCES_DIR}
         ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODS_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODS_JAR} ${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/OdsDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODS_JAR} ${QORE_AOT_QMOD_DIR}/OdsDataProvider/jar/
     DEPENDS ${module_name} ${ODS_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES}
@@ -661,8 +654,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODT_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-odt ${ODT_JAR} ${ODT_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${ODT_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/OdtDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODT_JAR} ${CMAKE_SOURCE_DIR}/qlib/OdtDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/OdtDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODT_JAR} ${QORE_AOT_QMOD_DIR}/OdtDataProvider/jar/
     DEPENDS ${module_name} ${ODT_SOURCES} ${QORE_STREAM_SOURCES}
@@ -693,8 +684,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODP_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-odp ${ODP_JAR} ${ODP_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${ODP_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/OdpDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODP_JAR} ${CMAKE_SOURCE_DIR}/qlib/OdpDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/OdpDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODP_JAR} ${QORE_AOT_QMOD_DIR}/OdpDataProvider/jar/
     DEPENDS ${module_name} ${ODP_SOURCES} ${QORE_STREAM_SOURCES}
@@ -725,7 +714,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ICS_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-ics ${ICS_JAR} ${ICS_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${ICS_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICS_JAR} ${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/IcsDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICS_JAR} ${QORE_AOT_QMOD_DIR}/IcsDataProvider/jar/
     DEPENDS ${module_name} ${ICS_SOURCES} ${QORE_STREAM_SOURCES}
@@ -756,7 +744,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${VCF_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-vcf ${VCF_JAR} ${VCF_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${VCF_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VCF_JAR} ${CMAKE_SOURCE_DIR}/qlib/VcfDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/VcfDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VCF_JAR} ${QORE_AOT_QMOD_DIR}/VcfDataProvider/jar/
     DEPENDS ${module_name} ${VCF_SOURCES} ${QORE_STREAM_SOURCES}
@@ -787,7 +774,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${AVRO_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-avro ${AVRO_JAR} ${AVRO_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${AVRO_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${AVRO_JAR} ${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/AvroDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${AVRO_JAR} ${QORE_AOT_QMOD_DIR}/AvroDataProvider/jar/
     DEPENDS ${module_name} ${AVRO_SOURCES} ${QORE_STREAM_SOURCES}
@@ -817,7 +803,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${JASPER_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-jasper ${JASPER_JAR} ${JASPER_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${JASPER_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${JASPER_JAR} ${CMAKE_SOURCE_DIR}/qlib/JasperReportsDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/JasperReportsDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${JASPER_JAR} ${QORE_AOT_QMOD_DIR}/JasperReportsDataProvider/jar/
     DEPENDS ${module_name} ${JASPER_SOURCES} ${QORE_STREAM_SOURCES}
@@ -846,7 +831,6 @@ add_custom_command(
     OUTPUT ${FLYWAY_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${FLYWAY_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-flyway ${FLYWAY_JAR} ${FLYWAY_SOURCES_DIR} -cp ${FLYWAY_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FLYWAY_JAR} ${CMAKE_SOURCE_DIR}/qlib/FlywayDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/FlywayDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FLYWAY_JAR} ${QORE_AOT_QMOD_DIR}/FlywayDataProvider/jar/
     DEPENDS ${module_name} ${FLYWAY_SOURCES}
@@ -878,7 +862,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${TIKA_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-tika ${TIKA_JAR} ${TIKA_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${TIKA_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar/
     DEPENDS ${module_name} ${TIKA_SOURCES} ${QORE_STREAM_SOURCES} ${TIKA_DEPENDENCIES}
@@ -908,8 +891,6 @@ add_custom_command(
     OUTPUT ${JDBC_DP_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${JDBC_DP_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-jdbc-dp ${JDBC_DP_JAR} ${JDBC_DP_SOURCES_DIR}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/JdbcDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${JDBC_DP_JAR} ${CMAKE_SOURCE_DIR}/qlib/JdbcDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/JdbcDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${JDBC_DP_JAR} ${QORE_AOT_QMOD_DIR}/JdbcDataProvider/jar/
     DEPENDS ${module_name} ${JDBC_DP_SOURCES}
@@ -939,7 +920,6 @@ add_custom_command(
     OUTPUT ${CAMEL_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${CAMEL_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-camel ${CAMEL_JAR} ${CAMEL_SOURCES_DIR} -cp ${CAMEL_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CAMEL_JAR} ${CMAKE_SOURCE_DIR}/qlib/CamelDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/CamelDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CAMEL_JAR} ${QORE_AOT_QMOD_DIR}/CamelDataProvider/jar/
     DEPENDS ${module_name} ${CAMEL_SOURCES}
@@ -954,7 +934,6 @@ add_custom_target(qore-camel-jar
 # install the Camel jar file manually
 install(FILES ${CAMEL_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/CamelDataProvider/jar)
 
-# ${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/qore-dataprovider-kafka.jar
 set(KAFKA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-kafka.jar)
 set(KAFKA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/zstd-jni-1.5.6-9.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/lz4-java-1.8.0.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/snappy-java-1.1.10.7.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/kafka-clients-3.9.0.jar)
 set(KAFKA_ROOT ${CMAKE_SOURCE_DIR}/src/java)
@@ -970,7 +949,6 @@ add_custom_command(
     OUTPUT ${KAFKA_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${KAFKA_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-kafka ${KAFKA_JAR} ${KAFKA_SOURCES_DIR} -cp ${KAFKA_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KAFKA_JAR} ${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/
     COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/KafkaDataProvider/jar
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KAFKA_JAR} ${QORE_AOT_QMOD_DIR}/KafkaDataProvider/jar/
     DEPENDS ${module_name} ${KAFKA_SOURCES}

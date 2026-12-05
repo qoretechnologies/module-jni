@@ -42,6 +42,15 @@ make -j${MAKE_JOBS}
 python3 "$MODULE_SRC_DIR/test/test_connection_option_labels.py"
 ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$)'
 make install
+# the build leaves nothing in the source qlib/ (qore#8631): a file that it added there would change the
+# CONFIGURE_DEPENDS glob of the module's jar directory, and the next make (ex: "sudo make install") would
+# reconfigure the tree
+qlib_extra=$(git -c safe.directory='*' -C ${MODULE_SRC_DIR} status --porcelain --ignored -- qlib)
+if [ -n "${qlib_extra}" ]; then
+    echo "ERROR: the build added files to the source qlib/ directory:"
+    echo "${qlib_extra}"
+    exit 1
+fi
 
 # Verify that source-owned provider presentation catalogs match this checkout.
 ${MODULE_SRC_DIR}/test/docker_test/check-i18n.sh
@@ -71,25 +80,6 @@ if [ -n "$do_jms_test" ]; then
     # create Payara queue named abc, needed for the tests
     gosu qore:qore ${PAYARA_HOME}/bin/asadmin create-jms-resource --restype javax.jms.Queue abc
 fi
-
-# copy built data provider JARs to source tree for testing
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-excel.jar ${MODULE_SRC_DIR}/qlib/ExcelDataProvider/jar/
-mkdir -p ${MODULE_SRC_DIR}/qlib/WordDataProvider/jar
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-word.jar ${MODULE_SRC_DIR}/qlib/WordDataProvider/jar/
-mkdir -p ${MODULE_SRC_DIR}/qlib/PowerPointDataProvider/jar
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-powerpoint.jar ${MODULE_SRC_DIR}/qlib/PowerPointDataProvider/jar/
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-kafka.jar ${MODULE_SRC_DIR}/qlib/KafkaDataProvider/jar/
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-ods.jar ${MODULE_SRC_DIR}/qlib/OdsDataProvider/jar/
-mkdir -p ${MODULE_SRC_DIR}/qlib/OdtDataProvider/jar
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-odt.jar ${MODULE_SRC_DIR}/qlib/OdtDataProvider/jar/
-mkdir -p ${MODULE_SRC_DIR}/qlib/OdpDataProvider/jar
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-odp.jar ${MODULE_SRC_DIR}/qlib/OdpDataProvider/jar/
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-email.jar ${MODULE_SRC_DIR}/qlib/EmailDataProvider/jar/
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-ics.jar ${MODULE_SRC_DIR}/qlib/IcsDataProvider/jar/
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-vcf.jar ${MODULE_SRC_DIR}/qlib/VcfDataProvider/jar/
-mkdir -p ${MODULE_SRC_DIR}/qlib/VisioDataProvider/jar
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-visio.jar ${MODULE_SRC_DIR}/qlib/VisioDataProvider/jar/
-cp ${MODULE_SRC_DIR}/build/qore-dataprovider-access.jar ${MODULE_SRC_DIR}/qlib/AccessDataProvider/jar/
 
 # download Artemis Jakarta JMS client JAR for JMS data provider tests
 ARTEMIS_JAR_DIR=${MODULE_SRC_DIR}/test/JakartaJms/lib
@@ -132,7 +122,7 @@ if [[ "${QORE_DB_CONNSTR}" == pgsql:* ]]; then
 fi
 
 # run the tests
-export QORE_MODULE_DIR=${MODULE_SRC_DIR}/qlib:${MODULE_SRC_DIR}/build:${MODULE_SRC_DIR}/test/JakartaJms/lib:${QORE_MODULE_DIR}
+export QORE_MODULE_DIR=${MODULE_SRC_DIR}/build/qlib-qmod:${MODULE_SRC_DIR}/build:${MODULE_SRC_DIR}/test/JakartaJms/lib:${QORE_MODULE_DIR}
 cd ${MODULE_SRC_DIR}
 # the tests must load the modules that this job built, not the copies that the image already has
 ${MODULE_SRC_DIR}/test/docker_test/check-loaded-modules.sh ${MODULE_SRC_DIR}/build gosu qore:qore

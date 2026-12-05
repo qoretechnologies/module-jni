@@ -14,16 +14,21 @@ profiles=${JAVA_PROVIDER_PROFILES:-$module_src_dir/build/java-provider-profiles.
 validator=$module_src_dir/test/docker_test/validate-java-provider-profiles.py
 source_root=$module_src_dir/qlib
 aot_root=${JAVA_PROVIDER_AOT_ROOT:-$module_src_dir/build/qlib-qmod}
+# the generated provider JARs are in the build directory, not in qlib/ (qore#8631)
+generated_root=${JAVA_PROVIDER_GENERATED_ROOT:-$module_src_dir/build}
 install_root=${JAVA_PROVIDER_INSTALL_ROOT:-${INSTALL_PREFIX:-/usr}/share/qore-modules}
 qualification_dir=${JAVA_PROVIDER_QUALIFICATION_DIR:-$module_src_dir/qualification}
 qualification_suffix=${CI_JOB_NAME_SLUG:-local}
 mkdir -p "$qualification_dir"
 
 python3 "$validator" --profiles "$profiles" --root "$source_root" \
-    --checksums "$source_root/java-provider-dependencies.sha256" --require-committed \
+    --generated-root "$generated_root" --checksums "$source_root/java-provider-dependencies.sha256" \
+    --require-committed \
     --scope source --report "$qualification_dir/java-provider-source-$qualification_suffix.json"
 python3 "$validator" --profiles "$profiles" --root "$aot_root" --reference-root "$source_root" \
+    --generated-root "$generated_root" \
     --scope aot --report "$qualification_dir/java-provider-aot-$qualification_suffix.json"
 python3 "$validator" --profiles "$profiles" --root "$install_root" --reference-root "$source_root" \
+    --generated-root "$generated_root" \
     --probe-installed --scope installed \
     --report "$qualification_dir/java-provider-installed-$qualification_suffix.json"
