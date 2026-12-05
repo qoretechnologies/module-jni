@@ -27,10 +27,24 @@ class JdbcDestinationOptionsTest inherits QUnit::Test {
 
         #! the options whose values are sensitive (also destination options); every other option is not
         const Sensitive = {"url": True};
+
+        #! the names that choose the connection target, as the driver registers them and in another case
+        const Destination = ("url", "URL", "classpath", "CLASSPATH");
+
+        #! options that do not choose the connection target, with values
+        const Harmless = {"string-numbers": True, "lob-max-size": 1024};
+
+        #! the code of the sandboxed Program
+        const Source = "%modern
+nothing sub set_option(Datasource ds, string opt, auto val) {
+    ds.setOption(opt, val);
+}
+";
     }
 
     constructor() : QUnit::Test("JdbcDestinationOptionsTest", "1.0", \ARGV) {
         addTestCase("the driver declares its options", \testDeclared());
+        addTestCase("a sandboxed setter of a destination option is refused", \testSetTime());
         set_return_value(main());
     }
 
@@ -67,6 +81,30 @@ class JdbcDestinationOptionsTest inherits QUnit::Test {
             if (i.key !~ /(pass|pwd|secret|token|key|cred|conn|url|dsn|auth)/i) {
                 assertTrue(i.value.showable, sprintf("%y is registered with option flags", i.key));
             }
+        }
+    }
+
+    #! sandboxed code that may not choose the connection target may not set a destination option (the set-time rule)
+    /** A sandbox that denies raw datasources (SandboxManager::setRawDatasourcePolicy(False)) refuses the setter of an
+        option that the driver registers with QDBI_OPT_DESTINATION at once, in any case of its name: this fails if the
+        driver drops the flag from one of them.  No database is needed: the datasource is never opened.
+    */
+    testSetTime() {
+        SandboxManager sm();
+        sm.setRawDatasourcePolicy(False);
+        Program p(PO_NO_CHILD_PO_RESTRICTIONS);
+        p.loadModule("jni");
+        p.parse(Source, "jni-destination-options");
+        p.setSandboxManager(sm);
+        foreach string opt in (Destination) {
+            Datasource ds({"type": Driver, "db": "x"});
+            assertThrows("DATASOURCE-ACCESS-DENIED", \p.callFunction(), ("set_option", ds, opt, "x"),
+                sprintf("%y chooses the connection target", opt));
+        }
+        foreach hash<auto> i in (Harmless.pairIterator()) {
+            Datasource ds({"type": Driver, "db": "x"});
+            p.callFunction("set_option", ds, i.key, i.value);
+            assertTrue(True, sprintf("%y does not choose the connection target", i.key));
         }
     }
 }

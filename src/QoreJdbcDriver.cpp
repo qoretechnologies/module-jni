@@ -29,6 +29,12 @@
 
 namespace jni {
 
+// the capability is declared only if every option that chooses the connection target is registered with
+// QDBI_OPT_DESTINATION, which for "url" needs the sensitive options too (qore#8343)
+#if defined(QORE_HAVE_DBI_DESTINATION_OPTIONS) && !defined(QORE_HAVE_DBI_SENSITIVE_OPTIONS)
+#error "a Qore with DBI destination options but without sensitive options is not supported"
+#endif
+
 static constexpr int jdbc_caps = DBI_CAP_TRANSACTION_MANAGEMENT
 #ifdef QORE_HAVE_DBI_DESTINATION_OPTIONS
    // the driver declares the options that choose the connection target ("url", "classpath"), so the setters of its
