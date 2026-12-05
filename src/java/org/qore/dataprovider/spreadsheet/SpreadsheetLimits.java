@@ -43,6 +43,14 @@ public final class SpreadsheetLimits {
     public static final int XLS_MAX_COLUMNS = 256;
     /** The most archive entries that a workbook may have */
     public static final int MAX_ARCHIVE_ENTRIES = 10000;
+    /**
+     * The smallest ratio of the compressed to the uncompressed bytes of an archive entry read, once it has expanded
+     * to more than {@link #INFLATE_RATIO_GRACE} bytes: a part that expands more than 100 times is refused; the same
+     * as Apache POI's default ({@code ZipSecureFile}), which the Excel module's workbooks are opened with
+     */
+    public static final double MIN_INFLATE_RATIO = 0.01;
+    /** The bytes that an archive entry may expand to before its compression ratio is checked */
+    public static final long INFLATE_RATIO_GRACE = 100 * 1024;
 
     // the largest workbook read or written, in bytes
     final long max_size;

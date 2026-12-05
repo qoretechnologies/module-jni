@@ -36,11 +36,10 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.BuiltinFormats;
 import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable;
 import org.apache.poi.xssf.eventusermodel.XSSFReader;
-import org.apache.poi.xssf.model.StylesTable;
-import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 
 /**
  * The worksheets of an Excel 2007+ (.xlsx) workbook, read from memory as a stream
@@ -48,6 +47,12 @@ import org.apache.poi.xssf.usermodel.XSSFCellStyle;
  * The workbook is opened with Apache POI's package API on an {@link InMemoryZip}, the worksheet list and the shared
  * string table are read with POI, and each worksheet's XML is read as a stream, one row at a time, so only the shared
  * strings, the cell styles and the current row are in memory.
+ *
+ * Every XML part is read with a parser that loads no DTD and resolves no external entity: the workbook, the
+ * worksheets and the styles with {@link Xml}, and the package's content types, relationships and properties and the
+ * shared strings with POI's own parsers ({@code XMLHelper}), which refuse a document type declaration.  Relationships
+ * to external targets (external workbook links, linked OLE objects, hyperlinks) are never followed, and embedded
+ * objects are never read.
  */
 final class XlsxSource extends SheetSource {
     private final InMemoryZip zip;
@@ -60,8 +65,10 @@ final class XlsxSource extends SheetSource {
     private boolean date1904;
     // the shared strings and the styles, read when first needed
     private ReadOnlySharedStringsTable sst;
-    private StylesTable styles;
     private boolean styles_read;
+    // the number format ID of each cell format (cellXfs), by style index, and the custom number formats by ID
+    private final List<Integer> xf_formats = new ArrayList<Integer>();
+    private final Map<Integer, String> num_formats = new HashMap<Integer, String>();
     // whether each style is a date format, by style index
     private final Map<Integer, Boolean> date_styles = new HashMap<Integer, Boolean>();
     // the worksheet being read
@@ -358,20 +365,79 @@ final class XlsxSource extends SheetSource {
         if (!styles_read) {
             styles_read = true;
             try {
-                styles = reader.getStylesTable();
+                readStyles();
             } catch (Exception e) {
-                // a workbook without styles has no date formats
-                styles = null;
+                // a workbook whose styles cannot be read has no date formats
+                xf_formats.clear();
+                num_formats.clear();
             }
         }
         boolean date = false;
-        if (styles != null && idx >= 0 && idx < styles.getNumCellStyles()) {
-            XSSFCellStyle cs = styles.getStyleAt(idx);
-            String fmt = cs.getDataFormatString();
-            date = DateUtil.isADateFormat(cs.getDataFormat(), fmt);
+        if (idx >= 0 && idx < xf_formats.size()) {
+            int id = xf_formats.get(idx);
+            String fmt = num_formats.get(id);
+            if (fmt == null) {
+                fmt = BuiltinFormats.getBuiltinFormat(id);
+            }
+            date = fmt != null && DateUtil.isADateFormat(id, fmt);
         }
         date_styles.put(idx, date);
         return date;
+    }
+
+    // reads the number formats and the cell formats of the styles part, if any
+    private void readStyles() throws Exception {
+        try (InputStream in = reader.getStylesData()) {
+            XMLStreamReader x = Xml.reader(in);
+            try {
+                // the depth of the cellXfs element that the reader is in; 0 if none
+                int depth = 0;
+                int in_xfs = 0;
+                while (x.hasNext()) {
+                    int ev = x.next();
+                    if (ev == XMLStreamConstants.END_ELEMENT) {
+                        if (depth == in_xfs) {
+                            in_xfs = 0;
+                        }
+                        --depth;
+                        continue;
+                    }
+                    if (ev != XMLStreamConstants.START_ELEMENT) {
+                        continue;
+                    }
+                    ++depth;
+                    String ln = x.getLocalName();
+                    if ("cellXfs".equals(ln)) {
+                        in_xfs = depth;
+                    } else if (in_xfs > 0 && depth == in_xfs + 1 && "xf".equals(ln)) {
+                        xf_formats.add(parseFormatId(Xml.attr(x, "numFmtId")));
+                    } else if (in_xfs == 0 && "numFmt".equals(ln)) {
+                        String code = Xml.attr(x, "formatCode");
+                        int id = parseFormatId(Xml.attr(x, "numFmtId"));
+                        if (code != null && id >= 0) {
+                            num_formats.put(id, code);
+                        }
+                    }
+                }
+            } finally {
+                x.close();
+            }
+        } catch (org.apache.poi.openxml4j.exceptions.InvalidFormatException e) {
+            // the workbook has no styles part
+        }
+    }
+
+    // returns a number format ID, or 0 (General) if there is none or it is not valid
+    private static int parseFormatId(String v) {
+        if (v == null) {
+            return 0;
+        }
+        try {
+            int id = Integer.parseInt(v.trim());
+            return id < 0 ? 0 : id;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private void closeSheet() {
