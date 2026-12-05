@@ -266,7 +266,7 @@ class JniPartialArgsTest inherits QUnit::Test {
         PartialArgsFactory f();
         auto c = f.child();
         assertEq("make(int, Object): 1, x", c.make(1, "x"));
-        if (hasPendingClassTypes()) {
+        if (Jni::org::qore::jni::pending_class_types_supported()) {
             # the subclass is created once its parent class is complete, and has the methods of its parent class
             # (qore#8439); Java calls make(Object)
             assertEq("make(Object): 1", c.make(1));
@@ -279,16 +279,6 @@ class JniPartialArgsTest inherits QUnit::Test {
         assertEq("make(Object): 1", f.make(1));
     }
 
-    #! returns True if the module creates the classes named in signatures after the class that names them
-    #! (Jni::org::qore::jni::pending_class_types_supported(), decided by the Qore library that the module was built
-    #! with); without, the classes are created in the build of the class that names them, as before qore#7703
-    private static bool hasPendingClassTypes() {
-        Program p(PO_NEW_STYLE);
-        p.parse("%requires jni
-bool sub has() { return Jni::org::qore::jni::pending_class_types_supported(); }",
-            "has");
-        return p.callFunction("has");
-    }
 
     renamedMethod() {
         # the normal copy(Object, Object) is java_copy() in Qore; the static copy(Object) does not count for it

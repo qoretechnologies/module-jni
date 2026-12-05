@@ -149,7 +149,7 @@ public class PublicPath {
             testSkip("system() is not available on this platform");
         }
         string output = importInChild("PublicPath");
-        if (hasPendingClassTypes()) {
+        if (Jni::org::qore::jni::pending_class_types_supported()) {
             # the class named in the signature is created once the class that names it is complete (qore#7703)
             assertRegex("WARNING: jni: the class could not be created after the class that named it for Java class '"
                 + Package + ".Helper'", output);
@@ -160,16 +160,6 @@ public class PublicPath {
         assertRegex("imported\nexit=0$", output);
     }
 
-    #! returns True if the module creates the classes named in signatures after the class that names them
-    #! (Jni::org::qore::jni::pending_class_types_supported(), decided by the Qore library that the module was built
-    #! with); without, the classes are created in the build of the class that names them, as before qore#7703
-    private static bool hasPendingClassTypes() {
-        Program p(PO_NEW_STYLE);
-        p.parse("%requires jni
-bool sub has() { return Jni::org::qore::jni::pending_class_types_supported(); }",
-            "has");
-        return p.callFunction("has");
-    }
 
     private Program fixtureProgram() {
         Program p(PO_NEW_STYLE);

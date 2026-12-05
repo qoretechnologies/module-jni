@@ -21,6 +21,8 @@
 
 %requires QUnit
 
+%include jni-pending-class-types.ql
+
 %exec-class JniClassCreationCycleTest
 
 class JniClassCreationCycleTest inherits QUnit::Test {
@@ -67,7 +69,7 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         assertEq("ok", getResult(res, "thread 1"));
         assertEq("waits 1 pokes 0 refusals 1", getResult(res, "mutual events"));
         assertEq("constant", getResult(res, "ValueA::B kind"));
-        if (hasPendingClassTypes()) {
+        if (jni_test_pending_class_types()) {
             assertEq("ok", getResult(res, "thread 2"));
             assertEq("other", getResult(res, "ValueB::A kind"));
         } else {
@@ -82,7 +84,7 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         # does not need its superclass CrossC, which thread 2 creates (before qore#7703, it did, and was refused for a
         # cycle)
         hash<auto> res = runChild("cross");
-        if (hasPendingClassTypes()) {
+        if (jni_test_pending_class_types()) {
             assertEq("ok", getResult(res, "thread 1"));
         } else {
             assertRegex("^JNI-CLASS-CREATION-CYCLE: cannot create the Qore class of Java class "
@@ -99,7 +101,7 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         hash<auto> res = runChild("mutual-handler");
         assertEq("ok", getResult(res, "thread 1"));
         assertEq("waits 1 pokes 0 refusals 1", getResult(res, "mutual events"));
-        if (hasPendingClassTypes()) {
+        if (jni_test_pending_class_types()) {
             assertEq("ok", getResult(res, "thread 2"));
             assertEq("other", getResult(res, "ValueB::A kind"));
             assertEq("ValueB", getResult(res, "b()"));
@@ -136,7 +138,7 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         # its own members); a later import gets the complete class
         hash<auto> res = runChild("handed");
         assertEq("ok", getResult(res, "thread 1"));
-        if (hasPendingClassTypes()) {
+        if (jni_test_pending_class_types()) {
             assertEq("waits 0 pokes 1 refusals 0", getResult(res, "handed events"));
             assertEq("ok", getResult(res, "thread 2"));
             assertEq("present", getResult(res, "handed getA"));
@@ -203,16 +205,6 @@ class JniClassCreationCycleTest inherits QUnit::Test {
         assertEq("True", getResult(res, "p2"), res.mode + ": the classes are usable in Program 2");
     }
 
-    #! returns True if the module creates the classes named in signatures after the class that names them
-    #! (Jni::org::qore::jni::pending_class_types_supported(), decided by the Qore library that the module was built
-    #! with); without, the classes are created in the build of the class that names them, as before qore#7703
-    private static bool hasPendingClassTypes() {
-        Program p(PO_NEW_STYLE);
-        p.parse("%requires jni
-bool sub has() { return Jni::org::qore::jni::pending_class_types_supported(); }",
-            "has");
-        return p.callFunction("has");
-    }
 
     private static string shellQuote(string arg) {
         return "'" + replace(arg, "'", "'\\''") + "'";

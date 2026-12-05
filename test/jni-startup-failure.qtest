@@ -22,6 +22,8 @@
 
 %requires QUnit
 
+%include jni-pending-class-types.ql
+
 %exec-class JniStartupFailureTest
 
 public class JniStartupFailureTest inherits QUnit::Test {
@@ -102,7 +104,7 @@ public class JniStartupFailureTest inherits QUnit::Test {
         checkChildEnded(res, "class-populate:0");
         assertRegex("exception: .*MODULE-INIT-ERROR.*DBG-JNI-FAIL-POINT: class-populate", res.out,
             "skip 0: the first class fails the initialization");
-        if (!hasPendingClassTypes()) {
+        if (!jni_test_pending_class_types()) {
             # with a skip count, a class built during the initialization fails, and the module is usable
             res = runChild("class-populate:1");
             checkChildEnded(res, "class-populate:1");
@@ -137,16 +139,6 @@ public class JniStartupFailureTest inherits QUnit::Test {
                 "DBG-JNI-FAIL-POINT: class-populate\\)");
     }
 
-    #! returns True if the module creates the classes named in signatures after the class that names them
-    #! (Jni::org::qore::jni::pending_class_types_supported(), decided by the Qore library that the module was built
-    #! with); without, the classes are created in the build of the class that names them, as before qore#7703
-    private static bool hasPendingClassTypes() {
-        Program p(PO_NEW_STYLE);
-        p.parse("%requires jni
-bool sub has() { return Jni::org::qore::jni::pending_class_types_supported(); }",
-            "has");
-        return p.callFunction("has");
-    }
 
     otherThreadTest() {
         checkDebug();
