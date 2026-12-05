@@ -493,7 +493,11 @@ workbook may expand to when it is read; all parts read together may expand to fo
     written holds at most 1048576 rows and 16384 columns, and an \c .xls worksheet 65536 rows and 256 columns, the
     header row included.  An \c .xlsx or \c .ods archive may have at most 10000 entries, and a part that has
     expanded to more than 100 KiB may not expand more than 100 times (the default of Apache POI, with which the Excel
-    module opens workbooks); a workbook that does is refused with \c SPREADSHEET-LIMIT-ERROR.
+    module opens workbooks); a workbook that does is refused with \c SPREADSHEET-LIMIT-ERROR, for both formats alike
+    (Apache POI's own limit of 1000 entries does not apply: the module lets the Apache POI classes that it loads read
+    as many entries as its own limit, and its other zip limits, which apply to the zip readers of Apache POI, are not
+    used, as the module reads the archive itself).  An \c .xls workbook is not an archive; its size is bounded by
+    \c max_size.
 
     The parsers of the workbook parts load no DTD and resolve no external entity, and a document type declaration is
     refused or ignored; external workbook links, linked or embedded OLE objects and other relationships to external

@@ -36,6 +36,7 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.BuiltinFormats;
 import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable;
@@ -88,6 +89,7 @@ final class XlsxSource extends SheetSource {
     XlsxSource(byte[] data, SpreadsheetLimits limits) throws Exception {
         super(limits);
         zip = new InMemoryZip(data, limits, "Excel workbook");
+        allowArchiveEntries();
         OPCPackage p = null;
         boolean ok = false;
         try {
@@ -104,6 +106,23 @@ final class XlsxSource extends SheetSource {
             }
         }
         pkg = p;
+    }
+
+    /**
+     * Lets POI's package reader open a workbook with as many archive entries as InMemoryZip allows, which refuses more
+     * with SPREADSHEET-LIMIT-ERROR before POI reads the workbook, so that the limit of the entries is the same for
+     * every format
+     *
+     * POI refuses a package with more entries than ZipSecureFile's maximum file count (1000 by default) with an error
+     * that is not a limit error.  The maximum is a static of the POI classes, which the class loader of the module's
+     * Program loads for the module alone; it is only ever raised to the module's limit, never lowered.  POI's other
+     * ZipSecureFile limits (entry size, text size, inflate ratio) apply only to POI's own zip readers, which the module
+     * does not use: InMemoryZip applies the module's limits instead.
+     */
+    private static synchronized void allowArchiveEntries() {
+        if (ZipSecureFile.getMaxFileCount() < SpreadsheetLimits.MAX_ARCHIVE_ENTRIES) {
+            ZipSecureFile.setMaxFileCount(SpreadsheetLimits.MAX_ARCHIVE_ENTRIES);
+        }
     }
 
     // reads the worksheet list and the date system of the workbook

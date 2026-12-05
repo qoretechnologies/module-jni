@@ -338,6 +338,57 @@ public final class SpreadsheetTestHelper {
         }
     }
 
+    /**
+     * Returns a copy of an .xlsx or .ods archive with tiny extra entries ({@code extra/1.txt}, ...) added, so that it
+     * has the given number of entries; an .xlsx workbook's content types get a default for {@code .txt} parts
+     *
+     * @param data the archive
+     * @param entries the number of entries of the copy
+     */
+    public static byte[] withEntries(byte[] data, int entries) throws IOException {
+        java.util.LinkedHashMap<String, byte[]> parts = new java.util.LinkedHashMap<String, byte[]>();
+        // read from the central directory, as an archive written with data descriptors has no sizes in its local
+        // headers
+        try (org.apache.commons.compress.archivers.zip.ZipFile in = org.apache.commons.compress.archivers.zip.ZipFile
+                .builder()
+                .setSeekableByteChannel(new org.apache.commons.compress.utils.SeekableInMemoryByteChannel(data))
+                .get()) {
+            for (org.apache.commons.compress.archivers.zip.ZipArchiveEntry e
+                    : java.util.Collections.list(in.getEntriesInPhysicalOrder())) {
+                try (java.io.InputStream is = in.getInputStream(e)) {
+                    parts.put(e.getName(), is.readAllBytes());
+                }
+            }
+        }
+        byte[] ct = parts.get("[Content_Types].xml");
+        if (ct != null) {
+            String s = new String(ct, StandardCharsets.UTF_8);
+            s = s.replaceFirst("(<Types[^>]*>)", "$1<Default Extension=\"txt\" ContentType=\"text/plain\"/>");
+            parts.put("[Content_Types].xml", s.getBytes(StandardCharsets.UTF_8));
+        }
+        for (int i = 1; parts.size() < entries; ++i) {
+            parts.put("extra/" + i + ".txt", new byte[] {'x'});
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (Map.Entry<String, byte[]> e : parts.entrySet()) {
+                ZipEntry ze = new ZipEntry(e.getKey());
+                if ("mimetype".equals(e.getKey())) {
+                    ze.setMethod(ZipEntry.STORED);
+                    ze.setSize(e.getValue().length);
+                    ze.setCompressedSize(e.getValue().length);
+                    CRC32 crc = new CRC32();
+                    crc.update(e.getValue());
+                    ze.setCrc(crc.getValue());
+                }
+                zip.putNextEntry(ze);
+                zip.write(e.getValue());
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+
     private static void entry(ZipOutputStream zip, String name, String text) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(text.getBytes(StandardCharsets.UTF_8));

@@ -125,6 +125,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("worksheet selection", \worksheetSelectionTest());
         addTestCase("empty rows", \emptyRowTest());
         addTestCase("column headers", \columnHeaderTest());
+        addTestCase("archive entry limit", \archiveEntryTest());
         set_return_value(main());
     }
 
@@ -1506,6 +1507,29 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             assertThrows("SPREADSHEET-OPTION-ERROR", "one or the other", \write(), (format, ({"a": 1},),
                 {"column_formats": {"a": "0.00"}, "column_masks": {"a": "#.##0,00"}}), format);
         }
+    }
+
+    archiveEntryTest() {
+        # the limit of the archive entries is the same for every archive format: 10000 entries are read, and more are
+        # refused with SPREADSHEET-LIMIT-ERROR, also where Apache POI would refuse more than 1000 entries
+        foreach string format in ("xlsx", "ods") {
+            binary data = write(format, ({"a": 1},));
+            foreach int n in (1001, 10000) {
+                binary big = SpreadsheetTestHelper::withEntries(data, n);
+                assertEq(({"a": 1},), read(big), sprintf("%s %d entries", format, n));
+                SpreadsheetListWorksheetsDataProvider lister();
+                assertEq("Sheet1", lister.doRequest({"data": big}).worksheets[0].name, sprintf("%s %d", format, n));
+            }
+            binary big = SpreadsheetTestHelper::withEntries(data, 10001);
+            assertThrows("SPREADSHEET-LIMIT-ERROR", "more than 10000 archive entries", \read(), (big,), format);
+            SpreadsheetProfileDataProvider p();
+            assertThrows("SPREADSHEET-LIMIT-ERROR", "more than 10000 archive entries", \p.doRequest(),
+                ({"data": big},), format);
+        }
+        # the Excel data provider's own copy of Apache POI keeps its limit: the module's setting is its own
+        binary xlsx = SpreadsheetTestHelper::withEntries(write("xlsx", ({"a": 1},)), 1001);
+        *hash<ExceptionInfo> ex = errorInfo(sub () { readOther("xlsx", xlsx, {"header_names": True}); });
+        assertRegex("internal file entries", sprintf("%s", ex.desc));
     }
 
     profileTest() {

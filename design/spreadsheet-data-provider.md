@@ -113,7 +113,11 @@ Every limit raises `SPREADSHEET-LIMIT-ERROR` before the memory is used:
   the size of each value as it is added, as HSSF holds the workbook in memory;
 - `max_uncompressed_size`: each inflated archive entry, and four times the value for all entries read by a reader;
 - archives: at most 10000 entries, and an entry that has expanded to more than 100 KiB must not expand more than 100
-  times (POI's `ZipSecureFile` default, which the Excel module's workbooks are opened with);
+  times (POI's `ZipSecureFile` default, which the Excel module's workbooks are opened with), checked by `InMemoryZip`
+  for `.xlsx` and `.ods` alike; POI's own `ZipSecureFile` limits would pre-empt them for `.xlsx` with a format
+  error: its maximum file count (1000) is raised to the module's limit for the POI classes of the module's class
+  loader (`XlsxSource.allowArchiveEntries()`, only ever raised), and its entry size, text size and inflate ratio
+  limits apply only to POI's own zip readers, which the module does not use (it gives POI an `InMemoryZip`);
 - `max_rows`: data rows per worksheet; on reading, raised by the batch that would return the first row past the
   limit, so a search that stops earlier is not refused;
 - columns: 16384 per row (fixed), and the format limits on writing (`.xls`: 65536 rows, 256 columns).
