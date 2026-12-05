@@ -17,8 +17,10 @@
 #   whatever directory CMake runs in (the reconfigures that make runs by itself run in the build directory)
 #
 # The root and Qore_DIR are compared in the form of get_filename_component(... ABSOLUTE): absolute, without "." and
-# ".." components, repeated or trailing slashes, as find_package() stores Qore_DIR.  file(REAL_PATH) would also resolve
-# symbolic links, which find_package() does not, and needs CMake 3.19 (the project's minimum is 3.10).
+# ".." components, repeated or trailing slashes, the spelling that the cache keeps for a PATH entry (set(CACHE PATH
+# FORCE) stores a Qore_DIR set with a trailing slash without it).  get_filename_component(... REALPATH) and
+# file(REAL_PATH) (CMake 3.19) would also resolve symbolic links, which the cache does not, so a root through a link
+# would not match the Qore_DIR kept.
 #
 # Copyright 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
@@ -27,7 +29,8 @@
 # (get_property(... SET) rather than DEFINED CACHE{}, which needs CMake 3.14)
 set(_qore_dir_normalized "")
 if(Qore_DIR)
-    get_filename_component(_qore_dir_normalized "${Qore_DIR}" ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
+    # a relative Qore_DIR is relative to the source directory for find_package()
+    get_filename_component(_qore_dir_normalized "${Qore_DIR}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
 endif()
 get_property(_qore_dir_from_git_root CACHE QORE_JNI_QORE_DIR_GIT_ROOT PROPERTY VALUE SET)
 if(_qore_dir_from_git_root
