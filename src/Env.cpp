@@ -272,7 +272,7 @@ Env::Env(bool set_context) {
 #endif
 
    bool new_attach;
-   env = Jvm::attachAndGetEnv(new_attach);
+   env = Jvm::attachAndGetEnv(new_attach, set_context);
    if (set_context && new_attach) {
       // does not create the global Java context Program once the module's shutdown has started (qore#6799)
       JniExternalProgramData::setAttachContext(*this);

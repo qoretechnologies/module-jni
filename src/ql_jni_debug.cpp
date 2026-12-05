@@ -35,6 +35,8 @@
 #include "QoreToJava.h"
 #include "QoreJniClassMap.h"
 #include "JniHandleRegistry.h"
+#include "Method.h"
+#include "Jvm.h"
 
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -618,6 +620,37 @@ static QoreValue f_dbg_jni_program_data_sink(const QoreListNode* args, RuntimeCo
 #else
     return false;
 #endif
+}
+
+//! Returns the number of checks of members with package access that called Module.isOpen() at a call (qore#8285)
+/** A member of a class of the shared class loader is decided when its Qore class is built, and never checked at a
+    call: a test calls its members and expects this number not to change
+*/
+static QoreValue f_dbg_jni_package_access_live_checks(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::JavaPackageAccess::dbg_live_checks.load();
+}
+
+//! Returns the Java class loader context of the current thread as seen by Java code run with a plain Env (qore#8285)
+/** Returns a hash with the keys \c attached (true if the thread was attached to the JVM before the call) and
+    \c context (true if \c QoreURLClassLoader.getCurrent() returns a class loader on the thread): the Env made here
+    sets the attach context of a thread only when it attaches it, or when the thread was attached without one, as Java
+    code that the module runs with a plain Env (ex: the static initializer of a class) does
+*/
+static QoreValue f_dbg_jni_thread_context(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    bool attached = jni::Jvm::getEnvIfAttached() != nullptr;
+    try {
+        jni::Env env;
+        jni::LocalReference<jobject> cl = env.callStaticObjectMethod(jni::Globals::classQoreURLClassLoader,
+            jni::Globals::methodQoreURLClassLoaderGetCurrent, nullptr);
+        ReferenceHolder<QoreHashNode> rv(new QoreHashNode(boolTypeInfo), xsink);
+        rv->setKeyValue("attached", attached, xsink);
+        rv->setKeyValue("context", cl != nullptr, xsink);
+        return rv.release();
+    } catch (jni::Exception& e) {
+        e.convert(xsink);
+        return QoreValue();
+    }
 }
 
 //! Returns the number of global context Programs created and deleted in the process (qore#6799)
@@ -1657,6 +1690,10 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         stringOrNothingTypeInfo, QoreValue(), "point", softBigIntTypeInfo, QoreValue((int64)0), "skip");
     ns.addBuiltinVariant("dbg_jni_program_data_sink", f_dbg_jni_program_data_sink, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_package_access_live_checks", f_dbg_jni_package_access_live_checks, QCF_NO_FLAGS,
+        QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_thread_context", f_dbg_jni_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
+        hashTypeInfo);
     ns.addBuiltinVariant("dbg_jni_context_program_counts", f_dbg_jni_context_program_counts, QCF_NO_FLAGS,
         QDOM_DEFAULT, hashTypeInfo);
     ns.addBuiltinVariant("dbg_jni_set_shutdown_window_hook", f_dbg_jni_set_shutdown_window_hook, QCF_NO_FLAGS,

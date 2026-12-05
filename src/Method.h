@@ -57,8 +57,9 @@ class JniExternalProgramData;
 
     For a member of a class of the shared class loader, the target is Globals::allUnnamedModule, the unnamed module of
     a class loader that no code is given: the package must be open to every unnamed module.  This is decided once,
-    when the class is built, and not checked again: \c Module.addOpens() opens a package to one named module, and no
-    code can name that module, so while the JVM runs, only JDK-internal APIs or a Java agent
+    when its %Qore class is built, and not checked again: \c Module.addOpens() opens a package to one module, which
+    the caller must name, and no code can name that module, so while the JVM runs, only JDK-internal APIs or a Java
+    agent
     (\c Instrumentation.redefineModule()) could open a package to every unnamed module; this keeps the variant search
     of the many JDK names with a package-access overload (ex: \c StringBuilder.append(), \c String.getBytes()) from
     calling the JVM at each call.
@@ -86,12 +87,17 @@ public:
     /** Called by the run-time variant search of any thread, without a %Qore lock held: it calls no %Qore code and
         raises nothing; a member of a class of the shared class loader returns the result recorded when its class was
         built; otherwise a package that is not open yet is checked with \c Module.isOpen() on the calling thread, which
-        is attached to the JVM if necessary (a thread attached here gets the context of its call later, when the call
-        path sets it); a Java exception pending on the thread is set aside for the check and raised again after it; if
-        the check is not possible, or Java raises an exception, the member is not callable (the variant search then
-        calls it only if no other variant matches, and Java raises its own error)
+        is attached to the JVM if necessary (without a context: the next Env on the thread that sets the attach context
+        sets it; see Jvm::attachAndGetEnv()); a Java exception pending on the thread is set aside for the check and
+        raised again after it; if the check is not possible, or Java raises an exception, the member is not callable
+        (the variant search then calls it only if no other variant matches, and Java raises its own error)
     */
     DLLLOCAL bool isOpenNow() const noexcept;
+
+#ifdef DEBUG
+    //! the number of checks that called Module.isOpen() at a call (a test counter)
+    DLLLOCAL static std::atomic<int64> dbg_live_checks;
+#endif
 
 private:
     //! the module of the member's class; nullptr if not live

@@ -32,6 +32,10 @@
 
 namespace jni {
 
+#ifdef DEBUG
+std::atomic<int64> JavaPackageAccess::dbg_live_checks{0};
+#endif
+
 bool JavaPackageAccess::isOpenNow() const noexcept {
     // a member of a class of the shared class loader: decided when its class was built
     if (!live) {
@@ -46,12 +50,17 @@ bool JavaPackageAccess::isOpenNow() const noexcept {
     }
     JNIEnv* e = Jvm::getEnvIfAttached();
     if (!e) {
+        // a thread attached here has no attach context; the next Env on the thread that sets it sets it
+        // (see Jvm::attachAndGetEnv())
         try {
             e = Jvm::attachAndGetEnv();
         } catch (...) {
             return false;
         }
     }
+#ifdef DEBUG
+    ++dbg_live_checks;
+#endif
     // a Java exception pending on the thread is set aside, as JNI cannot be called while it is pending, and raised
     // again after the check
     jthrowable pending = e->ExceptionOccurred();

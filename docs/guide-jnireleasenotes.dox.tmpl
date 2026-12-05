@@ -13,7 +13,7 @@
       has \c QCF_CONDITIONAL_ACCESS, such a member is taken only while its package is open to the caller, so a call
       takes another matching variant until the package is opened (ex: by the module with \c Module.addOpens()); the
       package of a member of a class of a %Program's class loader is checked when a call considers the member, and
-      that of a class of the shared class loader (ex: the JDK's classes) once, when the class is imported; a call
+      that of a class of the shared class loader (ex: the JDK's classes) once, when its %Qore class is built; a call
       that only such a member matches still raises the \c IllegalAccessException (ex: \c BigInteger.add(1));
       \c protected members called from a %Qore subclass, public members of packages that are not exported and
       members of classes that are not public are not covered; the new

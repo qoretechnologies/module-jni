@@ -73,14 +73,21 @@ public:
 
     /**
      * \brief Returns the Env object associated with this thread. Attaches the thread to the JVM if needed.
-     * \param new_thread an output variable indicating if this thread is attaching to the JVM for the first time or not
+     * \param new_attach an output variable: true if this thread is attaching to the JVM for the first time, or if
+     * \a take_context is true and the thread was attached by attachAndGetEnv() without a context, which has not been
+     * set since (qore#8285); the caller then sets the attach context of the thread
+     * \param take_context true if the caller sets the attach context of the thread when \a new_attach is true, so
+     * that a thread attached without a context is reported once, to a caller that sets it
      * \return the Env object associated with this thread
      * \throws UnableToAttachException if the thread cannot be attached to the JVM
      */
-    static JNIEnv* attachAndGetEnv(bool& new_attach);
+    static JNIEnv* attachAndGetEnv(bool& new_attach, bool take_context = true);
 
     /**
      * \brief Returns the Env object associated with this thread. Attaches the thread to the JVM if needed.
+     *
+     * A thread attached here gets no attach context: it is marked, and the next Env that sets the attach context of
+     * its thread sees the attachment as new and sets it (qore#8285).
      * \return the Env object associated with this thread
      * \throws UnableToAttachException if the thread cannot be attached to the JVM
      */
@@ -186,6 +193,8 @@ private:
 private:
     static JavaVM* vm;
     static thread_local JNIEnv* env;
+    //! true if the thread was attached by attachAndGetEnv() without an attach context, which is not set yet
+    static thread_local bool attached_without_context;
     static bool native_access_option_enabled;
     //! true in a child process created with fork() after the JVM was created or set; see isForkedChild()
     /** Set by forkChild() while only the forking thread exists in the child, so every thread created later in the

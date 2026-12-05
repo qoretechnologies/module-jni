@@ -48,6 +48,7 @@ public class ConditionalAccessTest inherits QUnit::Test {
             \closedPackageTest());
         addTestCase("a member with package access that only matches a call is called", \packageOnlyTest());
         addTestCase("a child Program takes the public member while the package is not open", \childProgramTest());
+        addTestCase("a thread attached by the check gets its Java context later", \attachContextTest());
         addTestCase("the members with package access of a class on the classpath are called", \classpathTest());
         addTestCase("the members with package access of a JDK class are as before", \jdkTest());
         addTestCase("a public member of a JDK class is taken while a member with package access matches better",
@@ -74,6 +75,43 @@ public class ConditionalAccessTest inherits QUnit::Test {
             }
         }
         return True;
+    }
+
+    #! Returns the value of a debug function of the module, or NOTHING if the module was not built with DEBUG
+    private static auto dbgCall(string name) {
+        try {
+            return call_function("Jni::org::qore::jni::" + name);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+        }
+    }
+
+    #! Creates a child Program with a Qore class that inherits the fixture's class
+    /** The objects of the class are objects of the child, which calls their Java members through its own class
+        loader; call_sub() calls h(1), whose member with package access no other call makes accessible, and pkgOnly()
+    */
+    private Program subclassProgram(string cname) {
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.parse(sprintf("class %s inherits %s {
+    constructor() : %s(\"y\") {}
+}
+hash<auto> sub call_sub() {
+    object s = new %s();
+    hash<auto> h;
+    foreach string m in (\"h\", \"pkgOnly\") {
+        try {
+            h{m} = m == \"h\" ? s.h(1) : s.pkgOnly();
+        } catch (hash<ExceptionInfo> ex) {
+            h{m} = ex.err + \": \" + ex.desc;
+        }
+    }
+    return h;
+}
+object sub child_module() { return get_class_loader().getUnnamedModule(); }", cname, path, path, cname),
+            "subclass");
+        return p;
     }
 
     private skipIfNotSupported() {
@@ -156,6 +194,39 @@ public class ConditionalAccessTest inherits QUnit::Test {
         }, p.callFunction("call_all", fixture, path));
     }
 
+    attachContextTest() {
+        skipIfNotSupported();
+        if (!dbgCall("dbg_jni_package_access_live_checks").typeCode()) {
+            testSkip("the jni module was not built with DEBUG");
+        }
+        # a new thread whose first jni use is the variant search of a call that only a member with package access of a
+        # closed package matches by name: the check attaches the thread to the JVM to check the package, and no
+        # variant is called; Java code that the module runs later on the thread with a plain Env (ex: the static
+        # initializer of a class) must see the class loader context of the Program, which was not set when the check
+        # attached the thread
+        int checks = dbgCall("dbg_jni_package_access_live_checks");
+        Queue q();
+        background sub () {
+            hash<auto> h;
+            try {
+                h.result = call_object_method(fixture, "pkgOnly", 1);
+            } catch (hash<ExceptionInfo> ex) {
+                h.err = ex.err;
+            }
+            try {
+                h.ctx = dbgCall("dbg_jni_thread_context");
+            } catch (hash<ExceptionInfo> ex) {
+                h.ctx_err = ex.err + ": " + ex.desc;
+            }
+            q.push(h);
+        }();
+        assertEq({
+            "err": "RUNTIME-OVERLOAD-ERROR",
+            "ctx": {"attached": True, "context": True},
+        }, q.get());
+        assertEq(1, dbgCall("dbg_jni_package_access_live_checks") - checks);
+    }
+
     classpathTest() {
         # a class of a jar on the classpath is in an unnamed module, whose packages are all open: its members with
         # package access are made accessible and called
@@ -183,8 +254,11 @@ public class ConditionalAccessTest inherits QUnit::Test {
     jdkPublicTest() {
         skipIfNotSupported();
         # StringBuffer.append(AbstractStringBuilder) has package access in java.base, which does not open java.lang:
-        # it is the best match for a StringBuilder, but the public append(CharSequence) is taken; before, Java refused
-        # the call; a class of the shared class loader is checked once, when it is built
+        # it is the best match for a StringBuilder; Java refused these calls before, and they now take a public
+        # variant (the results show that no IllegalAccessException is raised, not which public variant ran); the
+        # package of a member of a class of the shared class loader is decided when its Qore class is built, so the
+        # calls make no live check
+        auto checks = dbgCall("dbg_jni_package_access_live_checks");
         StringBuffer sb("a");
         StringBuilder other("b");
         assertEq("ab", sb.append(other).toString());
@@ -194,10 +268,24 @@ public class ConditionalAccessTest inherits QUnit::Test {
         # the other variants are called as before
         assertEq("abbbc", sb.append("c").toString());
         assertEq("abbbcabbbc", sb.append(new StringBuffer(sb)).toString());
+        if (checks.typeCode()) {
+            assertEq(checks, dbgCall("dbg_jni_package_access_live_checks"));
+        }
     }
 
     openPackageTest() {
         skipIfNotSupported();
+        assertEq(expected("public"), callAll());
+
+        # the object of a Qore class of a child Program that inherits the fixture's class is an object of the child,
+        # whose calls go through the child's class loader, while its inherited members are checked against the
+        # module of the parent's class loader: with the package opened only to the module of the child's class
+        # loader, a call takes the public member, and a call that only the member with package access matches calls
+        # it, which Java allows
+        Program pc = subclassProgram("SubC");
+        call_static_method(path, "openTo", pc.callFunction("child_module"));
+        assertEq({"h": "public", "pkgOnly": "package-only"}, pc.callFunction("call_sub"));
+        # the package is still not open to the module of this Program's class loader
         assertEq(expected("public"), callAll());
         # the module opens the package to the module of the Program's class loader: the same calls take the members
         # with package access, which are the better matches
@@ -207,9 +295,10 @@ public class ConditionalAccessTest inherits QUnit::Test {
         assertEq("package-only", fixture.pkgOnly());
         assertEq("package-only", call_object_method(fixture, "pkgOnly"));
 
-        # a child Program calls the members of the classes that it has from its parent through the class loader of
-        # the parent, which created the classes: the package is open to the module of that class loader, not to the
-        # module of the child's own class loader, and the child takes the members with package access too
+        # a child Program calls the members of the objects of the classes that it has from its parent through the
+        # class loader of the parent, which created the classes: the package is open to the module of that class
+        # loader, not to the module of the child's own class loader, and the child takes the members with package
+        # access too
         Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
         p.loadModule("reflection");
         p.parse("hash<auto> sub call_all(object o, string path) {
@@ -234,5 +323,16 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", "c
             "varargs": "package",
             "package only": "package-only",
         }, p.callFunction("call_all", fixture, path));
+
+        # but not for the objects of a Qore class of the child that inherits the class: they are called through the
+        # child's class loader, while their members are checked against the module of the parent's, which the package
+        # is open to: the member with package access is taken, and Java refuses the call, as before qore#8285, unless
+        # an earlier call made the member accessible: a call that Java allows makes the member's reflection object,
+        # which all Programs share, accessible to every caller (here pkgOnly(), called above)
+        Program ps = subclassProgram("SubS");
+        assertFalse(call_static_method(path, "isOpenTo", ps.callFunction("child_module")));
+        hash<auto> h = ps.callFunction("call_sub");
+        assertRegex("^JNI-ERROR: .*IllegalAccessException", h.h);
+        assertEq("package-only", h.pkgOnly);
     }
 }

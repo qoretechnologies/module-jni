@@ -79,6 +79,17 @@ public class ModFixture {
         return "package-only";
     }
 
+    //! Called only through Qore classes of child Programs that inherit this class: the reflection object of a member
+    //! is shared by all Programs and made accessible by its first call that Java allows, so the test needs a member
+    //! that no other call has made accessible
+    public String h(Object o) {
+        return "public";
+    }
+
+    String h(int i) {
+        return "package";
+    }
+
     //! Opens the package of the class to the given module, as only the module itself can (Module.addOpens())
     public static void openTo(Module m) {
         ModFixture.class.getModule().addOpens(ModFixture.class.getPackageName(), m);

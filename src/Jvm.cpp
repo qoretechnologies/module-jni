@@ -239,6 +239,7 @@ void enforce_jvm_stack_on_primary_thread(const JavaVMInitArgs& vm_args) {
 
 JavaVM* Jvm::vm = nullptr;
 thread_local JNIEnv* Jvm::env;
+thread_local bool Jvm::attached_without_context = false;
 bool Jvm::native_access_option_enabled = false;
 bool Jvm::forked_child = false;
 std::atomic<bool> Jvm::exiting{false};
@@ -626,12 +627,16 @@ JNIEnv *Jvm::attachAndGetEnv() {
         if (err != JNI_OK) {
             throw UnableToAttachException(err);
         }
+        // the attach context is set by the next Env that sets it (qore#8285): ex: the variant search attaches a
+        // thread to check a member, and the call can take a variant that is not a Java member, so the thread's next
+        // Java code would otherwise run without the class loader context of its Program
+        attached_without_context = true;
         printd(LogLevel, "JNI - thread %d attached, env: %p\n", q_gettid(), env);
     }
     return env;
 }
 
-JNIEnv* Jvm::attachAndGetEnv(bool& new_attach) {
+JNIEnv* Jvm::attachAndGetEnv(bool& new_attach, bool take_context) {
     if (forked_child) {
         throw ForkedChildException();
     }
@@ -646,6 +651,10 @@ JNIEnv* Jvm::attachAndGetEnv(bool& new_attach) {
         }
         new_attach = true;
         printd(LogLevel, "JNI - thread %d attached, env: %p\n", q_gettid(), env);
+    } else if (take_context && attached_without_context) {
+        // attached without a context: the caller sets it (qore#8285)
+        attached_without_context = false;
+        new_attach = true;
     } else {
         new_attach = false;
     }
@@ -662,6 +671,7 @@ void Jvm::threadCleanup() {
         }
         env = nullptr;
     }
+    attached_without_context = false;
 }
 
 } // namespace jni
