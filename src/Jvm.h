@@ -81,8 +81,8 @@ public:
      * raises an exception) is not tried again on the thread, as for a thread that this function attaches with
      * \a take_context true.  Threads that are not attached here are not marked, as before: the thread that creates
      * the JVM, a thread that the JVM already knew when the module first used it (ex: the Java thread that loads the
-     * module in JVM-primary mode), and a thread whose JNI environment the JVM gives to a native method
-     * (Env(JNIEnv*)), whose Java caller has its own context.
+     * module in JVM-primary mode, which the module may not be initialized enough to give a context), and a thread
+     * whose JNI environment the JVM gives to a native method (Env(JNIEnv*)), whose Java caller has its own context.
      * \param new_attach an output variable: true if this module uses the thread with the JVM for the first time, or if
      * \a take_context is true and the thread is marked as attached without a context
      * \param take_context true if the caller sets the attach context of the thread when \a new_attach is true
@@ -95,7 +95,8 @@ public:
      * \brief Returns the Env object associated with this thread. Attaches the thread to the JVM if needed.
      *
      * A thread attached here gets no attach context: it is marked, and the next Env that sets the attach context of
-     * its thread sees the attachment as new and sets it (qore#8285; see attachAndGetEnv(bool&, bool)).
+     * its thread sees the attachment as new and sets it (qore#8285; see attachAndGetEnv(bool&, bool)).  A thread that
+     * the JVM already knew is not attached here, and is not marked.
      * \return the Env object associated with this thread
      * \throws UnableToAttachException if the thread cannot be attached to the JVM
      */
