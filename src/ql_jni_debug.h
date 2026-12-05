@@ -232,6 +232,9 @@ enum class DbgJniFailPoint {
     //! a thread woken from its wait for another thread's creation of a class fails with the class map lock released
     //! (jni::BasicException; qore#8135)
     ClassWake,
+    //! the check whether the package of a member with package access is open to its caller
+    //! (jni::JavaPackageAccess::isOpenNow()): its Java call fails, and leaves its Java exception pending (qore#8285)
+    PackageAccessCheck,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
