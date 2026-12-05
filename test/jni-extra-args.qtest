@@ -1,0 +1,79 @@
+#!/usr/bin/env qore
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import java.util.Map
+%module-cmd(jni) import java.util.List
+%module-cmd(jni) import java.util.Set
+%module-cmd(jni) import org.qore.jni.test.ExtraArgsDefault
+%module-cmd(jni) import org.qore.jni.test.ExtraArgsDefaultImpl
+%module-cmd(jni) import org.qore.jni.test.ExtraArgsSub
+%requires QUnit
+
+%exec-class JniExtraArgsTest
+
+#! the variant of a Java method that a call selects with all its arguments is the method called (qore#8433)
+/** A call that selected the variant of a Java method with more parameters invoked an overload of the method with
+    fewer parameters, and the JVM refused the call ("Too many arguments (N) in invocation to Java method X.m() (takes M
+    args)").  A variant that would ignore an argument ranks below every variant that takes all the arguments, so the
+    variant with the parameters for all the arguments is selected and its method is called.
+*/
+class JniExtraArgsTest inherits QUnit::Test {
+    constructor() : Test("JniExtraArgsTest", "1.0") {
+        addTestCase("overloaded static methods of an interface", \staticInterfaceMethods());
+        addTestCase("an inherited default method with more parameters", \inheritedDefault());
+        addTestCase("an inherited method with fixed parameters next to a varargs method", \inheritedFixed());
+        set_return_value(main());
+    }
+
+    #! Map.of(), List.of() and Set.of() have an overload for each number of arguments
+    staticInterfaceMethods() {
+        # the Java maps and lists are converted to Qore hashes and lists; sets are not
+        assertEq({"a": 1, "b": 2}, Map::of("a", 1, "b", 2));
+        assertEq({"a": 1, "b": 2, "c": 3}, Map::of("a", 1, "b", 2, "c", 3));
+        assertEq((1, 2), List::of(1, 2));
+        Set s = Set::of(1, 2, 3);
+        assertEq(3, s.size());
+        assertTrue(s.contains(3));
+
+        # the arguments resolved at run time
+        auto a = "a";
+        auto two = 2;
+        assertEq({"a": 1, "b": 2}, Map::of(a, 1, "b", two));
+        assertEq((1, 2), List::of(1, two));
+        s = Set::of(1, two, 3);
+        assertEq(3, s.size());
+        assertTrue(s.contains(2));
+    }
+
+    #! ExtraArgsDefaultImpl.k(Object) and the default method ExtraArgsDefault.k(int, Object) that it inherits
+    inheritedDefault() {
+        ExtraArgsDefaultImpl k();
+        assertEq("k(Object): 1", k.k(1));
+        assertEq("default k(int, Object): 1, x", k.k(1, "x"));
+        # the variant found at run time
+        auto ak = k;
+        assertEq("k(Object): 1", ak.k(1));
+        assertEq("default k(int, Object): 1, x", ak.k(1, "x"));
+        # called through the interface
+        ExtraArgsDefault i = k;
+        assertEq("default k(int, Object): 1, x", i.k(1, "x"));
+    }
+
+    #! ExtraArgsSub.v(Object, Object...) and ExtraArgsBase.v(Object, Object) that it inherits
+    inheritedFixed() {
+        ExtraArgsSub s();
+        # Java calls the method with fixed parameters for two arguments, and the varargs method otherwise
+        assertEq("base v(Object, Object): x, y", s.v("x", "y"));
+        assertEq("v(Object, Object...): x, 0", s.v("x"));
+        assertEq("v(Object, Object...): x, 2", s.v("x", "y", "z"));
+        # the variant found at run time
+        auto as = s;
+        assertEq("base v(Object, Object): x, y", as.v("x", "y"));
+        assertEq("v(Object, Object...): x, 0", as.v("x"));
+        assertEq("v(Object, Object...): x, 2", as.v("x", "y", "z"));
+    }
+}
