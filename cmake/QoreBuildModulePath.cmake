@@ -16,6 +16,11 @@
 # Copyright 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
 
+if(WIN32)
+    set(_qore_jni_path_sep ";")
+else()
+    set(_qore_jni_path_sep ":")
+endif()
 set(_qore_jni_module_dirs "${CMAKE_CURRENT_BINARY_DIR}")
 if(QORE_IN_BUILD_TREE)
     if(NOT DEFINED QORE_BUILDTREE_USER_MODULE_PATH OR "${QORE_BUILDTREE_USER_MODULE_PATH}" STREQUAL "")
@@ -24,11 +29,7 @@ if(QORE_IN_BUILD_TREE)
             "the Qore build tree's QoreConfig.cmake must export its module directories so build scripts do not "
             "fall back to installed modules")
     endif()
-    if(WIN32)
-        set(_qore_jni_bt_dirs "${QORE_BUILDTREE_USER_MODULE_PATH}")
-    else()
-        string(REPLACE ":" ";" _qore_jni_bt_dirs "${QORE_BUILDTREE_USER_MODULE_PATH}")
-    endif()
+    string(REPLACE "${_qore_jni_path_sep}" ";" _qore_jni_bt_dirs "${QORE_BUILDTREE_USER_MODULE_PATH}")
     foreach(_dir IN LISTS _qore_jni_bt_dirs)
         if(NOT "${_dir}" STREQUAL "")
             list(APPEND _qore_jni_module_dirs "${_dir}")
@@ -44,13 +45,9 @@ else()
     endforeach()
 endif()
 list(REMOVE_DUPLICATES _qore_jni_module_dirs)
-if(WIN32)
-    # the ';'-separated path, as before
-    set(QORE_JNI_BUILD_MODULE_DIR "${_qore_jni_module_dirs}")
-else()
-    string(REPLACE ";" ":" QORE_JNI_BUILD_MODULE_DIR "${_qore_jni_module_dirs}")
-endif()
+string(REPLACE ";" "${_qore_jni_path_sep}" QORE_JNI_BUILD_MODULE_DIR "${_qore_jni_module_dirs}")
 unset(_qore_jni_module_dirs)
+unset(_qore_jni_path_sep)
 
 if(QORE_IN_BUILD_TREE)
     set(QORE_JNI_BUILD_MODULE_ENV

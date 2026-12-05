@@ -16,6 +16,8 @@
 # Copyright 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
 
+cmake_minimum_required(VERSION 3.13)
+
 foreach(_required IN ITEMS HELPER QORE_EXECUTABLE WORK)
     if(NOT DEFINED ${_required} OR "${${_required}}" STREQUAL "")
         message(FATAL_ERROR "${_required} is required")
@@ -155,18 +157,40 @@ write_fixture(buildtree_missing
 configure_fixture(buildtree_missing)
 include("${WORK}/bld-buildtree_missing/result.cmake")
 
-execute_process(
-    COMMAND ${RES_RUN_QORE} "${WORK}/check-util.qr"
-    RESULT_VARIABLE _rc
-    OUTPUT_VARIABLE _out
-    ERROR_VARIABLE _err)
-set(_combined "${_out}${_err}")
-if(_rc EQUAL 0)
-    message(FATAL_ERROR "case 2: expected failure when Util is missing from build tree, got stdout='${_out}'")
+if(NOT "QORE_MODULE_DIR_ONLY=1" IN_LIST RES_MOD_ENV)
+    message(FATAL_ERROR "case 2: QORE_JNI_BUILD_MODULE_ENV must include QORE_MODULE_DIR_ONLY=1: ${RES_MOD_ENV}")
 endif()
-string(FIND "${_combined}" "LOAD-MODULE-ERROR" _pos_err)
-if(_pos_err EQUAL -1)
-    message(FATAL_ERROR "case 2: expected LOAD-MODULE-ERROR, got:\n${_combined}")
+string(FIND "${RES_MOD_DIR}" "${WORK}/installed" _pos_inst2)
+if(NOT _pos_inst2 EQUAL -1)
+    message(FATAL_ERROR "case 2: QORE_JNI_BUILD_MODULE_DIR must not contain install dirs: ${RES_MOD_DIR}")
+endif()
+
+# Verify the premise: without QORE_MODULE_DIR_ONLY=1, QORE_EXECUTABLE would silently load Util from its default
+# installed module path.  If no default Util is installed for QORE_EXECUTABLE, skip only the runtime fallback assertion
+# with a clear reason (the env/path checks above still ran).
+execute_process(
+    COMMAND ${CMAKE_COMMAND} -E env --unset=QORE_MODULE_DIR_ONLY
+        "QORE_MODULE_DIR=${WORK}/empty-buildtree/qlib"
+        "${QORE_EXECUTABLE}" -e "%modern\n%requires Util\nprintf(\"FALLBACK_OK\\n\");"
+    RESULT_VARIABLE _premise_rc
+    OUTPUT_VARIABLE _premise_out
+    ERROR_VARIABLE _premise_err)
+if(_premise_rc EQUAL 0)
+    execute_process(
+        COMMAND ${RES_RUN_QORE} "${WORK}/check-util.qr"
+        RESULT_VARIABLE _rc
+        OUTPUT_VARIABLE _out
+        ERROR_VARIABLE _err)
+    set(_combined "${_out}${_err}")
+    if(_rc EQUAL 0)
+        message(FATAL_ERROR "case 2: expected failure when Util is missing from build tree, got stdout='${_out}'")
+    endif()
+    string(FIND "${_combined}" "LOAD-MODULE-ERROR" _pos_err)
+    if(_pos_err EQUAL -1)
+        message(FATAL_ERROR "case 2: expected LOAD-MODULE-ERROR, got:\n${_combined}")
+    endif()
+else()
+    message(STATUS "case 2: skipping runtime fallback assertion (QORE_EXECUTABLE has no Util on its default module path)")
 endif()
 
 # Case 3 (negative): installed Qore selected (QORE_IN_BUILD_TREE=FALSE) -> uses install-prefix dirs,
