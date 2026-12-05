@@ -1092,6 +1092,15 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         };
     }
 
+    #! Returns the exception that a call raises, or nothing if it raises none
+    static *hash<ExceptionInfo> errorInfo(code c) {
+        try {
+            c();
+        } catch (hash<ExceptionInfo> ex) {
+            return ex;
+        }
+    }
+
     #! Returns True if a value is or holds an object
     static bool hasObject(auto v) {
         switch (v.typeCode()) {
@@ -1236,6 +1245,18 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             }
             assertThrows("SPREADSHEET-INVALID-LOCATION", "header row", \read(), (fixtures{format},
                 {"header_cells": "a3", "data_cells": "a2"}), format);
+            # the errors give the options and their values in their arg
+            foreach hash<auto> i in ({
+                    "data_cells": "b0",
+                    "header_cells": "c4:b5",
+                }.pairIterator()) {
+                hash<ExceptionInfo> ex = errorInfo(sub () { read(fixtures{format}, {i.key: i.value}); });
+                assertEq("SPREADSHEET-INVALID-LOCATION", ex.err, format + " " + i.key);
+                assertEq({i.key: i.value}, ex.arg, format + " " + i.key);
+            }
+            hash<ExceptionInfo> lex = errorInfo(sub () { read(fixtures{format}, {"header_cells": "a3",
+                "data_cells": "a2"}); });
+            assertEq({"header_cells": "a3", "data_cells": "a2"}, lex.arg, format);
             assertThrows("SPREADSHEET-INVALID-LOCATION", "first column", \read(), (fixtures{format},
                 {"header_cells": "c1", "data_cells": "b2"}), format);
             assertThrows("SPREADSHEET-OPTION-ERROR", "headers.*header_names", \read(), (fixtures{format},
@@ -1371,6 +1392,20 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             }
             assertThrows("SPREADSHEET-OPTION-ERROR", "worksheet \"A\"", \wb.doRequest(), ({"format": format,
                 "sheets": ({"name": "A", "records": recs, "header_row": 0},)},), format);
+            # the errors that refer to a worksheet give it in their arg
+            *hash<ExceptionInfo> ex = errorInfo(sub () { wb.doRequest({"format": format, "sheets": ({"name": "A",
+                "records": recs, "header_row": 0},)}); });
+            assertEq({"header_row": 0, "worksheet": "A"}, ex.arg, format);
+            ex = errorInfo(sub () { wb.doRequest({"format": format, "sheets": ({"name": "A", "records": recs},
+                {"name": "a", "records": recs})}); });
+            assertEq("SPREADSHEET-WRITE-ERROR", ex.err, format);
+            assertEq({"worksheet": "a", "available": ("A",)}, ex.arg, format);
+            # a name that Excel does not allow (an .ods worksheet may have it)
+            if (format != "ods") {
+                ex = errorInfo(sub () { wb.doRequest({"format": format, "sheets": ({"name": "a/b",
+                    "records": recs},)}); });
+                assertEq({"worksheet": "a/b"}, ex.arg, format + " name");
+            }
         }
     }
 
@@ -1394,6 +1429,25 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             assertThrows("SPREADSHEET-WORKSHEET-ERROR", "index 3", \read(), (data, {"worksheet_index": 3}), format);
             assertThrows("SPREADSHEET-WORKSHEET-ERROR", "index -1", \read(), (data, {"worksheet_index": -1}),
                 format);
+            # the errors give the option and the worksheets in workbook order in their arg, as plain data
+            list<string> available = ("First", "0", "2024");
+            foreach hash<auto> i in ({
+                    "worksheet_index": 5,
+                    "worksheet": "1",
+                    "worksheet_pattern": "^none$",
+                }.pairIterator()) {
+                *hash<ExceptionInfo> ex = errorInfo(sub () { read(data, {i.key: i.value}); });
+                assertEq("SPREADSHEET-WORKSHEET-ERROR", ex.err, format + " " + i.key);
+                assertEq({i.key: i.value, "available": available}, ex.arg, format + " " + i.key);
+                assertFalse(hasObject(ex), format + " " + i.key);
+            }
+            *hash<ExceptionInfo> ex = errorInfo(sub () { read(data, {"worksheet_index": -1}); });
+            assertEq({"worksheet_index": -1, "available": available}, ex.arg, format);
+            # also through the list of worksheets of the provider
+            ex = errorInfo(sub () { read(data, {"worksheet_pattern": "^(First|2024)$"}); });
+            assertEq("SPREADSHEET-WORKSHEET-AMBIGUOUS", ex.err, format);
+            assertEq({"worksheet_pattern": "^(First|2024)$", "matches": ("First", "2024"), "available": available},
+                ex.arg, format);
             # the options conflict
             assertThrows("SPREADSHEET-OPTION-ERROR", "worksheet_index", \read(), (data, {"worksheet": "0",
                 "worksheet_index": 0}), format);

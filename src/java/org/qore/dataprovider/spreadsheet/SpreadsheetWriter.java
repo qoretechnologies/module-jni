@@ -54,8 +54,9 @@ public class SpreadsheetWriter implements Closeable {
     private final String format;
     private final SpreadsheetLimits limits;
     private final SheetSink sink;
-    // the keys of the worksheet names, which two worksheets cannot share
+    // the keys of the worksheet names, which two worksheets cannot share, and the names in workbook order
     private final Set<String> names = new HashSet<String>();
+    private final List<String> sheet_names = new java.util.ArrayList<String>();
     // the worksheet being written: its name, its headers, and its data rows written
     private String sheet_name;
     private String[] headers;
@@ -156,9 +157,19 @@ public class SpreadsheetWriter implements Closeable {
     public void setHeaderRow(long row) {
         if (row < 1 || row > sink.maxRows()) {
             throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("invalid header_row %d: expected a "
-                + "row from 1 to %d", row, sink.maxRows()));
+                + "row from 1 to %d", row, sink.maxRows()), arg("header_row", row, null, null));
         }
         header_row = row;
+    }
+
+    // returns the argument of an error: one or two keys and their values
+    private static Hash arg(String k1, Object v1, String k2, Object v2) {
+        Hash h = new Hash();
+        h.put(k1, v1);
+        if (k2 != null) {
+            h.put(k2, v2);
+        }
+        return h;
     }
 
     /**
@@ -186,16 +197,17 @@ public class SpreadsheetWriter implements Closeable {
         String issue = sheetNameIssue(name, format);
         if (issue != null) {
             throw new QoreException("SPREADSHEET-WRITE-ERROR", String.format("invalid worksheet name \"%s\": %s",
-                name, issue));
+                name, issue), arg("worksheet", name, null, null));
         }
         String key = SpreadsheetSheetName.key(name);
         if (names.contains(key)) {
             throw new QoreException("SPREADSHEET-WRITE-ERROR", String.format("the workbook already has a worksheet "
-                + "named \"%s\"; worksheet names differing only in case are the same name", name));
+                + "named \"%s\"; worksheet names differing only in case are the same name", name),
+                arg("worksheet", name, "available", new java.util.ArrayList<String>(sheet_names)));
         }
         if (headers == null || headers.length == 0) {
             throw new QoreException("SPREADSHEET-WRITE-ERROR", String.format("worksheet \"%s\" has no columns",
-                name));
+                name), arg("worksheet", name, null, null));
         }
         int max_cols = Math.min(limits.max_columns, sink.maxColumns());
         if (headers.length > max_cols) {
@@ -205,7 +217,7 @@ public class SpreadsheetWriter implements Closeable {
         }
         if (header_row > 1 && !write_headers) {
             throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("invalid header_row %d: a header row "
-                + "after row 1 requires write_headers", header_row));
+                + "after row 1 requires write_headers", header_row), arg("header_row", header_row, "worksheet", name));
         }
         // the column options name columns of the worksheet
         Set<String> cols = new HashSet<String>(java.util.Arrays.asList(headers));
@@ -229,6 +241,7 @@ public class SpreadsheetWriter implements Closeable {
             }
         }
         names.add(key);
+        sheet_names.add(name);
         SpreadsheetFormatCode[] c = codes;
         Poi.call(() -> {
             sink.startSheet(name, headers.length, c);

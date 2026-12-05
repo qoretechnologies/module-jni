@@ -92,6 +92,9 @@ public class SpreadsheetReader implements Closeable {
     private long header_row;
     private int header_end_col = -1;
     private long header_end_row = -1;
+    // the header cells and the data cells as given, for the arguments of errors
+    private String header_cells_text;
+    private String data_cells_text;
     // the data cells, as the header cells; data_row is 0 if not given
     private int data_col = -1;
     private long data_row;
@@ -303,6 +306,7 @@ public class SpreadsheetReader implements Closeable {
      */
     public void setHeaderCells(String range) {
         long[] r = parseRange(range, "header_cells");
+        header_cells_text = range;
         header_col = (int)r[0];
         header_row = r[1];
         header_end_col = (int)r[2];
@@ -317,6 +321,7 @@ public class SpreadsheetReader implements Closeable {
      */
     public void setDataCells(String range) {
         long[] r = parseRange(range, "data_cells");
+        data_cells_text = range;
         data_col = (int)r[0];
         data_row = r[1];
         data_end_col = (int)r[2];
@@ -357,7 +362,8 @@ public class SpreadsheetReader implements Closeable {
         Matcher m = range == null ? null : RANGE.matcher(range.trim());
         if (m == null || !m.matches()) {
             throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option \"%s\"; "
-                + "expecting a row number, a cell such as \"b5\", or a range such as \"b5:f100\"", option, range));
+                + "expecting a row number, a cell such as \"b5\", or a range such as \"b5:f100\"", option, range),
+                locationArg(option, range, null, null));
         }
         long[] rv = {column(m.group(1), option, range), row(m.group(2), option, range), -1, -1};
         if (m.group(4) != null) {
@@ -365,11 +371,13 @@ public class SpreadsheetReader implements Closeable {
             rv[3] = row(m.group(4), option, range);
             if (rv[0] >= 0 && rv[2] >= 0 && rv[0] > rv[2]) {
                 throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option "
-                    + "\"%s\": the start column is after the end column", option, range));
+                    + "\"%s\": the start column is after the end column", option, range),
+                locationArg(option, range, null, null));
             }
             if (rv[1] > rv[3]) {
                 throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option "
-                    + "\"%s\": the start row is after the end row", option, range));
+                    + "\"%s\": the start row is after the end row", option, range),
+                locationArg(option, range, null, null));
             }
         }
         return rv;
@@ -381,12 +389,14 @@ public class SpreadsheetReader implements Closeable {
         }
         if (letters.length() > 3) {
             throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option \"%s\": "
-                + "column \"%s\" is beyond the last column", option, range, letters));
+                + "column \"%s\" is beyond the last column", option, range, letters),
+                locationArg(option, range, null, null));
         }
         int col = SheetSource.getColumnIndex(letters.toUpperCase());
         if (col >= SpreadsheetLimits.EXCEL_MAX_COLUMNS) {
             throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option \"%s\": "
-                + "column \"%s\" is beyond the last column", option, range, letters));
+                + "column \"%s\" is beyond the last column", option, range, letters),
+                locationArg(option, range, null, null));
         }
         return col;
     }
@@ -401,7 +411,7 @@ public class SpreadsheetReader implements Closeable {
         if (row < 1 || row > SpreadsheetLimits.EXCEL_MAX_ROWS) {
             throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("invalid \"%s\" option \"%s\": "
                 + "row %s is not a row of a worksheet (1 to %d)", option, range, digits,
-                SpreadsheetLimits.EXCEL_MAX_ROWS));
+                SpreadsheetLimits.EXCEL_MAX_ROWS), locationArg(option, range, null, null));
         }
         return row;
     }
@@ -456,7 +466,8 @@ public class SpreadsheetReader implements Closeable {
         List<SheetSource.SheetInfo> sheets = Poi.call(() -> source.getSheets(), "the worksheets of the "
             + describe(format) + " cannot be read");
         if (sheets.isEmpty()) {
-            throw new QoreException("SPREADSHEET-WORKSHEET-ERROR", "the " + describe(format) + " has no worksheet");
+            throw new QoreException("SPREADSHEET-WORKSHEET-ERROR", "the " + describe(format) + " has no worksheet",
+                worksheetArg("worksheet", name, sheets));
         }
         if (name == null) {
             open(0, sheets);
@@ -471,7 +482,7 @@ public class SpreadsheetReader implements Closeable {
             names.add(si.name);
         }
         throw new QoreException("SPREADSHEET-WORKSHEET-ERROR", String.format("the %s has no worksheet \"%s\"; its "
-            + "worksheets are: %s", describe(format), name, names));
+            + "worksheets are: %s", describe(format), name, names), worksheetArg("worksheet", name, sheets));
     }
 
     /**
@@ -484,9 +495,37 @@ public class SpreadsheetReader implements Closeable {
             + describe(format) + " cannot be read");
         if (index < 0 || index >= sheets.size()) {
             throw new QoreException("SPREADSHEET-WORKSHEET-ERROR", String.format("the %s has %d worksheet(s); "
-                + "worksheet index %d is not one of them", describe(format), sheets.size(), index));
+                + "worksheet index %d is not one of them; its worksheets are: %s", describe(format), sheets.size(),
+                index, sheetNames(sheets)), worksheetArg("worksheet_index", index, sheets));
         }
         open((int)index, sheets);
+    }
+
+    // returns the names of the worksheets in workbook order
+    private static ArrayList<String> sheetNames(List<SheetSource.SheetInfo> sheets) {
+        ArrayList<String> names = new ArrayList<String>();
+        for (SheetSource.SheetInfo si : sheets) {
+            names.add(si.name);
+        }
+        return names;
+    }
+
+    // returns the argument of a worksheet error: the option and its value, and the worksheets in workbook order
+    private static Hash worksheetArg(String option, Object value, List<SheetSource.SheetInfo> sheets) {
+        Hash h = new Hash();
+        h.put(option, value);
+        h.put("available", sheetNames(sheets));
+        return h;
+    }
+
+    // returns the argument of a location error: the option or options and their values
+    private static Hash locationArg(String option, Object value, String option2, Object value2) {
+        Hash h = new Hash();
+        h.put(option, value);
+        if (option2 != null) {
+            h.put(option2, value2);
+        }
+        return h;
     }
 
     // starts reading a worksheet: reads the header row and the type sample
@@ -506,11 +545,13 @@ public class SpreadsheetReader implements Closeable {
             if (hcol >= 0 && data_col >= 0 && hcol > data_col) {
                 throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("the first column of the header "
                     + "cells (%s) is after the first column of the data cells (%s)", SheetSource.getColumnName(hcol),
-                    SheetSource.getColumnName(data_col)));
+                    SheetSource.getColumnName(data_col)), locationArg("header_cells", header_cells_text, "data_cells",
+                    data_cells_text));
             }
             if (hrow > data_row) {
                 throw new QoreException("SPREADSHEET-INVALID-LOCATION", String.format("the header row (%d) is after "
-                    + "the first row of the data cells (%d)", hrow, data_row));
+                    + "the first row of the data cells (%d)", hrow, data_row), locationArg("header_cells",
+                    header_cells_text, "data_cells", data_cells_text));
             }
         }
         sheet_name = sheets.get(index).name;
@@ -524,7 +565,7 @@ public class SpreadsheetReader implements Closeable {
         int max_width = data_end_col >= 0 ? data_end_col - first_col + 1 : Integer.MAX_VALUE;
         if (max_width < 1) {
             throw new QoreException("SPREADSHEET-INVALID-LOCATION", "the data cells end before the first column of "
-                + "the header cells");
+                + "the header cells", locationArg("header_cells", header_cells_text, "data_cells", data_cells_text));
         }
 
         // the header row

@@ -307,6 +307,13 @@ foreach hash<auto> rec in (dp.searchRecords()) {
       which is ambiguous with such names); the first worksheet if not set
     - \c worksheet_index: the 0-based index of the worksheet to read; conflicts with \c worksheet and
       \c worksheet_pattern
+
+    A worksheet that the options do not select raises \c SPREADSHEET-WORKSHEET-ERROR (or
+    \c SPREADSHEET-WORKSHEET-AMBIGUOUS) with an \c arg that holds the option given (\c worksheet,
+    \c worksheet_pattern or \c worksheet_index) and its value, the \c available worksheet names in workbook order,
+    and for a pattern the \c matches; an invalid \c data_cells or \c header_cells raises
+    \c SPREADSHEET-INVALID-LOCATION with an \c arg that holds the options and their values.
+
     - \c worksheet_pattern: a regular expression that the name of exactly one worksheet must match; no match raises
       \c SPREADSHEET-WORKSHEET-ERROR and more than one \c SPREADSHEET-WORKSHEET-AMBIGUOUS; conflicts with
       \c worksheet

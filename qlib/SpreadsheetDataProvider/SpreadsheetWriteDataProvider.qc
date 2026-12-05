@@ -418,7 +418,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
         if (row < 1 || row > maximum || (!write_headers && row != 1)) {
             throw "SPREADSHEET-OPTION-ERROR", sprintf("invalid header_row %d%s: expected a row from 1 to %d; a "
                 "header row after row 1 requires write_headers", row, label ? sprintf(" of worksheet %y", label) : "",
-                maximum);
+                maximum), {"header_row": row} + (label ? {"worksheet": label} : {});
         }
     }
 

@@ -457,7 +457,7 @@ public class SpreadsheetWriteWorkbookDataProvider inherits AbstractDataProvider 
             if (!headers) {
                 if (!sheet.records || !sheet.records[0]) {
                     throw "SPREADSHEET-WRITE-ERROR", sprintf("worksheet %y has no \"headers\" and no record with "
-                        "fields, so it has no columns", sheet.name);
+                        "fields, so it has no columns", sheet.name), {"worksheet": sheet.name};
                 }
                 headers = keys sheet.records[0];
             }
