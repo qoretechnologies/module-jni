@@ -6,6 +6,11 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: when configured against an uninstalled %Qore build tree (\c QORE_IN_BUILD_TREE), the build scripts
+      (\c qjava2jar, \c make-jar, \c make-inc) and module-loading ctests now load %Qore modules from
+      \c QORE_BUILDTREE_USER_MODULE_PATH with \c QORE_MODULE_DIR_ONLY=1 instead of the install-prefix module
+      directories (qore#8664)
+
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
       overload matched the call (ex: <tt>f(int)</tt> over <tt>f(Object)</tt> of a class of a named module that does
