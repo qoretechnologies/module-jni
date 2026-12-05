@@ -48,7 +48,8 @@
         constants override a method, or an interface constant whose value is an object of an anonymous class), in
         any import order
       - (b) with pending class types, a field whose value is an object of a class being built on the thread in an
-        outer build (ex: two classes whose constants are objects of each other), depending on the import order
+        outer build (ex: two classes whose constants are objects of each other), or whose conversion needs a wait for
+        another thread's build of the class that would close a cycle of waits, depending on the import order
       - (c) the fields of a class built while its static initializer runs on the thread (ex: the static initializer
         calls %Qore code with an object of the class or of a subclass), which do not have their values yet; before,
         such a class was a class of the %Program (qore#8640), whose constants had the values that the fields had so
