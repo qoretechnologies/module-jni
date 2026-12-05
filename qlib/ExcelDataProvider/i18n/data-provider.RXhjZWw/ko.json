@@ -52,7 +52,7 @@
           "message": "프로파일링할 스프레드시트 내용(바이트 또는 Base64 문자열), `path`와 함께 사용할 수 없음"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "스프레드시트 데이터"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "각 시트에서 열 이름이 있는 행(1부터 셈)이며, 시트에 열 이름이 없으면 `0`입니다. 지정하지 않으면 헤더 행을 시트의 내용에서 찾습니다. 파일을 아는 사람이 열 이름의 위치를 알려 줄 때 사용합니다"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "헤더 행"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "시트당 읽고 프로파일링할 최대 행 수, 전체 행 수는 그래도 보고되며 `partial_profile` 결과로 시트에 행이 더 있음을 알림"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "최대 행 수"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "시트당 반환할 샘플 데이터 행 수"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "샘플 행"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "프로파일링할 스프레드시트의 위치(예: `file:///data/stock.xlsx` 또는 `sftp://` 위치), `data`와 함께 사용할 수 없음"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "스프레드시트 위치"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "`True`(기본값)이면 샘플 값과 반례를 형태만 남기고 가림: 문자는 `x` 또는 `X`, 숫자는 `9`가 되므로 데이터 없이 프로필을 공유할 수 있음"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "샘플 가리기"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
