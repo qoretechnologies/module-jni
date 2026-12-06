@@ -691,6 +691,14 @@ static void jni_program_cleanup(QoreProgram* pgm) noexcept {
     jni::jni_teardown_step("purging the shared class records of a Program", [pgm] () {
         jni::jni_purge_shared_classes(*pgm);
     });
+    // the values of the static final fields read when they are used, and the pending class types of the Program,
+    // before its declarations are released (qore#7703)
+    jni::jni_teardown_step("purging the static final field values of a Program", [pgm] () {
+        jni::jni_purge_lazy_field_values(pgm);
+    });
+    jni::jni_teardown_step("releasing the pending class types of a Program", [pgm] () {
+        jni::jni_purge_program_pending_classes(pgm);
+    });
 }
 
 //! Undoes what a failed jni_module_init() set up

@@ -209,10 +209,20 @@ auto sub new_abstract() {
     }
 
     abstractTest() {
-        # Java refuses to instantiate an abstract class
-        assertThrows("JNI-ERROR", "java.lang.InstantiationException", \getProgram(Classes).callFunction(),
-            "new_abstract");
+        if (Jni::org::qore::jni::pending_class_types_supported()) {
+            # the class has the abstract methods of its interface, so Qore refuses to instantiate it (before qore#7703,
+            # the class was created while its interface was built, for the return type of DefaultMethodBase.make(),
+            # without the methods of its interface, and Java refused to instantiate it)
+            assertThrows("ABSTRACT-CLASS-ERROR", "class 'DefaultMethodAbstract' cannot be instantiated because it "
+                "has the following unimplemented abstract variants", \getProgram(Classes).callFunction(),
+                "new_abstract");
+        } else {
+            # Java refuses to instantiate an abstract class
+            assertThrows("JNI-ERROR", "java.lang.InstantiationException", \getProgram(Classes).callFunction(),
+                "new_abstract");
+        }
     }
+
 
     private Program getProgram(list<string> classes) {
         Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
