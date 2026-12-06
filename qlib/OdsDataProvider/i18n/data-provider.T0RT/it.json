@@ -52,7 +52,7 @@
           "message": "Il contenuto del foglio di calcolo da profilare, come byte o come stringa Base64; incompatibile con `path`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Dati del foglio di calcolo"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "La riga (numerata da 1) con i nomi delle colonne in ogni foglio, oppure `0` se i fogli non ne hanno; se non indicata, la riga di intestazione viene individuata dal contenuto del foglio. Usarla quando la persona che conosce il file indica dove si trovano i nomi delle colonne"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Riga di intestazione"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Il numero massimo di righe lette e profilate per foglio; il numero totale di righe viene comunque riportato, e un risultato `partial_profile` segnala che il foglio ha più righe"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Numero massimo di righe"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Il numero di righe di dati di esempio restituite per foglio"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Righe di esempio"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "La posizione del foglio di calcolo da profilare, ad esempio `file:///data/stock.xlsx` o una posizione `sftp://`; incompatibile con `data`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Posizione del foglio di calcolo"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Se `True` (predefinito), i valori di esempio e i controesempi vengono oscurati secondo la loro forma: le lettere diventano `x` o `X` e le cifre `9`, così un profilo può essere condiviso senza i dati"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Oscura esempi"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

@@ -62,6 +62,11 @@
       %Program, where the constant was one %Qore object for every %Program; what also changes is the kind of the
       member (as reported by the \c reflection module) and the signature hash of the class.  Plain enum constants,
       values of the class itself and values of other complete classes stay constants, except in case (c)
+    - Fixed: the %Qore build tree that \c QORE_GIT_ROOT selected for a build was replaced by the installed %Qore when
+      CMake reconfigured the tree without \c QORE_GIT_ROOT (as <tt>sudo make install</tt> does), and the jar targets
+      then lost their outputs before they were installed; the choice is now cached in \c Qore_DIR, a later
+      \c QORE_GIT_ROOT selects its build tree, a relative one is relative to the module's source directory, and one
+      without a build tree is a warning (see the \c README; qore#8631)
     - <b>Behavior change</b> with a %Qore library that has qore#8433: without \c %%strict-args, a method of a %Qore
       class implementing a Java varargs method with the array (ex: <tt>join(*string prefix, softlist&lt;auto&gt;
       values)</tt>) is no longer called with further separate arguments with a value, which it ignored; the class's
