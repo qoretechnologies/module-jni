@@ -3518,11 +3518,10 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
 
         // the Java object of an object that Qore code creates (ex: new JavaChild()) is bound to that Qore object: its
         // Qore class has already run the constructor of the Qore superclass, and Qore's references to it manage its
-        // lifetime, so it is not saved; Java holds a weak reference to it, as to any Qore object (qore#8753).  Only
-        // for a Java class that extends the generated class directly: the Qore class of a Java class that extends it
-        // through other Java classes has the Qore superclass as a virtual base class, whose constructor Qore does not
-        // run
-        if (jqc != qc && jni_java_subclass_extends_generated(jqc->getID())) {
+        // lifetime, so it is not saved; Java holds a weak reference to it, as to any Qore object (qore#8753).  The
+        // Qore class of a Java class that extends the generated class directly or through other Java classes has its
+        // Qore class as a base class that is not virtual (see QoreJniClassMap::addIndirectQoreBaseClass())
+        if (jqc != qc) {
             QoreObject* self = JniQoreConstructionFrame::bind(jqc->getID(), java_this);
             if (self) {
                 if (args && env.getArrayLength(args)) {

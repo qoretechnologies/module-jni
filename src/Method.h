@@ -277,6 +277,11 @@ public:
         return mods & JVM_ACC_PRIVATE;
     }
 
+    //! Returns true if the method or constructor has package access (no access modifier) in Java
+    bool isPackageAccess() const {
+        return !(mods & (JVM_ACC_PUBLIC | JVM_ACC_PROTECTED | JVM_ACC_PRIVATE));
+    }
+
     bool isSynthetic() const {
         return mods & ACC_SYNTHETIC;
     }

@@ -207,11 +207,7 @@ private:
 */
 DLLLOCAL bool jni_get_java_subclass_ctor_class(qore_classid_t cid, qore_classid_t& ctor_cid);
 
-//! Returns true if the Java class of the %Qore class \a cid directly extends a generated class (a \c qore.* class)
-/** Only the %Qore class of such a Java class has the %Qore class as a base class that is not virtual, whose constructor
-    %Qore runs when %Qore code creates an object of the class (qoretechnologies/qore#8753)
-*/
-DLLLOCAL bool jni_java_subclass_extends_generated(qore_classid_t cid);
+
 
 //! The %Qore object whose Java object the constructor of its %Qore class is creating, on the current thread
 /** When %Qore code creates an object of a Java subclass of a %Qore class (ex: <tt>new JavaChild()</tt>, or
@@ -248,11 +244,6 @@ public:
     */
     DLLLOCAL static void attach(QoreObject* self, qore_classid_t cid, jobject java_obj);
 
-    //! Returns the private data that attach() attached to the frame's %Qore object, or nullptr if none
-    DLLLOCAL QoreJniPrivateData* getPrivateData() const {
-        return private_data;
-    }
-
     //! Returns true if the Java object of the frame's %Qore object is \a java_obj
     DLLLOCAL bool boundTo(Env& env, jobject java_obj) const {
         return bound && env.isSameObject(bound_obj, java_obj);
@@ -274,8 +265,9 @@ private:
     bool bound = false;
     //! the Java object bound to the %Qore object
     GlobalReference<jobject> bound_obj;
-    //! the private data attached to the %Qore object, which the object owns
-    QoreJniPrivateData* private_data = nullptr;
+    //! true once the Java object has been attached to the %Qore object; the object owns the private data, which is
+    //! freed if the object is deleted during its construction, so the frame does not keep it
+    bool attached = false;
 
     //! the current frame of the thread
     static thread_local JniQoreConstructionFrame* current;
@@ -548,8 +540,33 @@ protected:
         BaseMethod::initPackageAccess())
     */
     DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
+    //! How the methods given to doMethodsIntern() are related to the class
+    enum class MethodOrigin : unsigned char {
+        //! methods of the class
+        Own,
+        //! methods of a Java superclass in the package of the class (see doIntermediateMethods())
+        SuperSamePackage,
+        //! methods of a Java superclass in another package (see doIntermediateMethods())
+        SuperOtherPackage,
+    };
+
     DLLLOCAL void doMethodsIntern(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray, jobject access_target);
+        jobjectArray mArray, jobject access_target, MethodOrigin origin = MethodOrigin::Own);
+
+    //! Adds the variants of the methods of the Java superclasses between a Java class and the nearest generated class
+    //! that it extends through them (qore#8753)
+    /** The Qore class of the generated class is the first base class of the class, and is not virtual, so that Qore
+        runs its constructor and destructor (see QoreJniClassMap::addSuperClasses()); the Qore classes of the Java
+        superclasses are virtual base classes after it.  As Qore finds a method in the base classes in their order,
+        the methods of the Java superclasses (ex: an override of a method of the Qore class) are added to the class,
+        so that they take precedence over the methods of the Qore class, as in Java.  The variants that the class
+        already has are not added, so its own methods and the methods of a nearer superclass are used; the methods
+        that Java does not inherit (private methods, and methods with package access of a class of another package)
+        are not added.  The Java superclasses are found with reflection, as their %Qore classes can still be in
+        progress; the variants added are methods of the class, which call the Java method of the object
+    */
+    DLLLOCAL void doIntermediateMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
+        jobject access_target);
 
     //! Adds the variants of the default methods that a class inherits from its interfaces and that implement an
     //! abstract declaration of a supertype
@@ -610,6 +627,12 @@ protected:
 
     DLLLOCAL void addSuperClass(Env& env, JniQoreClass& qc, Class* parent, bool interface,
         QoreProgram* pgm = nullptr, JniExternalProgramData* jpc = nullptr);
+
+    //! Adds the Qore class of the nearest generated Java superclass of a class as its first base class, if the class
+    //! extends the generated class through other Java classes (qore#8753)
+    /** @param parent the Java superclass of the class
+    */
+    DLLLOCAL void addIndirectQoreBaseClass(Env& env, JniQoreClass& qc, jclass parent);
 
     DLLLOCAL JniQoreClass* createClassInNamespace(QoreNamespace* ns, QoreNamespace& jns, const char* jpath,
         Class* jc, JniQoreClass* qc, QoreJniClassMapBase& map, QoreProgram* pgm);

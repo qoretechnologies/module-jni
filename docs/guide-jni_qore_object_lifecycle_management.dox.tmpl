@@ -87,9 +87,10 @@ on_exit {
 
     @section jni_qore_object_lifecycle_subclasses Java Subclasses of Qore Classes
 
-    An object of a Java (or Kotlin) class that directly extends a %Qore class (a \c qore.* class) is one %Qore object,
-    whichever side creates it; the member initializers and the constructor of the %Qore class run once on it, and its
-    destructor runs when it is destroyed:
+    An object of a Java (or Kotlin) class that extends a %Qore class (a \c qore.* class), directly or through other
+    Java classes (ex: <tt>JavaGrandChild extends JavaChild</tt>, where <tt>JavaChild extends qore.Base</tt>), is one
+    %Qore object, whichever side creates it; the member initializers and the constructor of the %Qore class run once on
+    it, and its destructor runs when it is destroyed:
     - when %Qore code creates it (ex: <tt>new JavaChild()</tt>, or <tt>Class::forName("JavaChild").newObject()</tt>),
       the %Qore class's constructor runs first, without arguments, and then the Java constructor, whose call of the
       %Qore class's constructor (\c super()) binds the Java object to the %Qore object, so that the rest of the Java
@@ -105,10 +106,31 @@ on_exit {
       the %Qore class's constructor with its arguments, and the object is saved as described above, as any %Qore
       object that Java code creates; if the Java constructor fails after \c super(), the object stays saved
 
-    @note a Java class that extends the \c qore.* class through other Java classes (ex:
-    <tt>JavaGrandChild extends JavaChild</tt>, where <tt>JavaChild extends qore.Base</tt>) is not covered: for an object
-    of such a class that %Qore code creates, the Java constructor still creates a second %Qore object, which it saves,
-    and the destructor of the %Qore class does not run
+    The %Qore class of a Java class that extends the %Qore class through other Java classes has the %Qore class as its
+    first base class, and the methods of the Java classes between them, so that the methods that a Java class
+    overrides take precedence over the methods of the %Qore class, as in Java (the methods that Java does not inherit
+    are not added: the private methods of a Java superclass, and its methods with package access if it is in another
+    package).
+
+    If the Java constructor deletes the object that %Qore code creates (ex: it calls \c destroy() after \c super(), or
+    passes \c this to code that deletes it), the destructor of the %Qore class runs once, and the object is returned
+    deleted, as when the constructor of a %Qore class deletes \c self: assigning it raises a \c RUNTIME-TYPE-ERROR
+    exception.  If the Java constructor of an object that Java code creates calls \c destroy(), the destructor of the
+    %Qore class runs once, and the Java object has no %Qore object anymore, as any Java object whose %Qore object was
+    released with \c destroy(): it cannot be converted to a %Qore value (a \c JNI-ERROR exception is raised).
+
+    An object of such a class cannot be copied, as its Java object cannot be: %Qore runs the copy methods of the %Qore
+    class and its base classes first, as for any class, and then a \c JNI-ERROR exception is raised; the copy is
+    destroyed, as any object whose copy fails (the destructors of its classes run), and the original object is not
+    affected.
+
+    A Java constructor that constructs another object of its own class before it calls \c super() (ex: in an argument
+    of \c super()) cannot construct an object that %Qore code creates: the constructor of the other object calls
+    \c super() first, so its Java object is bound to the %Qore object that %Qore code creates, and the construction
+    raises a \c JNI-ERROR exception, also when the construction of the other object fails and the Java code catches
+    its exception.  As the Java object whose constructor is running is not known before its constructor calls
+    \c super(), the Java object whose \c super() runs later is then an object that Java code creates, with its own
+    %Qore object, which is saved as described above, and stays saved when the construction fails.
 
     @since %jni 3.0 (qoretechnologies/qore#8753): before, an object that %Qore code created was two %Qore objects, the
     one returned, on which the %Qore class's constructor never ran, and one created by the Java constructor and saved;

@@ -16,13 +16,15 @@
       ran, and one created by the Java constructor and saved in thread-local data (or passed to the save object
       callback), which Java's \c this referred to; the member initializers of the %Qore class ran on both; and the
       destructor of the %Qore class never ran, also for objects that Java code created.  An object of a Java class
-      that directly extends a %Qore class is now one %Qore object, on which the %Qore class's member initializers and
-      constructor run once and its destructor when it is destroyed; when %Qore code creates it, the %Qore references to
-      it manage its lifetime, it is not saved, and a failure of the Java constructor leaves no object.
+      that extends a %Qore class, directly or through other Java classes, is now one %Qore object, on which the %Qore
+      class's member initializers and constructor run once and its destructor when it is destroyed; when %Qore code
+      creates it, the %Qore references to it manage its lifetime, it is not saved, and a failure of the Java
+      constructor leaves no object; copying it raises a \c JNI-ERROR exception instead of returning a copy without
+      its Java object.
       <b>Behavior change</b>: for an object that %Qore code creates, the %Qore class's constructor runs without
       arguments before the Java constructor, so a %Qore class whose constructor requires arguments cannot be created
-      this way, and the Java constructor cannot pass arguments to it (\c JNI-ERROR); a Java class that extends the
-      %Qore class through other Java classes is not covered yet; see @ref jni_qore_object_lifecycle_subclasses
+      this way, and the Java constructor cannot pass arguments to it (\c JNI-ERROR); see
+      @ref jni_qore_object_lifecycle_subclasses
       (qoretechnologies/qore#8753)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public

@@ -100,6 +100,100 @@ class JniQoreSubclassLifecycleTest inherits QUnit::Test {
     }
 }
 ",
+            "JavaSteal3": "public class JavaSteal3 extends qore.OverBase {
+    public JavaSteal3(int i) throws Throwable {
+        super(\"inner\");
+    }
+    public JavaSteal3(String s) throws Throwable {
+        super(inner(s));
+    }
+    static String inner(String s) {
+        try {
+            new JavaSteal3(0);
+        } catch (Throwable e) {
+            // the nested construction fails
+        }
+        return s;
+    }
+}
+",
+            "JavaDestroy": "public class JavaDestroy extends qore.Base {
+    public JavaDestroy() throws Throwable {
+        super();
+        destroy();
+    }
+    public static Object create() throws Throwable {
+        return new JavaDestroy();
+    }
+}
+",
+            "JavaC": "public class JavaC extends qore.Base {
+    public static String ctorDescribe;
+    public JavaC() throws Throwable {
+        super();
+        ctorDescribe = describe();
+    }
+    public String name() {
+        return \"javac\";
+    }
+    public String level() {
+        return \"javac\";
+    }
+    public String javacOnly() {
+        return \"javac only\";
+    }
+    public Object self() {
+        return this;
+    }
+    // not inherited: an overload of a method of the Qore class
+    private String hidden(int i) {
+        return \"javac hidden\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaC();
+    }
+}
+",
+            "JavaGC": "public class JavaGC extends JavaC {
+    public JavaGC() throws Throwable {
+        super();
+    }
+    public String level() {
+        return \"javagc\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaGC();
+    }
+}
+",
+            "RecA": "public class RecA extends qore.Base {
+    public RecA() throws Throwable {
+        super();
+    }
+    public String name() {
+        return \"reca\";
+    }
+    public Object self() {
+        return this;
+    }
+    // a method with the type of a subclass, whose Qore class is made while the Qore class of RecB is made
+    public RecC makeC() throws Throwable {
+        return new RecC();
+    }
+}
+",
+            "RecB": "public class RecB extends RecA {
+    public RecB() throws Throwable {
+        super();
+    }
+}
+",
+            "RecC": "public class RecC extends RecB {
+    public RecC() throws Throwable {
+        super();
+    }
+}
+",
             "JavaArgChild": "public class JavaArgChild extends qore.ArgBase {
     public JavaArgChild() throws Throwable {
         super(\"java\");
@@ -158,6 +252,9 @@ class Base {
     destructor() {
         Log::events += \"Base destructor\";
     }
+    copy() {
+        Log::events += \"Base copy\";
+    }
     bool hasSentinel() {
         return exists s;
     }
@@ -166,6 +263,12 @@ class Base {
     }
     string name() {
         return \"base\";
+    }
+    string level() {
+        return \"base\";
+    }
+    string hidden() {
+        return \"base hidden\";
     }
 }
 
@@ -217,6 +320,25 @@ class ArgBase {
 %module-cmd(jni) import JavaSteal
 %module-cmd(jni) import JavaSteal2
 %module-cmd(jni) import JavaReq
+%module-cmd(jni) import JavaSteal3
+%module-cmd(jni) import JavaDestroy
+%module-cmd(jni) import JavaC
+%module-cmd(jni) import JavaGC
+# the Qore class of RecB is made first, while its superclass RecA makes the Qore class of RecC
+%module-cmd(jni) import RecB
+%module-cmd(jni) import RecC
+
+class QGC inherits JavaGC {
+    constructor() {
+        Log::events += \"QGC constructor\";
+    }
+    destructor() {
+        Log::events += \"QGC destructor\";
+    }
+    string name() {
+        return \"qgc\";
+    }
+}
 
 class QChild inherits JavaChild {
     constructor() {
@@ -249,6 +371,12 @@ object sub make(string how) {
         case \"qchild\": return new QChild();
         case \"java\": return JavaChild::create();
         case \"kotlin\": return Reflection::Class::forName(\"KChild\").newObject();
+        case \"c-new\": return new JavaC();
+        case \"gc-new\": return new JavaGC();
+        case \"gc-reflection\": return Reflection::Class::forName(\"JavaGC\").newObject();
+        case \"gc-java\": return JavaGC::create();
+        case \"qgc\": return new QGC();
+        case \"rec-c\": return new RecC();
     }
     throw \"UNKNOWN\", how;
 }
@@ -385,6 +513,95 @@ hash<auto> sub steal2_case() {
     return rv;
 }
 
+hash<auto> sub steal3_case() {
+    take_events();
+    hash<auto> rv;
+    try {
+        new JavaSteal3(\"outer\");
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+hash<auto> sub destroy_case(string how) {
+    take_events();
+    hash<auto> rv;
+    try {
+        object o = how == \"java\" ? JavaDestroy::create() : new JavaDestroy();
+        rv.err = \"no exception\";
+        rv.valid = o.isValid();
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+string sub describe(string how) {
+    object o = make(how);
+    on_exit clear_saved();
+    return o.describe();
+}
+
+# returns the variants of the local method of a class with a name
+list<string> sub local_variants(string cls, string name) {
+    try {
+        return map $1.toString(), Reflection::Class::forName(cls).getMethod(name).getVariants();
+    } catch (hash<ExceptionInfo> ex) {
+        if (ex.err != \"UNKNOWN-METHOD\") {
+            rethrow;
+        }
+        return ();
+    }
+}
+
+hash<auto> sub copy_case(string how) {
+    hash<auto> rv;
+    {
+        object o = make(how);
+        take_events();
+        try {
+            object c = o.copy();
+            rv.err = \"no exception\";
+        } catch (hash<ExceptionInfo> ex) {
+            rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+        }
+        rv.after_copy = take_events();
+        rv.name = o.name();
+    }
+    rv.after_scope = take_events();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+# the methods of an object of a Java class that extends the Qore class through another Java class
+hash<auto> sub level_methods(string how) {
+    JavaC::ctorDescribe = NOTHING;
+    object o = make(how);
+    hash<auto> rv = {
+        \"name\": o.name(),
+        \"level\": o.level(),
+        \"describe\": o.describe(),
+        \"ctor\": JavaC::ctorDescribe,
+    };
+    if (how != \"c-new\") {
+        rv.only = o.javacOnly();
+        rv.hidden = o.hidden();
+    }
+    clear_saved();
+    return rv;
+}
+
 hash<auto> sub ctor_call(string how) {
     JavaChild::ctorDescribe = NOTHING;
     object o = make(how);
@@ -454,6 +671,14 @@ hash<auto> sub arg_child_java() {
         addTestCase("negative: an object of the class is constructed in the arguments of super()", \stealTest());
         addTestCase("the Java constructor calls the object's methods after super()", \ctorCallTest());
         addTestCase("negative: a Qore superclass constructor that requires arguments", \requiredArgsTest());
+        addTestCase("the Java constructor deletes the object after super()", \destroyTest());
+        addTestCase("the Java constructor deletes the object after super() in a sandbox", \destroySandboxTest());
+        addTestCase("Java class extending the Qore class through another Java class", \grandchildTest());
+        addTestCase("grandchild: overrides at each level", \grandchildMethodsTest());
+        addTestCase("grandchild: Qore subclass", \grandchildQoreSubclassTest());
+        addTestCase("grandchild: Java creates", \grandchildJavaCreatesTest());
+        addTestCase("grandchild: a Java superclass in progress", \grandchildInProgressTest());
+        addTestCase("negative: copy", \copyTest());
         addTestCase("Kotlin subclass", \kotlinTest());
         set_return_value(main());
     }
@@ -597,6 +822,153 @@ hash<auto> sub arg_child_java() {
         assertEq(("OverBase constructor", "OverBase constructor outer"), rv.events);
         assertEq(1, rv.saved);
         assertEq(("OverBase destructor",), rv.after_clear);
+
+        # the same when the nested construction fails and Java catches its exception: the nested object was bound to
+        # the object that Qore creates when its constructor called super(), before its arguments were refused
+        rv = p.callFunction("steal3_case");
+        assertRegex("^JNI-ERROR: .*another object of the class was constructed before the constructor of its Qore "
+            "superclass was called", rv.err, rv.err);
+        assertEq(("OverBase constructor", "OverBase constructor outer"), rv.events);
+        assertEq(1, rv.saved);
+        assertEq(("OverBase destructor",), rv.after_clear);
+    }
+
+    destroyTest() {
+        Program p = getTarget();
+        checkDestroy(p);
+    }
+
+    destroySandboxTest() {
+        Program p = getTarget();
+        # code that a sandbox governs records the origin of the objects that it creates
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(False);
+        sm.setNetworkDefaultPolicy(False);
+        p.setSandboxManager(sm);
+        checkDestroy(p);
+    }
+
+    private checkDestroy(Program p) {
+        # Qore creates the object, and the Java constructor deletes it after super(): the object is returned deleted,
+        # as when a Qore constructor deletes self, and its destructor has run once
+        for (int i = 0; i < 2; ++i) {
+            hash<auto> rv = p.callFunction("destroy_case", "qore");
+            assertRegex("^RUNTIME-TYPE-ERROR: .*deleted object of class 'JavaDestroy'", rv.err, rv.err);
+            assertEq(("member init", "Base constructor", "Base destructor", "sentinel base"), rv.events);
+            assertEq(0, rv.saved);
+            assertEq((), rv.after_clear);
+        }
+        # Java code creates the object: destroy() releases the Qore object of the Java object, so the Java object
+        # cannot be returned to Qore, as for any Java object whose Qore object was released; the destructor has run
+        # once, and the reference saved is to the deleted object
+        hash<auto> rv = p.callFunction("destroy_case", "java");
+        assertRegex("^JNI-ERROR: .*the Qore object has been released", rv.err, rv.err);
+        assertEq(("member init", "Base constructor", "Base destructor", "sentinel base"), rv.events);
+        assertEq(1, rv.saved);
+        assertEq((), rv.after_clear);
+    }
+
+    grandchildInProgressTest() {
+        Program p = getTarget();
+        # the Qore class of RecC is made while the Qore classes of its Java superclasses are in progress
+        hash<auto> rv = p.callFunction("create_drop", "rec-c");
+        checkQoreCreated(rv, "RecC");
+        # the override of its Java superclass takes precedence over the method of the Qore class
+        assertEq("describe reca", p.callFunction("describe", "rec-c"));
+    }
+
+    copyTest() {
+        Program p = getTarget();
+        # the Java object cannot be copied: Qore runs the copy method of the Qore class first, as for any base class,
+        # then the copy fails and is destroyed, as any object whose copy fails; the original object is not affected
+        foreach hash<auto> h in ({"how": "new", "class": "JavaChild"}, {"how": "c-new", "class": "JavaC"},
+                {"how": "gc-new", "class": "JavaGC"}) {
+            hash<auto> rv = p.callFunction("copy_case", h.how);
+            assertRegex("^JNI-ERROR: cannot copy an object of Java class '" + h."class" + "'", rv.err, h.how);
+            assertEq(("Base copy", "Base destructor"), rv.after_copy, h.how);
+            assertEq(("Base destructor", "sentinel base"), rv.after_scope, h.how);
+            assertEq((), rv.after_clear, h.how);
+        }
+        # an object that Java creates is saved: it is destroyed when it is released
+        hash<auto> rv = p.callFunction("copy_case", "java");
+        assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaChild'", rv.err, rv.err);
+        assertEq(("Base copy", "Base destructor"), rv.after_copy);
+        assertEq((), rv.after_scope);
+        assertEq(("Base destructor", "sentinel base"), rv.after_clear);
+        # a Qore subclass of the grandchild
+        rv = p.callFunction("copy_case", "qgc");
+        assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaGC'", rv.err, rv.err);
+        assertEq(("Base copy", "QGC destructor", "Base destructor"), rv.after_copy);
+        assertEq("qgc", rv.name);
+        assertEq(("QGC destructor", "Base destructor", "sentinel base"), rv.after_scope);
+    }
+
+    grandchildTest() {
+        Program p = getTarget();
+        checkQoreCreated(p.callFunction("create_drop", "gc-new"), "JavaGC");
+        checkQoreCreated(p.callFunction("create_drop", "gc-reflection"), "JavaGC");
+        assertEq(("Base destructor", "sentinel base"), p.callFunction("delete_case", "gc-new"));
+    }
+
+    grandchildMethodsTest() {
+        Program p = getTarget();
+        # the direct subclass overrides name() and level()
+        hash<auto> rv = p.callFunction("level_methods", "c-new");
+        assertEq("javac", rv.name);
+        assertEq("javac", rv.level);
+        assertEq("describe javac", rv.describe);
+        assertEq("describe javac", rv.ctor);
+        # the grandchild overrides level() and inherits the overrides of its Java superclass, which take precedence
+        # over the methods of the Qore class
+        foreach string how in ("gc-new", "gc-reflection", "gc-java") {
+            rv = p.callFunction("level_methods", how);
+            assertEq("javac", rv.name, how);
+            assertEq("javagc", rv.level, how);
+            assertEq("describe javac", rv.describe, how);
+            assertEq("describe javac", rv.ctor, how);
+            assertEq("javac only", rv.only, how);
+            assertEq("base hidden", rv.hidden, how);
+        }
+        # the methods of the Java superclass are methods of the grandchild, except a private method, which Java does not
+        # inherit
+        assertEq(1, p.callFunction("local_variants", "JavaGC", "name").size());
+        assertEq(1, p.callFunction("local_variants", "JavaGC", "javacOnly").size());
+        assertEq((), p.callFunction("local_variants", "JavaGC", "hidden"));
+        assertEq(1, p.callFunction("local_variants", "JavaC", "hidden").size());
+        # a Qore subclass of the grandchild overrides name()
+        rv = p.callFunction("level_methods", "qgc");
+        assertEq("qgc", rv.name);
+        assertEq("javagc", rv.level);
+        assertEq("describe qgc", rv.describe);
+        assertEq("describe qgc", rv.ctor);
+        assertEq("javac only", rv.only);
+    }
+
+    grandchildQoreSubclassTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("create_drop", "qgc");
+        assertTrue(rv.identity);
+        assertTrue(rv.same_hash);
+        assertTrue(rv.has_sentinel);
+        assertEq("QGC", rv.class_name);
+        assertEq(("member init", "Base constructor", "QGC constructor"), rv.after_create);
+        assertEq(0, rv.saved);
+        assertEq(("QGC destructor", "Base destructor", "sentinel base"), rv.after_scope);
+        assertEq((), rv.after_clear);
+    }
+
+    grandchildJavaCreatesTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("create_drop", "gc-java");
+        assertTrue(rv.identity);
+        assertTrue(rv.same_hash);
+        assertTrue(rv.has_sentinel);
+        assertEq("JavaGC", rv.class_name);
+        assertEq(("member init", "Base constructor"), rv.after_create);
+        assertEq(1, rv.saved);
+        assertEq((), rv.after_scope);
+        assertEq(("Base destructor", "sentinel base"), rv.after_clear);
     }
 
     ctorCallTest() {
@@ -677,7 +1049,9 @@ hash<auto> sub kotlin_compile(string src) {
         p.loadModule("reflection");
         p.parsePending(BaseSource, "base");
         foreach string cls in (keys JavaSources) {
-            p.issueModuleCmd("jni", "define-class " + cls + " " + byte_code{cls}.toBase64());
+            # the Rec* classes refer to each other: they are defined when they are loaded
+            string cmd = cls =~ /^Rec/ ? "define-pending-class" : "define-class";
+            p.issueModuleCmd("jni", cmd + " " + cls + " " + byte_code{cls}.toBase64());
         }
         if (kotlin) {
             p.issueModuleCmd("jni", "define-class KChild " + byte_code.KChild.toBase64());
@@ -719,6 +1093,12 @@ class Base {
     }
     string name() {
         return "base";
+    }
+    string level() {
+        return "base";
+    }
+    string hidden() {
+        return "base hidden";
     }
 }
 

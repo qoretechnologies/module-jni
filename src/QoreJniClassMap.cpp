@@ -2199,6 +2199,18 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     return committed;
 }
 
+//! The copy method of the Qore class of a Java class that extends a Qore class (qore#8753)
+/** The Java object cannot be copied, and a copy without it would raise an exception in every call of a Java method.
+    Qore runs the copy methods of the base classes of a class before its own, as for any class, so the copy method of
+    the Qore class has run when the exception is raised; the copy is then destroyed as any object whose copy failed:
+    the destructors of its classes run, and no object is returned
+*/
+static void exec_java_subclass_copy(const QoreClass& thisclass, const void* ptr, QoreObject* self, QoreObject* old,
+        AbstractPrivateData* private_data, RuntimeConfig& rc, ExceptionSink* xsink) {
+    xsink->raiseException("JNI-ERROR", "cannot copy an object of Java class '%s', which extends a Qore class: its Java "
+        "object cannot be copied", thisclass.getName());
+}
+
 void QoreJniClassMap::addSuperClasses(JniQoreClass* qc, Class* jc, const char* jpath, QoreProgram* pgm,
         JniExternalProgramData* jpc) {
     Class* parent = jc->getSuperClass();
@@ -2209,7 +2221,15 @@ void QoreJniClassMap::addSuperClasses(JniQoreClass* qc, Class* jc, const char* j
 
     // add superclass
     if (parent) {
-        addSuperClass(env, *qc, parent, false, pgm, jpc);
+        // a Java class that extends a generated class through other Java classes has the Qore class of the generated
+        // class as its first base class, which is not virtual: Qore runs the constructor and destructor of a base
+        // class only if it is not virtual, and makes the ancestors of a virtual base class virtual, so it is added
+        // before the Qore class of the Java superclass, which is a virtual base class; the methods of the Java
+        // superclasses are added to the class (see doIntermediateMethods()) (qore#8753)
+        SimpleRefHolder<Class> parent_holder(parent);
+        addIndirectQoreBaseClass(env, *qc, parent->getJavaObject());
+        // addSuperClass() releases the parent
+        addSuperClass(env, *qc, parent_holder.release(), false, pgm, jpc);
     } else if (qc == QC_OBJECT) {
         // set base class loader: the return value for Class.getClassLoader() with classes loaded by the bootstrap
         // class loader is implementation-dependent; it's possible that this will be nullptr
@@ -2274,13 +2294,6 @@ bool jni_get_java_subclass_ctor_class(qore_classid_t cid, qore_classid_t& ctor_c
     return false;
 }
 
-bool jni_java_subclass_extends_generated(qore_classid_t cid) {
-    JniSubclassCtorMap& map = jni_subclass_ctors();
-    std::lock_guard<std::mutex> guard(map.lock);
-    auto i = map.links.find(cid);
-    return i != map.links.end() && i->second.generated;
-}
-
 thread_local JniQoreConstructionFrame* JniQoreConstructionFrame::current = nullptr;
 
 QoreObject* JniQoreConstructionFrame::bind(qore_classid_t cid, jobject java_obj) {
@@ -2296,10 +2309,11 @@ QoreObject* JniQoreConstructionFrame::bind(qore_classid_t cid, jobject java_obj)
 
 void JniQoreConstructionFrame::attach(QoreObject* self, qore_classid_t cid, jobject java_obj) {
     JniQoreConstructionFrame* frame = current;
-    assert(frame && frame->bound && frame->self == self && frame->cid == cid && !frame->private_data);
+    assert(frame && frame->bound && frame->self == self && frame->cid == cid && !frame->attached);
     std::unique_ptr<QoreJniPrivateData> pd(new QoreJniPrivateData(java_obj));
     self->setPrivate(cid, pd.get());
-    frame->private_data = pd.release();
+    pd.release();
+    frame->attached = true;
 }
 
 namespace {
@@ -2412,6 +2426,64 @@ static bool jni_is_class_not_found(Env& env, const LocalReference<jthrowable>& t
     return cnf && (*env)->IsInstanceOf(t, cnf);
 }
 
+//! Returns the class binding of the nearest generated Java superclass of a Java class that extends it through other
+//! Java classes, or nullptr if the class extends it directly or extends none (qore#8753)
+/** The Java superclasses are followed until a class that has a class binding of its own (a generated class), or a
+    class that is not a subclass of QoreJavaClassBase
+
+    @param parent the Java superclass of the class
+    @param intermediates if not nullptr, receives the Java classes between the class and the generated class, from
+    the nearest one, if a binding is returned
+*/
+static std::unique_ptr<GeneratedBindingLease> jni_find_indirect_qore_base(Env& env, jclass parent,
+        std::vector<LocalReference<jclass>>* intermediates) {
+    std::vector<LocalReference<jclass>> classes;
+    LocalReference<jclass> t(static_cast<jclass>(env.newLocalRef(parent)));
+    while (t) {
+        if (env.isSameObject(Globals::classQoreJavaClassBase, t)) {
+            return nullptr;
+        }
+        jvalue jarg;
+        jarg.l = t;
+        if (!env.callBooleanMethod(Globals::classQoreJavaClassBase, Globals::methodClassIsAssignableFrom, &jarg)) {
+            return nullptr;
+        }
+        auto binding = JniExternalProgramData::tryGetQoreClass(env, t);
+        if (binding) {
+            // a generated class that is the direct superclass is added by QoreJniClassMap::addSuperClass()
+            if (classes.empty()) {
+                return nullptr;
+            }
+            if (intermediates) {
+                *intermediates = std::move(classes);
+            }
+            return binding;
+        }
+        LocalReference<jclass> next = env.callObjectMethod(t, Globals::methodClassGetSuperClass,
+            nullptr).as<jclass>();
+        classes.push_back(std::move(t));
+        t = std::move(next);
+    }
+    return nullptr;
+}
+
+void QoreJniClassMap::addIndirectQoreBaseClass(Env& env, JniQoreClass& qc, jclass parent) {
+    auto binding = jni_find_indirect_qore_base(env, parent, nullptr);
+    if (!binding) {
+        return;
+    }
+    QoreClass* qore_parent = const_cast<QoreClass*>((*binding)->cls);
+    if (qore_parent->isFinal()) {
+        throw QoreJniException("FINAL-ERROR", "Java class '%s' cannot inherit final Qore class '%s'",
+            qc.getName(), qore_parent->getName());
+    }
+    printd(5, "QoreJniClassMap::addIndirectQoreBaseClass() Java class '%s' (%d) has Qore parent '%s' (%d) through "
+        "Java superclasses\n", qc.getName(), qc.getID(), qore_parent->getName(), qore_parent->getID());
+    qc.addBaseClass(qore_parent, false);
+    // the Java object cannot be copied
+    qc.setCopy(nullptr, (q_external_copy_t)exec_java_subclass_copy);
+}
+
 void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* parent, bool interface, QoreProgram* pgm,
         JniExternalProgramData* jpc) {
     QoreClassUserDataHolder udh(parent);
@@ -2442,6 +2514,8 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
                     // constructor runs it (qore_object_create()); the destructor runs when the object is destroyed,
                     // whichever created it (qore#8753)
                     qc.addBaseClass(qore_parent, false);
+                    // the Java object cannot be copied
+                    qc.setCopy(nullptr, (q_external_copy_t)exec_java_subclass_copy);
                     qc.addBuiltinVirtualBaseClass(QC_OBJECT);
                     return;
                 }
@@ -3569,7 +3643,7 @@ const QoreTypeInfo* QoreJniClassMap::getQoreTypeIntern(Env& env, jclass cls, con
 }
 
 void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray, jobject access_target) {
+        jobjectArray mArray, jobject access_target, MethodOrigin origin) {
     bool abstract_class = jc->getModifiers() & JVM_ACC_ABSTRACT;
 
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
@@ -3589,6 +3663,15 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         // signature that no other method has (see jni_choose_variant())
         if (meth->isSynthetic() && !meth->isBridge()) {
             printd(LogLevel, "+ skipping synthetic method %s.%s()\n", qc.getName(), mname.c_str());
+            continue;
+        }
+
+        // a private method of a Java superclass is not inherited, nor a method with package access of a superclass
+        // in another package (see doIntermediateMethods())
+        if ((origin != MethodOrigin::Own && meth->isPrivate())
+            || (origin == MethodOrigin::SuperOtherPackage && meth->isPackageAccess())) {
+            printd(LogLevel, "+ skipping method %s.%s() of a superclass, which is not inherited\n", qc.getName(),
+                mname.c_str());
             continue;
         }
 
@@ -3839,6 +3922,10 @@ void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* p
     LocalReference<jobjectArray> mArray = jc->getDeclaredMethods();
     doMethodsIntern(qc, jc, pgm, env, mArray, access_target);
 
+    // the methods of the Java superclasses between the class and the generated class that it extends through them
+    // (qore#8753)
+    doIntermediateMethods(qc, jc, pgm, env, access_target);
+
     // a class has the variants of the default methods that it inherits from its interfaces and that implement an
     // abstract declaration of a supertype (qore#7702): a variant is found in the parent classes in the order they are
     // declared, depth first, so the abstract declaration (ex: of an interface that the superclass implements) could
@@ -3846,6 +3933,40 @@ void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* p
     // Qore parent class, whose abstract variants are not known to Java
     if (!jni_has_qore_parent(qc)) {
         doInheritedDefaultMethods(qc, jc, pgm, env, access_target);
+    }
+}
+
+//! Returns the package name of a Java class
+static std::string jni_get_package_name(Env& env, jclass cls) {
+    LocalReference<jstring> pkg = env.callObjectMethod(cls, Globals::methodClassGetPackageName,
+        nullptr).as<jstring>();
+    if (!pkg) {
+        return std::string();
+    }
+    Env::GetStringUtfChars chars(env, pkg);
+    return std::string(chars.c_str(), chars.size());
+}
+
+void QoreJniClassMap::doIntermediateMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
+        jobject access_target) {
+    LocalReference<jclass> parent = env.callObjectMethod(jc->getJavaObject(), Globals::methodClassGetSuperClass,
+        nullptr).as<jclass>();
+    if (!parent) {
+        return;
+    }
+    std::vector<LocalReference<jclass>> intermediates;
+    if (!jni_find_indirect_qore_base(env, parent, &intermediates)) {
+        return;
+    }
+    std::string pkg = jni_get_package_name(env, jc->getJavaObject());
+    // a nearer class's variants are added first
+    for (const LocalReference<jclass>& t : intermediates) {
+        printd(LogLevel, "QoreJniClassMap::doIntermediateMethods() %s: adding the methods of a Java superclass\n",
+            qc.getName());
+        LocalReference<jobjectArray> mArray = env.callObjectMethod(t, Globals::methodClassGetDeclaredMethods,
+            nullptr).as<jobjectArray>();
+        doMethodsIntern(qc, jc, pgm, env, mArray, access_target, jni_get_package_name(env, t) == pkg
+            ? MethodOrigin::SuperSamePackage : MethodOrigin::SuperOtherPackage);
     }
 }
 
@@ -5834,11 +5955,15 @@ static void exec_java_constructor(const QoreMethod& qmeth, BaseMethod* m, QoreOb
         */
 
         // the constructor of a Java subclass of a Qore class binds its Java object to this object instead of creating
-        // another Qore object (qore#8753): the frame is current while the Java constructor runs
-        QoreJniPrivateData* jd;
+        // another Qore object (qore#8753): the frame is current while the Java constructor runs.  The Java object is
+        // kept here: once the Java constructor has returned, the Java code may have deleted this object (ex: with
+        // destroy() after super()), which frees the private data attached when the object was bound; that private
+        // data is never used again here.  An object deleted during its own construction is returned deleted, as when
+        // a Qore constructor deletes self
+        LocalReference<jobject> jobj;
         {
             JniQoreConstructionFrame frame(self, *qmeth.getClass());
-            LocalReference<jobject> jobj = m->newQoreInstance(args, jpc);
+            jobj = m->newQoreInstance(args, jpc);
             if (frame.isBound()) {
                 // the Java constructor can construct another object of the same class before it calls the constructor
                 // of its superclass (ex: in an argument of super()), which is then bound to this object instead
@@ -5849,17 +5974,15 @@ static void exec_java_constructor(const QoreMethod& qmeth, BaseMethod* m, QoreOb
                         qmeth.getClass()->getName());
                 }
                 // the Java object was attached when it was bound
-                jd = frame.getPrivateData();
-                assert(jd);
             } else {
-                // the Java object of a direct subclass of a generated class is always bound to this object; another
-                // Qore object would have been created for it, with the constructor of the Qore class run again
-                if (jni_java_subclass_extends_generated(qmeth.getClass()->getID())) {
+                // the Java object of a subclass of a generated class is always bound to this object; another Qore
+                // object would have been created for it, with the constructor of the Qore class run again
+                qore_classid_t ctor_cid;
+                if (jni_get_java_subclass_ctor_class(qmeth.getClass()->getID(), ctor_cid)) {
                     throw QoreJniException("JNI-ERROR", "cannot create an object of Java class '%s': its Java object "
                         "was not bound to the Qore object created", qmeth.getClass()->getName());
                 }
-                jd = new QoreJniPrivateData(jobj);
-                self->setPrivate(qmeth.getClass()->getID(), jd);
+                self->setPrivate(qmeth.getClass()->getID(), new QoreJniPrivateData(jobj));
             }
         }
         // an object that sandboxed code creates keeps it as its origin, also when the object belongs to another
@@ -5875,7 +5998,7 @@ static void exec_java_constructor(const QoreMethod& qmeth, BaseMethod* m, QoreOb
             }
             if (governed) {
                 Env env;
-                jni_origin_record(env, jd->getObject(), site);
+                jni_origin_record(env, jobj, site);
             }
         }
     } catch (jni::Exception& e) {
