@@ -49,7 +49,12 @@ public:
 #ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
         // the variants of Java members with package access whose package is not open have QCF_CONDITIONAL_ACCESS
         // (qore#8285); a copy of the class (ex: imported into another Program) has the check of the class
+#ifdef _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK
+        // the check gets the object of the call, whose Program's class loader makes the call (qore#8566)
+        setVariantCallableObjectCheck(memberCallableForObject);
+#else
         setVariantCallableCheck(memberCallableNow);
+#endif
 #endif
     }
 
@@ -111,6 +116,20 @@ public:
         @param ptr the BaseMethod of the variant; nullptr for a variant with no Java member, which can be called
     */
     DLLLOCAL static bool memberCallableNow(const QoreClass& qc, const void* ptr) noexcept;
+
+#ifdef _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK
+    //! Returns true if the Java member of a variant with QCF_CONDITIONAL_ACCESS can be called now for an object
+    /** As memberCallableNow(), for the class loader that makes the call (qore#8566): that of the %Program of \a self
+        for a normal method or a constructor (an object of a %Qore class of another %Program that inherits the Java
+        class is called through that %Program's class loader), and that of the %Program that created the class for a
+        static method (\a self is nullptr)
+
+        @param qc the class of the variant
+        @param ptr the BaseMethod of the variant; nullptr for a variant with no Java member, which can be called
+        @param self the object of the call; nullptr for a static method
+    */
+    DLLLOCAL static bool memberCallableForObject(const QoreClass& qc, const void* ptr, const QoreObject* self) noexcept;
+#endif
 
 private:
     // java dot name for the class; ex: "java.lang.Object"; a nested class has "__" instead of '$'

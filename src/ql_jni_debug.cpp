@@ -635,6 +635,13 @@ static QoreValue f_dbg_jni_package_access_live_checks(const QoreListNode* args, 
     return jni::JavaPackageAccess::dbg_live_checks.load();
 }
 
+//! Returns the number of checks of members with package access for the calls of the objects of another Program than
+//! the one that created their Java class, against the module of that Program's class loader (qore#8566)
+static QoreValue f_dbg_jni_package_access_program_checks(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::JavaPackageAccess::dbg_program_checks.load();
+}
+
 //! Returns the Java class loader context of the current thread as seen by Java code run with a plain Env (qore#8285)
 /** Returns a hash with the keys \c attached (true if the thread was attached to the JVM before the call) and
     \c context (true if \c QoreURLClassLoader.getCurrent() returns a class loader on the thread): the Env made here
@@ -1719,6 +1726,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_package_access_live_checks", f_dbg_jni_package_access_live_checks, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_package_access_program_checks", f_dbg_jni_package_access_program_checks,
+        QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_thread_context", f_dbg_jni_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
         hashTypeInfo);
     ns.addBuiltinVariant("dbg_jni_clear_thread_context", f_dbg_jni_clear_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
