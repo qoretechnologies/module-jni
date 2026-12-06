@@ -41,6 +41,8 @@ public class ConditionalAccessTest inherits QUnit::Test {
         string path;
         #! true if the module was built with a Qore library that has QCF_CONDITIONAL_ACCESS
         bool supported;
+        #! true if the module checks a member for the class loader of the object of the call (qore#8566)
+        bool object_supported;
     }
 
     constructor() : Test("jni members with package access of a package that is not open", "1.0") {
@@ -49,6 +51,8 @@ public class ConditionalAccessTest inherits QUnit::Test {
             \closedPackageTest());
         addTestCase("a member with package access that only matches a call is called", \packageOnlyTest());
         addTestCase("a child Program takes the public member while the package is not open", \childProgramTest());
+        addTestCase("a subclass in a child Program takes the members with package access open to the child only",
+            \subclassOpenToChildTest());
         addTestCase("a thread attached by the check gets its Java context later", \attachContextTest());
         addTestCase("a thread attached by a Program's teardown gets its Java context later",
             \teardownAttachContextTest());
@@ -60,10 +64,13 @@ public class ConditionalAccessTest inherits QUnit::Test {
             \jdkPublicTest());
         addTestCase("an abstract variant with package access has its return type at parse time", \abstractTest());
         addTestCase("the members with package access are taken once the package is opened", \openPackageTest());
+        addTestCase("a subclass in a child Program takes the public members while the package is open to the parent "
+            "only", \subclassOpenToParentTest());
         addTestCase("a member whose check raises a Java exception is not taken, and the exception is cleared",
             \checkExceptionTest());
 
         supported = conditionalAccessSupported();
+        object_supported = supported && callSupportFunction("conditional_access_object_supported");
         # the fixture is in a modular jar that is on no classpath, loaded in a module layer of its own
         string jar = get_script_dir() + "jni-modfix.jar";
         fixture = ModuleLayerLoader::newInstance(jar, Module, FixtureClass, "x");
@@ -85,6 +92,18 @@ public class ConditionalAccessTest inherits QUnit::Test {
         return True;
     }
 
+    #! Returns the value of a support function of the module, or False if the module has no such function
+    private static bool callSupportFunction(string name) {
+        try {
+            return call_function("Jni::org::qore::jni::" + name);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "NO-FUNCTION") {
+                rethrow;
+            }
+        }
+        return False;
+    }
+
     #! Returns the value of a debug function of the module, or NOTHING if the module was not built with DEBUG
     private static auto dbgCall(string name) {
         try {
@@ -96,30 +115,48 @@ public class ConditionalAccessTest inherits QUnit::Test {
         }
     }
 
-    #! Creates a child Program with a Qore class that inherits the fixture's class
-    /** The objects of the class are objects of the child, which calls their Java members through its own class
-        loader; call_sub() calls h(1), whose member with package access no other call makes accessible, and pkgOnly()
+    #! Creates a child Program with Qore classes that inherit the fixture's class
+    /** The objects of the classes are objects of the child, which calls their Java members through its own class
+        loader; call_sub() calls h(1), whose member with package access no other call makes accessible, pkgOnly(),
+        the constructor with an int argument through the constructor of a subclass, and the static method sf(1) through
+        the subclass, which the class loader of the Program that created the Java class calls
     */
     private Program subclassProgram(string cname) {
         Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
         p.parse(sprintf("class %s inherits %s {
     constructor() : %s(\"y\") {}
 }
+class %sI inherits %s {
+    constructor(int i) : %s(i) {}
+}
 hash<auto> sub call_sub() {
     object s = new %s();
     hash<auto> h;
-    foreach string m in (\"h\", \"pkgOnly\") {
+    foreach string m in (\"h\", \"pkgOnly\", \"constructor\", \"static method\") {
         try {
-            h{m} = m == \"h\" ? s.h(1) : s.pkgOnly();
+            switch (m) {
+                case \"h\": h{m} = s.h(1); break;
+                case \"pkgOnly\": h{m} = s.pkgOnly(); break;
+                case \"constructor\": h{m} = new %sI(1).how(); break;
+                case \"static method\": h{m} = %s::sf(1); break;
+            }
         } catch (hash<ExceptionInfo> ex) {
             h{m} = ex.err + \": \" + ex.desc;
         }
     }
     return h;
 }
-object sub child_module() { return get_class_loader().getUnnamedModule(); }", cname, path, path, cname),
-            "subclass");
+object sub child_module() { return get_class_loader().getUnnamedModule(); }", cname, path, path, cname, path, path,
+            cname, cname, cname), "subclass");
         return p;
+    }
+
+    private skipIfNoObjectCheck() {
+        skipIfNotSupported();
+        if (!object_supported) {
+            testSkip("the jni module was built with a Qore library without _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK: "
+                "a member is checked against the class loader of the Program that created its class");
+        }
     }
 
     private skipIfNotSupported() {
@@ -396,15 +433,8 @@ int sub get_str(%s a) { return a.m(\"abc\"); }", abs_path, abs_path), "abstract"
         skipIfNotSupported();
         assertEq(expected("public"), callAll());
 
-        # the object of a Qore class of a child Program that inherits the fixture's class is an object of the child,
-        # whose calls go through the child's class loader, while its inherited members are checked against the
-        # module of the parent's class loader: with the package opened only to the module of the child's class
-        # loader, a call takes the public member, and a call that only the member with package access matches calls
-        # it, which Java allows
-        Program pc = subclassProgram("SubC");
-        call_static_method(path, "openTo", pc.callFunction("child_module"));
-        assertEq({"h": "public", "pkgOnly": "package-only"}, pc.callFunction("call_sub"));
-        # the package is still not open to the module of this Program's class loader
+        # the package is still not open to the module of this Program's class loader, also after it was opened to
+        # the module of a child's class loader (subclassOpenToChildTest())
         assertEq(expected("public"), callAll());
         # the module opens the package to the module of the Program's class loader: the same calls take the members
         # with package access, which are the better matches
@@ -442,16 +472,50 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", "c
             "varargs": "package",
             "package only": "package-only",
         }, p.callFunction("call_all", fixture, path));
+    }
 
-        # but not for the objects of a Qore class of the child that inherits the class: they are called through the
-        # child's class loader, while their members are checked against the module of the parent's, which the package
-        # is open to: the member with package access is taken, and Java refuses the call, as before qore#8285 (h() is
-        # called by nothing else, as a call that Java allows makes the member's reflection object, which all Programs
-        # share, accessible to every caller)
+    #! the object of a Qore class of a child Program that inherits the fixture's class is an object of the child, whose
+    #! calls of normal methods and constructors go through the child's class loader, and whose members are checked
+    #! against the module of that class loader (qore#8566); its static methods are called through the class loader of
+    #! the Program that created the Java class, and checked against its module
+    subclassOpenToChildTest() {
+        skipIfNoObjectCheck();
+        assertFalse(call_static_method(path, "isOpenTo", programModule()));
+        Program pc = subclassProgram("SubC");
+        call_static_method(path, "openTo", pc.callFunction("child_module"));
+        auto checks = dbgCall("dbg_jni_package_access_program_checks");
+        # the members with package access are taken for the objects of the child, which Java allows
+        assertEq({
+            "h": "package",
+            "pkgOnly": "package-only",
+            "constructor": "package",
+            "static method": "public",
+        }, pc.callFunction("call_sub"));
+        if (checks.typeCode()) {
+            assertGt(checks, dbgCall("dbg_jni_package_access_program_checks"), "the child's class loader is checked");
+        }
+        # the package is still not open to the module of this Program's class loader: the objects of this Program take
+        # the public members
+        assertFalse(call_static_method(path, "isOpenTo", programModule()));
+        assertEq(expected("public"), callAll());
+    }
+
+    #! with the package open to the module of the class loader of the Program that created the Java class only, the
+    #! objects of a Qore class of a child Program that inherits the class take the public members, which the child's
+    #! class loader can call (before qore#8566, the members with package access were taken, and Java refused the call
+    #! through the child's class loader unless an earlier call had made the member accessible)
+    subclassOpenToParentTest() {
+        skipIfNoObjectCheck();
+        assertTrue(call_static_method(path, "isOpenTo", programModule()));
         Program ps = subclassProgram("SubS");
         assertFalse(call_static_method(path, "isOpenTo", ps.callFunction("child_module")));
         hash<auto> h = ps.callFunction("call_sub");
-        assertRegex("^JNI-ERROR: .*IllegalAccessException", h.h);
+        assertEq("public", h.h);
+        assertEq("public", h.constructor);
+        # the static method is called through the class loader of this Program, which the package is open to
+        assertEq("package", h."static method");
+        # a call that only the member with package access matches calls it
+        assertEq("package-only", h.pkgOnly);
     }
 
     checkExceptionTest() {

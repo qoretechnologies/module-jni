@@ -28,6 +28,7 @@
 #include "QoreJniPrivateData.h"
 #include "Env.h"
 #include "Class.h"
+#include "Method.h"
 #include "JniQoreClass.h"
 #include "ql_jni_debug.h"
 #include "ForkAbandonedContainer.h"
@@ -466,12 +467,12 @@ protected:
     GlobalReference<jobject> baseClassLoader;
 
     //! Adds the variants of the methods of a Java class
-    /** @param access_target the module that the package of a method with package access must be open to (see
+    /** @param access_target the code that the package of a method with package access must be open to (see
         BaseMethod::initPackageAccess())
     */
-    DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
+    DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, const JniAccessTarget& access_target);
     DLLLOCAL void doMethodsIntern(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray, jobject access_target);
+        jobjectArray mArray, const JniAccessTarget& access_target);
 
     //! Adds the variants of the default methods that a class inherits from its interfaces and that implement an
     //! abstract declaration of a supertype
@@ -481,7 +482,7 @@ protected:
         variant of the class calls the method of the object, as Java does.
     */
     DLLLOCAL void doInheritedDefaultMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobject access_target);
+        const JniAccessTarget& access_target);
 
     //! Adds a variant for an inherited public Java method with fixed parameters and the given parameter types
     /** A variant that a parent class has for a public Java method with fixed parameters (ex: \c A.m(String)) is added
@@ -503,32 +504,34 @@ protected:
         parameter types (ex: the parent's variant is one of a varargs method)
         @param partial_flags the flags that keep a call with partial arguments from matching the variant (see
         BaseMethod::getPartialArgsFlags())
-        @param access_target the module that the package of a method with package access must be open to (see
+        @param access_target the code that the package of a method with package access must be open to (see
         BaseMethod::initPackageAccess())
     */
     DLLLOCAL bool addInheritedFixedArityVariant(JniQoreClass& qc, Class* jc, const char* name, bool is_static,
-            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, jobject access_target);
+            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, const JniAccessTarget& access_target);
 
     DLLLOCAL void doFields(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
 
     //! Adds the variants of the constructors of a Java class
-    /** @param access_target the module that the package of a constructor with package access must be open to (see
+    /** @param access_target the code that the package of a constructor with package access must be open to (see
         BaseMethod::initPackageAccess())
     */
-    DLLLOCAL void doConstructors(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
+    DLLLOCAL void doConstructors(JniQoreClass& qc, Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target);
 
     // add Java parent classes and interfaces as Qore parent classes
     DLLLOCAL void addSuperClasses(JniQoreClass* qc, Class* jc, const char* jpath, QoreProgram* pgm = nullptr,
         JniExternalProgramData* jpc = nullptr);
 
     //! Populates the %Qore class with the constructors, methods and fields of the Java class
-    /** @param access_target the module that the package of a constructor or method with package access must be open
+    /** @param access_target the code that the package of a constructor or method with package access must be open
         to for the member to be called: the unnamed module of the class loader of the %Program that the class is
-        created for, whose class \c QoreJavaDynamicApi calls the members, or Globals::allUnnamedModule for a class of
-        the shared class loader, whose members the code of every %Program calls (qore#8285, see
-        BaseMethod::initPackageAccess())
+        created for, whose class \c QoreJavaDynamicApi calls the members, with that %Program, or
+        Globals::allUnnamedModule for a class of the shared class loader, whose members the code of every %Program
+        calls (qore#8285, qore#8566, see BaseMethod::initPackageAccess())
     */
-    DLLLOCAL void populateQoreClass(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
+    DLLLOCAL void populateQoreClass(JniQoreClass& qc, Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target);
 
     DLLLOCAL void addSuperClass(Env& env, JniQoreClass& qc, Class* parent, bool interface,
         QoreProgram* pgm = nullptr, JniExternalProgramData* jpc = nullptr);
@@ -942,6 +945,20 @@ public:
         teardown destroys its jni data
     */
     DLLLOCAL static bool hasProgramData(const QoreProgram* pgm);
+
+    //! Returns a new local reference to the class loader of the given Program's jni data, or nullptr if the Program
+    //! has no jni data or no class loader (qore#8566)
+    /** Reads no data of the Program, so it can be called by a thread that is not in the Program while the Program's
+        teardown destroys its jni data: the data is kept alive by the lock of the registry of the Programs with jni
+        data while the reference is made; the caller deletes the reference.  Raises nothing (a Java exception that
+        making the reference raises is cleared)
+    */
+    DLLLOCAL static jobject getProgramClassLoader(JNIEnv* e, const QoreProgram* pgm) noexcept;
+
+    //! Returns the Program of the jni data
+    DLLLOCAL QoreProgram* getProgram() const {
+        return pgm;
+    }
 
     //! Clears the compilation cache of the jni data of the Program, if it has jni data; returns false if not
     /** For a thread that is not in the Program: the data is kept alive by the lock of the registry of the Programs

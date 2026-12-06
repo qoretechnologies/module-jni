@@ -502,6 +502,26 @@ bool conditional_access_supported() [flags=CONSTANT] {
 #endif
 }
 
+//! Returns true if a Java member with package access is checked for the class loader of the object of the call
+/** With a %Qore library that has \c _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK, the package of a Java constructor or
+    method with package access of an object of a %Qore class of a %Program that inherits a Java class created for
+    another %Program is checked against the module of the class loader of the object's %Program, which makes the
+    call; built with an older %Qore library, it is checked against the module of the class loader of the %Program that
+    created the Java class (see @ref jni_package_private, qore#8566)
+
+    @return @ref True if the module checks a member with package access for the class loader of the object of the
+    call
+
+    @since jni 3.0
+ */
+bool conditional_access_object_supported() [flags=CONSTANT] {
+#ifdef _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK
+    return true;
+#else
+    return false;
+#endif
+}
+
 //! Returns true if the JVM was started with an option that grants native access to all unnamed modules
 /** A return value of @ref False does not mean that native access is refused: without such an option, the JVM's
     default for code of unnamed modules applies (a warning in current Java versions) unless the JVM was started

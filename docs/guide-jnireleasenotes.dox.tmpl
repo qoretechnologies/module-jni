@@ -18,7 +18,11 @@
       \c protected members called from a %Qore subclass, public members of packages that are not exported and
       members of classes that are not public are not covered; the new
       @ref Jni::org::qore::jni::conditional_access_supported() "conditional_access_supported()" function tells
-      whether the module supports it; see @ref jni_package_private (qore#8285)
+      whether the module supports it; with a %Qore library that gives the check the object of the call, the members
+      of the objects of a %Qore class of another %Program that inherits the Java class are checked for that
+      %Program's class loader, which calls them
+      (@ref Jni::org::qore::jni::conditional_access_object_supported() "conditional_access_object_supported()"); see
+      @ref jni_package_private (qore#8285, qore#8566)
     - Fixed: the %Qore build tree that \c QORE_GIT_ROOT selected for a build was replaced by the installed %Qore when
       CMake reconfigured the tree without \c QORE_GIT_ROOT (as <tt>sudo make install</tt> does), and the jar targets
       then lost their outputs before they were installed; the choice is now cached in \c Qore_DIR, a later

@@ -663,7 +663,8 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
         // populate all classes in the vector
         for (auto& i : cvec) {
             // the classes of the shared class loader: their members are called by every Program (qore#8285)
-            populateQoreClass(*i, static_cast<Class*>(i->getManagedUserData()), pgm, Globals::allUnnamedModule);
+            populateQoreClass(*i, static_cast<Class*>(i->getManagedUserData()), pgm,
+                JniAccessTarget{Globals::allUnnamedModule, nullptr});
         }
     }
 
@@ -2099,14 +2100,15 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             // Program's class loader, in the unnamed module of that loader; the members of a class of the shared
             // class loader are called by every Program, so its package must be open to every unnamed module
             LocalReference<jobject> pgm_module;
-            jobject access_target = Globals::allUnnamedModule;
+            JniAccessTarget access_target{Globals::allUnnamedModule, nullptr};
 #ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
             if (&map != static_cast<QoreJniClassMapBase*>(this)) {
-                jobject loader = static_cast<JniExternalProgramData&>(map).getClassLoader();
+                JniExternalProgramData& pgm_map = static_cast<JniExternalProgramData&>(map);
+                jobject loader = pgm_map.getClassLoader();
                 if (loader) {
                     Env env;
                     pgm_module = env.callObjectMethod(loader, Globals::methodClassLoaderGetUnnamedModule, nullptr);
-                    access_target = pgm_module;
+                    access_target = {pgm_module, pgm_map.getProgram()};
                 }
             }
 #endif
@@ -2484,7 +2486,8 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
 std::atomic<int64> QoreJniClassMap::dbg_populated_after_publish{0};
 #endif
 
-void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
+void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target) {
 #ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
     // the members of a class have the owner of the class, also when they are added after it was created; a class
     // with no owner (a class of a Program's own class loader created outside of a module) gives its members the module
@@ -3039,7 +3042,8 @@ static void jni_add_loose_varargs_variants(std::vector<JniLooseVariant>& variant
     }
 }
 
-void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
+void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target) {
     Env env;
 
     // get constructor methods
@@ -3535,7 +3539,7 @@ const QoreTypeInfo* QoreJniClassMap::getQoreTypeIntern(Env& env, jclass cls, con
 }
 
 void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray, jobject access_target) {
+        jobjectArray mArray, const JniAccessTarget& access_target) {
     bool abstract_class = jc->getModifiers() & JVM_ACC_ABSTRACT;
 
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
@@ -3707,7 +3711,8 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
 }
 
 bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class* jc, const char* name,
-        bool is_static, const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, jobject access_target) {
+        bool is_static, const type_vec_t& params, QoreProgram* pgm, int64 partial_flags,
+        const JniAccessTarget& access_target) {
     // find the public Java methods with fixed parameters that have the parameter types; Class.getMethods() returns
     // the inherited public methods as well
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
@@ -3799,7 +3804,8 @@ bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class
     return true;
 }
 
-void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
+void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target) {
     Env env;
 
     LocalReference<jobjectArray> mArray = jc->getDeclaredMethods();
@@ -3816,7 +3822,7 @@ void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* p
 }
 
 void QoreJniClassMap::doInheritedDefaultMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env,
-        jobject access_target) {
+        const JniAccessTarget& access_target) {
     jvalue jarg;
     jarg.l = jc->getJavaObject();
     LocalReference<jobjectArray> dArray = env.callStaticObjectMethod(Globals::classJavaCollectionTypes,
@@ -6169,6 +6175,31 @@ int64 JniExternalProgramData::getCompilationCacheSizeForTest(const QoreProgram* 
     return rv;
 }
 #endif
+
+jobject JniExternalProgramData::getProgramClassLoader(JNIEnv* e, const QoreProgram* pgm) noexcept {
+    if (Jvm::isForkedChild()) {
+        return nullptr;
+    }
+    try {
+        JniProgramDataRegistry& reg = jni_pgm_data();
+        // the data is kept alive by the lock, as its destructor, which can run at the same time, unregisters it first
+        std::lock_guard<std::mutex> guard(reg.lock);
+        auto range = reg.pgms.equal_range(pgm);
+        for (auto i = range.first; i != range.second; ++i) {
+            jobject loader = i->second->getClassLoader();
+            if (loader) {
+                jobject rv = e->NewLocalRef(loader);
+                if (e->ExceptionCheck()) {
+                    e->ExceptionClear();
+                    return nullptr;
+                }
+                return rv;
+            }
+        }
+    } catch (...) {
+    }
+    return nullptr;
+}
 
 bool JniExternalProgramData::hasProgramData(const QoreProgram* pgm) {
     if (Jvm::isForkedChild()) {

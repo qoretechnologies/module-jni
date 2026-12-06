@@ -1153,14 +1153,18 @@ System::out.println("testing...");
     only to the module of the child's own class loader does not make the members of the classes that it shares with
     its parent callable.
 
-    This does not hold for the objects of a %Qore class of the child that inherits such a Java class: they are objects
-    of the child, whose calls go through the child's class loader, while the inherited members are checked against
-    the module of the class loader of the %Program that created the Java class.  With the package open to that module
-    only, a call takes the member with package access, and Java raises a \c java.lang.IllegalAccessException, as
-    before; with the package open only to the module of the child's class loader, a call takes the public member
-    instead (qore#8566).  Besides, the first call of a member with package access that Java allows makes the member accessible
-    to every caller: its reflection object is shared by all Programs, so the member can then be called through any
-    %Program's class loader, also by the objects of such a %Qore class.
+    The objects of a %Qore class of the child that inherits such a Java class are objects of the child: the child's
+    class loader calls their normal methods and constructors, so their inherited members are checked against the
+    module of the child's class loader, and a package opened to it makes them callable for these objects, while a
+    package opened only to the module of the class loader of the %Program that created the Java class does not; their
+    static methods are called and checked as those of the class.  This needs a %Qore library that gives the check the
+    object of the call (see \c Jni::org::qore::jni::conditional_access_object_supported()); with an older one, the
+    members of these objects are checked against the module of the class loader of the %Program that created the Java
+    class, so a call can take a member with package access that Java then refuses with a
+    \c java.lang.IllegalAccessException, or the public member while Java would allow the other (qore#8566).  The
+    package of these members is checked with \c Module.isOpen() for each call that considers them.  Besides, the first
+    call of a member with package access that Java allows makes the member accessible to every caller: its reflection
+    object is shared by all Programs, so the member can then be called through any %Program's class loader.
 
     It covers only constructors and methods with package access of a public class of an exported package; these are
     not covered, and are as before:
