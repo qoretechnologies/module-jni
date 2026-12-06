@@ -207,6 +207,84 @@ private:
 */
 DLLLOCAL bool jni_get_java_subclass_ctor_class(qore_classid_t cid, qore_classid_t& ctor_cid);
 
+//! Returns true if the Java class of the %Qore class \a cid directly extends a generated class (a \c qore.* class)
+/** Only the %Qore class of such a Java class has the %Qore class as a base class that is not virtual, whose constructor
+    %Qore runs when %Qore code creates an object of the class (qoretechnologies/qore#8753)
+*/
+DLLLOCAL bool jni_java_subclass_extends_generated(qore_classid_t cid);
+
+//! The %Qore object whose Java object the constructor of its %Qore class is creating, on the current thread
+/** When %Qore code creates an object of a Java subclass of a %Qore class (ex: <tt>new JavaChild()</tt>, or
+    <tt>Class::newObject()</tt>), the %Qore object exists before its Java object: the Java constructor's call of the
+    constructor of \c org.qore.jni.QoreObjectBase (\c create0()) binds the Java object to this %Qore object instead of
+    creating another one, so that there is one %Qore object for the Java object, whose lifetime is the %Qore references
+    to it; Java holds a weak reference to it, as to any %Qore object (qoretechnologies/qore#8753).
+
+    A frame is current while the Java constructor runs; frames nest, as the Java constructor can run %Qore code that
+    creates other objects.  Only the first construction of an object of the frame's %Qore class binds to it.
+*/
+class JniQoreConstructionFrame {
+public:
+    //! Makes the frame for \a self, whose Java object the constructor of \a cls creates, current on this thread
+    DLLLOCAL JniQoreConstructionFrame(QoreObject* self, const QoreClass& cls) : self(self), cid(cls.getID()),
+            prev(current) {
+        current = this;
+    }
+
+    //! Restores the frame that was current before this one
+    DLLLOCAL ~JniQoreConstructionFrame() {
+        current = prev;
+    }
+
+    //! Returns the %Qore object to bind the Java object of the %Qore class \a cid to, or nullptr if there is none
+    /** Marks the frame as bound: the object is returned once
+    */
+    DLLLOCAL static QoreObject* bind(qore_classid_t cid, jobject java_obj);
+
+    //! Attaches the Java object bound to the frame's %Qore object to it as its private data
+    /** The Java object is attached when the Java constructor calls the constructor of its superclass, so that the code
+        of the Java constructor that follows can call the Java methods of the object through %Qore, as for an object
+        that Java code creates
+    */
+    DLLLOCAL static void attach(QoreObject* self, qore_classid_t cid, jobject java_obj);
+
+    //! Returns the private data that attach() attached to the frame's %Qore object, or nullptr if none
+    DLLLOCAL QoreJniPrivateData* getPrivateData() const {
+        return private_data;
+    }
+
+    //! Returns true if the Java object of the frame's %Qore object is \a java_obj
+    DLLLOCAL bool boundTo(Env& env, jobject java_obj) const {
+        return bound && env.isSameObject(bound_obj, java_obj);
+    }
+
+    //! Returns true if a Java object was bound to the frame's %Qore object
+    DLLLOCAL bool isBound() const {
+        return bound;
+    }
+
+private:
+    //! the %Qore object
+    QoreObject* self;
+    //! the ID of the %Qore class whose constructor creates the Java object
+    qore_classid_t cid;
+    //! the frame that was current before this one
+    JniQoreConstructionFrame* prev;
+    //! true once a Java object has been bound to the %Qore object
+    bool bound = false;
+    //! the Java object bound to the %Qore object
+    GlobalReference<jobject> bound_obj;
+    //! the private data attached to the %Qore object, which the object owns
+    QoreJniPrivateData* private_data = nullptr;
+
+    //! the current frame of the thread
+    static thread_local JniQoreConstructionFrame* current;
+
+    // non-copyable
+    JniQoreConstructionFrame(const JniQoreConstructionFrame&) = delete;
+    JniQoreConstructionFrame& operator=(const JniQoreConstructionFrame&) = delete;
+};
+
 //! Records that the Program registered the Java class name as shared with the \c register-shared-class module command
 /** This native record, and not the class loader's registry, which Java code can reach, decides whether an object of
     one Program can receive a generated method of the same class of another Program

@@ -2274,6 +2274,34 @@ bool jni_get_java_subclass_ctor_class(qore_classid_t cid, qore_classid_t& ctor_c
     return false;
 }
 
+bool jni_java_subclass_extends_generated(qore_classid_t cid) {
+    JniSubclassCtorMap& map = jni_subclass_ctors();
+    std::lock_guard<std::mutex> guard(map.lock);
+    auto i = map.links.find(cid);
+    return i != map.links.end() && i->second.generated;
+}
+
+thread_local JniQoreConstructionFrame* JniQoreConstructionFrame::current = nullptr;
+
+QoreObject* JniQoreConstructionFrame::bind(qore_classid_t cid, jobject java_obj) {
+    JniQoreConstructionFrame* frame = current;
+    if (!frame || frame->bound || frame->cid != cid) {
+        return nullptr;
+    }
+    // the reference is made before the frame is marked, so that a failure leaves it unbound
+    frame->bound_obj = GlobalReference<jobject>::fromLocal(java_obj);
+    frame->bound = true;
+    return frame->self;
+}
+
+void JniQoreConstructionFrame::attach(QoreObject* self, qore_classid_t cid, jobject java_obj) {
+    JniQoreConstructionFrame* frame = current;
+    assert(frame && frame->bound && frame->self == self && frame->cid == cid && !frame->private_data);
+    std::unique_ptr<QoreJniPrivateData> pd(new QoreJniPrivateData(java_obj));
+    self->setPrivate(cid, pd.get());
+    frame->private_data = pd.release();
+}
+
 namespace {
 //! The Programs that registered each shared class name with the module command, by Program ID, which is never reused
 struct JniSharedClassMap {
@@ -2407,7 +2435,13 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
                     throw_exception = true;
                 } else {
                     jni_set_java_subclass_link(qc.getID(), qore_parent->getID(), true);
-                    qc.addBaseClass(qore_parent, true);
+                    // the Qore class is not a virtual base class: Qore runs the constructor and the destructor of a
+                    // base class only if it is not virtual.  For an object that Qore code creates, Qore runs the
+                    // constructor of the Qore class before the constructor of the Java class, which binds the Java
+                    // object to it (see JniQoreConstructionFrame); for an object that Java code creates, the Java
+                    // constructor runs it (qore_object_create()); the destructor runs when the object is destroyed,
+                    // whichever created it (qore#8753)
+                    qc.addBaseClass(qore_parent, false);
                     qc.addBuiltinVirtualBaseClass(QC_OBJECT);
                     return;
                 }
@@ -5799,8 +5833,35 @@ static void exec_java_constructor(const QoreMethod& qmeth, BaseMethod* m, QoreOb
         }
         */
 
-        QoreJniPrivateData* jd = new QoreJniPrivateData(m->newQoreInstance(args, jpc));
-        self->setPrivate(qmeth.getClass()->getID(), jd);
+        // the constructor of a Java subclass of a Qore class binds its Java object to this object instead of creating
+        // another Qore object (qore#8753): the frame is current while the Java constructor runs
+        QoreJniPrivateData* jd;
+        {
+            JniQoreConstructionFrame frame(self, *qmeth.getClass());
+            LocalReference<jobject> jobj = m->newQoreInstance(args, jpc);
+            if (frame.isBound()) {
+                // the Java constructor can construct another object of the same class before it calls the constructor
+                // of its superclass (ex: in an argument of super()), which is then bound to this object instead
+                Env env;
+                if (!frame.boundTo(env, jobj)) {
+                    throw QoreJniException("JNI-ERROR", "cannot create an object of Java class '%s': another object of "
+                        "the class was constructed before the constructor of its Qore superclass was called",
+                        qmeth.getClass()->getName());
+                }
+                // the Java object was attached when it was bound
+                jd = frame.getPrivateData();
+                assert(jd);
+            } else {
+                // the Java object of a direct subclass of a generated class is always bound to this object; another
+                // Qore object would have been created for it, with the constructor of the Qore class run again
+                if (jni_java_subclass_extends_generated(qmeth.getClass()->getID())) {
+                    throw QoreJniException("JNI-ERROR", "cannot create an object of Java class '%s': its Java object "
+                        "was not bound to the Qore object created", qmeth.getClass()->getName());
+                }
+                jd = new QoreJniPrivateData(jobj);
+                self->setPrivate(qmeth.getClass()->getID(), jd);
+            }
+        }
         // an object that sandboxed code creates keeps it as its origin, also when the object belongs to another
         // Program (ex: an object of a class that another Program's class loader defined), so that the module's calls
         // of its methods for other code are governed by it (qore#7081); only once sandboxed code has used Java.  A

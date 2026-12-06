@@ -51,4 +51,33 @@ code callback = sub (object obj) {
 }
 set_save_object_callback(callback);
     @endcode
+
+    @section jni_qore_object_lifecycle_subclasses Java Subclasses of Qore Classes
+
+    An object of a Java (or Kotlin) class that directly extends a %Qore class (a \c qore.* class) is one %Qore object,
+    whichever side creates it; the member initializers and the constructor of the %Qore class run once on it, and its
+    destructor runs when it is destroyed:
+    - when %Qore code creates it (ex: <tt>new JavaChild()</tt>, or <tt>Class::forName("JavaChild").newObject()</tt>),
+      the %Qore class's constructor runs first, without arguments, and then the Java constructor, whose call of the
+      %Qore class's constructor (\c super()) binds the Java object to the %Qore object, so that the rest of the Java
+      constructor can call the methods of the object; the %Qore references to the object manage its lifetime: it is not
+      saved, and the save object callback is not called for it.  Java's \c this is a weak reference to the object, as
+      for any %Qore object: it converts back to the same %Qore object while %Qore references it, and calls made with it
+      after the object has been destroyed raise \c OBJECT-ALREADY-DELETED.  If the Java constructor fails, no object is
+      left (the %Qore class's destructor does not run for an object whose construction failed).  As the %Qore class's
+      constructor runs without arguments, a %Qore class whose constructor requires arguments cannot be the superclass
+      of a Java class whose objects %Qore code creates, and the Java constructor cannot pass arguments to the
+      constructor of the %Qore class for such an object: a \c JNI-ERROR exception is raised if it does
+    - when Java code creates it (ex: <tt>new JavaChild()</tt> in Java), the Java constructor's call of \c super() runs
+      the %Qore class's constructor with its arguments, and the object is saved as described above, as any %Qore
+      object that Java code creates; if the Java constructor fails after \c super(), the object stays saved
+
+    @note a Java class that extends the \c qore.* class through other Java classes (ex:
+    <tt>JavaGrandChild extends JavaChild</tt>, where <tt>JavaChild extends qore.Base</tt>) is not covered: for an object
+    of such a class that %Qore code creates, the Java constructor still creates a second %Qore object, which it saves,
+    and the destructor of the %Qore class does not run
+
+    @since %jni 3.0 (qoretechnologies/qore#8753): before, an object that %Qore code created was two %Qore objects, the
+    one returned, on which the %Qore class's constructor never ran, and one created by the Java constructor and saved;
+    and the destructor of the %Qore class never ran
 */
