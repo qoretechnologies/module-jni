@@ -148,7 +148,10 @@ class JniSaveObjectCallbackChainTest inherits QUnit::Test {
             first_got = set_save_object_callback(b);
         }();
         call_function(WaitGate);
-        # the second change cannot take the lock before the first one has made its change
+        # the second change is started while the first one holds the lock; the test does not wait for it to reach
+        # the lock (it can also run after the gate is released), so it does not show that it waited: it checks that
+        # however the second change runs, it cannot read or replace the callback in the middle of the first change,
+        # so that each change gets the callback that it replaces and none is lost
         Counter second_done(1);
         background sub () {
             on_exit second_done.dec();
