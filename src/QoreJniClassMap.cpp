@@ -2624,6 +2624,8 @@ bool QoreJniClassMap::typeNameNamesUnboundPending(const char* name, JniExternalP
 
 bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jname, QoreProgram* pgm,
         JniExternalProgramData* jpc, TypeClass& rv) {
+    // the caller has read the jni data of the Program
+    assert(pgm);
     JniThreadBuildState& st = jni_build_state;
     const bool no_create = jni_type_no_create;
 
@@ -2732,13 +2734,8 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
     QoreString name(cname);
     jni_mangle_inner_class_name(name);
     if (!base) {
-        // the Program and its jni data, as findCreateQoreClassInProgram() finds them
-        if (!pgm) {
-            jpc = jni_get_context(pgm);
-            if (!jpc) {
-                throw BasicException("no Java context to create Qore class");
-            }
-        } else if (!jpc) {
+        // the jni data of the Program, as findCreateQoreClassInProgram() finds them
+        if (!jpc) {
             jpc = static_cast<JniExternalProgramData*>(pgm->getExternalData("jni"));
             if (!jpc) {
                 throw BasicException("no Java context to create Qore class");
@@ -2829,12 +2826,13 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
 
     // the class is created once the outermost build on the thread is published, if it is a build for the same
     // Program (see drainDeferredClasses())
-    const QoreProgram* build_pgm = pgm ? pgm : getProgram();
-    if (st.queued.insert({jname, build_pgm}).second) {
+    auto qi = st.queued.insert({jname, pgm});
+    if (qi.second) {
         try {
-            st.queue.push_back({jname, cname, *cls, base, build_pgm});
+            st.queue.push_back({jname, cname, *cls, base, pgm});
         } catch (...) {
-            st.queued.erase({jname, build_pgm});
+            // erased by the iterator, so that nothing is allocated here
+            st.queued.erase(qi.first);
             throw;
         }
         cls.release();
@@ -7441,8 +7439,10 @@ static QoreValue jni_static_final_lazy_field_get(const QoreClass& cls, const voi
         AutoLocker al(jni_lazy_field_lock);
         auto i = jni_lazy_field_values.find(key);
         if (i != jni_lazy_field_values.end()) {
-            // another thread converted the value first: its value is the field's
-            unused.push_back(v.release());
+            // another thread converted the value first: its value is the field's; the slot is added before the
+            // value is released from its holder, so that the value is not leaked if the slot cannot be added
+            unused.emplace_back();
+            unused.back() = v.release();
             rv = i->second.refSelf();
         } else {
             // the entry is added in its own statement, before the reference is taken, so that no reference is
