@@ -109,8 +109,10 @@ on_exit {
     The %Qore class of a Java class that extends the %Qore class through other Java classes has the %Qore class as its
     first base class, and the methods of the Java classes between them, so that the methods that a Java class
     overrides take precedence over the methods of the %Qore class, as in Java (the methods that Java does not inherit
-    are not added: the private methods of a Java superclass, and its methods with package access if it is in another
-    package).
+    are not added: the private methods of a Java superclass, and its methods with package access if its package has
+    another name than the package of the class; the class loaders of the packages are not compared, and a method with
+    package access is added also when a Java superclass between them is in another package; whether such a method can
+    be called is checked when it is called).
 
     If the Java constructor deletes the object that %Qore code creates (ex: it calls \c destroy() after \c super(), or
     passes \c this to code that deletes it), the destructor of the %Qore class runs once, and the object is returned
@@ -122,7 +124,8 @@ on_exit {
     An object of such a class cannot be copied, as its Java object cannot be: %Qore runs the copy methods of the %Qore
     class and its base classes first, as for any class, and then a \c JNI-ERROR exception is raised; the copy is
     destroyed, as any object whose copy fails (the destructors of its classes run), and the original object is not
-    affected.
+    affected.  As the copy has no Java object, a destructor that calls a method of the Java class on it raises an
+    exception.
 
     A Java constructor that constructs another object of its own class before it calls \c super() (ex: in an argument
     of \c super()) cannot construct an object that %Qore code creates: the constructor of the other object calls

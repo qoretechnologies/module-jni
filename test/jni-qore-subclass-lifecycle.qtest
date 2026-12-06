@@ -173,6 +173,9 @@ class JniQoreSubclassLifecycleTest inherits QUnit::Test {
     public String name() {
         return \"reca\";
     }
+    public String level() {
+        return \"reca\";
+    }
     public Object self() {
         return this;
     }
@@ -185,6 +188,9 @@ class JniQoreSubclassLifecycleTest inherits QUnit::Test {
             "RecB": "public class RecB extends RecA {
     public RecB() throws Throwable {
         super();
+    }
+    public String level() {
+        return \"recb\";
     }
 }
 ",
@@ -552,6 +558,12 @@ string sub describe(string how) {
     return o.describe();
 }
 
+string sub level(string how) {
+    object o = make(how);
+    on_exit clear_saved();
+    return o.level();
+}
+
 # returns the variants of the local method of a class with a name
 list<string> sub local_variants(string cls, string name) {
     try {
@@ -876,6 +888,8 @@ hash<auto> sub arg_child_java() {
         checkQoreCreated(rv, "RecC");
         # the override of its Java superclass takes precedence over the method of the Qore class
         assertEq("describe reca", p.callFunction("describe", "rec-c"));
+        # the override of the nearest Java superclass takes precedence over the one of a farther Java superclass
+        assertEq("recb", p.callFunction("level", "rec-c"));
     }
 
     copyTest() {
@@ -887,6 +901,8 @@ hash<auto> sub arg_child_java() {
             hash<auto> rv = p.callFunction("copy_case", h.how);
             assertRegex("^JNI-ERROR: cannot copy an object of Java class '" + h."class" + "'", rv.err, h.how);
             assertEq(("Base copy", "Base destructor"), rv.after_copy, h.how);
+            # the original object is not affected
+            assertEq(h.how == "new" ? "java" : "javac", rv.name, h.how);
             assertEq(("Base destructor", "sentinel base"), rv.after_scope, h.how);
             assertEq((), rv.after_clear, h.how);
         }
@@ -894,6 +910,7 @@ hash<auto> sub arg_child_java() {
         hash<auto> rv = p.callFunction("copy_case", "java");
         assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaChild'", rv.err, rv.err);
         assertEq(("Base copy", "Base destructor"), rv.after_copy);
+        assertEq("java", rv.name);
         assertEq((), rv.after_scope);
         assertEq(("Base destructor", "sentinel base"), rv.after_clear);
         # a Qore subclass of the grandchild
