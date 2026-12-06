@@ -1,0 +1,199 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires jni
+%module-cmd(jni) import org.qore.jni.QoreJavaApi
+
+%exec-class JniSaveObjectCallbackChainTest
+
+#! set_save_object_callback() returns the callback that it replaces, so that a callback can chain the one set before
+/** (qoretechnologies/qore#8753)
+*/
+class JniSaveObjectCallbackChainTest inherits QUnit::Test {
+    public {
+        #! the debug function that holds the next change of a callback while it holds the lock
+        const ArmGate = "Jni::org::qore::jni::dbg_jni_arm_save_object_gate";
+        const WaitGate = "Jni::org::qore::jni::dbg_jni_wait_save_object_gate";
+        const ReleaseGate = "Jni::org::qore::jni::dbg_jni_release_save_object_gate";
+    }
+
+    constructor() : QUnit::Test("jni save object callback chaining", "1.0") {
+        addTestCase("the callback replaced is returned and can be chained", \chainTest());
+        addTestCase("the callback returned is released by the caller", \releaseTest());
+        addTestCase("concurrent changes each get the callback that they replace", \concurrentTest());
+        set_return_value(main());
+    }
+
+    chainTest() {
+        list<string> events = ();
+        list<object> a_saved = ();
+        list<object> b_saved = ();
+        code a = sub (object obj) {
+            events += "A " + obj.className();
+            a_saved += obj;
+        };
+        # no callback is set
+        assertEq(NOTHING, set_save_object_callback(a));
+        on_exit set_save_object_callback();
+
+        *code previous;
+        code b = sub (object obj) {
+            events += "B " + obj.className();
+            b_saved += obj;
+            if (previous) {
+                previous(obj);
+            }
+        };
+        previous = set_save_object_callback(b);
+        # the callback returned is the one set before
+        assertEq(Type::Closure, previous.type());
+        previous(new Thing());
+        assertEq(("A Thing",), events);
+        events = ();
+
+        # an object that Java creates is passed to B, which forwards it to A
+        object o = QoreJavaApi::newObjectSave("Thing");
+        assertEq(("B Thing", "A Thing"), events);
+        assertEq(1, b_saved.size());
+        assertEq(2, a_saved.size());
+        assertTrue(b_saved[0] == o);
+        assertTrue(a_saved[1] == o);
+        # not saved in thread-local data
+        assertEq(NOTHING, get_thread_data("_jni_save"));
+        events = ();
+
+        # restoring A returns B
+        *code restored = set_save_object_callback(previous);
+        restored(new Thing());
+        assertEq(("B Thing", "A Thing"), events);
+        events = ();
+        QoreJavaApi::newObjectSave("Thing");
+        assertEq(("A Thing",), events);
+        events = ();
+
+        # removing the callback returns A, after which none is set
+        *code removed = set_save_object_callback();
+        removed(new Thing());
+        assertEq(("A Thing",), events);
+        events = ();
+        assertEq(NOTHING, set_save_object_callback());
+        # the objects are saved in thread-local data again
+        QoreJavaApi::newObjectSave("Thing");
+        assertEq((), events);
+        assertEq(1, get_thread_data("_jni_save").size());
+        remove_thread_data("_jni_save");
+    }
+
+    releaseTest() {
+        Thing::destroyed = 0;
+        {
+            Thing t();
+            # the callback holds the only reference to the object
+            set_save_object_callback(auto sub (object obj) { return t; });
+        }
+        on_exit set_save_object_callback();
+        assertEq(0, Thing::destroyed);
+        # the callback returned is kept: the object stays
+        *code kept = set_save_object_callback(sub (object obj) {});
+        assertEq(0, Thing::destroyed);
+        remove kept;
+        assertEq(1, Thing::destroyed);
+
+        # a callback returned that is discarded is released at once
+        {
+            Thing t();
+            set_save_object_callback(auto sub (object obj) { return t; });
+        }
+        set_save_object_callback();
+        assertEq(2, Thing::destroyed);
+
+        # an exception raised by the release of a discarded callback is raised to the caller
+        {
+            ThrowingThing t();
+            set_save_object_callback(auto sub (object obj) { return t; });
+        }
+        string err;
+        try {
+            set_save_object_callback();
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex.err;
+        }
+        assertEq("THROWING-THING", err);
+        # the new callback is set nevertheless
+        assertEq(NOTHING, set_save_object_callback());
+    }
+
+    concurrentTest() {
+        if (!hasDebugFunctions()) {
+            testSkip("the debug functions of the module are not available");
+        }
+        list<string> events = ();
+        code a = sub (object obj) { events += "A"; };
+        code b = sub (object obj) { events += "B"; };
+        code c = sub (object obj) { events += "C"; };
+        assertEq(NOTHING, set_save_object_callback(a));
+        on_exit set_save_object_callback();
+
+        # the first change is held in the gate while it holds the lock, after it has read the old callback
+        call_function(ArmGate);
+        *code first_got;
+        *code second_got;
+        Counter first_done(1);
+        background sub () {
+            on_exit first_done.dec();
+            first_got = set_save_object_callback(b);
+        }();
+        call_function(WaitGate);
+        # the second change cannot take the lock before the first one has made its change
+        Counter second_done(1);
+        background sub () {
+            on_exit second_done.dec();
+            second_got = set_save_object_callback(c);
+        }();
+        call_function(ReleaseGate);
+        first_done.waitForZero();
+        second_done.waitForZero();
+
+        first_got(new Thing());
+        second_got(new Thing());
+        assertEq(("A", "B"), events);
+        events = ();
+        *code last = set_save_object_callback();
+        last(new Thing());
+        assertEq(("C",), events);
+    }
+
+    #! returns True if the module has the debug functions of its debug build
+    private static bool hasDebugFunctions() {
+        Program p(PO_NEW_STYLE);
+        try {
+            p.parse("%requires jni\ncode sub t() { return \\" + ArmGate + "(); }", "dbg");
+            return True;
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err != "PARSE-EXCEPTION" || ex.desc !~ /dbg_jni_/) {
+                rethrow;
+            }
+            return False;
+        }
+    }
+}
+
+class Thing {
+    public {
+        static int destroyed = 0;
+    }
+
+    destructor() {
+        ++destroyed;
+    }
+}
+
+class ThrowingThing {
+    destructor() {
+        throw "THROWING-THING", "destructor";
+    }
+}

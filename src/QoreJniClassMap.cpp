@@ -7517,7 +7517,7 @@ void JniExternalProgramData::doDeref() {
     // the callback is released before the object is deleted, as it is a member; releasing it can run Qore code, for
     // example the destructor of an object that only the callback holds, which can raise a Qore exception; should that
     // code set a new callback for this Program, which can still find its jni data, that one is released in turn
-    // the member is taken under its lock, which is released before the callback is, as for setSaveObjectCallback()
+    // the member is taken under its lock, which is released before the callback is, as for swapSaveObjectCallback()
     // (qore#6790)
     while (true) {
         ResolvedCallReferenceNode* callback;

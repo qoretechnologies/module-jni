@@ -52,6 +52,39 @@ code callback = sub (object obj) {
 set_save_object_callback(callback);
     @endcode
 
+    @section jni_qore_object_lifecycle_chaining Chaining the Save Object Callback
+
+    @ref Jni::org::qore::jni::set_save_object_callback() "set_save_object_callback()" returns the callback that it
+    replaces, or @ref nothing if none was set.  The callbacks are swapped atomically, so each call gets the callback
+    that it replaced, also when several threads set callbacks at once.  Code that needs the objects created while it
+    runs (ex: to release them at a given point) can therefore set a callback that forwards each object to the one set
+    before, and set that one again when it is done:
+
+    @code{.py}
+list<object> my_objects = ();
+*code previous;
+code callback = sub (object obj) {
+    my_objects += obj;
+    if (previous) {
+        # the callback set before saves the object too
+        previous(obj);
+    }
+};
+previous = set_save_object_callback(callback);
+on_exit {
+    # restores the callback set before; the one returned is this one
+    set_save_object_callback(previous);
+}
+    @endcode
+
+    When no callback was set before, \c previous is @ref nothing and the object is only saved by \c callback, as
+    the thread-local list is used only when no callback is set.
+
+    Setting the callback returned again restores the state from before only when the changes are nested (each code
+    that sets a callback restores the one it replaced before the code that set the replaced one does), as in the
+    example on one thread: if another thread sets a callback after this one, which chains this one, restoring
+    \c previous here removes that thread's callback too.
+
     @section jni_qore_object_lifecycle_subclasses Java Subclasses of Qore Classes
 
     An object of a Java (or Kotlin) class that directly extends a %Qore class (a \c qore.* class) is one %Qore object,

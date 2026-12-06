@@ -882,37 +882,36 @@ public:
     */
     DLLLOCAL static QoreThreadLock& saveObjectCallbackLock();
 
-    //! Sets the save object callback, releasing the old one
-    /** The old callback is released after the new one is set, as releasing it can run Qore code, for example the
-        destructor of an object that only the callback holds; an exception raised by that code is raised in \a xsink;
-        if the old callback is running (see getSaveObjectCallbackRef()), its last reference is released, and such an
-        exception is raised, by save_object() when it returns
+    //! Sets the save object callback, and returns the one that it replaces
+    /** The callbacks are swapped atomically under the lock (qore#6790), so that each call gets the callback that it
+        replaced, also when several threads set callbacks at once: a callback that forwards to the one returned (that
+        chains it) never loses one set by another thread (qoretechnologies/qore#8753).
+
+        @return the callback replaced, or nullptr if there was none; the caller owns the reference and must release it
+        with deref(), with no lock held, as releasing the last reference to the callback can run Qore code, for example
+        the destructor of an object that only the callback holds; if the old callback is running (see
+        getSaveObjectCallbackRef()), save_object() holds its own reference to it until it returns
     */
-    DLLLOCAL void setSaveObjectCallback(const ResolvedCallReferenceNode* save_object_callback, ExceptionSink* xsink) {
+    DLLLOCAL ResolvedCallReferenceNode* swapSaveObjectCallback(const ResolvedCallReferenceNode* save_object_callback) {
         ResolvedCallReferenceNode* new_callback = save_object_callback ? save_object_callback->refRefSelf()
             : nullptr;
-        ResolvedCallReferenceNode* old;
-        // the member is swapped under the lock (qore#6790); the old callback is released after the lock is released,
-        // as its release can run Qore code, which could set the callback again
-        {
-            AutoLocker al(saveObjectCallbackLock());
-            old = this->save_object_callback;
+        // the member is swapped under the lock (qore#6790); the old callback is released by the caller after the lock
+        // is released, as its release can run Qore code, which could set the callback again
+        AutoLocker al(saveObjectCallbackLock());
+        ResolvedCallReferenceNode* old = this->save_object_callback;
 #ifdef DEBUG
-            if (dbg_jni_save_object_gate_set.load(std::memory_order_acquire)) {
-                dbg_jni_run_save_object_gate();
-            }
+        if (dbg_jni_save_object_gate_set.load(std::memory_order_acquire)) {
+            dbg_jni_run_save_object_gate();
+        }
 #endif
-            this->save_object_callback = new_callback;
-        }
-        if (old) {
-            old->deref(xsink);
-        }
+        this->save_object_callback = new_callback;
+        return old;
     }
 
     //! Returns a new reference to the save object callback, or nullptr if there is none
     /** The caller owns the reference and must release it with deref(), with no lock held, as releasing the last
         reference to the callback can run Qore code; the reference keeps the callback valid while it runs, also if the
-        callback is replaced or removed meanwhile by setSaveObjectCallback(), by another thread or by the callback
+        callback is replaced or removed meanwhile by swapSaveObjectCallback(), by another thread or by the callback
         itself (qore#6790)
     */
     DLLLOCAL ResolvedCallReferenceNode* getSaveObjectCallbackRef() const {
