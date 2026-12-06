@@ -117,6 +117,10 @@ class JniClasspathGlobalClassTest inherits QUnit::Test {
     private static hash<string, string> execModeOptions() {
         hash<string, string> rv = {};
         for (int i = 1; i < QORE_ARGV.size(); ++i) {
+            # the options of qore come before the script path, the first argument that is not an option
+            if (QORE_ARGV[i] !~ /^-/) {
+                break;
+            }
             *list<auto> m = (QORE_ARGV[i] =~ x/^--(exec-mode|jit-ir-threshold|jit-jit-threshold)(?:=(.*))?$/);
             if (!m) {
                 continue;

@@ -4351,7 +4351,8 @@ public:
 
 private:
     mutable std::mutex m;
-    std::unordered_map<std::string, const QoreTypeInfo*> results;
+    //! abandoned in a forked child, where another thread of the parent may have been changing it (qore#7287)
+    ForkAbandonedContainer<std::unordered_map<std::string, const QoreTypeInfo*>> results;
 };
 
 JniJtmapAncestorCache jni_jtmap_ancestor_cache;
@@ -7444,8 +7445,10 @@ static QoreValue jni_static_final_lazy_field_get(const QoreClass& cls, const voi
             unused.push_back(v.release());
             rv = i->second.refSelf();
         } else {
-            // the entry is added first, so that no reference is taken if it cannot be
-            jni_lazy_field_values.emplace(key, QoreValue()).first->second = v->refSelf();
+            // the entry is added in its own statement, before the reference is taken, so that no reference is
+            // taken if it cannot be added (in one expression, C++17 evaluates the right operand of = first)
+            auto ni = jni_lazy_field_values.emplace(key, QoreValue()).first;
+            ni->second = v->refSelf();
             rv = v.release();
         }
     }
