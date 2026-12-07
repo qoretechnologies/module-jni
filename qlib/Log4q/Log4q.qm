@@ -73,9 +73,9 @@ module Log4q {
     a Qore class. The check catches mistakes; it is not a security boundary. The class can come from any class
     loader, as each Qore Program has its own, so it is checked by name, and code that can define or compile Java
     classes or add class paths can present a pure Java look-alike class of that name, whose attach() and close()
-    then receive the registration's callbacks. Such code already has the jni module's uncontrolled APIs, so it can
-    log to the Qore logger, or call it, directly. Code that a sandbox or \c PO_NO_UNCONTROLLED_APIS restricts can
-    do none of this.
+    then receive the registration's callbacks. This is not a security boundary: only code that has the jni
+    module's uncontrolled APIs can do this. Code that a sandbox or \c PO_NO_UNCONTROLLED_APIS restricts can do
+    none of it.
 */
 
 public namespace Log4q {
@@ -148,14 +148,14 @@ public namespace Log4q {
         # Not guaranteed: that the class is the one of qore-log4q.jar.  Each Qore Program has its own class loader,
         # and the application's registration can come from any of them, so no class object identifies the real class:
         # it is checked by name.  Code that can define or compile Java classes or add class paths can present a pure
-        # Java class of that name whose attach() and close() do anything; such code already has the jni module's
-        # uncontrolled APIs, so it has direct access to the Qore logger anyway.
+        # Java class of that name whose attach() and close() do anything.  This is not a security boundary: only
+        # code with the jni module's uncontrolled APIs can do that.
         private static checkRegistration(object java_appender) {
             Reflection::Class java_object("Jni::java::lang::Object");
             Reflection::Class cls = Reflection::Class::getClass(java_appender);
             if (cls.getLanguage() != "Java" || (!cls.isEqual(java_object) && !cls.getInheritanceAccess(java_object))) {
                 throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
-                    "got an object of Qore class %s", cls.getPathName());
+                    "got an object of %s class %s", cls.getLanguage(), cls.getPathName());
             }
             foreach Reflection::Class c in (cls.getClassHierarchy()) {
                 if (c.getLanguage() != "Java") {
@@ -219,7 +219,7 @@ public namespace Log4q {
 
             @note the check catches mistakes and is not a security boundary: code that can define or compile Java
             classes or add class paths can pass a pure Java class with that name, whose attach() and close() then
-            get the callbacks; such code already has direct access to the logger (see @ref log4qintro)
+            get the callbacks; only code with the jni module's uncontrolled APIs can do that (see @ref log4qintro)
         */
         constructor(LoggerInterface logger, object java_appender) {
             attachment = new Log4qAttachment(logger, java_appender);
