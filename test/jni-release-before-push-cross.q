@@ -6,7 +6,7 @@
 # (qore#8737)
 #
 # a Program defines its own org.w3c.dom.Document, whose class is built in the Program's class map and namespace; its
-# parent class org.w3c.dom.Node, which the JDK loads, is built in the meantime in the module's own class map, in a
+# parent interface org.w3c.dom.Node, which the JDK loads, is built in the meantime in the module's own class map, in a
 # namespace that no Program owns, and is given the partial class of the Program's Document as the return type of
 # Node.getOwnerDocument(), with no reference to it.  When the class map entry of the Program's Document cannot be
 # allocated, its class is kept (and leaked, qore#8872) instead of being deleted under the class of Node, which another
@@ -21,7 +21,8 @@
 #   Program has parsed a call of Node.getOwnerDocument()
 # both print "end" at their end
 #
-# a use of the deleted class is seen with valgrind (invalid reads in the import and parse of the other Program)
+# a use of the deleted class is seen with valgrind (invalid reads in the import and parse of the other Program):
+# run "fail <n - 1>" with valgrind, where <n> is the number of hits that "count" prints
 
 %modern
 %prepend-module-path "${SCRIPT_DIR}/../build"
@@ -31,7 +32,7 @@
 const BigSkip = 1000000;
 
 string mode = ARGV[0] ?? "";
-if (mode != "count" && mode != "fail") {
+if ((mode != "count" && mode != "fail") || (mode == "fail" && ARGV[1] !~ /^[0-9]+$/)) {
     stderr.printf("usage: %s count|fail <skip>\n", get_script_name());
     exit(1);
 }

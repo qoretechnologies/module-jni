@@ -325,13 +325,13 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
 
     classMapAddCrossMapTest() {
         # in a child process, so that the classes of org.w3c.dom are not built yet: a Program defines its own
-        # org.w3c.dom.Document, whose parent class org.w3c.dom.Node, of the JDK, is built in the meantime in the
+        # org.w3c.dom.Document, whose parent interface org.w3c.dom.Node, of the JDK, is built in the meantime in the
         # module's own class map, in a namespace that no Program owns, and is given the partial class of the
         # Program's Document as a type, with no reference to it; the class of the Program's Document is kept, and
         # leaked (qore#8872), when its entry cannot be allocated, although its own namespace is the Program's; were it
         # deleted, another Program of the child would use it in the import of Node and the parse of the call of
-        # Node.getOwnerDocument(): run test/jni-release-before-push-cross.q with valgrind to see that use, as the
-        # deleted memory is usually still readable
+        # Node.getOwnerDocument(): run test/jni-release-before-push-cross.q with valgrind to see that use (see its
+        # usage), as the deleted memory is usually still readable
         #
         # the first run counts the class map entries that the definition adds: the entry of the Program's Document,
         # the class being defined, is the last one

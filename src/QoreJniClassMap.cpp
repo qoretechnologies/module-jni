@@ -1830,7 +1830,7 @@ namespace {
     handed_to_unowned), or published in such a namespace itself, is then taken from its holder before the entry is
     added, and is leaked if the entry cannot be allocated (qore#8872).  A class of a Program's namespace is given to
     a class of default_jns when the type lookup of the latter falls back to the Program's class map, ex: a Program
-    that defines its own org.w3c.dom.Document ("define-class"), whose parent class org.w3c.dom.Node, of the JDK, is
+    that defines its own org.w3c.dom.Document ("define-class"), whose parent interface org.w3c.dom.Node, of the JDK, is
     built in the meantime in the module's own class map and names Document as a type (see
     test/jni-release-before-push-cross.q).
 
