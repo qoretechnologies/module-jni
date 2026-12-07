@@ -239,6 +239,7 @@ jmethodID Globals::methodClassGetModule;
 jmethodID Globals::methodClassGetPackageName;
 jmethodID Globals::methodModuleIsOpen;
 GlobalReference<jobject> Globals::allUnnamedModule;
+GlobalReference<jobject> Globals::platformClassLoader;
 
 GlobalReference<jclass> Globals::classQoreURLClassLoader;
 jmethodID Globals::ctorQoreURLClassLoader;
@@ -829,6 +830,8 @@ void jni_release_native_state(void (*release)(void*), void* state) noexcept {
 }
 
 static void JNICALL invocation_handler_finalize(JNIEnv* jenv, jclass, jlong ptr) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     std::shared_ptr<Dispatcher> dispatcher = jni_handle_consume<Dispatcher>(ptr);
     if (!dispatcher) {
         throw JniInvalidHandle();
@@ -871,6 +874,8 @@ static void JNICALL invocation_handler_finalize(JNIEnv* jenv, jclass, jlong ptr)
 
 static jobject JNICALL invocation_handler_invoke(JNIEnv* jenv, jobject, jlong ptr, jobject proxy, jobject method,
         jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
     std::shared_ptr<Dispatcher> dispatcher = jni_handle_get<Dispatcher>(ptr);
     // InvocationHandler.invoke() is public
@@ -1136,11 +1141,15 @@ static jobject java_api_call_function_internal(JNIEnv* jenv, jobject obj, jlong 
 
 static jobject JNICALL java_api_call_function(JNIEnv* jenv, jobject obj, jlong ptr, jstring name,
     jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return java_api_call_function_internal(jenv, obj, ptr, false, name, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL java_api_call_function_save(JNIEnv* jenv, jobject obj, jlong ptr, jstring name,
     jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return java_api_call_function_internal(jenv, obj, ptr, true, name, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
@@ -1276,17 +1285,23 @@ static jobject java_api_call_static_method_internal(JNIEnv* jenv, jobject obj, j
 
 static jobject JNICALL java_api_call_static_method(JNIEnv* jenv, jobject obj, jlong ptr, jstring class_name,
     jstring method_name, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return java_api_call_static_method_internal(jenv, obj, ptr, true, false, class_name, method_name, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL java_api_call_static_method_save(JNIEnv* jenv, jobject obj, jlong ptr, jstring class_name,
     jstring method_name, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return java_api_call_static_method_internal(jenv, obj, ptr, true, true, class_name, method_name, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 // private native static QoreObject newObjectSave0(long pgm_ptr, String class_name, Object...args);
 static jobject JNICALL java_api_new_object_save(JNIEnv* jenv, jobject obj, jlong ptr, jstring cname,
         jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
@@ -1491,6 +1506,8 @@ static void JNICALL java_api_delete_connection_waiter(JNIEnv* jenv, jclass, jlon
 } JNI_NATIVE_CATCH(jenv)
 
 static jstring JNICALL qore_exception_wrapper_get_message(JNIEnv* jenv, jclass, jlong ptr) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     if (!ptr) {
         // the exception has been released; QoreExceptionWrapper.getMessage() does not call the method then, and
         // returns this message itself (QoreExceptionWrapper.RELEASED_MESSAGE, which this text must match)
@@ -1554,6 +1571,8 @@ static jstring JNICALL qore_exception_wrapper_get_message(JNIEnv* jenv, jclass, 
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jstring JNICALL qore_object_class_name(JNIEnv* jenv, jclass, jlong ptr) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     std::shared_ptr<JniObjectHandle> handle = jni_handle_get<JniObjectHandle>(ptr);
     QoreObject* obj = handle->getObject();
 
@@ -1562,6 +1581,8 @@ static jstring JNICALL qore_object_class_name(JNIEnv* jenv, jclass, jlong ptr) t
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jboolean JNICALL qore_object_instance_of(JNIEnv* jenv, jclass, jlong ptr, jstring cname) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     std::shared_ptr<JniObjectHandle> handle = jni_handle_get<JniObjectHandle>(ptr);
     QoreObject* obj = handle->getObject();
 
@@ -1807,26 +1828,36 @@ static jobject qore_object_closure_call_java_ptr(JNIEnv* jenv, jclass jcls, jlon
 
 static jobject JNICALL qore_object_call_method(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr,
         jstring mname, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, true, false, mname, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL qore_object_call_method_save(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr,
         jstring mname, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, true, true, mname, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL qore_closure_call(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr,
         jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, false, false, nullptr, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL qore_closure_call_save(JNIEnv* jenv, jclass jcls, jlong ptr, jlong obj_ptr,
         jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return qore_object_closure_call_java_ptr(jenv, jcls, ptr, obj_ptr, false, true, nullptr, args);
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
 static jobject JNICALL qore_object_get_member_value(JNIEnv* jenv, jobject jobj, jlong obj_ptr,
         jstring member) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
 
     QoreThreadAttachHelper attach_helper;
@@ -1894,6 +1925,8 @@ typedef std::map<const char*, class_info_t, ltstr> cmap_t;
 DLLLOCAL extern cmap_t jar_cmap;
 
 static jbyteArray JNICALL qore_url_classloader_get_cached_class(JNIEnv* jenv, jclass jcls, jstring bin_name) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
     Env::GetStringUtfChars bname(env, bin_name);
     // a name with a NUL character, which a class name in the cache cannot have, is not found; it would be cut at the
@@ -2054,6 +2087,8 @@ static bool jni_method_takes_extra_args(const QoreClass& cls, const char* name) 
 
 static jobject JNICALL java_class_builder_do_normal_call(JNIEnv* jenv, jclass jcls, jstring mname, jlong qobj,
         jlong method_handle, jlong reserved, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
         GeneratedBindingContext binding(method_handle, GeneratedBindingKind::Method, &xsink);
         if (!qobj || reserved) {
@@ -2105,6 +2140,8 @@ static jobject JNICALL java_class_builder_do_normal_call(JNIEnv* jenv, jclass jc
 // the call of a generated method with the wrapper: its handle is held for the call
 static jobject JNICALL java_class_builder_do_normal_call_held(JNIEnv* jenv, jclass jcls, jstring mname, jobject self,
         jlong method_handle, jlong reserved, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
     if (!self) {
         jni_throw_runtime_exception(jenv, "the Qore object of a generated method call is null");
@@ -2118,6 +2155,8 @@ static jobject JNICALL java_class_builder_do_normal_call_held(JNIEnv* jenv, jcla
 
 static jobject JNICALL java_class_builder_do_static_call(JNIEnv* jenv, jclass jcls, jstring mname, jlong class_handle,
         jlong program_id, jlong method_handle, jlong reserved, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
         // a static method is called in the Program of the class (qore#7023)
         GeneratedBindingContext binding(method_handle, GeneratedBindingKind::StaticMethod, &xsink, jni_check_governed_caller_reaches);
@@ -2134,6 +2173,8 @@ static jobject JNICALL java_class_builder_do_static_call(JNIEnv* jenv, jclass jc
 
 static jobject JNICALL java_class_builder_do_function_call(JNIEnv* jenv, jclass jcls, jlong program_id,
         jlong function_handle, jlong reserved, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
         // a function is called in the Program of the function (qore#7023)
         GeneratedBindingContext binding(function_handle, GeneratedBindingKind::Function, &xsink, jni_check_governed_caller_reaches);
@@ -2160,6 +2201,8 @@ static jobject JNICALL java_class_builder_do_function_call(JNIEnv* jenv, jclass 
 
 static jobject JNICALL java_class_builder_get_constant_value(JNIEnv* jenv, jclass jcls, jlong program_id,
         jlong constant_handle) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
         JniExternalProgramData* caller_context = jni_get_context();
         // the value of a constant of the Program of the class or namespace (qore#7023); read by the static initializer
@@ -2222,6 +2265,8 @@ int load_python_module(Env& env, QoreProgram* pgm) {
 
 static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, jobject class_loader, jlong ptr,
         jstring nspath, jstring jname, jstring module, jboolean python, jboolean kotlin, jlong class_ptr) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
     if (!ptr) {
         jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
@@ -2706,6 +2751,8 @@ static bool ns_has_foreign_members(const QoreNamespace& ns, const char* mod) {
 
 static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jenv, jobject class_loader, jlong ptr,
         jstring qname, jstring module, jboolean python, jboolean kotlin, jobject arraylist) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
@@ -3353,6 +3400,8 @@ static void jni_throw_module_loader_error(JNIEnv* jenv, jni::Exception* e) {
 }
 
 static jobject JNICALL qore_url_classloader_get_module_loader(JNIEnv* jenv, jclass jcls, jstring jname) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     if (!jname) {
         return nullptr;
     }
@@ -3466,6 +3515,8 @@ static jobject JNICALL qore_url_classloader_debug(JNIEnv* jenv, jclass jcls, jlo
 
 static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class_handle, jlong reserved_method,
         jlong reserved_variant, jobject java_this, jobjectArray args) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     return generated_native_call<jlong>(jenv, [&](Env& env, ExceptionSink& xsink) -> jlong {
         // Capture the caller before entering the generating Program's context: the
         // caller's loader is needed when constructing Java subclasses of Qore classes.
@@ -3562,6 +3613,8 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
 } JNI_NATIVE_CATCH(jenv, 0)
 
 static void JNICALL qore_object_release(JNIEnv* jenv, jclass, jlong ptr) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     // Java can release the object on any thread, also one that Java started, which is not attached to Qore: the
     // release of the last weak reference frees the object, which releases its references to its class and its
     // Program, and the release of the captured sandbox can free it too, so the thread is attached, as for the release
@@ -3584,6 +3637,8 @@ static void JNICALL qore_object_release(JNIEnv* jenv, jclass, jlong ptr) try {
 } JNI_NATIVE_CATCH(jenv)
 
 static void JNICALL qore_object_destroy(JNIEnv* jenv, jclass, jlong ptr) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     // must ensure that the thread is attached before executing Qore code
     Env env(jenv);
     QoreThreadAttachHelper attach_helper;
@@ -3817,6 +3872,8 @@ static jbyteArray qore_url_classloader_get_internal_class(JNIEnv* jenv, jclass j
 
 static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNIEnv* jenv, jobject class_loader,
         jlong ptr, jstring pkg, jobject arraylist) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
@@ -4832,6 +4889,8 @@ bool Globals::init() {
         LocalReference<jobject> loader = env.newObject(ucl_cls, ucl_ctor, &jargs[0]);
         allUnnamedModule = env.callObjectMethod(loader, methodClassLoaderGetUnnamedModule, nullptr).makeGlobal();
     }
+    platformClassLoader = env.callStaticObjectMethod(classClassLoader, env.getStaticMethod(classClassLoader,
+        "getPlatformClassLoader", "()Ljava/lang/ClassLoader;"), nullptr).makeGlobal();
 
     classQoreObjectBase = findDefineClass(env, "org.qore.jni.QoreObjectBase", nullptr,
         java_org_qore_jni_QoreObjectBase_class, java_org_qore_jni_QoreObjectBase_class_len).makeGlobal();
@@ -5928,6 +5987,7 @@ void Globals::cleanup() {
     classProxy = nullptr;
     classClassLoader = nullptr;
     allUnnamedModule = nullptr;
+    platformClassLoader = nullptr;
     classModule = nullptr;
     classQoreURLClassLoader = nullptr;
     classQoreURLClassLoaderResolvedClasspath = nullptr;

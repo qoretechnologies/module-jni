@@ -19,7 +19,7 @@
 package org.qore.jni.test;
 
 //! A class with no dependencies: one thread creates it while another thread waits for it in the creation of
-//! HandoffY (test/jni-class-creation-cycle.qtest)
+//! HandoffY, which has a constant whose value is an object of this class (test/jni-class-creation-cycle.qtest)
 public class HandoffX {
     public int value() {
         return 1;
