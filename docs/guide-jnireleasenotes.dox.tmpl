@@ -11,7 +11,8 @@
       %Qore list or hash, the list of a column of a JDBC result in the column format (and the lists of the columns
       already added to the result were dereferenced twice), a method that a Java class keeps, a new %Qore class
       whose class map entry, in-progress marker or binary name could not be allocated (also \c java.lang.Object in
-      the module's initialization), and the global reference to a class loader in the cache of canonical class
+      the module's initialization, and a class that a class built in the meantime already used as its parent class
+      or as a type), and the global reference to a class loader in the cache of canonical class
       loaders; the slot is now allocated before the value is taken from its holder
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller

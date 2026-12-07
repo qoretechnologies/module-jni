@@ -46,6 +46,8 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         addTestCase("the list of a JDBC result column that cannot be added to the result", \jdbcColumnKeyTest());
         addTestCase("a method of a class whose slot cannot be allocated", \classTrackMethodTest());
         addTestCase("a new class whose class map entry cannot be allocated", \classMapAddTest());
+        addTestCase("a new class given to a class built in the meantime whose class map entry cannot be allocated",
+            \classMapAddHandedOutTest());
         addTestCase("the in-progress marker of a class whose entry cannot be allocated", \classCreateMarkerTest());
         addTestCase("the binary name of a new class that cannot be allocated", \classInternalNameTest());
         addTestCase("the binary name of java.lang.Object that cannot be allocated in the module's initialization",
@@ -178,6 +180,58 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         p.issueModuleCmd("jni", "import org.qore.jni.test.A");
         p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "map-add");
         assertEq(1, p.callFunction("f"));
+    }
+
+    classMapAddHandedOutTest() {
+        # the class of FailedParentChild, made for the type of FailedParentBase.VALUE while the class of
+        # FailedParentBase is being built, has the partial class of FailedParentBase as its parent class; its entry is
+        # added (skipped), then the entry of FailedParentBase cannot be allocated; the class of FailedParentChild
+        # still has its parent class: an object of the class, which is made with its parent classes, can be made and
+        # used; the classes of a Program that builds these classes are kept once the Program is deleted, also with no
+        # error, so that the class is not deleted either way: a leak of it is reported by valgrind as "definitely
+        # lost"
+        checkHandedOutClassMapAdd("org.qore.jni.test.FailedParentBase", "org.qore.jni.test.FailedParentChild",
+            "int sub f() { Jni::org::qore::jni::test::FailedParentChild c(); return c.child(); }", 2);
+        # the class of MutualB, made for the return type of MutualA.getB() while the class of MutualA is being built,
+        # has the partial class of MutualA as the return type of MutualB.getA(), and not as a parent class; the class
+        # is deleted with the Program, so that a leak of it is seen in the number of live classes
+        checkHandedOutClassMapAdd("org.qore.jni.test.MutualA", "org.qore.jni.test.MutualB",
+            "string sub f() { Jni::org::qore::jni::test::MutualB b(); return b.getA().className(); }", "MutualA");
+    }
+
+    #! Checks that the class \a name, whose class map entry cannot be allocated after its partial class was given to
+    #! the class \a other, built in the meantime, is not leaked
+    /** The class is deleted when it is no longer used, at the latest with the Program; \a code, with the function
+        \c f() returning \a expected, uses the class \a other after the error
+    */
+    private checkHandedOutClassMapAdd(string name, string other, string code, auto expected) {
+        # imports the class into a new Program, then uses the other class; with \a fail, the class map entry of the
+        # class cannot be allocated
+        code run = sub (bool fail) {
+            Program p = getProgram();
+            if (fail) {
+                # the entry of the other class, built first, is skipped
+                setFailPoint("class-map-add", 1);
+                assertAllocFails(sub () { p.issueModuleCmd("jni", "import " + name); });
+            } else {
+                p.issueModuleCmd("jni", "import " + name);
+            }
+            p.issueModuleCmd("jni", "import " + other);
+            p.parse(code, "map-add-handed-out");
+            assertEq(expected, p.callFunction("f"));
+        };
+        # the classes of the JDK that the classes and the code use are made first, in the module's class map, which
+        # keeps them
+        run(False);
+        # the classes that a Program whose classes are built so keeps after it is deleted, if any
+        int classes = liveCount("class");
+        run(False);
+        int kept = liveCount("class") - classes;
+        classes = liveCount("class");
+        run(True);
+        # the class whose entry could not be allocated is deleted with the Program, as the other class no longer
+        # uses it then
+        assertEq(kept, liveCount("class") - classes, name);
     }
 
     classCreateMarkerTest() {

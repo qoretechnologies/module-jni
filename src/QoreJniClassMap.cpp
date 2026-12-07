@@ -1843,8 +1843,7 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
         {
             JniClassMapLocker al;
             if (JniQoreClass* existing = static_cast<JniQoreClass*>(ns->findLocalClass(qc->getName()))) {
-                // abandoned, as in createClassInNamespace(): the class built in the meantime has it; before the
-                // entry is added, so that it is not deleted if the entry cannot be allocated (qore#8737)
+                // abandoned, as in createClassInNamespace() (see there), before the entry is added
                 qc_holder.release();
                 if (map.findInternal(jpath)) {
                     map.replace(jpath, existing);
@@ -1853,9 +1852,11 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
                 }
                 committed = existing;
             } else {
-                // released before the entry is added: the class is kept also if the entry cannot be allocated, as
-                // a class built in the meantime has it (qore#8737)
-                map.add(jpath, static_cast<JniQoreClass*>(qc_holder.release()));
+                // the entry is added before the class is taken from its holder, as in createClassInNamespace(): if
+                // the entry cannot be allocated, the holder releases its reference to the class, and the class
+                // built in the meantime keeps it with its own reference (qore#8737)
+                map.add(jpath, qc);
+                qc_holder.release();
                 if (!bootstrap_unpublished) {
                     ns->addSystemClass(qc);
                 } else {
@@ -2183,10 +2184,10 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
         if (JniQoreClass* existing = static_cast<JniQoreClass*>(ns->findLocalClass(qc->getName()))) {
             printd(LogLevel, "QoreJniClassMap::createClassInNamespace() '%s' already exists in namespace '%s'; "
                 "using existing class %p instead of %p\n", jpath, ns->getName(), existing, qc);
-            // do NOT delete qc here: a same-thread recursion may already reference it as a base
-            // class (it was handed out as the marker's partial), so abandon it as the prior code
-            // did rather than risk a use-after-free; abandoned before the entry is added, so that it is not
-            // deleted if the entry cannot be allocated (qore#8737)
+            // qc is abandoned, as the prior code did: a same-thread recursion may reference it (it was handed out as
+            // the marker's partial class), but such a class, as a parent class or a type, has its own reference to
+            // it, so releasing the holder's reference would not free it under that class, while abandoning it
+            // leaks it (left as before); abandoned before the entry is added (qore#8737)
             qc_holder.release();
             if (map.findInternal(jpath)) {
                 map.replace(jpath, existing);
@@ -2196,17 +2197,11 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             committed = existing;
         } else {
             // the entry is added before the class is taken from its holder, so that the class is not leaked if the
-            // entry cannot be allocated; a class given to a class built in the meantime is kept then, as that class
-            // has it (qore#8737)
-            try {
-                DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
-                map.add(jpath, qc);
-            } catch (...) {
-                if (marker->handed_out) {
-                    qc_holder.release();
-                }
-                throw;
-            }
+            // entry cannot be allocated: the holder then releases its reference to the class; a class built in the
+            // meantime that was given the class, as its parent class or as a type, has its own reference to it,
+            // which keeps the class while that class uses it (qore#8737)
+            DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
+            map.add(jpath, qc);
             qc_holder.release();
             if (!bootstrap) {
                 ns->addSystemClass(qc);
