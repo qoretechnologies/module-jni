@@ -6,6 +6,9 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: the placeholder class of a bound pending class type was kept after its %Program was deleted, so a
+      pending class type created later with a placeholder class at the same address could fail to be created
+      (qore#8890)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
       overload matched the call (ex: <tt>f(int)</tt> over <tt>f(Object)</tt> of a class of a named module that does

@@ -2241,6 +2241,15 @@ const char* QoreJniClassMap::dbgPendingClassState(const char* jpath, QoreProgram
     return "none";
 #endif
 }
+
+int64 QoreJniClassMap::dbgPlaceholderCount() {
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    JniClassMapLocker al;
+    return static_cast<int64>(placeholders.size());
+#else
+    return 0;
+#endif
+}
 #endif
 
 JniQoreClass* QoreJniClassMap::findClassOrSelfPartial(QoreJniClassMapBase& map, const char* jpath) {
@@ -2423,6 +2432,7 @@ QoreJniClassMapBase::PendingClassEntry* QoreJniClassMap::getCreatePendingClass(Q
     try {
         PendingClassEntry ne;
         ne.path = path.c_str();
+        ne.placeholder = placeholder;
         ei = map.pending_classes.emplace(jpath, std::move(ne)).first;
         placeholder_added = placeholders.emplace(placeholder, &ei->second).second;
         assert(placeholder_added);
@@ -2537,7 +2547,10 @@ void QoreJniClassMap::releaseProgramPending(QoreJniClassMapBase& map) {
     {
         JniClassMapLocker al;
         for (auto& i : map.pending_classes) {
-            placeholders.erase(type_info_get_return_class(i.second.pending->getTypeInfo()));
+            // the key that the entry was added with: the class of a bound pending class's types is its class, and an
+            // entry left with the address of the freed placeholder class would collide with a placeholder class
+            // created later at the same address, and be found for it
+            placeholders.erase(i.second.placeholder);
             if (!i.second.bound) {
                 --unbound_pending;
             }

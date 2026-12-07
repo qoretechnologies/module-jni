@@ -150,6 +150,11 @@ public:
         QorePendingClass* pending = nullptr;
         //! the Java class; a reference is held (for the byte code of a type that names the class while unbound)
         Class* jc = nullptr;
+        //! the placeholder class of the pending class type: its key in QoreJniClassMap::placeholders
+        /** Kept, as the class of the pending class's types is the class that it is bound to once it is bound; valid
+            while the pending class is held (a key that is compared, never dereferenced, once it is released)
+        */
+        const QoreClass* placeholder = nullptr;
         //! the Qore path of the class, reserved for it: the class is created with exactly this path
         std::string path;
         //! true once bound to the class
@@ -377,6 +382,10 @@ public:
     //! Returns the state of the pending class type of the class with the given internal name in the global class
     //! map, or in the class map of \a pgm if not null: "none", "unbound" or "bound" (a test hook; qore#7703)
     DLLLOCAL const char* dbgPendingClassState(const char* jpath, QoreProgram* pgm);
+
+    //! Returns the number of the placeholder classes of pending class types that the module keeps, in every class map
+    //! (a test hook)
+    DLLLOCAL int64 dbgPlaceholderCount();
 #endif
 
     DLLLOCAL void destroy(ExceptionSink& xsink);
