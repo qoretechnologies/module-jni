@@ -502,6 +502,25 @@ bool conditional_access_supported() [flags=CONSTANT] {
 #endif
 }
 
+//! Returns true if the module creates the classes named in signatures after the class that names them
+/** With a %Qore library that has pending class types (\c _QORE_HAS_PENDING_CLASS_TYPE), the Java classes named in the
+    signatures of the methods, constructors and fields of a class being built are created once the class is complete,
+    and their types are pending class types until then; some \c static \c final fields are then static class
+    variables instead of constants (see @ref jni_class_creation) (qore#7703).  Built with an older %Qore library, the
+    module creates such classes while the class that names them is built.
+
+    @return @ref True if the module was built with a %Qore library that has pending class types
+
+    @since jni 3.0
+ */
+bool pending_class_types_supported() [flags=CONSTANT] {
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    return true;
+#else
+    return false;
+#endif
+}
+
 //! Returns true if the JVM was started with an option that grants native access to all unnamed modules
 /** A return value of @ref False does not mean that native access is refused: without such an option, the JVM's
     default for code of unnamed modules applies (a warning in current Java versions) unless the JVM was started

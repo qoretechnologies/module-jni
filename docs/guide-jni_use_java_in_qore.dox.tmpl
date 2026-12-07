@@ -65,6 +65,72 @@
 
     @see @ref jni_class_mapping for more information
 
+    @subsection jni_class_creation How the Classes of Imported Java Classes Are Created
+
+    The %Qore class of a Java class is created with its parent classes first, which are complete before it gets its
+    members.  The Java classes that its members name (the parameter and return types of its methods and constructors,
+    and the types of its fields) are not created while it is built: with a %Qore library that has pending class types
+    (\c _QORE_HAS_PENDING_CLASS_TYPE), such a type is a pending class type, which names the %Qore class that the Java
+    class will have, with the path that it will have, and accepts the objects of that class once it is created; @ref
+    Jni::org::qore::jni::pending_class_types_supported() tells whether the module was built with such a library.  The
+    classes named this way are created once the class that names them is complete and published, in the order in which
+    they were named, so that importing a class still makes the classes named by its members available; a class that
+    another thread is creating at that time, or whose parent class another thread is creating, is not created there,
+    but by that thread or when it is used.  So no class is ever built with the incomplete class of another class:
+    before, a subclass named by a method of its parent class could be created while the parent class was built,
+    without the methods of its parent class (qore#8439), and a class could be published with an incomplete class that
+    another thread then used (qore#7703).
+
+    If the creation of a class named this way fails, the class that named it is still complete; the failure is
+    reported once on \c stderr, and the types that name the class do not accept any object until the class is
+    created, for example when it is imported again.  If the class is created but its pending class type cannot be
+    bound to it, this is also reported once on \c stderr, and the types that name the class do not accept its
+    objects.  A class named by a build for another %Program that runs nested in a build on the same thread (ex: a
+    static initializer that runs in the build calls %Qore code that imports a class into another %Program) is not
+    created once the outer build is published, which would create it in the outer build's %Program: it is created in
+    its own %Program when it is used there.
+
+    A Java \c static \c final field is a constant of the %Qore class, except in the following cases, where its value
+    cannot be converted when the class is built; it is then a static class variable of the %Qore class (see
+    @ref jni_class_fields), whose value is read from Java when the variable is first used in a %Program, and kept, so
+    that it is the same object every time:
+    - (a) with pending class types, the value is an object of a subclass of a class being built on the thread at the
+      time, such as an enum constant with a body (whose class is an anonymous subclass of the enum) or an interface
+      constant whose value is an object of an anonymous class implementing the interface: the class of the value
+      cannot be complete before its parent class is; this does not depend on the import order
+    - (b) with pending class types, the value is an object of a class being built on the thread in an outer build
+      (ex: two classes whose constants are objects of each other, imported one after the other on one thread, or a
+      wait for another thread's build of the class that would close a cycle of waits); this depends on the import
+      order
+    - (c) the class is built while its static initializer runs on the thread, as when the static initializer calls
+      %Qore code that gets an object of the class or of a subclass: the fields do not have their values yet (the JVM
+      gives the static initializer's thread the values set so far); the value is kept once the class is initialized
+
+    Such a variable is used as the constant was, with the same value and the same object, also in the expressions of
+    constants of a %Program (ex: <tt>const X = Jni::org::example::Op::PLUS</tt>, where <tt>X == Op::PLUS</tt>), but
+    it is a static class variable for the \c reflection module, and the signature hash of the class differs.  Plain
+    enum constants, values of the class itself and values of other complete classes stay constants, except in case
+    (c).  The value is kept per %Program: it is the same object every time within a %Program, but the variable of a
+    global class (a class of the JVM's classpath, shared by every %Program) has a different %Qore object in each
+    %Program, for the same Java object, where the constant was one %Qore object for every %Program.
+
+    The class of an object of a Java class loaded by the JVM's system class loader (a class of the JVM's classpath)
+    is the global %Qore class of the Java class, as it is when the class is imported by name; before, it was a class
+    of the %Program that converted the object, which the types of the global class did not accept, and which could
+    not be used once that %Program was deleted (ex: the value of an enum constant of a global class, converted while
+    the class was built for a %Program) (qore#8640).
+
+    The following cases keep the behavior that they had before:
+    - Java code that calls %Qore code while a class is built (ex: a static initializer of the class that calls a
+      %Qore function with \c QoreJavaApi.callFunction()) can still get the incomplete class of a class being built
+      on the thread, for example as the parent class of a subclass whose object it gets; such a class is published
+      as it is if the build of the class then fails (qore#7985)
+    - a %Qore object that refers to the class being built, made by such code, can be used before the class is
+      complete; its methods are those that the class has at the time
+    - a child %Program created from a %Program gets the classes of the %Program that exist at the time, whose member
+      types can be pending class types of the parent %Program; they accept the objects of the class once it is
+      created for the class loader of the parent %Program, also when the child %Program imports it
+
     @section jni_define_class_parse_time Defining Java Classes at Parse Time in Qore
 
     The jni module also supports defining classes at parse time with the following jni-module-specific parse
@@ -1059,7 +1125,8 @@ Jni::org::qore::jni::allow_provider_classpath("/opt/jdbc-drivers");
 
     <b>Java Field to Qore Class Member Mappings</b>
     |!Java|!Qore|!Qore Example
-    |<tt><b>static final</b></tt>|%Qore class constants|@code{.py}MyClass::myField@endcode
+    |<tt><b>static final</b></tt>|%Qore class constants, or static class members (see below)|\
+        @code{.py}MyClass::myField@endcode
     |<tt><b>static</b></tt> (non-final)|%Qore static class members|@code{.py}obj.myField@endcode
     |all others|normal %Qore class members|@code{.py}obj.myField@endcode
 
@@ -1089,7 +1156,13 @@ System::out.println("testing...");
 
     A \c static \c final field is mirrored by a class constant holding the field's value, whose type is the type of
     the value; a \c null field is a constant with no value, declared with the field's type (ex: \c *string for a
-    \c java.lang.String field).
+    \c java.lang.String field).  A \c static \c final field whose value is an object of a subclass of a class being
+    built at the time (an enum constant with a body, or an interface constant whose value is an object of an anonymous
+    class implementing the interface), or whose value cannot be read when the class is built, is a static class
+    member instead, read the first time that it is used in a %Program and then kept, so that it is the same object
+    every time; it is used in the same way as a constant, also in the expression of a constant of a %Program, which
+    reads it (see @ref jni_class_creation).  Plain enum constants (without a body), values of the class itself and
+    values of other classes stay constants.
 
     @subsection jni_access_mapping Java Access Mapping in Qore
 
@@ -1181,7 +1254,8 @@ System::out.println("testing...");
     @subsection jni_member_types Declared Types of Java Members
 
     The %Qore class created for a Java class declares the types of its members' parameters, return values and fields
-    with the %Qore classes created for the Java classes they name, which are imported with it.  A Java class that
+    with the %Qore classes created for the Java classes they name, which are imported once the class is complete
+    (see @ref jni_class_creation).  A Java class that
     cannot be loaded or described there, typically because it needs an optional dependency that is not in the
     classpath, is declared as \c auto; this is reported once per process on \c stderr, naming the class and the
     Java exception, because a %Qore class built with such a type does not match the same class built where the
