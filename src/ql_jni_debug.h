@@ -63,6 +63,17 @@ DLLLOCAL void dbg_jni_run_class_build_gate(const char* jpath);
 //! thread (see Jni::dbg_jni_wait_class_create_waiter()); called only while a class build gate is armed
 DLLLOCAL void dbg_jni_class_create_waiting(const char* jpath);
 
+//! Counts a wait of a thread for the creation of a class by another thread (qore#7703)
+DLLLOCAL void dbg_jni_note_class_create_wait();
+
+//! Counts a wait refused because it would close a cycle of waits (qore#8135)
+DLLLOCAL void dbg_jni_note_class_cycle_refusal();
+
+//! Holds the thread that builds the class with the internal name \a jpath once its members are added, before it is
+//! published, once, if a publication gate is armed for it (see Jni::dbg_jni_arm_class_publish_gate()); called with no
+//! class-map lock held (qore#7703)
+DLLLOCAL void dbg_jni_run_class_publish_gate(const char* jpath);
+
 //! Holds the thread that was woken from its wait for the creation of the class with the internal name \a jpath, once,
 //! if a wake gate is armed for it (see Jni::dbg_jni_arm_class_wake_gate()), then fails if the \c "class-wake" fail
 //! point is set for the thread; called with no lock held
@@ -235,6 +246,10 @@ enum class DbgJniFailPoint {
     //! the check whether the package of a member with package access is open to its caller
     //! (jni::JavaPackageAccess::isOpenNow()): its Java call fails, and leaves its Java exception pending (qore#8285)
     PackageAccessCheck,
+    //! the binding of a pending class type to its class fails with the class map lock held, in
+    //! QoreJniClassMap::checkBindPending() and then QoreJniClassMap::bindPending() (each reached once per binding;
+    //! the skip count selects which); its warning is printed once the lock is released (qore#7703)
+    PendingBind,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

@@ -390,6 +390,21 @@ public:
     }
 };
 
+//! Raised when the partial class of a build in progress on the thread would be given to the conversion of the value of
+//! a Java static final field (qore#7703)
+/** The conversion of the value of a constant of a class being built cannot use the partial class of another class
+    that is being built on the thread (ex: an enum constant with a body, whose class extends the enum, or a value of
+    a subclass): the field is then declared as a static variable that reads the value when it is used (see
+    QoreJniClassMap::doFields()).  It is not relaxed like other errors of the type of a member (see
+    QoreJniClassMap::getQoreTypeIntern()).
+*/
+class JniPartialClassRefused : public QoreJniException {
+public:
+    DLLLOCAL JniPartialClassRefused(const char* jpath) : QoreJniException("JNI-PARTIAL-CLASS-REFUSED",
+            "the Qore class of Java class '%s' is being built and cannot be used for the value of a constant", jpath) {
+    }
+};
+
 /**
  * \brief A C++ wrapper for an exception raised in the ExceptionSink.
  */
