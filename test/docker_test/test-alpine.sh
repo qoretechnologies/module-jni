@@ -36,11 +36,36 @@ ${MODULE_SRC_DIR}/test/docker_test/check-module-paths.sh jni
 # build module and install
 echo && echo "-- building module --"
 mkdir -p ${MODULE_SRC_DIR}/build
+
+# download Log4j 2 Core, which the optional Log4q appender (qore-log4q.jar) and its tests are built against; the
+# version is the one of the Log4j 2 API jar in qlib/ExcelDataProvider/jar, it is pinned and the download is verified
+# with its SHA-256 (Maven Central publishes a SHA-1 for this artifact, 7f6a261243ca767c7f38fd4b542bcde626c8894e,
+# which the file this SHA-256 was taken from matched)
+LOG4J_VERSION=2.24.3
+LOG4J_CORE_SHA256=7eb4084596ae25bd3c61698e48e8d0ab65a9260758884ed5cbb9c6e55c44a56a
+LOG4J_CORE_JAR=${MODULE_SRC_DIR}/build/log4j-core-${LOG4J_VERSION}.jar
+echo && echo "-- downloading Log4j 2 Core ${LOG4J_VERSION} --"
+curl -fSL --retry 3 -o "${LOG4J_CORE_JAR}" \
+    https://repo1.maven.org/maven2/org/apache/logging/log4j/log4j-core/${LOG4J_VERSION}/log4j-core-${LOG4J_VERSION}.jar
+if ! echo "${LOG4J_CORE_SHA256}  ${LOG4J_CORE_JAR}" | sha256sum -c -; then
+    echo "ERROR: ${LOG4J_CORE_JAR} does not have the expected SHA-256"
+    rm -f "${LOG4J_CORE_JAR}"
+    exit 1
+fi
+
 cd ${MODULE_SRC_DIR}/build
-cmake .. -DCMAKE_BUILD_TYPE=debug -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX}
+cmake .. -DCMAKE_BUILD_TYPE=debug -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} -DLOG4Q_LOG4J_CORE_JAR=${LOG4J_CORE_JAR}
 make -j${MAKE_JOBS}
+# the Log4q appender and its test jar are built only with Log4j 2 Core, and ctest -R does not fail when its log4q_
+# tests are missing: fail here instead
+for jar in qore-log4q.jar qore-log4q-test.jar; do
+    if [ ! -f ${MODULE_SRC_DIR}/build/${jar} ]; then
+        echo "ERROR: ${jar} was not built"
+        exit 1
+    fi
+done
 python3 "$MODULE_SRC_DIR/test/test_connection_option_labels.py"
-ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$|qore_dir_from_git_root$|qore_build_module_path$)'
+ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$|qore_dir_from_git_root$|qore_build_module_path$|log4q_)'
 make install
 
 # Verify that source-owned provider presentation catalogs match this checkout.
@@ -151,6 +176,20 @@ for test in test/*.qtest; do
     date
     rc=0
     gosu qore:qore qore --enable-debug ${FLYWAY_TEST_ARGS} $test -vv || rc=$?
+    RESULTS="$RESULTS $rc"
+    if [ "$rc" != "0" ]; then
+        FAILED_TESTS="$FAILED_TESTS $test"
+    fi
+    date
+done
+
+# the Log4q tests with Log4j 2 Core: the Java test fixture and the appender come from the build, and the Log4q
+# module from qlib/ (ctest's log4q_forwarding runs the same test with the AOT-compiled module)
+for test in test/log4q/*.qtest; do
+    date
+    rc=0
+    gosu qore:qore env QORE_JNI_CLASSPATH=${MODULE_SRC_DIR}/build/qore-log4q-test.jar:${MODULE_SRC_DIR}/build/qore-log4q.jar:${LOG4J_CORE_JAR}:${MODULE_SRC_DIR}/qlib/ExcelDataProvider/jar/log4j-api-${LOG4J_VERSION}.jar \
+        qore --enable-debug $test -vv || rc=$?
     RESULTS="$RESULTS $rc"
     if [ "$rc" != "0" ]; then
         FAILED_TESTS="$FAILED_TESTS $test"
