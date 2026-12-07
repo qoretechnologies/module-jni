@@ -617,11 +617,17 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
         // that the module's other builtin classes keep the module of the context (qore#7858)
         QoreClassOwnerModuleHelper object_owner("jni");
 #endif
-        QC_OBJECT = new JniQoreClass(pgm, "Object", "Jni::java::lang::Object", "java.lang.Object");
-        QC_OBJECT->setJavaInternalName("java/lang/Object");
+        // the class and its Java class are held until createClassInNamespace() takes them, so that they are not
+        // leaked if a step before fails (qore#8737)
+        QoreClassHolder object_holder(new JniQoreClass(pgm, "Object", "Jni::java::lang::Object", "java.lang.Object"));
+        JniQoreClass* object_qc = static_cast<JniQoreClass*>(static_cast<QoreClass*>(object_holder));
+        DBG_JNI_ALLOC_FAIL_POINT(ClassInternalName);
+        object_qc->setJavaInternalName("java/lang/Object");
+        SimpleRefHolder<Class> object_jc(Functions::loadClass(env, "java/lang/Object"));
+        QC_OBJECT = object_qc;
         CID_OBJECT = QC_OBJECT->getID();
-        createClassInNamespace(ns, *default_jns, "java/lang/Object",
-            Functions::loadClass(env, "java/lang/Object"), QC_OBJECT, *this, pgm);
+        createClassInNamespace(ns, *default_jns, "java/lang/Object", object_jc.release(),
+            static_cast<JniQoreClass*>(object_holder.release()), *this, pgm);
     }
 
     QC_CLASS = findCreateQoreClass(env, "java.lang.Class", pgm);
@@ -1207,8 +1213,14 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, co
     QoreString path(name);
     path.replaceAll(".", "::");
     path.insert("::Jni::", 0);
-    qc = new JniQoreClass(pgm, sn, path.c_str(), name.c_str());
-    qc->setJavaInternalName(jpath);
+    {
+        // held until createClassInNamespace() takes it, so that it is not leaked if its name cannot be allocated
+        // (qore#8737)
+        QoreClassHolder new_qc(new JniQoreClass(pgm, sn, path.c_str(), name.c_str()));
+        DBG_JNI_ALLOC_FAIL_POINT(ClassInternalName);
+        static_cast<JniQoreClass*>(static_cast<QoreClass*>(new_qc))->setJavaInternalName(jpath);
+        qc = static_cast<JniQoreClass*>(new_qc.release());
+    }
     assert(qc->isSystem());
     // use the return value: createClassInNamespace() may delete qc and return a pre-existing class
     // on a name collision — using the freed qc afterwards would be a use-after-free
@@ -1394,8 +1406,12 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInBase(Env& env, QoreString& n
             QoreString path(name);
             path.replaceAll(".", "::");
             path.insert("::Jni::", 0);
-            qc = new JniQoreClass(pgm, sn, path.c_str(), name.c_str());
-            qc->setJavaInternalName(jpath);
+            // held until createClassInNamespace() takes it, so that it is not leaked if its name cannot be
+            // allocated (qore#8737)
+            QoreClassHolder new_qc(new JniQoreClass(pgm, sn, path.c_str(), name.c_str()));
+            DBG_JNI_ALLOC_FAIL_POINT(ClassInternalName);
+            static_cast<JniQoreClass*>(static_cast<QoreClass*>(new_qc))->setJavaInternalName(jpath);
+            qc = static_cast<JniQoreClass*>(new_qc.release());
             assert(qc->isSystem());
         }
     }
@@ -1827,15 +1843,18 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
         {
             JniClassMapLocker al;
             if (JniQoreClass* existing = static_cast<JniQoreClass*>(ns->findLocalClass(qc->getName()))) {
+                // abandoned, as in createClassInNamespace(): the class built in the meantime has it; before the
+                // entry is added, so that it is not deleted if the entry cannot be allocated (qore#8737)
+                qc_holder.release();
                 if (map.findInternal(jpath)) {
                     map.replace(jpath, existing);
                 } else {
                     map.add(jpath, existing);
                 }
-                // abandoned, as in createClassInNamespace(): the class built in the meantime has it
-                qc_holder.release();
                 committed = existing;
             } else {
+                // released before the entry is added: the class is kept also if the entry cannot be allocated, as
+                // a class built in the meantime has it (qore#8737)
                 map.add(jpath, static_cast<JniQoreClass*>(qc_holder.release()));
                 if (!bootstrap_unpublished) {
                     ns->addSystemClass(qc);
@@ -1996,11 +2015,16 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                 continue;
             }
             // we will build it: install the in-progress marker (partial = qc for self-reference)
-            marker = new QoreJniClassMapBase::ClassCreateInProgress;
-            marker->tid = mytid;
-            marker->partial = qc;
-            marker->serial = ++jni_class_create_serial;
-            map.jcmap_inprogress[jpath_key] = marker;
+            // the marker is held until its entry is added, so that it is not leaked if the entry cannot be
+            // allocated (qore#8737)
+            std::unique_ptr<QoreJniClassMapBase::ClassCreateInProgress> new_marker(
+                new QoreJniClassMapBase::ClassCreateInProgress);
+            new_marker->tid = mytid;
+            new_marker->partial = qc;
+            new_marker->serial = ++jni_class_create_serial;
+            DBG_JNI_ALLOC_FAIL_POINT(ClassCreateMarker);
+            map.jcmap_inprogress[jpath_key] = new_marker.get();
+            marker = new_marker.release();
             break;
         }
     }
@@ -2159,18 +2183,31 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
         if (JniQoreClass* existing = static_cast<JniQoreClass*>(ns->findLocalClass(qc->getName()))) {
             printd(LogLevel, "QoreJniClassMap::createClassInNamespace() '%s' already exists in namespace '%s'; "
                 "using existing class %p instead of %p\n", jpath, ns->getName(), existing, qc);
+            // do NOT delete qc here: a same-thread recursion may already reference it as a base
+            // class (it was handed out as the marker's partial), so abandon it as the prior code
+            // did rather than risk a use-after-free; abandoned before the entry is added, so that it is not
+            // deleted if the entry cannot be allocated (qore#8737)
+            qc_holder.release();
             if (map.findInternal(jpath)) {
                 map.replace(jpath, existing);
             } else {
                 map.add(jpath, existing);
             }
-            // do NOT delete qc here: a same-thread recursion may already reference it as a base
-            // class (it was handed out as the marker's partial), so abandon it as the prior code
-            // did rather than risk a use-after-free
-            qc_holder.release();
             committed = existing;
         } else {
-            map.add(jpath, static_cast<JniQoreClass*>(qc_holder.release()));
+            // the entry is added before the class is taken from its holder, so that the class is not leaked if the
+            // entry cannot be allocated; a class given to a class built in the meantime is kept then, as that class
+            // has it (qore#8737)
+            try {
+                DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
+                map.add(jpath, qc);
+            } catch (...) {
+                if (marker->handed_out) {
+                    qc_holder.release();
+                }
+                throw;
+            }
+            qc_holder.release();
             if (!bootstrap) {
                 ns->addSystemClass(qc);
             } else {
@@ -2535,8 +2572,17 @@ struct JniMethodEntry {
     DLLLOCAL JniMethodEntry(BaseMethod* meth) : holder(meth), meth(meth) {
     }
 
-    //! Called when a variant of the method is added to the class: the Java class keeps the method
-    DLLLOCAL void setUsed(jni::Class* jc) {
+    //! Called before a variant of the method is added to the class: the slot in which the Java class keeps the
+    //! method is allocated, so that setUsed() cannot fail once the variant uses the method (qore#8737)
+    DLLLOCAL void prepareUse(jni::Class* jc) {
+        if (*holder) {
+            jc->reserveMethod();
+        }
+    }
+
+    //! Called when a variant of the method is added to the class: the Java class keeps the method; prepareUse()
+    //! was called before the variant was added
+    DLLLOCAL void setUsed(jni::Class* jc) noexcept {
         if (*holder) {
             jc->trackMethod(holder.release());
         }
@@ -3084,6 +3130,7 @@ void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgr
         }
         // the variant taking Java objects is an alternative for list and map arguments
         const QoreTypeInfo* element_type = meth->isVarargs() ? meth->getVarargsElementTypeInfo(*this, pgm) : nullptr;
+        v.entry->prepareUse(jc);
         qc.addConstructor((void*)meth, (q_external_constructor_t)exec_java_constructor, meth->getAccess(),
             meth->getFlags(), QDOM_UNCONTROLLED_API, v.getParams(),
             jni_get_variant_default_args(meth, v.getParams(), element_type));
@@ -3617,6 +3664,7 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
             flags |= QCF_ABSTRACT_OVERRIDE_ALL;
         }
         const QoreTypeInfo* element_type = meth->isVarargs() ? meth->getVarargsElementTypeInfo(*this, pgm) : nullptr;
+        v.entry->prepareUse(jc);
 
         if (meth->isStatic()) {
             // check for duplicate signature
@@ -3787,6 +3835,7 @@ bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class
     // that keep a call with partial arguments from matching it; the variant taking Java objects for list and map
     // arguments has only those and the access flags of the method
     int64 flags = (v.alt ? meth->getAccessFlags() : meth->getFlags()) | partial_flags;
+    v.entry->prepareUse(jc);
     if (is_static) {
         qc.addStaticMethod((void*)meth, name, (q_external_static_method_t)exec_java_static_method,
             meth->getAccess(), flags, QDOM_UNCONTROLLED_API, v.entry->return_type, params);

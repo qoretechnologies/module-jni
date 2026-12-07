@@ -33,6 +33,7 @@
 #include <jni.h>
 
 #include <atomic>
+#include <new>
 
 #ifdef DEBUG
 //! Registers debug-build-only diagnostic functions in the Jni namespace
@@ -235,6 +236,30 @@ enum class DbgJniFailPoint {
     //! the check whether the package of a member with package access is open to its caller
     //! (jni::JavaPackageAccess::isOpenNow()): its Java call fails, and leaves its Java exception pending (qore#8285)
     PackageAccessCheck,
+    //! the slot of a converted entry of a java.util.Map converted to a hash cannot be allocated (std::bad_alloc;
+    //! qore#8737)
+    ConvertMapEntry,
+    //! the slot of a converted element of a java.util.List converted to a list cannot be allocated
+    //! (std::bad_alloc; qore#8737)
+    ConvertListElement,
+    //! the slot of the list of a column of a JDBC result in the column format cannot be allocated (std::bad_alloc;
+    //! qore#8737)
+    JdbcColumnList,
+    //! the list of a column of a JDBC result in the column format cannot be added to the result hash, before the
+    //! hash takes it (std::bad_alloc; qore#8737)
+    JdbcColumnKey,
+    //! the slot of a method that a Java class keeps cannot be allocated (std::bad_alloc; qore#8737)
+    ClassTrackMethod,
+    //! the entry of a new class in a class map cannot be allocated (std::bad_alloc; qore#8737)
+    ClassMapAdd,
+    //! the entry of the in-progress marker of a class being created cannot be allocated (std::bad_alloc;
+    //! qore#8737)
+    ClassCreateMarker,
+    //! the binary name of a new class cannot be allocated (std::bad_alloc; qore#8737)
+    ClassInternalName,
+    //! the entry of the class loader of a class in the cache of canonical class loaders cannot be allocated
+    //! (std::bad_alloc; qore#8737)
+    CanonicalLoaderCache,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -280,6 +305,13 @@ DLLLOCAL inline bool dbg_jni_fail_at(DbgJniFailPoint point) {
     return dbg_jni_fail_point_set.load(std::memory_order_acquire) && dbg_jni_fail_point_hit(point);
 }
 
+//! Throws std::bad_alloc, as the allocation that follows would, if the code at \a point must fail (qore#8737)
+DLLLOCAL inline void dbg_jni_alloc_fail_point(DbgJniFailPoint point) {
+    if (dbg_jni_fail_at(point)) {
+        throw std::bad_alloc();
+    }
+}
+
 //! Records that a thread found the lock of the abstract-method resolution of the classes held, and waits for it
 //! (qore#7993); see Jni::dbg_jni_wait_abstract_resolve_contender()
 DLLLOCAL void dbg_jni_abstract_resolve_contended();
@@ -315,6 +347,13 @@ private:
     const QoreClass& qc;
     bool copy;
 };
+#endif
+
+#ifdef DEBUG
+//! A test fail point at an allocation (see dbg_jni_alloc_fail_point()); nothing in release builds (qore#8737)
+#define DBG_JNI_ALLOC_FAIL_POINT(point) dbg_jni_alloc_fail_point(DbgJniFailPoint::point)
+#else
+#define DBG_JNI_ALLOC_FAIL_POINT(point)
 #endif
 
 #endif // QORE_JNI_QL_JNI_DEBUG_H

@@ -1205,7 +1205,10 @@ public:
 
     DLLLOCAL ~QoreListArray() {
         for (auto& i : l) {
-            i->deref(xsink);
+            // a slot whose list could not be allocated, or whose list the result hash has, is empty
+            if (i) {
+                i->deref(xsink);
+            }
         }
         l.clear();
     }
@@ -1213,7 +1216,11 @@ public:
     DLLLOCAL void populate() {
         assert(l.empty());
         for (size_t i = 0, e = cvec.size(); i < e; ++i) {
-            l.push_back(new QoreListNode(autoTypeInfo));
+            // the slot is added before the list is allocated, so that the list is not leaked if the slot cannot
+            // be allocated (qore#8737)
+            DBG_JNI_ALLOC_FAIL_POINT(JdbcColumnList);
+            l.push_back(nullptr);
+            l.back() = new QoreListNode(autoTypeInfo);
         }
     }
 
@@ -1225,7 +1232,11 @@ public:
         ReferenceHolder<QoreHashNode> rv(new QoreHashNode(autoTypeInfo), xsink);
         if (!l.empty()) {
             for (size_t i = 0, e = cvec.size(); i < e; ++i) {
+                DBG_JNI_ALLOC_FAIL_POINT(JdbcColumnKey);
                 rv->setKeyValue(cvec[i].qname.c_str(), l[i], xsink);
+                // the hash has the list now (also if it failed: it is discarded then), so that the list is not
+                // dereferenced again by the destructor if the list of a later column cannot be added (qore#8737)
+                l[i] = nullptr;
             }
             l.clear();
         }
@@ -1453,7 +1464,8 @@ public:
     }
 
     DLLLOCAL virtual int appendQoreValue(QoreValue value, ExceptionSink* xsink) {
-        (void)value;
+        // the builder owns the value (qore#8737)
+        value.discard(xsink);
         xsink->raiseException("JDBC-COLUMNAR-ERROR",
             "internal columnar builder does not support generic Qore value retrieval");
         return -1;

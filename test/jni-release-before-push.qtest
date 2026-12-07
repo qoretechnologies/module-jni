@@ -1,0 +1,216 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# A value released from its holder before a call that can fail to allocate (ex: push_back()) was leaked when the
+# allocation failed (qore#8737).  Each case makes the allocation fail with std::bad_alloc at a fail point of a debug
+# build of the module (Jni::org::qore::jni::dbg_jni_fail_point()), and checks that the error reaches the caller and
+# that nothing is leaked:
+# - a converted value that is a Qore object: its destructor runs once the test's own reference is gone
+# - other values (a list, a class, a marker): run the test with valgrind; a leak is reported as "definitely lost"
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import java.util.HashMap
+%module-cmd(jni) import org.qore.jni.test.JdbcTransactionDriver
+
+%exec-class JniReleaseBeforePushTest
+
+#! Counts the destruction of its objects
+class Tracked {
+    public {
+        #! the number of objects of the class destroyed
+        static int destroyed = 0;
+    }
+
+    destructor() {
+        ++destroyed;
+    }
+}
+
+class JniReleaseBeforePushTest inherits QUnit::Test {
+    constructor() : Test("jni release before push test", "1.0", \ARGV) {
+        addTestCase("an element of a java.util.List whose slot cannot be allocated", \listElementTest());
+        addTestCase("an entry of a java.util.Map whose slot cannot be allocated", \mapEntryTest());
+        addTestCase("the list of a JDBC result column whose slot cannot be allocated", \jdbcColumnListTest());
+        addTestCase("the list of a JDBC result column that cannot be added to the result", \jdbcColumnKeyTest());
+        addTestCase("a method of a class whose slot cannot be allocated", \classTrackMethodTest());
+        addTestCase("a new class whose class map entry cannot be allocated", \classMapAddTest());
+        addTestCase("the in-progress marker of a class whose entry cannot be allocated", \classCreateMarkerTest());
+        addTestCase("the binary name of a new class that cannot be allocated", \classInternalNameTest());
+        addTestCase("the binary name of java.lang.Object that cannot be allocated in the module's initialization",
+            \objectInternalNameTest());
+        addTestCase("the entry of a canonical class loader that cannot be allocated", \canonicalLoaderCacheTest());
+        set_return_value(main());
+    }
+
+    globalTearDown() {
+        # no fail point is left set
+        Jni::org::qore::jni::dbg_jni_fail_point();
+    }
+
+    #! Sets the fail point \a point, to fail when it is reached for the (\a skip + 1)th time on this thread
+    private setFailPoint(string point, int skip = 0) {
+        Jni::org::qore::jni::dbg_jni_fail_point(point, skip);
+    }
+
+    #! Asserts that \a code fails with the error of a failed allocation, at the fail point set before
+    private assertAllocFails(code code) {
+        try {
+            code();
+            assertTrue(False, "expected an exception");
+        } catch (hash<ExceptionInfo> ex) {
+            assertEq("MEMORY-ALLOCATION-ERROR", ex.err, ex.desc);
+        }
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+    }
+
+    #! Returns a new Program with the test jar in its classpath, whose classes are loaded by its own class loader
+    private Program getProgram() {
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.issueModuleCmd("jni", "add-classpath " + get_script_dir() + "qore-jni-test.jar");
+        return p;
+    }
+
+    listElementTest() {
+        int destroyed = Tracked::destroyed;
+        {
+            Tracked t1();
+            Tracked t2();
+            ArrayList l();
+            l.add(t1);
+            l.add(t2);
+            # the second element fails: the first is in the list of converted values, the second only in its holder
+            setFailPoint("convert-list-element", 1);
+            assertAllocFails(sub () { l.clone(); });
+            # the list is converted once the slot can be allocated
+            assertEq((t1, t2), l.clone());
+        }
+        # no reference of the failed conversion is left
+        assertEq(destroyed + 2, Tracked::destroyed);
+    }
+
+    mapEntryTest() {
+        int destroyed = Tracked::destroyed;
+        {
+            Tracked t1();
+            Tracked t2();
+            HashMap m();
+            m.put("a", t1);
+            m.put("b", t2);
+            setFailPoint("convert-map-entry", 1);
+            assertAllocFails(sub () { m.clone(); });
+            assertEq({"a": t1, "b": t2}, m.clone());
+        }
+        assertEq(destroyed + 2, Tracked::destroyed);
+    }
+
+    #! Returns a datasource of the test JDBC driver
+    private Datasource datasource() {
+        JdbcTransactionDriver::reset();
+        return new Datasource("jdbc:@qore-transaction-test:fixture");
+    }
+
+    jdbcColumnListTest() {
+        Datasource ds = datasource();
+        on_exit ds.rollback();
+        # the list of the second column cannot be added: the list of the first column is in the array of lists
+        setFailPoint("jdbc-column-list", 1);
+        assertAllocFails(sub () { ds.select("multi:typed=duplicates"); });
+        assertEq({"id": (1,), "id_1": (2,), "id_2": (3,)}, ds.select("multi:typed=duplicates"));
+    }
+
+    jdbcColumnKeyTest() {
+        Datasource ds = datasource();
+        on_exit ds.rollback();
+        # the list of the second column cannot be added to the hash, which has the list of the first column
+        setFailPoint("jdbc-column-key", 1);
+        assertAllocFails(sub () { ds.select("multi:typed=duplicates"); });
+        assertEq({"id": (1,), "id_1": (2,), "id_2": (3,)}, ds.select("multi:typed=duplicates"));
+    }
+
+    classTrackMethodTest() {
+        Program p = getProgram();
+        setFailPoint("class-track-method");
+        assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.A"); });
+        # the class is created once the slot can be allocated
+        p.issueModuleCmd("jni", "import org.qore.jni.test.A");
+        p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "track-method");
+        assertEq(1, p.callFunction("f"));
+    }
+
+    classMapAddTest() {
+        Program p = getProgram();
+        setFailPoint("class-map-add");
+        assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.B"); });
+        p.issueModuleCmd("jni", "import org.qore.jni.test.B");
+        p.parse("bool sub f() { return (new Jni::org::qore::jni::test::B()) instanceof Jni::org::qore::jni::test::B; }",
+            "map-add");
+        assertTrue(p.callFunction("f"));
+    }
+
+    classCreateMarkerTest() {
+        Program p = getProgram();
+        setFailPoint("class-create-marker");
+        assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.C"); });
+        p.issueModuleCmd("jni", "import org.qore.jni.test.C");
+        p.parse("bool sub f() { return (new Jni::org::qore::jni::test::C()) instanceof Jni::org::qore::jni::test::C; }",
+            "create-marker");
+        assertTrue(p.callFunction("f"));
+    }
+
+    classInternalNameTest() {
+        # a class of a Program's class loader
+        {
+            Program p = getProgram();
+            setFailPoint("class-internal-name");
+            assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.ClosureTest1"); });
+            p.issueModuleCmd("jni", "import org.qore.jni.test.ClosureTest1");
+        }
+        # a class of the JVM's classpath, created in the module's own class map
+        {
+            Program p = getProgram();
+            setFailPoint("class-internal-name");
+            assertAllocFails(sub () { p.issueModuleCmd("jni", "import java.util.zip.Adler32"); });
+            p.issueModuleCmd("jni", "import java.util.zip.Adler32");
+            p.parse("int sub f() { Jni::java::util::zip::Adler32 a(); a.update(1); return a.getValue(); }",
+                "internal-name");
+            assertEq(131074, p.callFunction("f"));
+        }
+    }
+
+    objectInternalNameTest() {
+        # the class of java.lang.Object is the first class created by the module's initialization, in a child process
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_DBG_FAIL_POINT=class-internal-name %s -b --enable-debug %s 2>&1", shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-release-before-push-child.q"));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)exception: MEMORY-ALLOCATION-ERROR: ", out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
+    }
+
+    canonicalLoaderCacheTest() {
+        # a class of a user module is loaded by the class loader of the module's Program: the loader is cached for
+        # the name of the class; the error is not raised to the caller: the class is made by the Program's own loader
+        Program p = getProgram();
+        setFailPoint("canonical-loader-cache");
+        p.issueModuleCmd("jni", "import qoremod.QUnit.TestReporter");
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+        assertEq(0, Jni::org::qore::jni::dbg_jni_canonical_loader_leaked_refs());
+    }
+
+    #! quotes a string for the shell
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+}
