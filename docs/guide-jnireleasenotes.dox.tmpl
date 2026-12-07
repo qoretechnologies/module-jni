@@ -12,7 +12,9 @@
       already added to the result were dereferenced twice), a method that a Java class keeps, a new %Qore class
       whose class map entry, in-progress marker or binary name could not be allocated (also \c java.lang.Object in
       the module's initialization, and a class that a class built in the meantime already used as its parent class
-      or as a type), and the global reference to a class loader in the cache of canonical class
+      or as a type, except a class of the JVM's class path, built in the module's own namespace, which no Program
+      owns, which is still leaked then, as the class built in the meantime may use it with no reference to it:
+      <a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>), and the global reference to a class loader in the cache of canonical class
       loaders; the slot is now allocated before the value is taken from its holder
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller

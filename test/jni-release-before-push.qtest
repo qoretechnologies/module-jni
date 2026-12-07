@@ -48,6 +48,8 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         addTestCase("a new class whose class map entry cannot be allocated", \classMapAddTest());
         addTestCase("a new class given to a class built in the meantime whose class map entry cannot be allocated",
             \classMapAddHandedOutTest());
+        addTestCase("a new class of the module's class map given as a type to a class built in the meantime whose "
+            "class map entry cannot be allocated", \classMapAddGlobalTypeTest());
         addTestCase("the in-progress marker of a class whose entry cannot be allocated", \classCreateMarkerTest());
         addTestCase("the binary name of a new class that cannot be allocated", \classInternalNameTest());
         addTestCase("the binary name of java.lang.Object that cannot be allocated in the module's initialization",
@@ -232,6 +234,29 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         # the class whose entry could not be allocated is deleted with the Program, as the other class no longer
         # uses it then
         assertEq(kept, liveCount("class") - classes, name);
+    }
+
+    classMapAddGlobalTypeTest() {
+        # the classes of the test jar are loaded by the JVM's own class loader in a child process, so that they are
+        # built in the module's own class map, in a namespace that no Program owns: the class of MutualB, given the
+        # partial class of MutualA as a type, has no reference to it, so the class of MutualA is kept, and leaked
+        # (qore#8872), when its entry cannot be allocated; were it deleted, the other Program of the child would use
+        # it in the parse of the call of MutualB.getA(): run test/jni-release-before-push-global.q with valgrind to see
+        # that use, as the deleted memory is usually still readable
+        string jvm_args = trim((ENV.QORE_JNI_JVM_ARGS ?? "") + " -Djava.class.path=" + get_script_dir()
+            + "qore-jni-test.jar");
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s %s -b --enable-debug %s 2>&1", shellQuote(jvm_args), shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-release-before-push-global.q"));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)import error: MEMORY-ALLOCATION-ERROR\n", out);
+        assertRegex("(^|\n)pending: False\n", out, "the fail point was reached");
+        # the classes of MutualB and MutualA: the class of MutualA is kept
+        assertRegex("(^|\n)new classes: 2\n", out);
+        assertRegex("(^|\n)get_a: MutualA\n", out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
     }
 
     classCreateMarkerTest() {

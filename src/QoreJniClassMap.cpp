@@ -1796,6 +1796,44 @@ private:
 }
 
 namespace {
+//! Adds the class map entry of the new class of \a qc_holder, which is published in \a ns, then takes the class from
+//! its holder (qore#8737)
+/** If the entry cannot be allocated, the holder releases its reference to the class, so that it is not leaked: a
+    class built in the meantime that was given the partial class (\a handed_out) has its own reference to it, which
+    keeps it while that class uses it, if that class has it as its parent class (BCSMList::append() references the
+    class), or as a type and that class was published in a namespace that a Program owns (libqore references the
+    declarations that the signatures of a class name when the class is added to such a namespace:
+    RuntimeMarkingHelper in QoreNamespace::addSystemClass(), qore_root_ns_private::takeRuntimeRefs()).  A class added
+    to a namespace that no Program owns, as the classes of the module's own class map in default_jns are, takes no
+    reference to the classes that it names as types (qore#7680): a class given to a class built in the meantime is
+    then taken from its holder before the entry is added, as it can be used as a type there, and is leaked if the
+    entry cannot be allocated (qore#8872).
+
+    The classes built in the meantime that can be given the partial class are in the same namespace tree: their Java
+    classes name the Java class, so they are of the same class loader as it or of a child loader, whose classes are
+    built in the same class map.  The namespaces of the module are never module-owned namespaces in libqore's sense
+    (the module does not set QoreModuleInfo::ns), so a namespace is owned by a Program exactly if it is attached to the
+    root namespace of a Program (qore_ns_private::ownedByProgram()).
+
+    @param handed_out if the partial class of the class was given to a class built in the meantime; read with the
+    class-map lock held
+
+    @throw std::bad_alloc the entry cannot be allocated (also at the debug fail point \c "class-map-add")
+*/
+void jni_add_new_class_entry(QoreJniClassMapBase& map, const char* jpath, const QoreNamespace& ns,
+        QoreClassHolder& qc_holder, bool handed_out) {
+    JniQoreClass* qc = static_cast<JniQoreClass*>(static_cast<QoreClass*>(qc_holder));
+    if (handed_out && !ns.getProgram()) {
+        qc_holder.release();
+        DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
+        map.add(jpath, qc);
+        return;
+    }
+    DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
+    map.add(jpath, qc);
+    qc_holder.release();
+}
+
 //! Publishes the partial class of a build that failed after it was given to a class built in the meantime (qore#7985)
 /** Called while the exception of the build propagates; a pending Java exception is kept.  If the class cannot be
     published, it is dropped as before.
@@ -1852,11 +1890,8 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
                 }
                 committed = existing;
             } else {
-                // the entry is added before the class is taken from its holder, as in createClassInNamespace(): if
-                // the entry cannot be allocated, the holder releases its reference to the class, and the class
-                // built in the meantime keeps it with its own reference (qore#8737)
-                map.add(jpath, qc);
-                qc_holder.release();
+                // the class was given to a class built in the meantime (see jni_add_new_class_entry())
+                jni_add_new_class_entry(map, jpath, *ns, qc_holder, true);
                 if (!bootstrap_unpublished) {
                     ns->addSystemClass(qc);
                 } else {
@@ -2185,9 +2220,9 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             printd(LogLevel, "QoreJniClassMap::createClassInNamespace() '%s' already exists in namespace '%s'; "
                 "using existing class %p instead of %p\n", jpath, ns->getName(), existing, qc);
             // qc is abandoned, as the prior code did: a same-thread recursion may reference it (it was handed out as
-            // the marker's partial class), but such a class, as a parent class or a type, has its own reference to
-            // it, so releasing the holder's reference would not free it under that class, while abandoning it
-            // leaks it (left as before); abandoned before the entry is added (qore#8737)
+            // the marker's partial class), and does so with no reference to it if it uses it as a type in a
+            // namespace that no Program owns (see jni_add_new_class_entry()); abandoned before the entry is added,
+            // and leaked (qore#8737, qore#8872)
             qc_holder.release();
             if (map.findInternal(jpath)) {
                 map.replace(jpath, existing);
@@ -2197,12 +2232,9 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             committed = existing;
         } else {
             // the entry is added before the class is taken from its holder, so that the class is not leaked if the
-            // entry cannot be allocated: the holder then releases its reference to the class; a class built in the
-            // meantime that was given the class, as its parent class or as a type, has its own reference to it,
-            // which keeps the class while that class uses it (qore#8737)
-            DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
-            map.add(jpath, qc);
-            qc_holder.release();
+            // entry cannot be allocated, unless a class built in the meantime can use it with no reference to it
+            // (see jni_add_new_class_entry(); qore#8737)
+            jni_add_new_class_entry(map, jpath, *ns, qc_holder, marker->handed_out);
             if (!bootstrap) {
                 ns->addSystemClass(qc);
             } else {
