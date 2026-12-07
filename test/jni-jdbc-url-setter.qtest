@@ -155,10 +155,21 @@ DatasourcePool sub new_pool(string url) {
         return info.sandbox_restricts_api ?? False;
     }
 
+    #! grants raw datasources to a test sandbox (qore#8320, qore#8455); returns the sandbox
+    /** the tests check the refusals of the jdbc driver and the jni module, which the default raw datasource policy of
+        the sandbox would otherwise preempt with DATASOURCE-ACCESS-DENIED; only that policy is changed
+    */
+    private static SandboxManager allowRaw(SandboxManager sm) {
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+        sm.setRawDatasourcePolicy(True);
+%endif
+        return sm;
+    }
+
     #! returns a Program with the sandbox given that sets the values of a datasource
     private static Program getSetter(SandboxManager sm) {
         Program p(PO_NEW_STYLE);
-        p.setSandboxManager(sm);
+        p.setSandboxManager(allowRaw(sm));
         p.parse(SetterSource, "jni-jdbc-url-setter");
         return p;
     }
@@ -201,10 +212,11 @@ DatasourcePool sub new_pool(string url) {
 
     #! asserts that trusted code that opens the datasource is refused for the code that set the value
     /** @param restricting True if the value is one that the Qore library records the setter of as a chooser of the
-        connection (the database name, connection values, the creator of the datasource; not the jdbc \c url option)
-        and the setter's sandbox restricts network or filesystem access: a Qore library that checks the destinations
-        of connections against the sandbox of the code that chose them refuses the jdbc driver, which cannot report
-        its destinations, before the jni module judges the setter
+        connection (the database name, connection values, the creator of the datasource, and with a Qore library that
+        counts the setters of the options that choose the connection target, the jdbc \c url option; see
+        optionSettersChoose()) and the setter's sandbox restricts network or filesystem access: a Qore library that
+        checks the destinations of connections against the sandbox of the code that chose them refuses the jdbc
+        driver, which cannot report its destinations, before the jni module judges the setter
     */
     private assertRefused(Datasource ds, string label, bool restricting = False) {
         try {
@@ -252,6 +264,22 @@ string sub open_desc(string url) {
         return core_checks_targets = (rv =~ /^NETWORK-ACCESS-DENIED:.*cannot report the destinations/);
     }
 
+    #! Returns True if the Qore library counts the setter of the jdbc \c url option as code that chose the connection
+    /** A Qore library with \c QORE_HAVE_DBI_DESTINATION_OPTIONS (qore#8343) counts the setters of the options that
+        choose the connection target as choosers of the connection: the options that a driver with
+        \c DBI_CAP_DESTINATION_OPTIONS declares, and every option of a driver without it; \c url counts either way
+        (the jdbc driver declares it once it has the capability, module-jni#336); with one that also checks the destinations of connections against the sandbox of the code that
+        chose them (coreChecksTargets()), a \c url option set by code whose sandbox restricts network or filesystem
+        access is refused by the Qore library before the jni module judges its setter
+    */
+    private static bool optionSettersChoose() {
+%ifdef QORE_HAVE_DBI_DESTINATION_OPTIONS
+        return coreChecksTargets();
+%else
+        return False;
+%endif
+    }
+
     urlTest() {
         # trusted code sets the url option: the connection is not refused
         {
@@ -267,7 +295,7 @@ string sub open_desc(string url) {
         {
             Datasource ds(Url);
             getSetter(new SandboxManager()).callFunction("set_url", ds, UrlOption);
-            assertRefused(ds, "a default sandbox");
+            assertRefused(ds, "a default sandbox", optionSettersChoose());
             # the same datasource with a url that trusted code sets again connects
             ds.setOption("url", UrlOption);
             assertEq("NO-DRIVER", open(ds), "set again by trusted code");
@@ -394,7 +422,8 @@ string sub open_desc(string url) {
             foreach string f in ("set_url_barrier", "set_url_barrier_closure") {
                 Datasource cds(Url);
                 caller.callFunction("call", trusted.getCallReference(f), cds, UrlOption);
-                assertRefused(cds, f + ": code created for a sandboxed caller, called inside a barrier");
+                assertRefused(cds, f + ": code created for a sandboxed caller, called inside a barrier",
+                    optionSettersChoose());
             }
         }
 
@@ -413,7 +442,7 @@ string sub open_desc(string url) {
             Program trusted = getTrustedSetter();
             Datasource ds(Url);
             trusted.callFunction("call_barrier", caller.callFunction("get_url_setter"), ds, UrlOption);
-            assertRefused(ds, "a sandboxed closure called inside a barrier");
+            assertRefused(ds, "a sandboxed closure called inside a barrier", optionSettersChoose());
             Datasource dds(Url);
             trusted.callFunction("call_barrier", caller.callFunction("get_db_setter"), dds, DbName);
             if (choosersAware() || coreChecksTargets()) {

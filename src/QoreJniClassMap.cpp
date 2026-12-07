@@ -662,7 +662,8 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
         }
         // populate all classes in the vector
         for (auto& i : cvec) {
-            populateQoreClass(*i, static_cast<Class*>(i->getManagedUserData()), pgm);
+            // the classes of the shared class loader: their members are called by every Program (qore#8285)
+            populateQoreClass(*i, static_cast<Class*>(i->getManagedUserData()), pgm, Globals::allUnnamedModule);
         }
     }
 
@@ -2093,7 +2094,23 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                 dbg_jni_run_class_build_gate(jpath);
             }
 #endif
-            populateQoreClass(*qc, jc, pgm);
+            // the module that the package of a member with package access must be open to (qore#8285): a class
+            // created for a Program (in its namespace) has its members called by the class QoreJavaDynamicApi of the
+            // Program's class loader, in the unnamed module of that loader; the members of a class of the shared
+            // class loader are called by every Program, so its package must be open to every unnamed module
+            LocalReference<jobject> pgm_module;
+            jobject access_target = Globals::allUnnamedModule;
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+            if (&map != static_cast<QoreJniClassMapBase*>(this)) {
+                jobject loader = static_cast<JniExternalProgramData&>(map).getClassLoader();
+                if (loader) {
+                    Env env;
+                    pgm_module = env.callObjectMethod(loader, Globals::methodClassLoaderGetUnnamedModule, nullptr);
+                    access_target = pgm_module;
+                }
+            }
+#endif
+            populateQoreClass(*qc, jc, pgm, access_target);
         }
     } catch (...) {
         // a class built in the meantime that was given the partial class keeps it (ex: a subclass made for the type
@@ -2467,7 +2484,7 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
 std::atomic<int64> QoreJniClassMap::dbg_populated_after_publish{0};
 #endif
 
-void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm) {
+void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
 #ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
     // the members of a class have the owner of the class, also when they are added after it was created; a class
     // with no owner (a class of a Program's own class loader created outside of a module) gives its members the module
@@ -2481,10 +2498,10 @@ void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QorePr
     }
 #endif
     // do constructors
-    doConstructors(qc, jc, pgm);
+    doConstructors(qc, jc, pgm, access_target);
 
     // do methods
-    doMethods(qc, jc, pgm);
+    doMethods(qc, jc, pgm, access_target);
 
     // do fields
     doFields(qc, jc, pgm);
@@ -2793,6 +2810,159 @@ static void jni_get_parent_variants(const QoreClass& qc, const char* name, bool 
     }
 }
 
+#ifdef _QORE_HAS_QCF_NO_PARTIAL_ARGS
+//! Returns the smallest number of arguments, from 1, that a call can give a Java method or constructor
+/** A varargs method that can be called takes its fixed parameters, as its array has a default value, and at least
+    one argument, as the variant taking the variable arguments as separate arguments does.
+*/
+static unsigned jni_get_min_call_arity(const BaseMethod* meth) {
+    unsigned n = meth->getFullArity();
+    return (meth->isVarargs() && !n) ? 1 : n;
+}
+#endif
+
+//! Sets the smallest number of arguments of the overloads of Java constructors (qore#7990)
+/** A parameter of a Java method accepts no value, to pass a Java \c null, so a call that gives some, but not all, of
+    the parameters of a method matches its variant, the missing parameters given no value.  When the method has an
+    overload that takes fewer arguments, the call could select the method instead of the overload that takes as many
+    parameters as the call gives arguments (ex: \c LinkedList.add(1) called \c add(int, E) with a null element instead
+    of \c add(E)); a variant with more parameters without a default value than an overload takes arguments has
+    \c QCF_NO_PARTIAL_ARGS (see BaseMethod::getPartialArgsFlags()), so it is not a candidate for a call that gives
+    some, but not all, of its parameters.
+
+    A method without such an overload keeps matching a call that leaves out its last parameters, which are given
+    \c null, as code calling Java methods may do (ex: \c QoreJavaCompiler.compile(Map, DiagnosticCollector) called
+    with the map only).  An abstract varargs method keeps matching any call, as its array is a soft list without a
+    default value.
+
+    The overloads of a constructor are the public and protected constructors of the class.
+
+    @param entries the constructors of the class
+*/
+static void jni_set_constructor_min_overload_arities(const std::vector<std::unique_ptr<JniMethodEntry>>& entries) {
+#ifdef _QORE_HAS_QCF_NO_PARTIAL_ARGS
+    unsigned min_arity = 0;
+    for (const auto& entry : entries) {
+        BaseMethod* meth = entry->meth;
+        // a private Java constructor is private:internal in %Qore
+        if (meth->getAccess() == Internal) {
+            continue;
+        }
+        unsigned n = jni_get_min_call_arity(meth);
+        if (n && (!min_arity || n < min_arity)) {
+            min_arity = n;
+        }
+    }
+    for (const auto& entry : entries) {
+        entry->meth->setMinOverloadArity(min_arity);
+    }
+#endif
+}
+
+//! Sets the smallest number of arguments of the overloads of Java methods (qore#7990)
+/** See jni_set_constructor_min_overload_arities() for the variants that have \c QCF_NO_PARTIAL_ARGS.
+
+    The overloads of a method are the methods with its name that are not private of the class, its superclasses and
+    its interfaces, which are found from the Java classes (see \c JavaCollectionTypes.getMinOverloadArities()), so
+    that they do not depend on the %Qore classes created before (ex: a parent class that is still being created
+    because one of its methods mentions the class, or the default methods of the interfaces of the class, which are
+    added after its methods); the static methods count for normal methods with the same %Qore name as well, as Java
+    calls a static overload for a call on an object (a %Qore call on an object does not consider the static variants
+    of a method that has normal variants, so such a call fails instead of calling the normal method with \c null).
+    A variant that a %Qore class declares, which may implement or override the Java method, has no
+    \c QCF_NO_PARTIAL_ARGS, so it still takes a call with partial arguments.
+
+    @param env the JNI environment
+    @param jc the Java class
+    @param entries the methods of the class
+
+    @throw JavaException if the overloads cannot be found
+*/
+static void jni_set_method_min_overload_arities(Env& env, jni::Class* jc,
+        const std::vector<std::unique_ptr<JniMethodEntry>>& entries) {
+#ifdef _QORE_HAS_QCF_NO_PARTIAL_ARGS
+    if (entries.empty()) {
+        return;
+    }
+    // the index of the Java name of each method in the array of names
+    std::map<std::string, jsize> index;
+    std::vector<jsize> entry_index;
+    entry_index.reserve(entries.size());
+    // the Java name of each method
+    std::vector<std::string> java_names;
+    java_names.reserve(entries.size());
+    for (const auto& entry : entries) {
+        QoreString jname;
+        entry->meth->getName(jname);
+        java_names.emplace_back(jname.c_str());
+        entry_index.push_back(index.emplace(java_names.back(), (jsize)index.size()).first->second);
+    }
+    LocalReference<jobjectArray> names = env.newObjectArray((jsize)index.size(), Globals::classString);
+    for (const auto& i : index) {
+        LocalReference<jstring> name = env.newString(i.first.c_str(), i.first.size());
+        env.setObjectArrayElement(names, i.second, name);
+    }
+    std::vector<jvalue> jargs(2);
+    jargs[0].l = jc->getJavaObject();
+    jargs[1].l = names;
+    LocalReference<jintArray> arities = env.callStaticObjectMethod(Globals::classJavaCollectionTypes,
+        Globals::methodJavaCollectionTypesGetMinOverloadArities, &jargs[0]).as<jintArray>();
+    assert(arities);
+    for (size_t i = 0, e = entries.size(); i < e; ++i) {
+        BaseMethod* meth = entries[i]->meth;
+        if (meth->isVarargs() && meth->isAbstract()) {
+            continue;
+        }
+        jsize ix = entry_index[i] * 2;
+        // the smallest number of arguments of the static methods
+        jint n = env.getIntArrayElement(arities, ix);
+        if (!meth->isStatic()) {
+            // the static methods count for a normal method with the same %Qore name, which a call on an object
+            // reaches; a normal method renamed in %Qore (ex: java_copy for copy()) has only the normal overloads
+            jint normal = env.getIntArrayElement(arities, ix + 1);
+            if (entries[i]->name != java_names[i] || !n || (normal && normal < n)) {
+                n = normal;
+            }
+        }
+        meth->setMinOverloadArity(n > 0 ? (unsigned)n : 0);
+    }
+#endif
+}
+
+//! Returns the default arguments of the variant of a Java method or constructor
+/** The variant of a varargs method or constructor that can be called takes the variable arguments as an array (see
+    QoreJniClassMap::JavaTypeUse::VarargsArrayParam), which is empty, as Java passes it, when the call gives no value
+    for it.  The parameter declares an empty array as its default value, so that a call giving every fixed parameter
+    and no variable arguments gives every parameter that has no default value, and is not a call with partial
+    arguments, which a Java variant does not match (\c QCF_NO_PARTIAL_ARGS, qore#7990).  The value is the one
+    that BaseMethod::getVarargsArray() converts to an empty array for no value, so calls are unchanged.
+
+    The variant taking Java objects for list and map arguments declares the array with the same type (the array has no
+    alternative type), so it has the same default value.  An abstract method declares the array as a soft list, which
+    a %Qore class implementing it declares as well, without a default value.
+
+    @param meth the Java method or constructor
+    @param params the parameter types of the variant
+    @param element_type the type of the elements of the array of variable arguments
+
+    @return the default arguments of the variant; empty when the variant has none; the caller owns the values
+*/
+static arg_vec_t jni_get_variant_default_args(BaseMethod* meth, const type_vec_t& params,
+        const QoreTypeInfo* element_type) {
+    arg_vec_t rv;
+    if (!meth->isVarargs() || meth->isAbstract() || params.empty()) {
+        return rv;
+    }
+    rv.resize(params.size());
+    // byte[] is declared as binary (see QoreJniClassMap::getQoreType())
+    if (params.back() == binaryOrNothingTypeInfo) {
+        rv.back() = new BinaryNode;
+    } else {
+        rv.back() = new QoreListNode(element_type);
+    }
+    return rv;
+}
+
 //! Returns true if the class or one of its parents is a %Qore class, which is not a Java class
 static bool jni_has_qore_parent(const QoreClass& qc) {
     QoreParentClassIterator ci(qc);
@@ -2859,17 +3029,17 @@ static void jni_add_loose_varargs_variants(std::vector<JniLooseVariant>& variant
     }
     for (const JniLooseVariant& lv : variants) {
         if (!lv.params.empty() && !exists(lv, lv.params)) {
-            add(lv, lv.params, QCF_USES_EXTRA_ARGS);
+            add(lv, lv.params, QCF_USES_EXTRA_ARGS | lv.meth->getVariantFlags(lv.params.size()));
         }
     }
     for (const auto& i : array_variants) {
         if (!exists(*i.first, i.second)) {
-            add(*i.first, i.second, QCF_NO_FLAGS);
+            add(*i.first, i.second, i.first->meth->getVariantFlags(i.second.size()));
         }
     }
 }
 
-void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm) {
+void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
     Env env;
 
     // get constructor methods
@@ -2890,12 +3060,15 @@ void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgr
                 qc.getName(), i + 1);
             continue;
         }
+        // a constructor with package access may not be callable (qore#8285)
+        meth->initPackageAccess(env, access_target);
         entry->name = "constructor";
         QoreString sig;
         meth->getSignature(sig);
         entry->signature = sig.c_str();
         entries.push_back(std::move(entry));
     }
+    jni_set_constructor_min_overload_arities(entries);
 
     // the varargs constructors added
     std::vector<JniLooseVariant> varargs_variants;
@@ -2910,12 +3083,13 @@ void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgr
             continue;
         }
         // the variant taking Java objects is an alternative for list and map arguments
+        const QoreTypeInfo* element_type = meth->isVarargs() ? meth->getVarargsElementTypeInfo(*this, pgm) : nullptr;
         qc.addConstructor((void*)meth, (q_external_constructor_t)exec_java_constructor, meth->getAccess(),
-            meth->getFlags(), QDOM_UNCONTROLLED_API, v.getParams());
+            meth->getFlags(), QDOM_UNCONTROLLED_API, v.getParams(),
+            jni_get_variant_default_args(meth, v.getParams(), element_type));
         v.entry->setUsed(jc);
         if (meth->isVarargs()) {
-            varargs_variants.push_back(JniLooseVariant{meth, nullptr, v.getParams(),
-                meth->getVarargsElementTypeInfo(*this, pgm), nullptr});
+            varargs_variants.push_back(JniLooseVariant{meth, nullptr, v.getParams(), element_type, nullptr});
         }
     }
 
@@ -3361,7 +3535,7 @@ const QoreTypeInfo* QoreJniClassMap::getQoreTypeIntern(Env& env, jclass cls, con
 }
 
 void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray) {
+        jobjectArray mArray, jobject access_target) {
     bool abstract_class = jc->getModifiers() & JVM_ACC_ABSTRACT;
 
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
@@ -3407,6 +3581,9 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         // get method's return type
         entry->return_type = meth->getReturnTypeInfo(*this, pgm);
 
+        // a method with package access may not be callable (qore#8285)
+        meth->initPackageAccess(env, access_target);
+
         if (!meth->isStatic() && (mname == "copy" || mname == "constructor" || mname == "destructor"
             || mname == "methodGate" || mname == "memberNotification" || mname == "memberGate")) {
             mname.prepend("java_");
@@ -3417,6 +3594,7 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         entry->signature = sig.c_str();
         entries.push_back(std::move(entry));
     }
+    jni_set_method_min_overload_arities(env, jc, entries);
 
     // the varargs methods added
     std::vector<JniLooseVariant> varargs_variants;
@@ -3428,8 +3606,9 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         BaseMethod* meth = v.entry->meth;
         const char* mname = v.entry->name.c_str();
         const type_vec_t& params = v.getParams();
-        // the variant taking Java objects for list and map arguments has no flags
-        int64 flags = v.alt ? QCF_NO_FLAGS : meth->getFlags();
+        // the variant taking Java objects for list and map arguments has only the flags that keep a call with partial
+        // arguments from matching it, and the access flags of the method (qore#8285)
+        int64 flags = v.alt ? meth->getVariantFlags(meth->getFullArity()) : meth->getFlags();
         // a varargs method of a class that is not abstract implements every abstract variant of its name that the
         // class inherits, as Java requires; the array is declared as a list, while an abstract method declares it as
         // a soft list (see QoreJniClassMap::JavaTypeUse), so the signatures differ; not for a class with a %Qore
@@ -3437,6 +3616,7 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
         if (meth->isVarargs() && !abstract_class && !meth->isStatic() && !qore_parent) {
             flags |= QCF_ABSTRACT_OVERRIDE_ALL;
         }
+        const QoreTypeInfo* element_type = meth->isVarargs() ? meth->getVarargsElementTypeInfo(*this, pgm) : nullptr;
 
         if (meth->isStatic()) {
             // check for duplicate signature
@@ -3447,7 +3627,8 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
                 continue;
             }
             qc.addStaticMethod((void*)meth, mname, (q_external_static_method_t)exec_java_static_method,
-                meth->getAccess(), flags, QDOM_UNCONTROLLED_API, v.entry->return_type, params);
+                meth->getAccess(), flags, QDOM_UNCONTROLLED_API, v.entry->return_type, params,
+                jni_get_variant_default_args(meth, params, element_type));
         } else {
             // check for duplicate signature
             const QoreMethod* qm = qc.findLocalMethod(mname);
@@ -3458,16 +3639,19 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
             }
 
             if (abstract_class && meth->isAbstract()) {
-                qc.addAbstractMethod(mname, meth->getAccess(), flags, v.entry->return_type, params);
+                // an abstract variant has no Java member to check (qore#8285): it never has QCF_CONDITIONAL_ACCESS,
+                // which would make the variant search of the name in every subclass depend on the check
+                qc.addAbstractMethod(mname, meth->getAccess(), flags & ~(int64)QORE_JNI_CONDITIONAL_ACCESS_FLAG,
+                    v.entry->return_type, params);
             } else {
                 qc.addMethod((void*)meth, mname, (q_external_method_t)exec_java_method, meth->getAccess(), flags,
-                    QDOM_UNCONTROLLED_API, v.entry->return_type, params);
+                    QDOM_UNCONTROLLED_API, v.entry->return_type, params,
+                    jni_get_variant_default_args(meth, params, element_type));
             }
         }
         v.entry->setUsed(jc);
         if (meth->isVarargs()) {
-            JniLooseVariant lv{meth, mname, params, meth->getVarargsElementTypeInfo(*this, pgm),
-                v.entry->return_type};
+            JniLooseVariant lv{meth, mname, params, element_type, v.entry->return_type};
             lv.abstract_method = abstract_class && meth->isAbstract();
             varargs_variants.push_back(std::move(lv));
         }
@@ -3478,7 +3662,7 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
     // while adding the variants of this class, so that its Java methods are not listed again for them
     std::vector<std::tuple<std::string, bool, type_vec_t>> no_fixed_arity;
     jni_add_loose_varargs_variants(varargs_variants,
-        [this, &qc, jc, pgm, &no_fixed_arity](const JniLooseVariant& lv, const type_vec_t& params) {
+        [this, &qc, jc, pgm, &no_fixed_arity, access_target](const JniLooseVariant& lv, const type_vec_t& params) {
             bool is_static = lv.meth->isStatic();
             const QoreMethod* qm = is_static ? qc.findLocalStaticMethod(lv.name) : qc.findLocalMethod(lv.name);
             if (qm && qm->existsVariant(params)) {
@@ -3499,7 +3683,8 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
                     }
                 }
                 if (!known) {
-                    if (addInheritedFixedArityVariant(qc, jc, lv.name, is_static, params, pgm)) {
+                    if (addInheritedFixedArityVariant(qc, jc, lv.name, is_static, params, pgm,
+                            lv.meth->getPartialArgsFlags(params.size()), access_target)) {
                         return true;
                     }
                     no_fixed_arity.emplace_back(lv.name, is_static, params);
@@ -3522,7 +3707,7 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
 }
 
 bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class* jc, const char* name,
-        bool is_static, const type_vec_t& params, QoreProgram* pgm) {
+        bool is_static, const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, jobject access_target) {
     // find the public Java methods with fixed parameters that have the parameter types; Class.getMethods() returns
     // the inherited public methods as well
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
@@ -3593,10 +3778,15 @@ bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class
     // the method is chosen as for the methods of a class with the same %Qore signature
     const JniVariant& v = group.size() == 1 ? group[0] : group[jni_choose_variant(env, group)];
     BaseMethod* meth = v.entry->meth;
+    // Class.getMethods() returns only public methods, which are always callable; the access of the method is set as
+    // for every other method, so that its variant has its access flags (qore#8285)
+    meth->initPackageAccess(env, access_target);
     printd(LogLevel, "QoreJniClassMap::addInheritedFixedArityVariant() adding inherited variant %s::%s()\n",
         qc.getName(), name);
-    // the variant taking Java objects for list and map arguments has no flags
-    int64 flags = v.alt ? QCF_NO_FLAGS : meth->getFlags();
+    // the variant takes the place of a variant taking the variable arguments as separate arguments, and has its flags
+    // that keep a call with partial arguments from matching it; the variant taking Java objects for list and map
+    // arguments has only those and the access flags of the method
+    int64 flags = (v.alt ? meth->getAccessFlags() : meth->getFlags()) | partial_flags;
     if (is_static) {
         qc.addStaticMethod((void*)meth, name, (q_external_static_method_t)exec_java_static_method,
             meth->getAccess(), flags, QDOM_UNCONTROLLED_API, v.entry->return_type, params);
@@ -3609,11 +3799,11 @@ bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class
     return true;
 }
 
-void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm) {
+void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
     Env env;
 
     LocalReference<jobjectArray> mArray = jc->getDeclaredMethods();
-    doMethodsIntern(qc, jc, pgm, env, mArray);
+    doMethodsIntern(qc, jc, pgm, env, mArray, access_target);
 
     // a class has the variants of the default methods that it inherits from its interfaces and that implement an
     // abstract declaration of a supertype (qore#7702): a variant is found in the parent classes in the order they are
@@ -3621,11 +3811,12 @@ void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* p
     // be found before the default method of another interface, making the class abstract; not for a class with a
     // Qore parent class, whose abstract variants are not known to Java
     if (!jni_has_qore_parent(qc)) {
-        doInheritedDefaultMethods(qc, jc, pgm, env);
+        doInheritedDefaultMethods(qc, jc, pgm, env, access_target);
     }
 }
 
-void QoreJniClassMap::doInheritedDefaultMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env) {
+void QoreJniClassMap::doInheritedDefaultMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env,
+        jobject access_target) {
     jvalue jarg;
     jarg.l = jc->getJavaObject();
     LocalReference<jobjectArray> dArray = env.callStaticObjectMethod(Globals::classJavaCollectionTypes,
@@ -3636,7 +3827,7 @@ void QoreJniClassMap::doInheritedDefaultMethods(JniQoreClass& qc, jni::Class* jc
     printd(LogLevel, "QoreJniClassMap::doInheritedDefaultMethods() %s: %d inherited default method(s)\n",
         qc.getName(), (int)env.getArrayLength(dArray));
     // the variants are added as for the methods of the class; a variant that the class already has is not added
-    doMethodsIntern(qc, jc, pgm, env, dArray);
+    doMethodsIntern(qc, jc, pgm, env, dArray, access_target);
 }
 
 static int qore_jni_get_acc_visibility(ClassAccess access) {
@@ -3851,7 +4042,7 @@ jobject JniExternalProgramData::getJavaParamList(Env& env, jobject class_loader,
 
     for (const QoreTypeInfo* i : params) {
         LocalReference<jobject> ptype = getJavaTypeDefinition(env, class_loader, i, true, generic_context);
-        printd(5, "%s: adding %s -> %p\n", v.getSignatureText(), type_get_name(i), *ptype);
+        printd(5, "%s: adding %s -> %p\n", v.getSignatureText(), type_get_name(i), static_cast<jobject>(ptype));
 
         jvalue jarg;
         jarg.l = ptype;
@@ -4325,7 +4516,7 @@ int JniExternalProgramData::addStaticMethodVariant(Env& env, jobject class_loade
                 "pgm: %p cpgm: %p varargs: %d\n",
                 v.getAccessString(), qore_type_get_name(v.getReturnTypeInfo()), qcls.getName(), m.getName(),
                 v.getSignatureText(), len, getProgram(), qore_get_call_program_context(),
-                v.getCodeFlags() & QCF_USES_EXTRA_ARGS);
+                static_cast<bool>(v.getCodeFlags() & QCF_USES_EXTRA_ARGS));
             bb = env.callStaticObjectMethod(Globals::classJavaClassBuilder,
                 Globals::methodJavaClassBuilderAddStaticMethod, &jargs[0]);
             printd(5, "JniExternalProgramData::addStaticMethodVariant() bb: %p\n", (jobject)bb);
@@ -5234,9 +5425,9 @@ LocalReference<jbyteArray> JniExternalProgramData::generateByteCodeIntern(Env& e
     class_binding->cls = qcls;
     jlong cptr = register_generated_binding(std::move(class_binding));
 
-    printd(5, "JniExternalProgramData::generateByteCodeIntern() ns path: '%s': %p (abstract: %d) " \
-        "jparent: %p (jname: %p)\n", qcls->getNamespacePath(true).c_str(), cptr, qcls->isAbstract(),
-        parent_ptr, jname);
+    printd(5, "JniExternalProgramData::generateByteCodeIntern() ns path: '%s': " QLLD " (abstract: %d) " \
+        "jparent: %p (jname: %p)\n", qcls->getNamespacePath(true).c_str(), static_cast<int64>(cptr),
+        qcls->isAbstract(), parent_ptr, jname);
 
     bool has_jname = (bool)jname;
 
@@ -5325,7 +5516,7 @@ LocalReference<jbyteArray> JniExternalProgramData::generateByteCodeIntern(Env& e
     }
 
     printd(5, "JniExternalProgramData::generateByteCodeIntern() %s methods added bb: %p; building class with " \
-        "cl: %p pgm: %p\n", qcls->getPath(), (jobject)bb,
+        "cl: %x pgm: %p\n", qcls->getPath(), (jobject)bb,
         env.callIntMethod((jobject)class_loader, jni::Globals::methodObjectHashCode, nullptr), pgm);
 
     jargs[0].l = bb;
@@ -5413,7 +5604,7 @@ LocalReference<jobject> JniExternalProgramData::getJavaRawClassTypeDefinition(En
             LocalReference<jobject> rv = env.callStaticObjectMethod(Globals::classJavaClassBuilder,
                 Globals::methodJavaClassBuilderGetTypeDescriptionCls, &jargs[0]);
             printd(5, "JniExternalProgramData::getJavaRawClassTypeDefinition() got Java class for '%s' (%p): %p\n",
-                cls->getPath(), cls, *rv);
+                cls->getPath(), cls, static_cast<jobject>(rv));
             return rv.release();
         } catch (jni::Exception& e) {
             e.ignore();
@@ -6883,7 +7074,9 @@ JniExternalProgramData::~JniExternalProgramData() {
     // pending cancellation, so the loader kept a pointer to the destroyed Program
     QoreCancelDeferralHelper cancel_deferral;
     try {
-        Env env;
+        // clearing the pointer needs no Java context: it is not set, as setting it in a Program's teardown could look
+        // up or create the global Java context Program (qore#8285)
+        Env env(false);
         env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderClearProgramPtr, nullptr);
 #ifdef DEBUG
         // a test fail point: the release of the class loader raises an error (once the class loader's pointer to the
@@ -7308,7 +7501,9 @@ void JniExternalProgramData::doDeref() {
         // also be released elsewhere)
         QoreCancelDeferralHelper cancel_deferral;
         try {
-            Env env;
+            // the hint needs no Java context: it is not set, as setting it in a Program's teardown could look up or
+            // create the global Java context Program (qore#8285)
+            Env env(false);
             env.callStaticVoidMethod(Globals::classSystem, Globals::methodSystemGC, nullptr);
         } catch (UnableToAttachException&) {
         } catch (AbstractException& e) {

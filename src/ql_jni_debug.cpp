@@ -35,6 +35,8 @@
 #include "QoreToJava.h"
 #include "QoreJniClassMap.h"
 #include "JniHandleRegistry.h"
+#include "Method.h"
+#include "Jvm.h"
 
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -120,7 +122,9 @@ std::atomic<bool> dbg_jni_context_gate_set{false};
     \c "code-gen-save": while the code generation lock is held, before a generated class is stored in the
     compilation cache - see test/jni-compilation-cache-clear.qtest; \c "creator-classpath": at the end of
     CreatorClasspath::equals() when it returns true, between the check of a connection's classpath and its use - see
-    test/jni-provider-path-restricted.qtest; with no code, a gate that has not run is cleared
+    test/jni-provider-path-restricted.qtest; \c "class-option": at the end of check_class_option() when the option
+    passes, between the check of a connection's options and their use - see test/jni-kafka-creator-rule.qtest; with
+    no code, a gate that has not run is cleared
 */
 static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
@@ -142,9 +146,12 @@ static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeCon
             point = DbgJniGatePoint::CodeGenSave;
         } else if (!strcmp(p, "creator-classpath")) {
             point = DbgJniGatePoint::CreatorClasspath;
+        } else if (!strcmp(p, "class-option")) {
+            point = DbgJniGatePoint::ClassOption;
         } else if (strcmp(p, "lookup")) {
             xsink->raiseException("DBG-JNI-GATE-ERROR", "unknown gate point '%s'; expecting \"lookup\", "
-                "\"entry\", \"create\", \"issued-class\", \"code-gen-save\" or \"creator-classpath\"", p);
+                "\"entry\", \"create\", \"issued-class\", \"code-gen-save\", \"creator-classpath\" or "
+                "\"class-option\"", p);
             return QoreValue();
         }
     }
@@ -492,6 +499,7 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"inherited-methods", DbgJniFailPoint::InheritedMethods},
     {"init-tail", DbgJniFailPoint::InitTail},
     {"class-wake", DbgJniFailPoint::ClassWake},
+    {"package-access-check", DbgJniFailPoint::PackageAccessCheck},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip) {
@@ -553,9 +561,11 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     test/jni-failed-parent-dependents.qtest), \c "class-constructors" (listing the constructors of a class before it
     is built fails with a Java exception), \c "inherited-methods" (listing the inherited methods of a class with
     varargs methods fails with a Java exception), \c "init-tail" (the module's initialization fails once its
-    classes are published; all qore#7985) and \c "class-wake" (a thread woken from its wait for another thread's
+    classes are published; all qore#7985), \c "class-wake" (a thread woken from its wait for another thread's
     creation of a class fails with the class map lock released: qore#8135, see
-    test/jni-class-creation-cycle.qtest).  The point is passed \a skip times on the thread and fails when it is
+    test/jni-class-creation-cycle.qtest) and \c "package-access-check" (the Java call of the check whether the package
+    of a member with package access is open to its caller fails, and leaves its Java exception pending: qore#8285,
+    see test/jni-conditional-access.qtest).  The point is passed \a skip times on the thread and fails when it is
     reached the next time, so that a test can make a later check of a call fail.  The point fails
     only on the thread that set it (the module is torn down on the thread that ends the process), so that a test can
     prove that the C++ exception thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
@@ -576,7 +586,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
     if (dbg_jni_set_fail_point(point->c_str(), skip)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
             "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
-            "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\", \"class-wake\""
+            "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\", \"class-wake\", "
+            "\"package-access-check\""
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
             ", \"program-release\" or \"program-copy-result\""
 #else
@@ -613,6 +624,60 @@ static QoreValue f_dbg_jni_program_data_sink(const QoreListNode* args, RuntimeCo
 #else
     return false;
 #endif
+}
+
+//! Returns the number of checks of members with package access that called Module.isOpen() at a call (qore#8285)
+/** A member of a class of the shared class loader is decided when its Qore class is built, and never checked at a
+    call: a test calls its members and expects this number not to change
+*/
+static QoreValue f_dbg_jni_package_access_live_checks(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::JavaPackageAccess::dbg_live_checks.load();
+}
+
+//! Returns the Java class loader context of the current thread as seen by Java code run with a plain Env (qore#8285)
+/** Returns a hash with the keys \c attached (true if the thread was attached to the JVM before the call) and
+    \c context (true if \c QoreURLClassLoader.getCurrent() returns a class loader on the thread): the Env made here
+    sets the attach context of a thread only when it attaches it, or when the thread was attached without one, as Java
+    code that the module runs with a plain Env (ex: the static initializer of a class) does
+*/
+static QoreValue f_dbg_jni_thread_context(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    bool attached = jni::Jvm::getEnvIfAttached() != nullptr;
+    try {
+        jni::Env env;
+        jni::LocalReference<jobject> cl = env.callStaticObjectMethod(jni::Globals::classQoreURLClassLoader,
+            jni::Globals::methodQoreURLClassLoaderGetCurrent, nullptr);
+        ReferenceHolder<QoreHashNode> rv(new QoreHashNode(boolTypeInfo), xsink);
+        rv->setKeyValue("attached", attached, xsink);
+        rv->setKeyValue("context", cl != nullptr, xsink);
+        return rv.release();
+    } catch (jni::Exception& e) {
+        e.convert(xsink);
+        return QoreValue();
+    }
+}
+
+//! Clears the Java class loader context of the current thread, with an Env that does not set it (qore#8285)
+/** The Env made here does not set the attach context of the thread, as the module's teardown paths do: when this
+    call is the thread's first jni use, on a thread that the module attaches, or that runs with a
+    KnownThreadContextHelper, the next Env that sets the context sets it again; returns true if the thread had a
+    context
+*/
+static QoreValue f_dbg_jni_clear_thread_context(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    try {
+        jni::Env env(false);
+        jni::LocalReference<jobject> cl = env.callStaticObjectMethod(jni::Globals::classQoreURLClassLoader,
+            jni::Globals::methodQoreURLClassLoaderGetCurrent, nullptr);
+        if (!cl) {
+            return false;
+        }
+        env.callVoidMethod(cl, jni::Globals::methodQoreURLClassLoaderClearContext, nullptr);
+        return true;
+    } catch (jni::Exception& e) {
+        e.convert(xsink);
+        return QoreValue();
+    }
 }
 
 //! Returns the number of global context Programs created and deleted in the process (qore#6799)
@@ -1651,6 +1716,12 @@ void init_jni_debug_functions(QoreNamespace& ns) {
     ns.addBuiltinVariant("dbg_jni_fail_point", f_dbg_jni_fail_point, QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 2,
         stringOrNothingTypeInfo, QoreValue(), "point", softBigIntTypeInfo, QoreValue((int64)0), "skip");
     ns.addBuiltinVariant("dbg_jni_program_data_sink", f_dbg_jni_program_data_sink, QCF_NO_FLAGS, QDOM_DEFAULT,
+        boolTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_package_access_live_checks", f_dbg_jni_package_access_live_checks, QCF_NO_FLAGS,
+        QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_thread_context", f_dbg_jni_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
+        hashTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_clear_thread_context", f_dbg_jni_clear_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_context_program_counts", f_dbg_jni_context_program_counts, QCF_NO_FLAGS,
         QDOM_DEFAULT, hashTypeInfo);

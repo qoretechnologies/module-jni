@@ -32,6 +32,108 @@
 
 namespace jni {
 
+#ifdef DEBUG
+std::atomic<int64> JavaPackageAccess::dbg_live_checks{0};
+#endif
+
+bool JavaPackageAccess::isOpenNow() const noexcept {
+    // a member of a class of the shared class loader: decided when its class was built
+    if (!live) {
+        return false;
+    }
+    if (open.load(std::memory_order_acquire)) {
+        return true;
+    }
+    // the JVM cannot be called in a child process created with fork() or once it ends the process
+    if (Jvm::isForkedChild() || Jvm::isExiting()) {
+        return false;
+    }
+    JNIEnv* e = Jvm::getEnvIfAttached();
+    if (!e) {
+        // a thread attached here has no attach context; the next Env on the thread that sets it sets it
+        // (see Jvm::attachAndGetEnv())
+        try {
+            e = Jvm::attachAndGetEnv();
+        } catch (...) {
+            return false;
+        }
+    }
+#ifdef DEBUG
+    ++dbg_live_checks;
+#endif
+    // a Java exception pending on the thread is set aside, as JNI cannot be called while it is pending, and raised
+    // again after the check
+    jthrowable pending = e->ExceptionOccurred();
+    if (pending) {
+        e->ExceptionClear();
+    }
+    jboolean rv = JNI_FALSE;
+#ifdef DEBUG
+    // a test fail point: the Java call below fails, and leaves its Java exception pending; the check of the point
+    // takes a lock, which can throw, and this function raises nothing
+    bool dbg_fail = false;
+    try {
+        dbg_fail = dbg_jni_fail_at(DbgJniFailPoint::PackageAccessCheck);
+    } catch (...) {
+    }
+    if (dbg_fail) {
+        jni_throw_runtime_exception(e, "DBG-JNI-FAIL-POINT: package-access-check");
+    } else {
+        rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, (jstring)package, (jobject)target);
+    }
+#else
+    rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, (jstring)package, (jobject)target);
+#endif
+    bool ok = !e->ExceptionCheck();
+    if (!ok) {
+        e->ExceptionClear();
+    }
+    if (pending) {
+        e->Throw(pending);
+        e->DeleteLocalRef(pending);
+    }
+    if (ok && rv) {
+        open.store(true, std::memory_order_release);
+        return true;
+    }
+    return false;
+}
+
+void BaseMethod::initPackageAccess(Env& env, jobject target) {
+    assert(target);
+    assert(!package_access);
+    // without QCF_CONDITIONAL_ACCESS, the variants cannot be marked, so the state would never be used
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+    // only a member with package access (no access modifier) can be in a package that is not open
+    if (mods & (JVM_ACC_PUBLIC | JVM_ACC_PROTECTED | JVM_ACC_PRIVATE)) {
+        return;
+    }
+    // the class that declares the member: the class of a constructor, the declaring class of a method
+    LocalReference<jclass> decl_ref;
+    jclass decl = cls->getJavaObject();
+    if (kind != Kind::Constructor) {
+        decl_ref = env.callObjectMethod(method, Globals::methodMethodGetDeclaringClass, nullptr).as<jclass>();
+        decl = decl_ref;
+    }
+    LocalReference<jobject> mod = env.callObjectMethod(decl, Globals::methodClassGetModule, nullptr);
+    LocalReference<jstring> pkg = env.callObjectMethod(decl, Globals::methodClassGetPackageName,
+        nullptr).as<jstring>();
+    std::vector<jvalue> jargs(2);
+    jargs[0].l = pkg;
+    jargs[1].l = target;
+    if (env.callBooleanMethod(mod, Globals::methodModuleIsOpen, &jargs[0])) {
+        return;
+    }
+    // a member of a class of the shared class loader is not checked again (see JavaPackageAccess)
+    if (env.isSameObject(target, Globals::allUnnamedModule)) {
+        package_access.reset(new JavaPackageAccess);
+        return;
+    }
+    package_access.reset(new JavaPackageAccess(mod.makeGlobal(), pkg.makeGlobal(),
+        GlobalReference<jobject>::fromLocal(target)));
+#endif
+}
+
 void BaseMethod::init(Env &env) {
     bool is_constructor = kind == Kind::Constructor;
     if (is_constructor) {
@@ -150,8 +252,9 @@ std::vector<jvalue> BaseMethod::convertArgs(Env& env, const QoreListNode* args, 
             jargs[index].l = getVarargsArray(env, args, arg_offset, argCount, jpc);
             break;
         }
-        assert(!args || args->empty() || (index < argCount));
-        QoreValue qv = args ? args->retrieveEntry(index + arg_offset) : QoreValue();
+        // a call may leave out the last parameters of a method that has no overload taking fewer arguments (see
+        // BaseMethod::getPartialArgsFlags()); a missing argument has no value, which is passed as null (qore#7990)
+        QoreValue qv = (args && index < argCount) ? args->retrieveEntry(index + arg_offset) : QoreValue();
 
         switch (paramTypes[index].first) {
             case Type::Boolean:
@@ -230,8 +333,9 @@ LocalReference<jobjectArray> BaseMethod::convertArgsToArray(Env& env, const Qore
             env.setObjectArrayElement(jargs, index + array_offset, array);
             break;
         }
-        assert(!args || args->empty() || (index < argCount));
-        QoreValue qv = args ? args->retrieveEntry(index + arg_offset) : QoreValue();
+        // a call may leave out the last parameters of a method that has no overload taking fewer arguments (see
+        // BaseMethod::getPartialArgsFlags()); a missing argument has no value, which is passed as null (qore#7990)
+        QoreValue qv = (args && index < argCount) ? args->retrieveEntry(index + arg_offset) : QoreValue();
         env.setObjectArrayElement(jargs, index + array_offset, QoreToJava::toObject(env, qv, paramTypes[index].second,
             jpc));
     }

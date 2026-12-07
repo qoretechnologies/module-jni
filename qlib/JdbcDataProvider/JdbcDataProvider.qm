@@ -233,6 +233,10 @@ module JdbcDataProvider {
 
     @section jdbcdataprovider_v1_0 JdbcDataProvider Module Version 1.0
     - initial release
+    - with the opt-in strict provider allowlist of the jni module, the \c driver_class and \c classpath options accept
+      only the classes and classpath entries that an administrator allowed, from every caller (see
+      \c Jni::org::qore::jni::enable_provider_allowlist();
+      <a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
     - <b>Behavior change</b>: code restricted from the \c DATABASE or \c FILESYSTEM functional domain cannot create a
       JdbcDataProvider from options, as it cannot create a JdbcConnection: the options (the URL, for example of a file
       database, and the \c classpath of the driver, which names local files that Java loads as code) name what it uses
@@ -268,6 +272,30 @@ public const AppName = "JdbcDP";
 }
 
 namespace Priv {
+
+#! If the ConnectionProvider module records the classes that the creator of a connection chose (qore#5742)
+/** @ref True if \c ConnectionProvider::AbstractConnection declares the method \c isCreatorClassOption(), which it
+    declares final;
+    with an older ConnectionProvider, no value of a connection's class option counts as its creator's (see
+    the \c isCreatorClassValue() method of the connection classes), so code restricted from the \c UNCONTROLLED_API
+    functional domain is refused every class option that is not built in, also of a connection that the host lent it
+    (fails closed).
+
+    The code of this function is the same in each module that has it.
+*/
+const HaveCreatorClassApi = have_creator_class_api();
+
+#! Returns @ref True if the ConnectionProvider module records the classes that the creator of a connection chose
+bool sub have_creator_class_api() {
+    try {
+        # the method is declared final by the class itself, so a subclass cannot declare a method of its name
+        hash<MethodAccessInfo> m = Class::forName("ConnectionProvider::AbstractConnection")
+            .findMethod("isCreatorClassOption");
+        return m.method.getClass().getName() == "AbstractConnection";
+    } catch (hash<ExceptionInfo> ex) {
+        return False;
+    }
+}
 
 #! Refuses the host's database connection of a data provider to restricted or sandboxed code (qore#7944)
 /** @param what what the calling code reads, for the error
@@ -313,8 +341,37 @@ sub check_creator() {
     }
 }
 
+#! Checks the class, classpath and URL-property options against the calling code's restrictions (qore#5742, qore#8315)
+/** @param copts connection or override options; supports optional \c classpath, \c driver_class and \c url keys
+
+    @throw JNI-SANDBOX-ERROR the calling code is sandboxed
+    @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain
+*/
+sub checkJdbcClassOptions(*hash<auto> copts) {
+    if (!copts) {
+        return;
+    }
+    # both options make Java load code that the sandbox does not control: before either is used (qore#5742, qore#8315);
+    # use .val() so string "0" is not treated as false
+    if (copts.classpath.val()) {
+        Jni::org::qore::jni::check_class_option("jdbc-dp", "classpath");
+    }
+    if (copts.driver_class.val()) {
+        Jni::org::qore::jni::check_class_option("jdbc-dp", "driver_class");
+    }
+    # driver properties in the URL ("?name=value", ";name=value", or key-value forms such as "(name=value)") are
+    # interpreted by the driver, and some name classes for it to load
+    if (copts.url.val() && copts.url =~ /[?;=(&]/) {
+        Jni::org::qore::jni::check_class_option("jdbc-dp", "url", "sets JDBC driver properties, which can name "
+            "Java classes for the driver to load");
+    }
+}
+
 #! Adds JDBC driver classpath entries and optionally instantiates the driver class
 /** @param copts connection options; supports optional \c classpath and \c driver_class keys
+    @param src the connection that the options were taken from, if any: a value that its creator gave it, when that
+    creator may load classes, is not refused to code restricted from the \c UNCONTROLLED_API functional domain
+    (JdbcConnection::isCreatorClassValue(); qore#5742)
     @param creator_classpath the classpath entries of the connection's creator, if the options are a connection's:
     they are added under the sandbox policy of the code that created the connection (qore#7350); other entries are
     added under the policy of the calling code
@@ -322,43 +379,57 @@ sub check_creator() {
     @note Instantiating the driver class triggers the static JDBC driver registration used by
     java.sql.DriverManager for drivers that are not otherwise discovered.
 */
-sub prepareJdbcDriver(hash<auto> copts, *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
-    # both options make Java load code that the sandbox does not control: before either is used (qore#5742)
-    if (copts.classpath) {
-        Jni::org::qore::jni::check_class_option("jdbc-dp", "classpath");
+sub prepareJdbcDriver(hash<auto> copts, *JdbcConnection src,
+        *Jni::org::qore::jni::CreatorClasspath creator_classpath) {
+    # both options make Java load code that neither the sandbox nor the caller's parse options control: before
+    # either is used (qore#5742, qore#8315); the values checked are the values used; use .val() consistently so
+    # string "0" is never treated as false on a check and true on use
+    if (copts.classpath.val()) {
+        Jni::org::qore::jni::check_class_option("jdbc-dp", "classpath", NOTHING,
+            JdbcConnection::isCreatorClassValue(src, "classpath", copts.classpath));
     }
-    if (copts.driver_class) {
-        Jni::org::qore::jni::check_class_option("jdbc-dp", "driver_class");
+    if (copts.driver_class.val()) {
+        Jni::org::qore::jni::check_class_option("jdbc-dp", "driver_class", NOTHING,
+            JdbcConnection::isCreatorClassValue(src, "driver_class", copts.driver_class));
     }
     # driver properties in the URL ("?name=value", ";name=value", or key-value forms such as "(name=value)") are
     # interpreted by the driver, and some name classes for it to load
-    if (copts.url =~ /[?;=(&]/) {
+    if (copts.url.val() && copts.url =~ /[?;=(&]/) {
         Jni::org::qore::jni::check_class_option("jdbc-dp", "url", "sets JDBC driver properties, which can name "
-            "Java classes for the driver to load");
+            "Java classes for the driver to load", JdbcConnection::isCreatorClassUrlValue(src, copts.url));
     }
-    if (copts.classpath) {
-        # the entries are added to the class loader of the module's own Program, which every Program that uses the
-        # module shares: the command checks each entry against a filesystem policy, and binds that policy to it (a
-        # grant if no sandbox policy restricts the filesystem), and the driver class below is looked up there under
-        # the policies of the code that added each entry, not of the calling code (qore#7350).  An entry of the
-        # connection's creator is its grant, checked against the policy of the code that created the connection,
-        # also for a borrower that the host lent it to, as the jdbc driver judges its classpath option by the code
-        # that set it; any other entry is checked against the policy of the calling code
-        list<string> paths = copts.classpath.split(",");
-        foreach string path in (paths) {
+    # the classpath entries as they are added
+    list<string> paths = ();
+    if (copts.classpath.val()) {
+        foreach string path in (copts.classpath.split(",")) {
             path = trim(path);
-            if (!path.val()) {
-                continue;
-            }
-            if (creator_classpath && creator_classpath.covers(path)) {
-                creator_classpath.add(path);
-            } else {
-                Program::issueModuleCmd("jni", "add-classpath " + path);
+            if (path.val()) {
+                paths += path;
             }
         }
     }
+    # the administrator's strict provider allowlist, if it is enabled, for every caller, trusted code included:
+    # before anything is added or loaded (qore#5742)
+    map Jni::org::qore::jni::check_provider_classpath("jdbc-dp", "classpath", $1), paths;
+    if (copts.driver_class.val()) {
+        Jni::org::qore::jni::check_provider_class("jdbc-dp", "driver_class", copts.driver_class);
+    }
+    # the entries are added to the class loader of the module's own Program, which every Program that uses the
+    # module shares: the command checks each entry against a filesystem policy, and binds that policy to it (a grant
+    # if no sandbox policy restricts the filesystem), and the driver class below is looked up there under the
+    # policies of the code that added each entry, not of the calling code (qore#7350).  An entry of the connection's
+    # creator is its grant, checked against the policy of the code that created the connection, also for a borrower
+    # that the host lent it to, as the jdbc driver judges its classpath option by the code that set it; any other
+    # entry is checked against the policy of the calling code
+    foreach string path in (paths) {
+        if (creator_classpath && creator_classpath.covers(path)) {
+            creator_classpath.add(path);
+        } else {
+            Program::issueModuleCmd("jni", "add-classpath " + path);
+        }
+    }
 
-    if (copts.driver_class) {
+    if (copts.driver_class.val()) {
         load_class(copts.driver_class).getConstructor().newInstance();
     }
 }
@@ -378,7 +449,7 @@ sub prepareJdbcDriver(hash<auto> copts, *Jni::org::qore::jni::CreatorClasspath c
 */
 Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpath) {
     list<string> entries = ();
-    if (classpath) {
+    if (classpath.val()) {
         foreach string path in (classpath.split(",")) {
             path = trim(path);
             if (path.val()) {
@@ -411,7 +482,7 @@ sub check_creator_classpath(string conn_name, string member, *string classpath,
         return;
     }
     list<string> entries = ();
-    if (classpath) {
+    if (classpath.val()) {
         foreach string path in (classpath.split(",")) {
             path = trim(path);
             if (path.val()) {

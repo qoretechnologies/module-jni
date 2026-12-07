@@ -52,7 +52,7 @@
           "message": "Le contenu de la feuille de calcul à profiler, sous forme d'octets ou de chaîne Base64 ; incompatible avec `path`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Données de la feuille de calcul"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "La ligne (numérotée à partir de 1) contenant les noms des colonnes dans chaque feuille, ou `0` si les feuilles n'en ont pas ; si elle n'est pas indiquée, la ligne d'en-tête est déterminée à partir du contenu de la feuille. Utilisez-la lorsque la personne qui connaît le fichier indique où se trouvent les noms des colonnes"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Ligne d'en-tête"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Le nombre maximal de lignes lues et profilées par feuille ; le nombre total de lignes est tout de même indiqué, et un constat `partial_profile` signale que la feuille contient davantage de lignes"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Nombre maximal de lignes"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Le nombre de lignes de données d'exemple renvoyées par feuille"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Lignes d'exemple"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "L'emplacement de la feuille de calcul à profiler, par exemple `file:///data/stock.xlsx` ou un emplacement `sftp://` ; incompatible avec `data`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Emplacement de la feuille de calcul"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Si `True` (par défaut), les valeurs d'exemple et les contre-exemples sont masqués selon leur forme : les lettres deviennent `x` ou `X` et les chiffres `9`, afin qu'un profil puisse être partagé sans les données"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Masquer les exemples"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

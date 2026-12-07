@@ -25,10 +25,11 @@
 #! Contains all public definitions in the KafkaDataProvider module
 public namespace KafkaDataProvider {
 #! Event- and message-based data provider for KAFKA client-side events
-/** @note getClientConfig() returns the connection and the creator's options of a provider, and refuses them to code
-    restricted from a functional domain of the connection's clients (\c NETWORK, \c FILESYSTEM) and to sandboxed
-    code, also when the host lent the provider to such code, as they can hold the host's credentials and key store
-    and trust store settings.  The creator's options are a \c private:internal member (qore#7811).
+/** @note getClientConfig() returns a copy of the connection and the creator's options of a provider, and refuses them
+    to code restricted from a functional domain of the connection's clients (\c NETWORK, \c FILESYSTEM) and to
+    sandboxed code, also when the host lent the provider to such code, as they can hold the host's credentials and
+    key store and trust store settings.  The creator's options are a \c private:internal member (qore#7811).  A change
+    to the copy does not reach the provider's connection (qore#8326).
 
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the connection and the options
     with the credentials of their creator; the members that hold them are \c transient (qore#7944).
@@ -121,6 +122,13 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         /** They can hold credentials (such as key store passwords), so they are not serialized (qore#7944)
         */
         transient *hash<auto> opts;
+
+        #! If the code that created the object may load classes (qore#5742)
+        /** The options of the creator can name classes for the Kafka client of a child provider to load; they are
+            not refused to the code that the object is lent to if its creator may load classes
+            (see KafkaDataProviderBase::checkClientOptions())
+        */
+        transient bool creator_may_load_classes = Priv::caller_may_load_classes();
     }
 
     private static hash<auto> makeConnectionConfig(*hash<auto> opts) {
@@ -132,31 +140,54 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         };
     }
 
+    #! Creates the object and its connection from the options
+    /** @param opts the options of the connection (@ref ConnectionConstructorOptions) and of the child providers
+
+        @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
+        load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
+    */
     constructor(*hash<auto> opts) : KafkaDataProviderBase(
             new KafkaConnection(KafkaDataProvider::makeConnectionConfig(opts))) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         self.opts = opts ? opts - keys ConnectionConstructorOptions : NOTHING;
+        # the child providers use the options of the creator for any code that the object is lent to, so they are
+        # checked for the creator (qore#8326)
+        KafkaDataProviderBase::checkClassOptions(self.opts ?? {}, True);
         @debug {
             LoggerWrapper::debug("KafkaDataProvider::constructor() opts: %y", self.opts);
         }
     }
 
     #! Creates the object from a connection object
+    /** @param conn the connection
+        @param opts the options of the child providers
+
+        @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
+        load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
+    */
     constructor(KafkaConnection conn, *hash<auto> opts)
             # a static method of the connection proves the connection is genuine and confines it (qore#7944)
             : KafkaDataProviderBase(KafkaConnection::getConfiguredSource(conn, opts)) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
+        # the child providers use the options of the creator for any code that the object is lent to, so they are
+        # checked for the creator (qore#8326)
+        KafkaDataProviderBase::checkClassOptions(opts ?? {}, True);
         self.opts = opts;
     }
 
     #! Returns the connection and the creator's options of the provider, to make a client of the same cluster
-    /** The connection is the one that the provider's child providers are created with, and the options are the ones
-        that the provider's creator gave it, without the options of the connection.
+    /** The connection is a copy of the one that the provider's child providers are created with, and the options are
+        the ones that the provider's creator gave it, without the options of the connection.
+
+        The copy keeps the members that the connection's creator set (see KafkaConnection), so a client that is
+        created from it unchanged uses the creator's classes, and a client that is created from it after its members
+        that select code were changed is refused (\c CONNECTION-OPTION-ERROR).  A change to the copy does not reach
+        the provider's connection, which the host and the provider's child providers use (qore#8326).
 
         @return a hash with the following keys:
-        - \c connection: the provider's @ref KafkaConnection
+        - \c connection: a copy of the provider's @ref KafkaConnection
         - \c options: the options that the provider's creator gave it without the connection options
           (@ref ConnectionConstructorOptions), or @ref nothing if none were given
 
@@ -174,7 +205,7 @@ KafkaProducerDataProvider producer(config.connection, config.options);
         @note a sandbox that trusts the code with uncontrolled APIs can read the internals of objects with the
         reflection module, so it is not a credential boundary (qore#7944)
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.1 (the connection is a copy since qore#8326)
     */
     final hash<auto> getClientConfig() {
         # the connection and options can hold the host's credentials and key stores (qore#7811)
@@ -188,7 +219,8 @@ KafkaProducerDataProvider producer(config.connection, config.options);
                 "provider, as sandboxed code receives no host credentials";
         }
         return {
-            "connection": getConnectionIntern(Priv::Token),
+            # a copy: a caller that changes it changes neither the host's connection nor the provider's (qore#8326)
+            "connection": getConnectionIntern(Priv::Token).copy(),
             "options": opts,
         };
     }
@@ -223,7 +255,7 @@ KafkaProducerDataProvider producer(config.connection, config.options);
         if (*Class cls = ChildMap{name}) {
             # the options of this object's creator (qore#7811)
             Priv::CreatorOptions token = Priv::Token;
-            return cls.newObject(getConnectionIntern(token), opts, token);
+            return cls.newObject(getConnectionIntern(token), opts, token, creator_may_load_classes);
         }
     }
 }

@@ -52,7 +52,7 @@
           "message": "Der zu profilierende Tabelleninhalt, als Bytes oder als Base64-Zeichenkette; schließt `path` aus"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Tabellendaten"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Die 1-basierte Zeile mit den Spaltennamen in jedem Blatt oder `0`, wenn die Blätter keine haben; ohne Angabe wird die Header-Zeile aus dem Inhalt des Blatts ermittelt. Verwenden Sie sie, wenn die Person, die die Datei kennt, sagt, wo die Spaltennamen stehen"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Header-Zeile"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Die maximale Anzahl gelesener und profilierter Zeilen pro Blatt; die Gesamtzahl der Zeilen wird trotzdem gemeldet, und ein `partial_profile`-Befund weist darauf hin, dass das Blatt mehr Zeilen hat"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Maximale Zeilen"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Die Anzahl der zurückgegebenen Beispieldatenzeilen pro Blatt"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Beispielzeilen"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Der Ort der zu profilierenden Tabelle, zum Beispiel `file:///data/stock.xlsx` oder ein `sftp://`-Ort; schließt `data` aus"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Tabellenort"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Wenn `True` (Standard), werden Beispielwerte und Gegenbeispiele auf ihre Form reduziert: Buchstaben werden zu `x` oder `X` und Ziffern zu `9`, sodass ein Profil ohne die Daten weitergegeben werden kann"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Beispiele schwärzen"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

@@ -242,13 +242,13 @@ filesystem; such code can read files through Java itself, so the policy of the c
 policy bound to an entry describes what the code that added the entry may read.  A library module's class loader is
 shared by every caller of the module: an entry that one caller adds there serves every other caller, under the policy
 of the caller that added it.  This follows the owner model: the classpath options that a caller gives itself are
-refused to code that its sandbox does not trust with uncontrolled APIs (`check_class_option()`, which judges only
-the sandbox) and to code restricted from the `FILESYSTEM` domain (qore#7811), so an entry that a caller adds is its
-own, under its own policy; the classpath of a connection is its creator's grant, judged by the creator's policy
-whoever uses the connection, so a connection that the host created and lent adds the host's entries for any borrower,
-also for code whose sandbox policy does not allow them or that only parse options restrict (ex:
-`PO_NO_FILESYSTEM | PO_NO_UNCONTROLLED_APIS`).  Trusted module code that adds entries for callers that it must keep
-apart from each other adds them to a class loader of each caller, not to its own.
+refused to code that its sandbox does not trust with uncontrolled APIs or that is restricted from `UNCONTROLLED_API`
+by its parse options (`check_class_option()`, qore#8315) and to code restricted from the `FILESYSTEM` domain
+(qore#7811), so an entry that a caller adds is its own, under its own policy; the classpath of a connection is its
+creator's grant, judged by the creator's policy whoever uses the connection, so a connection that the host created and
+lent adds the host's entries for any borrower, also for code whose sandbox policy does not allow them or that only
+parse options restrict (ex: `PO_NO_FILESYSTEM | PO_NO_UNCONTROLLED_APIS`).  Trusted module code that adds entries for
+callers that it must keep apart from each other adds them to a class loader of each caller, not to its own.
 
 ### The creator's classpath of a connection (qore#7350)
 
@@ -279,11 +279,10 @@ module, records:
 
 A creator with no sandbox policy records a grant, so the constructor is in the `FILESYSTEM` and `UNCONTROLLED_API`
 functional domains, the restrictions of the `add-classpath` module command: code restricted from either by its parse
-options cannot create one directly.  It can still create a connection of these modules, whose own code creates the
-object: the policy recorded is the creator's sandbox policy, and parse options are not part of it, so such a creator
-without a sandbox records a grant, as it can give a classpath through the runtime options of these modules
-(`check_class_option()` judges sandbox trust, not parse options).  `add()` is not in the `FILESYSTEM` domain: it adds
-the creator's entries for any user.
+options cannot create one directly.  The connections of these modules also check `check_class_option()` at creation
+and deserialization (qore#8315), so code restricted by `PO_NO_UNCONTROLLED_APIS` cannot create a connection with a
+class, classpath, or URL-property option either; `CreatorClasspath` itself records the creator's sandbox policy, and
+`add()` is not in the `FILESYSTEM` domain: it adds the creator's entries for any user.
 An entry is resolved when `add()` adds it, under the creator's policy (`jni_check_classpath_policy()` resolves a
 relative entry against the JVM's `user.dir` and a wildcard entry to the jars that its directory holds then), so for a
 creator with no policy the directory of a wildcard entry is part of the grant, with the jars put in it later.
@@ -305,15 +304,45 @@ names the member).  The audit of what the connections read when they are used:
 | `JmsConnection` | `url` | yes: given to the connection factory, whose provider can read properties from it that select classes | fixed |
 | `JmsConnection` | `orig_opts.username`, `orig_opts.password` | no: credentials | not fixed |
 | `JmsConnection` | `orig_opts.client_id`, `session_mode`, `connection_timeout_ms`, `max_sessions` | no: settings of the JMS connection and sessions | not fixed |
+| `KafkaConnection` | `opts.ssl.engine.factory.class`, `opts.sasl.client.callback.handler.class`, `opts.sasl.login.callback.handler.class`, `opts.sasl.login.class` | yes: the classes that the client instantiates | fixed, also when the creator did not set them (qore#8326) |
+| `KafkaConnection` | `opts.sasl.jaas.config` | yes: names the login module class that the client instantiates | fixed, also when the creator did not set it |
+| `KafkaConnection` | `opts.key.serializer`, `opts.value.serializer`, `opts.key.deserializer`, `opts.value.deserializer` | yes: the classes that the client instantiates; not options of the connection's scheme, but a deserialized connection can have them, and they override the data provider's options | fixed, also when the creator did not set them |
+| `KafkaConnection` | any other `opts` key that is neither an option of the connection or of the data providers (`KafkaDataProviderBase::KnownClientOptions`) nor a plain Kafka client option (`KafkaDataProviderBase::PlainClientOptions`) | yes: the client accepts many options that name classes (ex: `interceptor.classes`, `metric.reporters`, `partitioner.class`); the constructors refuse such keys, so they come from a deserialized connection or a change of `opts` | fixed: a key that was not recorded is refused too |
+| `KafkaConnection` | `opts.sasl.kerberos.kinit.cmd` | yes: a command that the client runs | not fixed: checked for the code that uses the connection each time that a data provider creates a client (qore#5743; `get()` and `getKafkaOptions()` return it unchecked, as they create no client), as the `EXTERNAL_PROCESS` domain is not lent with an object, and administrators allow commands separately (`KafkaDataProviderBase::allowCommand()`) |
+| `KafkaConnection` | the URL (`real_url`) and `opts.bootstrap.servers` | no: broker addresses, which the client only connects to | not fixed |
+| `KafkaConnection` | `opts.ssl.provider`, `ssl.keystore.type`, `ssl.truststore.type`, `ssl.secure.random.implementation`, `ssl.keymanager.algorithm`, `ssl.trustmanager.algorithm`, `sasl.mechanism` | no: select a security provider, algorithm or mechanism by name among those that the JVM has, without loading a class by name | not fixed |
+| `KafkaConnection` | `opts.ssl.keystore.location`, `ssl.truststore.location`, `asyncapi`, `validator`, credentials and the other settings | no: files that are read, schemas, credentials and settings of the client | not fixed (the file options are confined for restricted borrowers by ConnectionProvider) |
 
-The connections have no JNDI, provider-properties or other option that names a class, factory, plugin, script or file
-that the JVM loads.  Options that the user of a connection gives in data provider or runtime options are its own and
-are not compared: their class options and classpath are judged by the user's sandbox trust (`check_class_option()`)
-and policy, and ConnectionProvider confines them for a borrower restricted from a domain of the connection.
+The JDBC and JMS connections have no JNDI, provider-properties or other option that names a class, factory, plugin,
+script or file that the JVM loads.  The Kafka connection has no classpath option: the Kafka client loads the classes of
+its options from the module's class loader (see the lookup rule above), so its fixed members are checked by
+`Priv::check_creator_members()` of the KafkaDataProvider module, which also refuses a member that is set and was not
+recorded, as the members include any client option outside of the known ones.  `KafkaConnection` checks its options with `KafkaDataProviderBase::checkClassOptions(kopts, True)`
+(`check_class_option()` for each class option that is not one of Kafka's own, and each unknown option not in
+`KnownClientOptions` or `PlainClientOptions`) plus `checkCommandOptions(kopts)` and records them (`creator_members`)
+in its constructors and in `deserializeMembers()`; its data providers read the options once with
+`KafkaConnection::getCheckedKafkaOptions()`, which checks the record, and pass the combined options (connection +
+data provider + thread data context) through `KafkaDataProviderBase::checkClientOptions()`, which checks all options
+at use: creator-set values of a lent connection or parent `KafkaDataProvider` pass `check_class_option()` via
+`KafkaConnection::isCreatorClassValue()` / `creator_may_load_classes` (failing closed on an older
+`ConnectionProvider`), the administrator class allowlist (`checkAllowedClass()`) is enforced for every caller, and
+`checkCommandOptions()` is enforced for the calling code.  A parent `KafkaDataProvider` also checks the options that
+its creator gives it for its child providers at creation (`checkClassOptions(..., True)`); they are stored in a
+`private:internal transient` member, which no other code changes.  `KafkaDataProvider::getClientConfig()` returns a
+copy of the provider's connection (the built-in `copy()` keeps `creator_members`), so the code that it returns the
+connection to cannot change the members of the connection that the host and the child providers use; code that holds
+the same connection object can still change its members, which makes every later checked use of that object fail with
+`CONNECTION-OPTION-ERROR`, but the checked uses never load the changed class (`getKafkaOptions()` is unchecked).
+Options that the user of a connection gives in data provider or runtime options are its own and are not compared: their
+class options and classpath are judged by the user's sandbox trust and `UNCONTROLLED_API` parse options
+(`check_class_option()`, qore#8315) and policy, and ConnectionProvider confines them for a borrower restricted from a
+domain of the connection.
 
 The options of a connection are read once for the check of its fixed members and for their use (`getImpl()`,
-`getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection): the classpath that is checked is
-the one in the options that are used.
+`getDataProvider()`, the `JdbcDataProvider` constructor that takes a connection, the Kafka data providers): the
+classpath that is checked is the one in the options that are used.  A debug build runs a test gate at the end of
+`CreatorClasspath::equals()` and at the end of a `check_class_option()` that passes (`dbg_jni_set_context_gate()`,
+points `creator-classpath` and `class-option`), between the check and the use, where the tests change the members.
 
 The constructor refuses code that its sandbox does not trust with uncontrolled APIs, as `check_class_option()` does;
 the connections refuse such creators before (`DataProviderActionCatalog::checkSandboxAccess()`), and code restricted

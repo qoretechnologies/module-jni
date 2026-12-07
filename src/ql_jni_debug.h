@@ -87,6 +87,10 @@ enum class DbgJniGatePoint {
     //! creator's, before it returns, so that a test can change the connection's member between the check and the
     //! use (qore#7350)
     CreatorClasspath,
+    //! in Jni::org::qore::jni::check_class_option(), once the option has passed every check, before it returns, so
+    //! that a test can change a connection's member between the check of the connection's options and their use
+    //! (qore#8326)
+    ClassOption,
 };
 
 //! Runs the one-shot gate set with Jni::dbg_jni_set_context_gate() if it was set by the current thread for the point
@@ -228,6 +232,9 @@ enum class DbgJniFailPoint {
     //! a thread woken from its wait for another thread's creation of a class fails with the class map lock released
     //! (jni::BasicException; qore#8135)
     ClassWake,
+    //! the check whether the package of a member with package access is open to its caller
+    //! (jni::JavaPackageAccess::isOpenNow()): its Java call fails, and leaves its Java exception pending (qore#8285)
+    PackageAccessCheck,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

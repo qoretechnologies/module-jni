@@ -1023,6 +1023,11 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
             }
         }
 #endif
+        // the administrator's strict provider allowlist, if it is enabled, for every setter, trusted code included
+        // (qore#5742): the value as it was given, so that no '$' is substituted after the check
+        if (jni_provider_check_classpath("jdbc", JDBC_OPT_CLASSPATH, cp_str->c_str(), cp_str->size(), xsink)) {
+            return -1;
+        }
 
         try {
             // the entries are read by this Program's class loader, as with the "add-classpath" module command, so they
@@ -1057,7 +1062,7 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
 
             printd(5, "QoreJdbcConnection::setOption() %p '%s' jpc: %p (%x) add classpath: '%s' (driver: %p)\n", this,
                 opt, jpc, env.callIntMethod(jpc->getClassLoader(), jni::Globals::methodObjectHashCode, nullptr),
-                arg.c_str(), *Globals::classDriver);
+                arg.c_str(), static_cast<jclass>(Globals::classDriver));
 
             LocalReference<jobject> sm = jpc->loadServiceLoader(env, Globals::classDriver);
             LocalReference<jobject> iterator = env.callObjectMethod(sm, Globals::methodServiceLoaderIterator,

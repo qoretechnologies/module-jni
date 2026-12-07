@@ -192,6 +192,7 @@ jmethodID Globals::methodJavaCollectionTypesIsStringKeyMap;
 jmethodID Globals::methodJavaCollectionTypesMayBeListOrMap;
 jmethodID Globals::methodJavaCollectionTypesGetDepth;
 jmethodID Globals::methodJavaCollectionTypesGetAbstractImplementingDefaults;
+jmethodID Globals::methodJavaCollectionTypesGetMinOverloadArities;
 
 GlobalReference<jclass> Globals::classQoreExceptionWrapper;
 jmethodID Globals::ctorQoreExceptionWrapper;
@@ -231,6 +232,13 @@ jmethodID Globals::methodProxyNewProxyInstance;
 
 GlobalReference<jclass> Globals::classClassLoader;
 jmethodID Globals::methodClassLoaderLoadClass;
+jmethodID Globals::methodClassLoaderGetUnnamedModule;
+
+GlobalReference<jclass> Globals::classModule;
+jmethodID Globals::methodClassGetModule;
+jmethodID Globals::methodClassGetPackageName;
+jmethodID Globals::methodModuleIsOpen;
+GlobalReference<jobject> Globals::allUnnamedModule;
 
 GlobalReference<jclass> Globals::classQoreURLClassLoader;
 jmethodID Globals::ctorQoreURLClassLoader;
@@ -2648,7 +2656,7 @@ const QoreNamespace* find_ns_path(const QoreNamespace* ns, const char* ns_path) 
         }
         ns = nns;
     }
-    printd(5, "find_ns_path() resolved '%s' -> %p (%s)\n", ns_path, ns->getPath(true).c_str());
+    printd(5, "find_ns_path() resolved '%s' -> %p (%s)\n", ns_path, ns, ns->getPath(true).c_str());
     return ns;
 }
 
@@ -3170,7 +3178,8 @@ static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobje
     if (pcreated) {
         env.callVoidMethod(created, Globals::methodBooleanWrapperSetTrue, nullptr);
     }
-    printd(5, "qore_url_classloader_get_context_program() rv: %p created: %d\n", rv, pcreated);
+    printd(5, "qore_url_classloader_get_context_program() rv: %p created: %d\n",
+        reinterpret_cast<void*>(static_cast<intptr_t>(rv)), pcreated);
     return rv;
 }
 
@@ -4803,6 +4812,26 @@ bool Globals::init() {
 
     classClassLoader = env.findClass("java/lang/ClassLoader").makeGlobal();
     methodClassLoaderLoadClass = env.getMethod(classClassLoader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+    methodClassLoaderGetUnnamedModule = env.getMethod(classClassLoader, "getUnnamedModule", "()Ljava/lang/Module;");
+
+    // the access of the members with package access (qore#8285): see BaseMethod::initPackageAccess()
+    classModule = env.findClass("java/lang/Module").makeGlobal();
+    methodClassGetModule = env.getMethod(classClass, "getModule", "()Ljava/lang/Module;");
+    methodClassGetPackageName = env.getMethod(classClass, "getPackageName", "()Ljava/lang/String;");
+    methodModuleIsOpen = env.getMethod(classModule, "isOpen", "(Ljava/lang/String;Ljava/lang/Module;)Z");
+    {
+        // a class loader that loads nothing (no URLs and no parent), which no code is given: its unnamed module is
+        // the module that no package is opened to by name
+        LocalReference<jclass> url_cls = env.findClass("java/net/URL");
+        LocalReference<jobjectArray> urls = env.newObjectArray(0, url_cls);
+        LocalReference<jclass> ucl_cls = env.findClass("java/net/URLClassLoader");
+        jmethodID ucl_ctor = env.getMethod(ucl_cls, "<init>", "([Ljava/net/URL;Ljava/lang/ClassLoader;)V");
+        std::vector<jvalue> jargs(2);
+        jargs[0].l = urls;
+        jargs[1].l = nullptr;
+        LocalReference<jobject> loader = env.newObject(ucl_cls, ucl_ctor, &jargs[0]);
+        allUnnamedModule = env.callObjectMethod(loader, methodClassLoaderGetUnnamedModule, nullptr).makeGlobal();
+    }
 
     classQoreObjectBase = findDefineClass(env, "org.qore.jni.QoreObjectBase", nullptr,
         java_org_qore_jni_QoreObjectBase_class, java_org_qore_jni_QoreObjectBase_class_len).makeGlobal();
@@ -4940,6 +4969,8 @@ bool Globals::init() {
         "(Ljava/lang/reflect/Executable;)I");
     methodJavaCollectionTypesGetAbstractImplementingDefaults = env.getStaticMethod(classJavaCollectionTypes,
         "getAbstractImplementingDefaults", "(Ljava/lang/Class;)[Ljava/lang/reflect/Method;");
+    methodJavaCollectionTypesGetMinOverloadArities = env.getStaticMethod(classJavaCollectionTypes,
+        "getMinOverloadArities", "(Ljava/lang/Class;[Ljava/lang/String;)[I");
 
     classProxy = env.findClass("java/lang/reflect/Proxy").makeGlobal();
     methodProxyNewProxyInstance = env.getStaticMethod(classProxy, "newProxyInstance",
@@ -5341,7 +5372,7 @@ bool Globals::init() {
             throw BasicException("the jni module is being shut down; it cannot be initialized");
         }
         jarg.j = (jlong)pgm;
-        printd(5, "Global syscl pgm: %p\n", jarg.j);
+        printd(5, "Global syscl pgm: %p\n", pgm);
         syscl = env.newObject(classQoreURLClassLoader, ctorQoreURLClassLoaderSys, &jarg).makeGlobal();
 
         {
@@ -5650,6 +5681,12 @@ void native_cleanup_dispatch(jlong ptr, jint kind) {
     // so the derefs are safe.  Registration is scoped to the dispatch only (never
     // held across the blocking queue.remove() wait in native_cleanup_thread_main).
     QoreForeignThreadHelper qfth;
+    // on the NativeCleanup thread, which attached itself to the JVM and which no Java code calls: when the first jni
+    // use of the dispatch sets no Java context (ex: the teardown of a Program), the next one that sets the context
+    // sets it (qore#8285); the helper ends before qfth deregisters the thread, so jni uses in that deregistration are
+    // not covered, where a context is not needed; it has no effect when the module's teardown calls this function,
+    // as that thread's environment is already set
+    jni::Jvm::KnownThreadContextHelper ktch;
     switch (kind) {
         case 0: {  // NativeCleanup.KIND_INVOCATION_HANDLER
             jni_handle_consume<Dispatcher>(ptr);
@@ -5818,7 +5855,8 @@ void Globals::stopNativeCleanupThreadIntern() {
 #endif
     // Capture all registered handles before waking the worker. The sentinel may
     // overtake queued references, and live wrappers may never have been enqueued.
-    Env env;
+    // The module's teardown needs no Java context: it is not set (qore#8285)
+    Env env(false);
     LocalReference<jobjectArray> pending = env.callStaticObjectMethod(nativeCleanupClass,
         methodNativeCleanupShutdown, nullptr).as<jobjectArray>();
 
@@ -5889,6 +5927,8 @@ void Globals::cleanup() {
     classJavaCollectionTypes = nullptr;
     classProxy = nullptr;
     classClassLoader = nullptr;
+    allUnnamedModule = nullptr;
+    classModule = nullptr;
     classQoreURLClassLoader = nullptr;
     classQoreURLClassLoaderResolvedClasspath = nullptr;
     classJavaClassBuilder = nullptr;

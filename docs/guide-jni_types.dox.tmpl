@@ -421,11 +421,11 @@
     Limitations:
     - a variant of a Java interface that is not abstract (a default method, or the variant of an abstract method
       taking the variable arguments as separate arguments) cannot be called on an object of a %Qore class
-      implementing the interface, which has no Java object for it, and raises \c OBJECT-INCOMPATIBLE; without
-      \c %%strict-args, the %Qore class's own method taking the array is called instead, and the further separate
-      arguments are ignored, as for any %Qore method; with \c %%strict-args (as in \c %%modern), a %Qore class
-      whose method is called with separate arguments from %Qore also declares a variant for them, which gets them
-      all (without \c %%strict-args, the variant taking the soft list ranks higher and is called instead):
+      implementing the interface, which has no Java object for it, and raises \c OBJECT-INCOMPATIBLE; the %Qore
+      class's own method taking the array is not called with further separate arguments with a value, as it would
+      ignore them (with or without \c %%strict-args, as of %Qore with qore#8433; without \c %%strict-args, it is
+      called when the further arguments have no value), so a %Qore class whose method is called with separate
+      arguments from %Qore also declares a variant for them, which gets them all:
       @code{.py}
     class MyJoiner inherits Joiner {
         string join(*string prefix, softlist<auto> values) {

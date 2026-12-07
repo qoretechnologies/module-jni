@@ -52,7 +52,7 @@
           "message": "Вміст електронної таблиці для профілювання у вигляді байтів або рядка Base64; несумісний із `path`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Дані таблиці"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Рядок із назвами стовпців у кожному аркуші (нумерація з 1) або `0`, якщо в аркушах його немає; якщо не вказано, рядок заголовків визначається із вмісту аркуша. Використовуйте його, коли людина, яка знає файл, каже, де розташовані назви стовпців"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Рядок заголовків"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Максимальна кількість прочитаних і профільованих рядків на аркуш; загальна кількість рядків усе одно повідомляється, а знахідка `partial_profile` вказує, що аркуш має більше рядків"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Максимальна кількість рядків"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Кількість повернених рядків зразкових даних на аркуш"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Рядки зразків"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Розташування електронної таблиці для профілювання, наприклад `file:///data/stock.xlsx` або розташування `sftp://`; несумісне з `data`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Розташування таблиці"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Якщо `True` (за замовчуванням), значення зразків і контрприклади редагуються до їхньої форми: літери стають `x` або `X`, а цифри `9`, тож профілем можна поділитися без даних"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Редагувати зразки"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

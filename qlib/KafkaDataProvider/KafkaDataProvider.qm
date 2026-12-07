@@ -174,6 +174,39 @@ module KafkaDataProvider {
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
 
     @section kafkadataprovider_v2_1 KafkaDataProvider v2.1
+    - <b>Behavior change</b>: the client options of a KafkaConnection that name a class for the Kafka client to load
+      (the \c *.class options, the serializers and deserializers, and \c sasl.jaas.config), and any client option
+      that is neither an option of the connection nor of the data providers nor a plain Kafka client option
+      (KafkaDataProviderBase::PlainClientOptions; which the Kafka client can use to load classes, ex:
+      \c interceptor.classes), are checked for the creating or deserializing code when the connection is created or
+      deserialized (KafkaDataProviderBase::checkClassOptions()), so code that may not load arbitrary classes
+      (sandboxed code, or code restricted by \c PO_NO_UNCONTROLLED_APIS) is refused a connection that names one at
+      creation, and those members are fixed at creation: a connection whose such member was changed after creation is
+      refused when used (\c CONNECTION-OPTION-ERROR), also for the host; at use, the data providers read the
+      connection's options once via the new KafkaConnection::getCheckedKafkaOptions() and pass the combined options
+      through KafkaDataProviderBase::checkClientOptions(), which allows a lent connection's creator-set classes via
+      KafkaConnection::isCreatorClassValue() (failing closed on an older \c ConnectionProvider), enforces the
+      administrator class allowlist for every caller, and checks \c sasl.kerberos.kinit.cmd for the caller; a parent
+      KafkaDataProvider checks the options that its creator gives it at creation
+      (<a href="https://github.com/qoretechnologies/qore/issues/8326">issue 8326</a>)
+    - <b>Behavior change</b>: KafkaDataProvider::getClientConfig() returns a copy of the provider's connection instead
+      of the connection itself, so code that it returns the connection to cannot change the members of the
+      connection that the host and the provider's child providers use; the copy keeps the members that the
+      connection's creator set, so a client created from it unchanged uses the creator's classes, and one created
+      from it after such a member was changed is refused (\c CONNECTION-OPTION-ERROR)
+      (<a href="https://github.com/qoretechnologies/qore/issues/8326">issue 8326</a>)
+    - <b>Behavior change</b>: client options that name classes are also refused to code restricted from the
+      \c UNCONTROLLED_API functional domain by parse options (\c PO_NO_UNCONTROLLED_APIS, \c PO_LOCKDOWN), except the
+      values that the creator of a connection or parent data provider that may load classes gave it, and client
+      options outside of the options of the connection and the data providers (which can reach the client through a
+      changed or deserialized connection) are checked as class options, except the Kafka client options that never
+      name a class (KafkaDataProviderBase::PlainClientOptions); see KafkaDataProviderBase::checkClientOptions()
+      (<a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
+    - <b>Behavior change</b>: a client option that names a class other than Kafka's own defaults is refused to every
+      caller, trusted code included, unless an administrator allowed the class for the option in the
+      \c QORE_KAFKA_ALLOWED_CLASSES environment variable or with KafkaDataProviderBase::allowClass(); see
+      KafkaDataProviderBase::checkAllowedClasses()
+      (<a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
     - \c KafkaConsumerDataProvider reports \c supports_refusal_redelivery in its provider info, as a record that an
       observer refuses is delivered again (see @ref kafkaconsumerdataprovider_delivery); the module requires
       \c DataProvider 3.13
@@ -253,6 +286,69 @@ public const AppName = "Kafka";
 }
 
 namespace Priv {
+#! Refuses a connection whose members that select code differ from the ones recorded when it was created (qore#8326)
+/** The client options of a connection that select the code that the Kafka client loads are its creator's choice, so
+    they are fixed when the connection is created: a member changed afterwards, by the host or by code that the
+    connection was lent to, is refused when the connection is used, before any class is loaded.  To use other values,
+    create a new connection
+
+    @param conn_name the name of the connection, for the error
+    @param recorded the members recorded when the connection was created, by member name
+    @param current the same members as they are now, read with the other options that are used
+
+    @throw CONNECTION-OPTION-ERROR a member differs from the one recorded when the connection was created, or a member
+    that was not recorded is set
+
+    @note As \c check_creator_members() in the JdbcDataProvider and JakartaJmsDataProvider modules, but also a member
+    that is set now and was not recorded is refused, as the members of a Kafka connection that select code include any
+    client option that is not one of the connection's or data providers' options
+*/
+sub check_creator_members(string conn_name, *hash<auto> recorded, hash<auto> current) {
+    foreach string key in (keys (recorded + current)) {
+        auto rec = recorded{key};
+        auto value = current{key};
+        if (exists rec != exists value || (exists value && value !== rec)) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y: the member '%s' differs from the one recorded "
+                "when the connection was created; the members of a connection that select the code that it loads are "
+                "fixed when it is created: create a new connection for other values", conn_name, key);
+        }
+    }
+}
+
+#! If the ConnectionProvider module records the classes that the creator of a connection chose (qore#5742)
+/** @ref True if \c ConnectionProvider::AbstractConnection declares the method \c isCreatorClassOption(), which it
+    declares final;
+    with an older ConnectionProvider, no value of a connection's class option counts as its creator's (see
+    the \c isCreatorClassValue() method of the connection classes), so code restricted from the \c UNCONTROLLED_API
+    functional domain is refused every class option that is not built in, also of a connection that the host lent it
+    (fails closed).
+
+    The code of this function is the same in each module that has it.
+*/
+const HaveCreatorClassApi = have_creator_class_api();
+
+#! Returns @ref True if the ConnectionProvider module records the classes that the creator of a connection chose
+bool sub have_creator_class_api() {
+    try {
+        # the method is declared final by the class itself, so a subclass cannot declare a method of its name
+        hash<MethodAccessInfo> m = Class::forName("ConnectionProvider::AbstractConnection")
+            .findMethod("isCreatorClassOption");
+        return m.method.getClass().getName() == "AbstractConnection";
+    } catch (hash<ExceptionInfo> ex) {
+        return False;
+    }
+}
+
+#! Returns @ref True if the calling code may load arbitrary classes (qore#5742)
+/** @ref False if the calling code is restricted from the \c UNCONTROLLED_API functional domain (the domain is never
+    lent, so the code that a lent object was lent to counts), or a sandbox that does not trust it with uncontrolled
+    APIs governs it, exactly as \c ConnectionProvider::AbstractConnection decides for the creator of a connection.
+
+    The code of this function is the same in each module that has it.
+*/
+bool sub caller_may_load_classes() {
+    return !SandboxManager::isCallerRestricted(DOM_UNCONTROLLED_API) && !SandboxManager::isRestricted();
+}
 #! Kafka logo (white version)
 const KafkaLogoWhite = File::readTextFile(get_script_dir() + "/kafka-logo.svg");
 

@@ -108,6 +108,7 @@ string sub socket_barrier() {
 
     constructor() : QUnit::Test("JNI jdbc network sandbox", "1.0", \ARGV) {
         addTestCase("sandboxed code cannot connect", \sandboxedTest());
+        addTestCase("a sandbox refuses raw datasources by default", \rawDefaultTest());
         addTestCase("a sandbox that restricts the network and allows the destination does not allow the connection",
             \allowedPolicyTest());
         addTestCase("an allow-all manager: trusted, and without the API", \allowAllTest());
@@ -144,10 +145,21 @@ string sub socket_barrier() {
         }
     }
 
+    #! grants raw datasources to a test sandbox (qore#8320, qore#8455); returns the sandbox
+    /** the tests check the refusals of the jdbc driver and the jni module, which the default raw datasource policy of
+        the sandbox would otherwise preempt with DATASOURCE-ACCESS-DENIED; only that policy is changed
+    */
+    private static SandboxManager allowRaw(SandboxManager sm) {
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+        sm.setRawDatasourcePolicy(True);
+%endif
+        return sm;
+    }
+
     #! Returns a sandboxed Program with the code given
     private static Program getSandboxed(string source, *SandboxManager sm) {
         Program p(PO_NEW_STYLE);
-        p.setSandboxManager(sm ?? new SandboxManager());
+        p.setSandboxManager(allowRaw(sm ?? new SandboxManager()));
         p.parse(ErrSource + source, "jni-jdbc-network-sandboxed");
         return p;
     }
@@ -166,6 +178,22 @@ string sub socket_barrier() {
                 "jdbc:u/p@ignored{url=qore-none:mem:x}") {
             assertEq(Denied, p.callFunction("open_url", url), url);
         }
+    }
+
+    rawDefaultTest() {
+%ifndef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+        testSkip("this Qore has no raw datasource policy");
+%endif
+        # a sandbox that does not grant raw datasources (qore#8320, qore#8455) refuses the open of a datasource that
+        # its code created, before the jdbc driver or the jni module judges it; the datasource is created
+        Program p(PO_NEW_STYLE);
+        p.setSandboxManager(allowAll());
+        p.parse("hash<auto> sub open(string url) { hash<auto> rv; Datasource ds(url); rv.created = True; "
+            "try { ds.open(); rv.err = \"NONE\"; } catch (hash<ExceptionInfo> ex) { rv.err = ex.err; } return rv; }",
+            "jni-jdbc-network-raw-default");
+        hash<auto> rv = p.callFunction("open", Url);
+        assertTrue(rv.created, "the datasource is created");
+        assertEq("DATASOURCE-ACCESS-DENIED", rv.err, "the open is refused");
     }
 
     trustedSandboxTest() {
