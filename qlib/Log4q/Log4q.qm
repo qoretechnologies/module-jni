@@ -69,11 +69,12 @@ module Log4q {
     lock, and close() for the delivery.
 
     Log4qRegistration checks that it was given a Java object of a class named
-    \c org.qore.log4q.Log4qAppender$Registration, and that no class in the object's Qore class hierarchy is
-    a Qore class. The check catches mistakes; it is not a security boundary. The class can come from any class
-    loader, as each Qore Program has its own, so it is checked by name, and code that can define or compile Java
-    classes or add class paths can present a pure Java look-alike class of that name, whose attach() and close()
-    then receive the registration's callbacks. Only code that has the jni module's uncontrolled APIs can do this:
+    \c org.qore.log4q.Log4qAppender$Registration, that no class in the object's Qore class hierarchy is a Qore
+    class, and that no class in it but \c java.lang.Object declares a method named \c getClass, so that the
+    object's getClass() is Java's final Object.getClass(). The check catches mistakes; it is not a security
+    boundary. The class can come from any class loader, as each Qore Program has its own, so it is checked by
+    name, and code that can define or compile Java classes or add class paths can present a pure Java look-alike
+    class of that name, whose attach() and close() then receive the registration's callbacks. Only code that has the jni module's uncontrolled APIs can do this:
     code that \c PO_NO_UNCONTROLLED_APIS or a sandbox that refuses uncontrolled APIs restricts can do none of it.
 
     Code that a sandbox governs can construct a Log4qRegistration only if the sandbox allows uncontrolled APIs: the
@@ -151,8 +152,8 @@ public namespace Log4q {
         #
         # Guaranteed: the object is a Java object (its class was made by the jni module for a Java class), no class
         # in its Qore class hierarchy is a Qore class (a Java class can extend a Qore class, and the Qore class could
-        # then implement attach() and close()), and the class of the Java object is named
-        # org.qore.log4q.Log4qAppender$Registration.
+        # then implement attach() and close()), no class in it but java.lang.Object declares a method named getClass
+        # (see below), and the class of the Java object is named org.qore.log4q.Log4qAppender$Registration.
         #
         # Not guaranteed: that the class is the one of qore-log4q.jar.  Each Qore Program has its own class loader,
         # and the application's registration can come from any of them, so no class object identifies the real class:
@@ -166,17 +167,25 @@ public namespace Log4q {
                 throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
                     "got an object of %s class %s", cls.getLanguage(), cls.getPathName());
             }
+            # The object's getClass() is called below, so it must be Java's final Object.getClass(), which returns
+            # the class of the Java object.  A Qore class can override getClass(), and a Java class made from bytecode
+            # can declare a getClass() that javac refuses: with another return type (which jni would call for
+            # getClass()), or with parameters.  So no class in the hierarchy but java.lang.Object may declare a
+            # method named getClass; this is checked from the classes' metadata, without calling the object.  (A
+            # reflection call of java.lang.Object's getClass() is not used: the reflection module refuses it to the
+            # module's code when a sandbox governs the caller, whatever Program the object belongs to.)
             foreach Reflection::Class c in (cls.getClassHierarchy()) {
                 if (c.getLanguage() != "Java") {
                     throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java "
                         "org.qore.log4q.Log4qAppender$Registration; got an object of Java class %s, which inherits "
                         "Qore class %s", cls.getPathName(), c.getPathName());
                 }
+                if (!c.isEqual(java_object) && (select c.getMethods(), $1.getName() == "getClass")) {
+                    throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java "
+                        "org.qore.log4q.Log4qAppender$Registration; got an object of Java class %s, whose class %s "
+                        "declares a getClass() method", cls.getPathName(), c.getPathName());
+                }
             }
-            # getClass() is final only in Java: a Qore class can override it.  Here every class in the object's
-            # hierarchy is a Java class of the jni module, so no Qore override of getClass() can exist, and the call
-            # runs Java's final Object.getClass().  A reflection call of java.lang.Object's method would be refused
-            # to code that a sandbox governs when the object belongs to another Program.
             string name = java_appender.getClass().getName();
             if (name != "org.qore.log4q.Log4qAppender$Registration") {
                 throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
@@ -228,7 +237,8 @@ public namespace Log4q {
             \c Log4qAppender.forLogger()
 
             @throw LOG4Q-REGISTRATION-ERROR \a java_appender is not a Java object, a class in its Qore class
-            hierarchy is a Qore class, or its Java class is not named \c org.qore.log4q.Log4qAppender$Registration
+            hierarchy is a Qore class, a class in it other than \c java.lang.Object declares a method named
+            \c getClass, or its Java class is not named \c org.qore.log4q.Log4qAppender$Registration
 
             @note the check catches mistakes and is not a security boundary: code that can define or compile Java
             classes or add class paths can pass a pure Java class with that name, whose attach() and close() then
