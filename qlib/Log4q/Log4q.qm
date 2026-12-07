@@ -81,9 +81,10 @@ module Log4q {
     restricts can do none of it.
 
     Code that a sandbox governs can construct a Log4qRegistration only if the sandbox allows uncontrolled APIs: the
-    attachment calls the jni module's uncontrolled APIs for its caller. For a Program whose sandbox refuses them,
-    trusted host code constructs the registration with the sandboxed Program's logger, and the events are
-    delivered to that logger:
+    attachment calls the jni module's uncontrolled APIs for its caller. A Program that only
+    \c PO_NO_UNCONTROLLED_APIS restricts (no sandbox governs it) can construct one with a registration that the host
+    hands it. For a Program whose sandbox refuses uncontrolled APIs, trusted host code constructs the registration
+    with the sandboxed Program's logger, and the events are delivered to that logger:
     @code{.py}
 # host code, which no sandbox governs
 Log4qRegistration registration(sandboxed_program.callFunction("get_logger"), application.newLogRegistration());
