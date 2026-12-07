@@ -8,8 +8,49 @@
 %requires QUnit
 %requires Logger
 %requires Log4q
+%requires reflection
 %module-cmd(jni) import org.qore.log4q.test.Log4qFixture
+%module-cmd(jni) add-relative-classpath ../../build/qore-jni-compiler.jar
+%module-cmd(jni) import java.lang.Object
+%module-cmd(jni) import java.lang.Class
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
 %exec-class Main
+
+# a Qore object that poses as a Java Log4qAppender.Registration: its getClass() returns the real class
+class FakeRegistration inherits Jni::java::lang::Object {
+    public {
+        int attached = 0;
+    }
+
+    *Jni::java::lang::Class getClass() {
+        return Jni::java::lang::Class::forName("org.qore.log4q.Log4qAppender$Registration");
+    }
+
+    attach(auto sink, auto cleanup) {
+        ++attached;
+    }
+
+    close() {
+    }
+}
+
+# the Qore parent of a Java class that poses as a Log4qAppender.Registration (see Main::spoofingJavaClass())
+class SpoofBase {
+    public {
+        int attached = 0;
+    }
+
+    *Jni::java::lang::Class getClass() {
+        return Jni::java::lang::Class::forName("org.qore.log4q.Log4qAppender$Registration");
+    }
+
+    attach(auto sink, auto cleanup) {
+        ++attached;
+    }
+
+    close() {
+    }
+}
 
 class RecordingLogger inherits Qore::Logger::Logger {
     public {
@@ -38,6 +79,8 @@ class Main inherits Test {
         addTestCase("independent registrations and callback lifetime", \lifetime());
         addTestCase("self-close releases the logger while the closed registration is retained", \selfClose());
         addTestCase("OFF and ALL are thresholds, not event levels", \thresholdLevels());
+        addTestCase("a Qore object cannot pose as a registration", \fakeRegistration());
+        addTestCase("a Java object cannot pose as a registration through a Qore parent", \spoofingJavaClass());
         set_return_value(main());
     }
 
@@ -49,6 +92,38 @@ class Main inherits Test {
 %else
         assertEq(realpath(get_script_dir() + "/../../qlib/Log4q/Log4q.qm"), realpath(filename));
 %endif
+    }
+
+    # getClass() is final only in Java: a Qore subclass of a Java class can override it
+    private fakeRegistration() {
+        FakeRegistration fake();
+        assertEq("org.qore.log4q.Log4qAppender$Registration", fake.getClass().getName());
+        RecordingLogger logger();
+        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Qore class FakeRegistration",
+            sub () { Log4qRegistration registration(logger, fake); });
+        assertEq(0, fake.attached);
+    }
+
+    # a Java class that extends a Qore class has a class of the jni module (language "Java"), but the getClass()
+    # of its Qore parent overrides Java's
+    private spoofingJavaClass() {
+        QoreJavaCompiler compiler();
+        compiler::CompilerOutput out = compiler.compile("org.qore.log4q.test.SpoofRegistration",
+            "package org.qore.log4q.test;
+
+public class SpoofRegistration extends qore.SpoofBase {
+    public SpoofRegistration() throws Throwable {
+    }
+}
+");
+        object spoof = define_class("org/qore/log4q/test/SpoofRegistration",
+            out.file.openInputStream().readAllBytes()).newInstance();
+        assertEq("Java", Reflection::Class::getClass(spoof).getLanguage());
+        assertEq("org.qore.log4q.Log4qAppender$Registration", spoof.getClass().getName());
+        RecordingLogger logger();
+        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Java class org.qore.log4q.test.SpoofRegistration",
+            sub () { Log4qRegistration registration(logger, spoof); });
+        assertEq(0, spoof.attached);
     }
 
     private thresholdLevels() {

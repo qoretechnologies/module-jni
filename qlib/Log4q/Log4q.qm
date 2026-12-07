@@ -124,15 +124,21 @@ public namespace Log4q {
         }
 
         # The Java class is optional and can come from any class loader of the application, so it is checked by name
-        # at run time, and only after the object is known to be a Java object.
+        # at run time, and only after the object is known to be a Java object.  The object's own class must be one
+        # that the jni module made for a Java class (language "Java"), not a Qore class that inherits one.
+        # getClass() is final only in Java: a Qore class can override it and claim any Java class.  So the check
+        # does not call the object's getClass(), whatever class the object has: it calls the method of
+        # java.lang.Object itself (a reflection call runs the method given, not an override), which returns the
+        # class of the Java object.  The Registration class is final, in Java and in Qore, so an object of that
+        # Java class has the class that the jni module made for it, and its attach() and close() are the Java ones.
         private static checkRegistration(object java_appender) {
             Reflection::Class java_object("Jni::java::lang::Object");
             Reflection::Class cls = Reflection::Class::getClass(java_appender);
-            if (!cls.isEqual(java_object) && !cls.getInheritanceAccess(java_object)) {
+            if (cls.getLanguage() != "Java" || (!cls.isEqual(java_object) && !cls.getInheritanceAccess(java_object))) {
                 throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
                     "got an object of Qore class %s", cls.getPathName());
             }
-            string name = java_appender.getClass().getName();
+            string name = java_object.getNormalMethod("getClass").call(java_appender).getName();
             if (name != "org.qore.log4q.Log4qAppender$Registration") {
                 throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
                     "got an object of Java class %s", name);

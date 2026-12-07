@@ -7,7 +7,12 @@
 %requires Logger
 %requires Log4q
 %module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import java.lang.Object
 %exec-class Main
+
+# a Qore subclass of a Java class is a Qore object, not a Java object
+class QoreJavaSubclass inherits Jni::java::lang::Object {
+}
 
 class Main inherits Test {
     constructor() : Test("Log4q event snapshot without a Log4j backend", "1.0", \ARGV) {
@@ -37,5 +42,7 @@ class Main inherits Test {
             sub () { Log4qRegistration registration(logger, new Mutex()); });
         assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Java class java.util.ArrayList",
             sub () { Log4qRegistration registration(logger, new ArrayList()); });
+        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Qore class QoreJavaSubclass",
+            sub () { Log4qRegistration registration(logger, new QoreJavaSubclass()); });
     }
 }
