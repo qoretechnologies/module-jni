@@ -85,7 +85,7 @@ string sub register(object obj) {
         #! the bytecode of the pure Java look-alike
         binary pure_bytecode;
 
-        #! a class path with the pure Java look-alike
+        #! a class path with the pure Java look-alike, in the directory of tmp_location(), which honours TMPDIR
         TmpDir tmp("log4q-registration-check-");
     }
 

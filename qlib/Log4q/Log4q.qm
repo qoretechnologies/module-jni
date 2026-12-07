@@ -73,9 +73,20 @@ module Log4q {
     a Qore class. The check catches mistakes; it is not a security boundary. The class can come from any class
     loader, as each Qore Program has its own, so it is checked by name, and code that can define or compile Java
     classes or add class paths can present a pure Java look-alike class of that name, whose attach() and close()
-    then receive the registration's callbacks. This is not a security boundary: only code that has the jni
-    module's uncontrolled APIs can do this. Code that a sandbox or \c PO_NO_UNCONTROLLED_APIS restricts can do
-    none of it.
+    then receive the registration's callbacks. Only code that has the jni module's uncontrolled APIs can do this:
+    code that \c PO_NO_UNCONTROLLED_APIS or a sandbox that refuses uncontrolled APIs restricts can do none of it.
+
+    Code that a sandbox governs can construct a Log4qRegistration only if the sandbox allows uncontrolled APIs: the
+    attachment calls the jni module's uncontrolled APIs for its caller. For a Program whose sandbox refuses them,
+    trusted host code constructs the registration with the sandboxed Program's logger, and the events are
+    delivered to that logger:
+    @code{.py}
+# host code, which no sandbox governs
+Log4qRegistration registration(sandboxed_program.callFunction("get_logger"), application.newLogRegistration());
+on_exit registration.close();
+    @endcode
+    Constructing the registration in such a Program is planned in
+    <a href="https://github.com/qoretechnologies/qore/issues/8888">qore#8888</a>.
 */
 
 public namespace Log4q {
