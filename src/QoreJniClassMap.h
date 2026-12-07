@@ -207,8 +207,6 @@ private:
 */
 DLLLOCAL bool jni_get_java_subclass_ctor_class(qore_classid_t cid, qore_classid_t& ctor_cid);
 
-
-
 //! The %Qore object whose Java object the constructor of its %Qore class is creating, on the current thread
 /** When %Qore code creates an object of a Java subclass of a %Qore class (ex: <tt>new JavaChild()</tt>, or
     <tt>Class::newObject()</tt>), the %Qore object exists before its Java object: the Java constructor's call of the

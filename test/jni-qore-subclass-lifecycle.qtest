@@ -200,6 +200,35 @@ class JniQoreSubclassLifecycleTest inherits QUnit::Test {
     }
 }
 ",
+            # a Java superclass in a named package, with a method with package access, which only a subclass in its
+            # package inherits
+            "q8753a.PaMid": "package q8753a;
+public class PaMid extends qore.Base {
+    public PaMid() throws Throwable {
+        super();
+    }
+    String pkgOnly() {
+        return \"pkg\";
+    }
+    public String pubMid() {
+        return \"mid\";
+    }
+}
+",
+            "q8753a.PaChild": "package q8753a;
+public class PaChild extends PaMid {
+    public PaChild() throws Throwable {
+        super();
+    }
+}
+",
+            "q8753b.PbChild": "package q8753b;
+public class PbChild extends q8753a.PaMid {
+    public PbChild() throws Throwable {
+        super();
+    }
+}
+",
             "JavaArgChild": "public class JavaArgChild extends qore.ArgBase {
     public JavaArgChild() throws Throwable {
         super(\"java\");
@@ -333,6 +362,8 @@ class ArgBase {
 # the Qore class of RecB is made first, while its superclass RecA makes the Qore class of RecC
 %module-cmd(jni) import RecB
 %module-cmd(jni) import RecC
+%module-cmd(jni) import q8753a.PaChild
+%module-cmd(jni) import q8753b.PbChild
 
 class QGC inherits JavaGC {
     constructor() {
@@ -690,6 +721,7 @@ hash<auto> sub arg_child_java() {
         addTestCase("grandchild: Qore subclass", \grandchildQoreSubclassTest());
         addTestCase("grandchild: Java creates", \grandchildJavaCreatesTest());
         addTestCase("grandchild: a Java superclass in progress", \grandchildInProgressTest());
+        addTestCase("grandchild: methods with package access", \grandchildPackageAccessTest());
         addTestCase("negative: copy", \copyTest());
         addTestCase("Kotlin subclass", \kotlinTest());
         set_return_value(main());
@@ -890,6 +922,17 @@ hash<auto> sub arg_child_java() {
         assertEq("describe reca", p.callFunction("describe", "rec-c"));
         # the override of the nearest Java superclass takes precedence over the one of a farther Java superclass
         assertEq("recb", p.callFunction("level", "rec-c"));
+    }
+
+    grandchildPackageAccessTest() {
+        Program p = getTarget();
+        # a public method of the Java superclass is a method of the subclass in either package
+        assertEq(1, p.callFunction("local_variants", "Jni::q8753a::PaChild", "pubMid").size());
+        assertEq(1, p.callFunction("local_variants", "Jni::q8753b::PbChild", "pubMid").size());
+        # a method with package access is a method of the subclass in the package of the Java superclass
+        assertEq(1, p.callFunction("local_variants", "Jni::q8753a::PaChild", "pkgOnly").size());
+        # Java does not inherit it in a subclass in another package
+        assertEq((), p.callFunction("local_variants", "Jni::q8753b::PbChild", "pkgOnly"));
     }
 
     copyTest() {

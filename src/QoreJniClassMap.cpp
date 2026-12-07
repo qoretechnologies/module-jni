@@ -2481,7 +2481,7 @@ void QoreJniClassMap::addIndirectQoreBaseClass(Env& env, JniQoreClass& qc, jclas
         "Java superclasses\n", qc.getName(), qc.getID(), qore_parent->getName(), qore_parent->getID());
     qc.addBaseClass(qore_parent, false);
     // the Java object cannot be copied
-    qc.setCopy(nullptr, (q_external_copy_t)exec_java_subclass_copy);
+    qc.setCopy(nullptr, exec_java_subclass_copy);
 }
 
 void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* parent, bool interface, QoreProgram* pgm,
@@ -2515,7 +2515,7 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
                     // whichever created it (qore#8753)
                     qc.addBaseClass(qore_parent, false);
                     // the Java object cannot be copied
-                    qc.setCopy(nullptr, (q_external_copy_t)exec_java_subclass_copy);
+                    qc.setCopy(nullptr, exec_java_subclass_copy);
                     qc.addBuiltinVirtualBaseClass(QC_OBJECT);
                     return;
                 }
