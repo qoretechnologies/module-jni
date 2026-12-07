@@ -1646,27 +1646,48 @@ namespace {
 */
 thread_local QoreJniClassMapBase::ClassCreateInProgress* jni_current_class_build = nullptr;
 
+//! True if the namespace of the innermost class build in progress on the thread is owned by no Program (see
+//! jni_add_new_class_entry(); qore#8737)
+thread_local bool jni_current_class_build_unowned = false;
+
 //! Sets the innermost class build in progress on the thread while it exists
 class JniCurrentClassBuildHelper {
 public:
-    DLLLOCAL JniCurrentClassBuildHelper(QoreJniClassMapBase::ClassCreateInProgress* marker)
-            : prev(jni_current_class_build) {
+    //! \a ns is the namespace that the class is published in
+    DLLLOCAL JniCurrentClassBuildHelper(QoreJniClassMapBase::ClassCreateInProgress* marker, const QoreNamespace& ns)
+            : prev(jni_current_class_build), prev_unowned(jni_current_class_build_unowned) {
         jni_current_class_build = marker;
+        jni_current_class_build_unowned = !ns.getProgram();
     }
 
     DLLLOCAL ~JniCurrentClassBuildHelper() {
         jni_current_class_build = prev;
+        jni_current_class_build_unowned = prev_unowned;
     }
 
 private:
     QoreJniClassMapBase::ClassCreateInProgress* prev;
+    bool prev_unowned;
 };
+
+//! Records that the partial class of the marker, which is built on this thread, is given to the code that looked it up
+//! (qore#7985): to the innermost class build in progress on the thread, which can keep it, or to other code if no class
+//! is being built; called with m held
+/** The partial class is given to a class in a namespace that no Program owns, or to code that is not a class build,
+    which can then use it with no reference to it (see jni_add_new_class_entry(); qore#8737)
+*/
+void jni_mark_handed_out(QoreJniClassMapBase::ClassCreateInProgress& marker) {
+    marker.handed_out = true;
+    if (!jni_current_class_build || jni_current_class_build_unowned) {
+        marker.handed_to_unowned = true;
+    }
+}
 
 //! Records that the partial class of the marker, which is built on this thread, is given by a type or parent class
 //! lookup to the class being built, unless it is the same class; called with m held (qore#7985)
 void jni_note_partial_use(QoreJniClassMapBase::ClassCreateInProgress& marker) {
     if (jni_current_class_build != &marker) {
-        marker.handed_out = true;
+        jni_mark_handed_out(marker);
     }
 }
 
@@ -1805,25 +1826,25 @@ namespace {
     declarations that the signatures of a class name when the class is added to such a namespace:
     RuntimeMarkingHelper in QoreNamespace::addSystemClass(), qore_root_ns_private::takeRuntimeRefs()).  A class added
     to a namespace that no Program owns, as the classes of the module's own class map in default_jns are, takes no
-    reference to the classes that it names as types (qore#7680): a class given to a class built in the meantime is
-    then taken from its holder before the entry is added, as it can be used as a type there, and is leaked if the
-    entry cannot be allocated (qore#8872).
+    reference to the classes that it names as types (qore#7680): a class given to such a class (\a
+    handed_to_unowned), or published in such a namespace itself, is then taken from its holder before the entry is
+    added, and is leaked if the entry cannot be allocated (qore#8872).
 
-    The classes built in the meantime that can be given the partial class are in the same namespace tree: their Java
-    classes name the Java class, so they are of the same class loader as it or of a child loader, whose classes are
-    built in the same class map.  The namespaces of the module are never module-owned namespaces in libqore's sense
-    (the module does not set QoreModuleInfo::ns), so a namespace is owned by a Program exactly if it is attached to the
-    root namespace of a Program (qore_ns_private::ownedByProgram()).
+    The namespaces of the module are never module-owned namespaces in libqore's sense (the module does not set
+    QoreModuleInfo::ns), so a namespace is owned by a Program exactly if it is attached to the root namespace of a
+    Program (qore_ns_private::ownedByProgram()), i.e. if QoreNamespace::getProgram() returns a Program.
 
     @param handed_out if the partial class of the class was given to a class built in the meantime; read with the
     class-map lock held
+    @param handed_to_unowned if the partial class was given to a class in a namespace that no Program owns, or to code
+    that is not a class build (see jni_mark_handed_out()); read with the class-map lock held
 
     @throw std::bad_alloc the entry cannot be allocated (also at the debug fail point \c "class-map-add")
 */
 void jni_add_new_class_entry(QoreJniClassMapBase& map, const char* jpath, const QoreNamespace& ns,
-        QoreClassHolder& qc_holder, bool handed_out) {
+        QoreClassHolder& qc_holder, bool handed_out, bool handed_to_unowned) {
     JniQoreClass* qc = static_cast<JniQoreClass*>(static_cast<QoreClass*>(qc_holder));
-    if (handed_out && !ns.getProgram()) {
+    if (handed_out && (handed_to_unowned || !ns.getProgram())) {
         qc_holder.release();
         DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
         map.add(jpath, qc);
@@ -1838,6 +1859,8 @@ void jni_add_new_class_entry(QoreJniClassMapBase& map, const char* jpath, const 
 /** Called while the exception of the build propagates; a pending Java exception is kept.  If the class cannot be
     published, it is dropped as before.
 
+    @param handed_to_unowned if the partial class was given to a class in a namespace that no Program owns, or to
+    code that is not a class build (see jni_add_new_class_entry())
     @param bootstrap_unpublished when the class is built by QoreJniClassMap::initIntern() (qore#7702), the classes
     that it publishes at its end, once all of them have their members: the class is added to them instead of being
     published here, and its abstract methods are resolved then; otherwise nullptr
@@ -1847,7 +1870,8 @@ void jni_add_new_class_entry(QoreJniClassMapBase& map, const char* jpath, const 
 */
 void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* jc, QoreClassHolder& qc_holder,
         ClassCreateMarkerFinalizer& fin, QoreJniClassMapBase& map, JniExternalProgramData* jpc,
-        bool initialized, std::vector<std::pair<QoreNamespace*, JniQoreClass*>>* bootstrap_unpublished,
+        bool initialized, bool handed_to_unowned,
+        std::vector<std::pair<QoreNamespace*, JniQoreClass*>>* bootstrap_unpublished,
         std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>>* bootstrap_save) noexcept {
     assert(!bootstrap_unpublished == !bootstrap_save);
     JniQoreClass* qc = static_cast<JniQoreClass*>(static_cast<QoreClass*>(qc_holder));
@@ -1891,7 +1915,7 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
                 committed = existing;
             } else {
                 // the class was given to a class built in the meantime (see jni_add_new_class_entry())
-                jni_add_new_class_entry(map, jpath, *ns, qc_holder, true);
+                jni_add_new_class_entry(map, jpath, *ns, qc_holder, true, handed_to_unowned);
                 if (!bootstrap_unpublished) {
                     ns->addSystemClass(qc);
                 } else {
@@ -2017,7 +2041,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
                     // the caller can keep the partial class, also during the build of the class itself (ex: a Qore
                     // object of the class made for a Java object of the class while its static initializer runs)
                     // (qore#7985)
-                    ip->handed_out = true;
+                    jni_mark_handed_out(*ip);
                     break;
                 }
                 // another thread is creating this class: wait for it to finish, then re-check.  m is
@@ -2097,7 +2121,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     // including exceptions from the Java-calling build below
     ClassCreateMarkerFinalizer fin(map, jpath_key, marker);
     // the innermost build on the thread while this class is built (qore#7985); restored when the build returns
-    JniCurrentClassBuildHelper current_build(marker);
+    JniCurrentClassBuildHelper current_build(marker, *ns);
 
     // save pointer to java class info in JniQoreClass
     qc->setManagedUserData(jc_holder.release());
@@ -2178,13 +2202,14 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
         // later build does not make another Qore class for it, which objects of the class built in the meantime would
         // not be objects of (qore#7985); the class stays incomplete for the life of the process, and the original
         // error is raised to the caller
-        bool handed_out;
+        bool handed_out, handed_to_unowned;
         {
             JniClassMapLocker al;
             handed_out = marker->handed_out;
+            handed_to_unowned = marker->handed_to_unowned;
         }
         if (handed_out) {
-            jni_publish_incomplete_class(ns, jpath, jc, qc_holder, fin, map, jpc, initialized,
+            jni_publish_incomplete_class(ns, jpath, jc, qc_holder, fin, map, jpc, initialized, handed_to_unowned,
                 bootstrap ? &bootstrap_unpublished : nullptr, bootstrap ? &bootstrap_save : nullptr);
         }
         throw;
@@ -2234,7 +2259,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             // the entry is added before the class is taken from its holder, so that the class is not leaked if the
             // entry cannot be allocated, unless a class built in the meantime can use it with no reference to it
             // (see jni_add_new_class_entry(); qore#8737)
-            jni_add_new_class_entry(map, jpath, *ns, qc_holder, marker->handed_out);
+            jni_add_new_class_entry(map, jpath, *ns, qc_holder, marker->handed_out, marker->handed_to_unowned);
             if (!bootstrap) {
                 ns->addSystemClass(qc);
             } else {

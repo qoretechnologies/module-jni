@@ -115,6 +115,9 @@ public:
         JniQoreClass* partial;              //!< the not-yet-populated class (same-thread self-reference)
         //! if \a partial was given to a class built in the meantime, which can keep it (qore#7985)
         bool handed_out = false;
+        //! if \a partial was given to a class built in the meantime in a namespace that no Program owns, or with no
+        //! class build in progress, which can then use it with no reference to it (qore#8737)
+        bool handed_to_unowned = false;
         //! the serial of the creation, unique in the process: the waits for the creation are recorded with it, and
         //! removed with it when the creation ends (qore#8135)
         uint64_t serial = 0;

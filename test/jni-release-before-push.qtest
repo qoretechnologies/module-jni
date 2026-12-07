@@ -48,6 +48,8 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         addTestCase("a new class whose class map entry cannot be allocated", \classMapAddTest());
         addTestCase("a new class given to a class built in the meantime whose class map entry cannot be allocated",
             \classMapAddHandedOutTest());
+        addTestCase("a class published as it is after its build failed whose class map entry cannot be allocated",
+            \classMapAddPublishIncompleteTest());
         addTestCase("a new class of the module's class map given as a type to a class built in the meantime whose "
             "class map entry cannot be allocated", \classMapAddGlobalTypeTest());
         addTestCase("the in-progress marker of a class whose entry cannot be allocated", \classCreateMarkerTest());
@@ -234,6 +236,55 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         # the class whose entry could not be allocated is deleted with the Program, as the other class no longer
         # uses it then
         assertEq(kept, liveCount("class") - classes, name);
+    }
+
+    classMapAddPublishIncompleteTest() {
+        # the class of IncompleteSuper, built while the class of IncompleteChild is being built, has the partial class
+        # of IncompleteChild as the return type of IncompleteSuper.make(); the build of IncompleteChild then fails, as
+        # its interface IncompleteBroken cannot be initialized, and its partial class is published as it is
+        # (jni_publish_incomplete_class(); qore#7985); the entry of IncompleteSuper, made first, is skipped, then the
+        # entry of IncompleteChild cannot be allocated there: the class is not published (qore#8872), and the holder
+        # releases its reference to it, as the class of IncompleteSuper, in the namespace of the Program, has its own
+        code run = sub (bool fail) {
+            Program p = getProgram();
+            if (fail) {
+                setFailPoint("class-map-add", 1);
+            }
+            # the import gets the error of the build (the Java class of IncompleteBroken can be initialized by the
+            # class loader of this Program, or have been by that of the test's Program): the error of the entry is
+            # not raised, which shows that it is the entry of jni_publish_incomplete_class(), the only one whose
+            # error is not raised to the caller
+            try {
+                p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteChild");
+                assertTrue(False, "expected an exception");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq("JNI-ERROR", ex.err, ex.desc);
+                assertRegex("ExceptionInInitializerError|NoClassDefFoundError: Could not initialize class "
+                    "org.qore.jni.test.IncompleteBroken", ex.desc);
+            }
+            if (fail) {
+                assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+                # no fail point is left set if it was not reached
+                Jni::org::qore::jni::dbg_jni_fail_point();
+            }
+            # the return type of IncompleteSuper.make() is the class whose entry could not be allocated: the parse
+            # reads it (a use of a deleted class is seen with valgrind)
+            p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteSuper");
+            p.parse("auto sub make() { return Jni::org::qore::jni::test::IncompleteSuper::make(); }", "publish");
+        };
+        # the classes of the JDK that the classes use are made first, in the module's class map, which keeps them
+        run(False);
+        # the classes that a Program whose classes are built so keeps after it is deleted (qore#8873), with the class
+        # of IncompleteChild published as it is
+        int classes = liveCount("class");
+        run(False);
+        int kept = liveCount("class") - classes;
+        classes = liveCount("class");
+        run(True);
+        # one class fewer is kept: the class of IncompleteChild, which was not published, is deleted once it is no
+        # longer used, and not leaked (once qore#8873 is fixed, the Programs keep no classes, and this case expects
+        # no class to be kept)
+        assertEq(kept - 1, liveCount("class") - classes);
     }
 
     classMapAddGlobalTypeTest() {
