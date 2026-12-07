@@ -26,29 +26,8 @@ include(${CMAKE_SOURCE_DIR}/cmake/QoreDirFromGitRoot.cmake)
 # accessor-backed static class variables (QoreClass::addBuiltinStaticVarWithAccessors()) and union types are
 # required to mirror mutable Java static fields
 find_package(Qore 3.0 REQUIRED)
-# Module path for the Qore scripts the build runs (qjava2jar, make-jar, make-inc): this build's jni module first,
-# then the module dirs of the Qore found by find_package(Qore), the one QORE_EXECUTABLE belongs to, so the scripts
-# load that Qore's qlib modules (Util, FsUtil) even when it is installed outside the system paths.  The caller's
-# QORE_MODULE_DIR is deliberately not used: a configure-time value would be frozen into the rules, and an unrelated
-# one (for example a Qorus environment that points at Qorus's test qlib) loads incompatible modules and breaks the
-# jar targets.  The rules run the scripts with QORE_JNI_RUN_QORE, which sets the variable and runs QORE_EXECUTABLE,
-# so neither a build-time value nor the qore first in PATH has any effect either.
-set(_qore_jni_module_dirs "${CMAKE_CURRENT_BINARY_DIR}")
-foreach(_dir IN ITEMS "${QORE_AOT_MODULES_DIR}" "${QORE_MODULES_DIR}" "${QORE_USER_MODULES_VER_DIR}"
-        "${QORE_USER_MODULES_DIR}")
-    if(NOT "${_dir}" STREQUAL "")
-        list(APPEND _qore_jni_module_dirs "${_dir}")
-    endif()
-endforeach()
-list(REMOVE_DUPLICATES _qore_jni_module_dirs)
-if(WIN32)
-    # the ';'-separated path, as before
-    set(QORE_JNI_BUILD_MODULE_DIR "${_qore_jni_module_dirs}")
-else()
-    string(REPLACE ";" ":" QORE_JNI_BUILD_MODULE_DIR "${_qore_jni_module_dirs}")
-endif()
-message(STATUS "build script module path: ${QORE_JNI_BUILD_MODULE_DIR}")
-set(QORE_JNI_RUN_QORE ${CMAKE_COMMAND} -E env QORE_MODULE_DIR=${QORE_JNI_BUILD_MODULE_DIR} ${QORE_EXECUTABLE})
+# Module path for the Qore scripts the build runs (qjava2jar, make-jar, make-inc) and ctests that load Qore modules
+include(${CMAKE_SOURCE_DIR}/cmake/QoreBuildModulePath.cmake)
 # Public Qore indexes used by the Java wrappers and provider documentation.
 list(APPEND QORE_DOXYGEN_MODULES AsyncApi ConnectionProvider CsvUtil DataProvider FileLocationHandler
     HttpClientIo MailMessage Mapper Mime RestClient RestSchemaValidator SmtpClient SqlUtil
@@ -1849,11 +1828,11 @@ add_test(NAME java_public_method_access COMMAND ${Java_JAVA_EXECUTABLE}
     -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
     JavaMethodAccessTest)
 set_tests_properties(java_public_method_access PROPERTIES TIMEOUT 30)
-add_test(NAME qore_public_method_access COMMAND ${CMAKE_COMMAND} -E env
-    QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}
-    ${QORE_EXECUTABLE} -b --enable-debug ${CMAKE_SOURCE_DIR}/test/JniPublicInterfaceMethod.qtest)
+add_test(NAME qore_public_method_access COMMAND ${QORE_JNI_RUN_QORE}
+    -b --enable-debug ${CMAKE_SOURCE_DIR}/test/JniPublicInterfaceMethod.qtest)
 set_tests_properties(qore_public_method_access PROPERTIES TIMEOUT 30)
-add_test(NAME make_inc_reproducibility COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
+add_test(NAME make_inc_reproducibility COMMAND ${CMAKE_COMMAND} -E env ${QORE_JNI_BUILD_MODULE_ENV}
+    ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-make-inc.py
     --qore ${QORE_EXECUTABLE} --make-inc ${CMAKE_SOURCE_DIR}/make-inc)
 set_tests_properties(make_inc_reproducibility PROPERTIES TIMEOUT 120)
@@ -1991,3 +1970,10 @@ add_test(NAME qore_dir_from_git_root
         -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreDirFromGitRoot.cmake
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/qore-dir-from-git-root
         -P ${CMAKE_SOURCE_DIR}/test/test-qore-dir-from-git-root.cmake)
+# the build scripts and module-loading ctests use a selected Qore build tree's modules, not the install prefix (qore#8664)
+add_test(NAME qore_build_module_path
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreBuildModulePath.cmake
+        -DQORE_EXECUTABLE=${QORE_EXECUTABLE}
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/qore-build-module-path
+        -P ${CMAKE_SOURCE_DIR}/test/test-qore-build-module-path.cmake)
