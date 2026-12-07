@@ -83,6 +83,20 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
     }
 
+    #! Skips the case if the module was built with a Qore library that has pending class types (qore#7703)
+    /** The type lookup of a class build then gives a class whose build is in progress a pending class type instead
+        of its partial class, and a class named only by a type is built after the build that names it instead of
+        during it (ex: FailedParentChild, the type of FailedParentBase.VALUE, is no longer built, with its parent
+        class, while FailedParentBase is built), so the partial class that the case needs is not handed out to
+        another class
+    */
+    private skipWithPendingClassTypes() {
+        if (Jni::org::qore::jni::pending_class_types_supported()) {
+            testSkip("the jni module was built with a Qore library with pending class types: no partial class is "
+                "given to a class built in the meantime by its type lookup (qore#7703)");
+        }
+    }
+
     #! Returns the number of live objects of \a kind (see Jni::org::qore::jni::dbg_jni_live_count())
     private static int liveCount(string kind) {
         return Jni::org::qore::jni::dbg_jni_live_count(kind);
@@ -189,6 +203,7 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
     }
 
     classMapAddHandedOutTest() {
+        skipWithPendingClassTypes();
         # the class of FailedParentChild, made for the type of FailedParentBase.VALUE while the class of
         # FailedParentBase is being built, has the partial class of FailedParentBase as its parent class; its entry is
         # added (skipped), then the entry of FailedParentBase cannot be allocated; the class of FailedParentChild
@@ -241,6 +256,7 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
     }
 
     classMapAddPublishIncompleteTest() {
+        skipWithPendingClassTypes();
         # the class of IncompleteSuper, built while the class of IncompleteChild is being built, has the partial class
         # of IncompleteChild as the return type of IncompleteSuper.make(); the build of IncompleteChild then fails, as
         # its interface IncompleteBroken cannot be initialized, and its partial class is published as it is
@@ -290,6 +306,7 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
     }
 
     classMapAddGlobalTypeTest() {
+        skipWithPendingClassTypes();
         # the classes of the test jar are loaded by the JVM's own class loader in a child process, so that they are
         # built in the module's own class map, in a namespace that no Program owns: the class of MutualB, given the
         # partial class of MutualA as a type, has no reference to it, so the class of MutualA is kept, and leaked
@@ -324,6 +341,7 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
     }
 
     classMapAddCrossMapTest() {
+        skipWithPendingClassTypes();
         # in a child process, so that the classes of org.w3c.dom are not built yet: a Program defines its own
         # org.w3c.dom.Document, whose parent interface org.w3c.dom.Node, of the JDK, is built in the meantime in the
         # module's own class map, in a namespace that no Program owns, and is given the partial class of the

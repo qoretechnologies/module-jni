@@ -18,9 +18,11 @@
 
 package org.qore.jni.test;
 
-//! Refers to HandoffX in a method signature (see HandoffX)
+//! Has a constant whose value is an object of HandoffX: its creation needs the class of HandoffX (see HandoffX)
 public class HandoffY {
+    public static final HandoffX X = new HandoffX();
+
     public HandoffX getX() {
-        return new HandoffX();
+        return X;
     }
 }

@@ -241,6 +241,9 @@ public:
         BaseMethod::initPackageAccess()
     */
     DLLLOCAL static GlobalReference<jobject> allUnnamedModule;
+    //! the platform class loader (\c ClassLoader.getPlatformClassLoader()); with the boot class loader, the class loaders
+    //! whose class names are unique in the JVM (see jni_find_jtmap_ancestor_type())
+    DLLLOCAL static GlobalReference<jobject> platformClassLoader;
 
     DLLLOCAL static GlobalReference<jclass> classQoreURLClassLoader;              // org.qore.jni.QoreURLClassLoader
     DLLLOCAL static jmethodID ctorQoreURLClassLoader;                             // QoreURLClassLoader(long)
