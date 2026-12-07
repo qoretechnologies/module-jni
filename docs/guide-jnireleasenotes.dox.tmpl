@@ -23,9 +23,9 @@
       its Java object.
       <b>Behavior change</b>: for an object that %Qore code creates, the %Qore class's constructor runs without
       arguments before the Java constructor, so a %Qore class whose constructor requires arguments cannot be created
-      this way, and the Java constructor cannot pass arguments to it (\c JNI-ERROR); a Java constructor that calls
-      the constructor of the generated class for an existing %Qore object (with a \c org.qore.jni.QoreJavaObjectPtr
-      argument) cannot construct an object that %Qore code creates (\c JNI-ERROR).
+      this way, and the Java constructor cannot pass arguments to it (\c JNI-ERROR; see qoretechnologies/qore#8874);
+      a Java constructor that calls the constructor of the generated class for an existing %Qore object (with a
+      \c org.qore.jni.QoreJavaObjectPtr argument) cannot construct an object that %Qore code creates (\c JNI-ERROR).
       <b>Behavior change</b>: Java's \c this of an object that %Qore code creates is the object itself, which only the
       %Qore references to it keep alive: Java code that keeps \c this (ex: in a field, a static collection or a
       callback that it registers) and uses it after the %Qore code that created the object has released it gets an

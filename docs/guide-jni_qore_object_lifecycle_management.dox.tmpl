@@ -101,10 +101,18 @@ on_exit {
       left (the %Qore class's destructor does not run for an object whose construction failed).  As the %Qore class's
       constructor runs without arguments, a %Qore class whose constructor requires arguments cannot be the superclass
       of a Java class whose objects %Qore code creates, and the Java constructor cannot pass arguments to the
-      constructor of the %Qore class for such an object: a \c JNI-ERROR exception is raised if it does
+      constructor of the %Qore class for such an object: a \c JNI-ERROR exception is raised if it does (%Qore has no
+      API with which a builtin class can give the constructor of its base class arguments, as a %Qore subclass can
+      with <tt>: Base(args)</tt>; see qoretechnologies/qore#8874)
     - when Java code creates it (ex: <tt>new JavaChild()</tt> in Java), the Java constructor's call of \c super() runs
       the %Qore class's constructor with its arguments, and the object is saved as described above, as any %Qore
       object that Java code creates; if the Java constructor fails after \c super(), the object stays saved
+
+    The constructor of the %Qore class runs before the Java object is attached to the %Qore object, whichever side
+    creates the object: a method that the Java class overrides cannot be called on the object while it runs (ex: by the
+    constructor itself, or by code that it calls).  The call raises an \c OBJECT-INCOMPATIBLE exception, which fails
+    the construction, as in earlier versions: no object is left, the destructor of the %Qore class does not run, and,
+    for an object that Java code creates, the exception is raised by the Java constructor and nothing is saved.
 
     The %Qore class of a Java class that extends the %Qore class through other Java classes has the %Qore class as its
     first base class, and the methods of the Java classes between them, so that the methods that a Java class
