@@ -1828,15 +1828,21 @@ enable_testing()
 if(TARGET qore-log4q)
     set(_log4q_cp "${CMAKE_CURRENT_BINARY_DIR}/qore-log4q-test.jar" "${CMAKE_CURRENT_BINARY_DIR}/qore-log4q.jar"
         "${LOG4Q_LOG4J_CORE_JAR}" "${LOG4Q_LOG4J_API_JAR}")
-    set(_log4q_modules "${CMAKE_CURRENT_BINARY_DIR}/qlib-qmod/Log4q" ${_qore_jni_module_dirs})
     set(_log4q_java_cp ${_log4q_cp} "${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar")
-    if(NOT WIN32)
+    if(WIN32)
+        set(_log4q_sep ";")
+    else()
+        set(_log4q_sep ":")
         string(REPLACE ";" ":" _log4q_java_cp "${_log4q_java_cp}")
         string(REPLACE ";" ":" _log4q_cp "${_log4q_cp}")
-        string(REPLACE ";" ":" _log4q_modules "${_log4q_modules}")
     endif()
+    # the AOT-compiled Log4q first, then the module path of the build's scripts (cmake/QoreBuildModulePath.cmake):
+    # this build's jni module and the found Qore's modules
+    set(_log4q_module_env ${QORE_JNI_BUILD_MODULE_ENV})
+    list(TRANSFORM _log4q_module_env REPLACE "^QORE_MODULE_DIR="
+        "QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}/qlib-qmod/Log4q${_log4q_sep}")
     add_test(NAME log4q_java_caller COMMAND ${CMAKE_COMMAND} -E env "QORE_LIBRARY=${QORE_LIBRARY}"
-        "QORE_MODULE_DIR=${_log4q_modules}" ${Java_JAVA_EXECUTABLE} --enable-native-access=ALL-UNNAMED
+        ${_log4q_module_env} ${Java_JAVA_EXECUTABLE} --enable-native-access=ALL-UNNAMED
         -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader -cp "${_log4q_java_cp}"
         org.qore.log4q.test.Log4qJavaCaller)
     set_tests_properties(log4q_java_caller PROPERTIES TIMEOUT 60)
@@ -1844,7 +1850,8 @@ if(TARGET qore-log4q)
         org.qore.log4q.test.Log4qLifecycleTest)
     set_tests_properties(log4q_lifecycle PROPERTIES TIMEOUT 30)
     add_test(NAME log4q_forwarding COMMAND ${CMAKE_COMMAND} -E env "QORE_JNI_CLASSPATH=${_log4q_cp}"
-        "QORE_MODULE_DIR=${_log4q_modules}" ${QORE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/forwarding.qtest)
+        ${_log4q_module_env} ${QORE_EXECUTABLE} -DLOG4Q_TEST_AOT
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/forwarding.qtest)
     set_tests_properties(log4q_forwarding PROPERTIES TIMEOUT 60)
 endif()
 add_test(NAME java_public_method_access COMMAND ${Java_JAVA_EXECUTABLE}
