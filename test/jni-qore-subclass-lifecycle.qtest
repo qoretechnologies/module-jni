@@ -849,22 +849,35 @@ hash<auto> sub concurrent_case(int threads, int iters) {
     Counter done(threads);
     # every thread waits until all of them have started, so that their constructions overlap
     Counter start(threads);
-    for (int t = 0; t < threads; ++t) {
-        background sub () {
-            on_exit done.dec();
-            start.dec();
-            start.waitForZero();
-            for (int i = 0; i < iters; ++i) {
-                object o;
-                switch (i % 3) {
-                    case 0: o = new JavaChild(); break;
-                    case 1: o = Reflection::Class::forName(\"JavaChild\").newObject(); break;
-                    case 2: o = new JavaGC(); break;
+    int created = 0;
+    try {
+        for (int t = 0; t < threads; ++t) {
+            background sub () {
+                on_exit done.dec();
+                start.dec();
+                start.waitForZero();
+                for (int i = 0; i < iters; ++i) {
+                    object o;
+                    switch (i % 3) {
+                        case 0: o = new JavaChild(); break;
+                        case 1: o = Reflection::Class::forName(\"JavaChild\").newObject(); break;
+                        case 2: o = new JavaGC(); break;
+                    }
+                    same += (o == o.self());
                 }
-                same += (o == o.self());
-            }
-            saved += saved_count();
-        }();
+                saved += saved_count();
+            }();
+            ++created;
+        }
+    } catch (hash<ExceptionInfo> ex) {
+        # a thread that was not created never passes the start gate or finishes: both are released for it, so that
+        # the threads already started do not wait forever, and they are waited for before the error is raised
+        for (int t = created; t < threads; ++t) {
+            start.dec();
+            done.dec();
+        }
+        done.waitForZero();
+        rethrow;
     }
     done.waitForZero();
     list<string> events = take_events();

@@ -1208,16 +1208,17 @@ on_exit {
     references to it manage (see @ref jni_qore_object_lifecycle_subclasses)
 
     The callback replaced by this call is returned, and is released when the value returned is released (at once, if
-    it is discarded), unless it is running (see below); as a defensive measure that fails closed, a call with no
-    Program context returns nothing and releases the callback replaced itself (no call from %Qore code can reach this
-    case, as a call from %Qore code always has a Program context); an exception raised by that release (ex: by the
-    destructor of an object that only the callback held) is raised to the code that releases it, and the new callback is set
-    nevertheless; the callback set last is released with the jni data of the Program, when the Program is deleted, and
-    an exception raised then is raised to the code that deletes the Program (ex: by \c delete, or at the end of the
-    scope of the Program object) with a %Qore library that reports the errors of the external data of a Program in an
-    exception sink (qore#6786, qore#6917), and reported as an unhandled exception on \c stderr otherwise; the code of
-    the Program cannot run any more at that point, so the destructor of an object of a class of the Program that only
-    the callback holds then raises a \c PROGRAM-ERROR exception
+    it is discarded), unless it is running (see below).  A call with no Program context, which no call from %Qore code
+    can make (a call from %Qore code always has a Program context), sets the callback of the global context Program;
+    as a defensive measure that fails closed, it returns nothing to its caller, and releases the callback replaced
+    itself.  An exception raised by the release of the callback replaced (ex: by the destructor of an object that only
+    the callback held) is raised to the code that releases it, and the new callback is set nevertheless; the callback
+    set last is released with the jni data of the Program, when the Program is deleted, and an exception raised then is
+    raised to the code that deletes the Program (ex: by \c delete, or at the end of the scope of the Program object)
+    with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786,
+    qore#6917), and reported as an unhandled exception on \c stderr otherwise; the code of the Program cannot run any
+    more at that point, so the destructor of an object of a class of the Program that only the callback holds then
+    raises a \c PROGRAM-ERROR exception
 
     The callback can be replaced or removed while it runs, by the callback itself or by another thread; the running
     callback stays valid until it returns, and is then released; an exception raised by that release is raised to the
@@ -1247,9 +1248,9 @@ on_exit {
         // the caller gets the reference to the callback replaced, which it releases (qoretechnologies/qore#8753)
         ReferenceHolder<ResolvedCallReferenceNode> old(jpc->swapSaveObjectCallback(save_object_callback), xsink);
         if (!pgm_found) {
-            // a defensive path that fails closed, which no call from Qore code reaches (a call from Qore code always
-            // has a Program context): a call with no Program context changes the callback of the global context
-            // Program, which is not returned to it; the callback replaced is released here instead
+            // a call with no Program context, which no call from Qore code makes (a call from Qore code always has a
+            // Program context), has set the callback of the global context Program; as a defensive measure that
+            // fails closed, nothing is returned to its caller, and the callback replaced is released here
             return QoreValue();
         }
         return old.release();
