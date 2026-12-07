@@ -50,6 +50,18 @@ string sub register(object obj) {
 }
 ";
 
+        #! the Java classes that declare a getClass() method (see registration-check-child.q): case -> the class that
+        #! is presented, and the class that declares the method
+        const Impostors = {
+            # getClass() returns a java.lang.Thread whose getName() is the name of the registration class, and jni
+            # calls it for obj.getClass()
+            "impostor": ("Impostor", "Impostor"),
+            # obj.getClass() runs java.lang.Object's, but the method is declared
+            "param-impostor": ("ParamImpostor", "ParamImpostor"),
+            # an interface's default getClass(): obj.getClass() runs java.lang.Object's, but the method is declared
+            "iface-impostor": ("IfaceImpostor", "ImpostorIface"),
+        };
+
         #! the restrictions of a Program
         const Sandboxed = "a sandbox that refuses uncontrolled APIs";
         const NoUncontrolled = "PO_NO_UNCONTROLLED_APIS";
@@ -104,6 +116,9 @@ string sub register(object obj) {
         addTestCase("a look-alike with a Qore parent defined in the Program's class loader is refused",
             \qoreParent(), "define_class");
         addTestCase("documented limit: a pure Java look-alike is accepted", \pureJava());
+        foreach string how in (Impostors.keyIterator()) {
+            addTestCase("a Java class that declares a getClass() method is refused (" + how + ")", \impostor(), how);
+        }
         foreach string restriction in ((Sandboxed, NoUncontrolled)) {
             addTestCase("restricted code (" + restriction + ") cannot present a look-alike", \restricted(),
                 restriction);
@@ -119,6 +134,16 @@ string sub register(object obj) {
             "of Java class Jni::org::qore::log4q::Log4qAppender__Registration, which inherits Qore class SpoofBase",
             rv.result);
         assertEq("0", rv.attached);
+    }
+
+    # a getClass() that is not java.lang.Object's is refused from the classes' metadata, before the object's
+    # getClass() is called
+    private impostor(string how) {
+        list<string> names = Impostors{how};
+        assertEq({"result": sprintf("LOG4Q-REGISTRATION-ERROR: expected a Java "
+            "org.qore.log4q.Log4qAppender$Registration; got an object of Java class "
+            "Jni::org::qore::log4q::test::%s, whose class Jni::org::qore::log4q::test::%s declares a getClass() "
+            "method", names[0], names[1])}, runChild(how));
     }
 
     # the check is by name: a pure Java class of that name gets the callbacks (see Log4qRegistration::constructor())
