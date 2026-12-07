@@ -624,6 +624,16 @@ static QoreValue f_dbg_jni_fail_point_pending(const QoreListNode* args, RuntimeC
     return dbg_jni_fail_point_set.load(std::memory_order_acquire);
 }
 
+//! Returns the number of times that a fail point set with Jni::dbg_jni_fail_point() is still to be passed before it
+//! fails, or -1 if no fail point is set (qore#8737)
+/** So that a test can count the times that the code it runs reaches a point: it sets the point with a large skip
+    count, and subtracts the count that this function returns from it.  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_fail_point_skip(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    std::lock_guard<std::mutex> guard(fail_point_lock);
+    return dbg_jni_fail_point_set.load(std::memory_order_relaxed) ? fail_point_skip : static_cast<int64>(-1);
+}
+
 bool dbg_jni_fail_point_hit(DbgJniFailPoint point) {
     std::lock_guard<std::mutex> guard(fail_point_lock);
     if (!dbg_jni_fail_point_set.load(std::memory_order_relaxed) || fail_point != point
@@ -1775,6 +1785,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         stringOrNothingTypeInfo, QoreValue(), "point", softBigIntTypeInfo, QoreValue((int64)0), "skip");
     ns.addBuiltinVariant("dbg_jni_fail_point_pending", f_dbg_jni_fail_point_pending, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_fail_point_skip", f_dbg_jni_fail_point_skip, QCF_NO_FLAGS, QDOM_DEFAULT,
+        bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_program_data_sink", f_dbg_jni_program_data_sink, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_package_access_live_checks", f_dbg_jni_package_access_live_checks, QCF_NO_FLAGS,

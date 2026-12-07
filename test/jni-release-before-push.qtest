@@ -52,6 +52,8 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
             \classMapAddPublishIncompleteTest());
         addTestCase("a new class of the module's class map given as a type to a class built in the meantime whose "
             "class map entry cannot be allocated", \classMapAddGlobalTypeTest());
+        addTestCase("a new class of a Program given as a type to a class of the module's class map built in the "
+            "meantime whose class map entry cannot be allocated", \classMapAddCrossMapTest());
         addTestCase("the in-progress marker of a class whose entry cannot be allocated", \classCreateMarkerTest());
         addTestCase("the binary name of a new class that cannot be allocated", \classInternalNameTest());
         addTestCase("the binary name of java.lang.Object that cannot be allocated in the module's initialization",
@@ -308,6 +310,49 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         assertRegex("(^|\n)new classes: 2\n", out);
         assertRegex("(^|\n)get_a: MutualA\n", out);
         assertRegex("(^|\n)end\n", out, "the child ran to its end");
+    }
+
+    #! Runs test/jni-release-before-push-cross.q with \a args, and returns its output
+    private string runCrossMapChild(string args) {
+        string cmd = sprintf("ulimit -c 0; %s -b --enable-debug %s %s 2>&1", shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-release-before-push-cross.q"), args);
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
+        return out;
+    }
+
+    classMapAddCrossMapTest() {
+        # in a child process, so that the classes of org.w3c.dom are not built yet: a Program defines its own
+        # org.w3c.dom.Document, whose parent class org.w3c.dom.Node, of the JDK, is built in the meantime in the
+        # module's own class map, in a namespace that no Program owns, and is given the partial class of the
+        # Program's Document as a type, with no reference to it; the class of the Program's Document is kept, and
+        # leaked (qore#8872), when its entry cannot be allocated, although its own namespace is the Program's; were it
+        # deleted, another Program of the child would use it in the import of Node and the parse of the call of
+        # Node.getOwnerDocument(): run test/jni-release-before-push-cross.q with valgrind to see that use, as the
+        # deleted memory is usually still readable
+        #
+        # the first run counts the class map entries that the definition adds: the entry of the Program's Document,
+        # the class being defined, is the last one
+        string out = runCrossMapChild("count");
+        assertRegex("(^|\n)no error\n", out);
+        *list<*string> m = (out =~ x/(?:^|\n)hits: ([0-9]+)\n/);
+        assertEq(1, m.size(), out);
+        int hits = m[0].toInt();
+        # Node, Document and the other classes of org.w3c.dom that the definition makes
+        assertGt(2, hits, out);
+        m = (out =~ x/(?:^|\n)new classes: ([0-9]+)\n/);
+        assertEq(1, m.size(), out);
+        int classes = m[0].toInt();
+
+        # the second run fails the last entry
+        out = runCrossMapChild(sprintf("fail %d", hits - 1));
+        assertRegex("(^|\n)define error: MEMORY-ALLOCATION-ERROR\n", out);
+        assertRegex("(^|\n)pending: False\n", out, "the fail point was reached");
+        # the class of the Program's Document is kept: the same classes are alive as when the definition succeeds
+        assertRegex(sprintf("(^|\n)new classes: %d\n", classes), out);
+        assertRegex("(^|\n)parsed\n", out);
     }
 
     classCreateMarkerTest() {
