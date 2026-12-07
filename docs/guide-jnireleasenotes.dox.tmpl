@@ -23,7 +23,16 @@
       its Java object.
       <b>Behavior change</b>: for an object that %Qore code creates, the %Qore class's constructor runs without
       arguments before the Java constructor, so a %Qore class whose constructor requires arguments cannot be created
-      this way, and the Java constructor cannot pass arguments to it (\c JNI-ERROR); see
+      this way, and the Java constructor cannot pass arguments to it (\c JNI-ERROR); a Java constructor that calls
+      the constructor of the generated class for an existing %Qore object (with a \c org.qore.jni.QoreJavaObjectPtr
+      argument) cannot construct an object that %Qore code creates (\c JNI-ERROR).
+      <b>Behavior change</b>: Java's \c this of an object that %Qore code creates is the object itself, which only the
+      %Qore references to it keep alive: Java code that keeps \c this (ex: in a field, a static collection or a
+      callback that it registers) and uses it after the %Qore code that created the object has released it gets an
+      \c OBJECT-ALREADY-DELETED exception, where before it used the duplicate object that the Java constructor had
+      created and saved.  This concerns, for example, Qorus interface classes written in Java (services, jobs,
+      workflow steps) that hand \c this to code that runs after the %Qore code that created the object has
+      released it; such code must keep a %Qore reference to the object as long as it uses it; see
       @ref jni_qore_object_lifecycle_subclasses
       (qoretechnologies/qore#8753)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller

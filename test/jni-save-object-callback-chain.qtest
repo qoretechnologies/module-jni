@@ -7,6 +7,8 @@
 %requires QUnit
 %requires jni
 %module-cmd(jni) import org.qore.jni.QoreJavaApi
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
 
 %exec-class JniSaveObjectCallbackChainTest
 
@@ -19,12 +21,35 @@ class JniSaveObjectCallbackChainTest inherits QUnit::Test {
         const ArmGate = "Jni::org::qore::jni::dbg_jni_arm_save_object_gate";
         const WaitGate = "Jni::org::qore::jni::dbg_jni_wait_save_object_gate";
         const ReleaseGate = "Jni::org::qore::jni::dbg_jni_release_save_object_gate";
+
+        #! a Java class that sets the callback on a thread that Java starts
+        const JavaThreadSource = "public class JavaSetter {
+    public static Object setOnJavaThread() throws Throwable {
+        final Object[] rv = new Object[1];
+        final Throwable[] err = new Throwable[1];
+        Thread t = new Thread(() -> {
+            try {
+                rv[0] = org.qore.jni.QoreJavaApi.callFunction(\"set_save_object_callback\", (Object)null);
+            } catch (Throwable e) {
+                err[0] = e;
+            }
+        });
+        t.start();
+        t.join();
+        if (err[0] != null) {
+            throw err[0];
+        }
+        return rv[0];
+    }
+}
+";
     }
 
     constructor() : QUnit::Test("jni save object callback chaining", "1.0") {
         addTestCase("the callback replaced is returned and can be chained", \chainTest());
         addTestCase("the callback returned is released by the caller", \releaseTest());
         addTestCase("concurrent changes each get the callback that they replace", \concurrentTest());
+        addTestCase("a thread that Java starts gets the callback of the Program of its code", \javaThreadTest());
         set_return_value(main());
     }
 
@@ -168,6 +193,35 @@ class JniSaveObjectCallbackChainTest inherits QUnit::Test {
         *code last = set_save_object_callback();
         last(new Thing());
         assertEq(("C",), events);
+    }
+
+    javaThreadTest() {
+        QoreJavaCompiler compiler();
+        on_exit compiler.close();
+        binary bc = compiler.compile({"JavaSetter": JavaThreadSource}).JavaSetter.file.openInputStream()
+            .readAllBytes();
+        Program p(PO_NEW_STYLE);
+        p.loadModule("jni");
+        p.issueModuleCmd("jni", "define-class JavaSetter " + bc.toBase64());
+        p.parse("%modern
+%module-cmd(jni) import JavaSetter
+hash<auto> sub t() {
+    code cb = sub (object obj) {};
+    set_save_object_callback(cb);
+    auto v = JavaSetter::setOnJavaThread();
+    return {
+        \"type\": v.type(),
+        \"same\": (v == cb),
+        \"after\": set_save_object_callback(),
+    };
+}
+", "java-thread");
+        # the call from the thread that Java starts is made by the code of the Program whose class loader defined its
+        # Java class: it replaces that Program's callback, and gets it back
+        hash<auto> rv = p.callFunction("t");
+        assertEq(Type::Closure, rv.type);
+        assertTrue(rv.same);
+        assertEq(NOTHING, rv.after);
     }
 
     #! returns True if the module has the debug functions of its debug build

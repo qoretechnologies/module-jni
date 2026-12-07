@@ -1208,7 +1208,9 @@ on_exit {
     references to it manage (see @ref jni_qore_object_lifecycle_subclasses)
 
     The callback replaced by this call is returned, and is released when the value returned is released (at once, if
-    it is discarded), unless it is running (see below); an exception raised by that release (ex: by the destructor of
+    it is discarded), unless it is running (see below); a call with no Program context, which sets the callback of the
+    global context Program, returns nothing, and releases the callback replaced itself, as the callback of another
+    Program's code is not returned to it; an exception raised by that release (ex: by the destructor of
     an object that only the callback held) is raised to the code that releases it, and the new callback is set
     nevertheless; the callback set last is released with the jni data of the Program, when the Program is deleted, and
     an exception raised then is raised to the code that deletes the Program (ex: by \c delete, or at the end of the
@@ -1232,6 +1234,7 @@ on_exit {
         // as the caller's program context must be used in all cases; never the shared Program of library code that a
         // sandbox governs, whose callback would get the objects of every caller (qore#7394)
         QoreProgram* pgm = jni_calling_code_program_for_state(qore_get_call_program_context());
+        const bool pgm_found = pgm;
         // holds the global context Program, if the callback is set in it (qore#6829)
         JniContextProgramHolder ctx_holder;
         JniExternalProgramData* jpc = pgm ? JniExternalProgramData::getCreateJniProgramData(pgm)
@@ -1242,7 +1245,14 @@ on_exit {
             return QoreValue();
         }
         // the caller gets the reference to the callback replaced, which it releases (qoretechnologies/qore#8753)
-        return jpc->swapSaveObjectCallback(save_object_callback);
+        ReferenceHolder<ResolvedCallReferenceNode> old(jpc->swapSaveObjectCallback(save_object_callback), xsink);
+        if (!pgm_found) {
+            // a call with no Program context changes the callback of another Program (ex: the global context
+            // Program), whose callback is not returned to it: it is released here, as before the callback was
+            // returned
+            return QoreValue();
+        }
+        return old.release();
     } catch (jni::Exception& e) {
         e.convert(xsink);
     }

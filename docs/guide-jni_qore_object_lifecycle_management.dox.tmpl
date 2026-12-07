@@ -133,7 +133,16 @@ on_exit {
     raises a \c JNI-ERROR exception, also when the construction of the other object fails and the Java code catches
     its exception.  As the Java object whose constructor is running is not known before its constructor calls
     \c super(), the Java object whose \c super() runs later is then an object that Java code creates, with its own
-    %Qore object, which is saved as described above, and stays saved when the construction fails.
+    %Qore object, which is saved as described above, and stays saved when the construction fails.  %Qore code that
+    the Java constructor calls, before or after \c super(), can create other objects of the class: each one is bound
+    to its own %Qore object.  The static initializer of the Java class runs when its %Qore class is made (ex: by
+    \c define-class or by \c import), before %Qore code can create an object of the class: an object of the class
+    that it creates is an object that Java code creates.
+
+    A Java constructor that calls the constructor of the generated %Qore class with a
+    \c org.qore.jni.QoreJavaObjectPtr argument (the constructor that the module uses for a %Qore object that exists)
+    cannot construct an object that %Qore code creates: its Java object is not bound to the %Qore object, and a
+    \c JNI-ERROR exception is raised; no object is left.
 
     @since %jni 3.0 (qoretechnologies/qore#8753): before, an object that %Qore code created was two %Qore objects, the
     one returned, on which the %Qore class's constructor never ran, and one created by the Java constructor and saved;
