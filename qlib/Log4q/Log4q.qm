@@ -63,6 +63,10 @@ module Log4q {
     configuration or unloading the receiving Qore Program. Closing detaches just that registration and
     waits for admitted deliveries. When called from its own callback, close() detaches immediately and the
     callback finishes on return. Releasing the last Qore reference also closes the registration.
+
+    The wait for deliveries on other threads has no time limit. Never close a registration, or release its last
+    reference, while holding a lock that the Qore logger or its appenders take: the delivery would wait for the
+    lock, and close() for the delivery.
 */
 
 public namespace Log4q {
@@ -199,11 +203,17 @@ public namespace Log4q {
             throw "LOG4Q-COPY-ERROR", "a Log4q registration has a single owner";
         }
 
+        #! Closes the registration; see close() for the wait for admitted deliveries
         destructor() {
             close();
         }
 
-        #! Detaches the appender and waits for admitted deliveries, except when called from the delivery itself
+        /** Detaches the appender and waits for admitted deliveries, except when called from the delivery itself
+
+            The wait for deliveries on other threads has no time limit.  Do not call close(), or release the
+            last reference to the registration, while holding a lock that the Qore logger or its appenders take:
+            a delivery waiting for that lock would never finish, and close() would never return.
+        */
         close() {
             if (attachment) {
                 attachment.close();

@@ -45,11 +45,11 @@ LOG4J_VERSION=2.24.3
 LOG4J_CORE_SHA256=7eb4084596ae25bd3c61698e48e8d0ab65a9260758884ed5cbb9c6e55c44a56a
 LOG4J_CORE_JAR=${MODULE_SRC_DIR}/build/log4j-core-${LOG4J_VERSION}.jar
 echo && echo "-- downloading Log4j 2 Core ${LOG4J_VERSION} --"
-curl -fSL --retry 3 -o ${LOG4J_CORE_JAR} \
+curl -fSL --retry 3 -o "${LOG4J_CORE_JAR}" \
     https://repo1.maven.org/maven2/org/apache/logging/log4j/log4j-core/${LOG4J_VERSION}/log4j-core-${LOG4J_VERSION}.jar
 if ! echo "${LOG4J_CORE_SHA256}  ${LOG4J_CORE_JAR}" | sha256sum -c -; then
     echo "ERROR: ${LOG4J_CORE_JAR} does not have the expected SHA-256"
-    rm -f ${LOG4J_CORE_JAR}
+    rm -f "${LOG4J_CORE_JAR}"
     exit 1
 fi
 

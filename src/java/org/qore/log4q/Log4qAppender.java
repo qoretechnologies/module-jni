@@ -89,6 +89,8 @@ public final class Log4qAppender extends AbstractAppender {
 
     @Override
     public void append(LogEvent event) {
+        // A second line of defense: the appender's filter already denies a recursive call, so this only drops one
+        // that reaches append() some other way.
         if (delivering.get() != null) {
             return;
         }
