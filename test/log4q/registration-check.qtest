@@ -1,0 +1,228 @@
+#!/usr/bin/env qore
+# Copyright 2026 Qore Technologies, s.r.o.
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../../build"
+%prepend-module-path "${SCRIPT_DIR}/../../qlib"
+%requires QUnit
+%requires FsUtil
+%requires Logger
+%requires Log4q
+%requires jni
+%module-cmd(jni) add-relative-classpath ../../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+%exec-class Main
+
+#! What the check of a Log4q registration guarantees, and the documented limit of a check by class name (qore#4090)
+/** The check catches mistakes and is not a security boundary (see Log4qRegistration::constructor()).
+
+    The look-alikes of org.qore.log4q.Log4qAppender$Registration are presented in registration-check-child.q, each in
+    a process of its own: the jni module keeps one Qore class per Java class name, so a second Java class of the same
+    name in the process would get the Qore class of the first one.
+*/
+class Main inherits QUnit::Test {
+    public {
+        #! the Java name of the registration class
+        const RegName = "org.qore.log4q.Log4qAppender$Registration";
+
+        #! a pure Java look-alike: final, with java.lang.Object as its superclass
+        const PureJavaSource = "package org.qore.log4q;
+
+public final class Log4qAppender$Registration {
+    public void attach(java.util.function.Consumer<java.util.Map<String, Object>> sink, Runnable release) {
+    }
+
+    public void close() {
+    }
+}
+";
+
+        #! the code with which a restricted Program registers its object
+        const RegisterSource = "%requires Logger
+%requires Log4q
+string sub register(object obj) {
+    try {
+        Log4qRegistration registration(new Logger(), obj);
+        registration.close();
+        return \"ACCEPTED\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+";
+
+        #! the restrictions of a Program
+        const Sandboxed = "a sandbox that refuses uncontrolled APIs";
+        const NoUncontrolled = "PO_NO_UNCONTROLLED_APIS";
+
+        #! the refusal of each route for each restriction
+        const Refusals = {
+            Sandboxed: {
+                "getClass() override": "^run: INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code does "
+                    "not allow access to uncontrolled API method '::Jni::java::lang::Object::constructor\\(\\)'",
+                "define_class()": "^run: INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code does not "
+                    "allow access to uncontrolled API function 'define_class\\(",
+                "QoreJavaCompiler": "^run: INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code does "
+                    "not allow access to uncontrolled API method "
+                    "'::Jni::org::qore::jni::compiler::QoreJavaCompiler::constructor\\(\\)'",
+                "add-classpath": "^parse: JNI-SANDBOX-ERROR: cannot use the \"add-classpath\" module command, which "
+                    "adds to the Program's classpath: the command was issued by sandboxed code$",
+            },
+            NoUncontrolled: {
+                "getClass() override": "^parse: ILLEGAL-CLASS-DEFINITION: class 'Fake' inherits functionality from "
+                    "base classes that is restricted by current parse options$",
+                "define_class()": "^parse: PARSE-EXCEPTION: parse options do not allow access to builtin function "
+                    "'define_class\\(\\)'; functional domain: UNCONTROLLED_API",
+                "QoreJavaCompiler": "^parse: ILLEGAL-CLASS-INSTANTIATION: parse options do not allow access to the "
+                    "'QoreJavaCompiler' class; functional domain: UNCONTROLLED_API",
+                "add-classpath": "^parse: JNI-SANDBOX-ERROR: cannot use the \"add-classpath\" module command, which "
+                    "adds to the Program's classpath: the code that issued the command has parse options that forbid "
+                    "it",
+            },
+        };
+    }
+
+    private {
+        #! the bytecode of the pure Java look-alike
+        binary pure_bytecode;
+
+        #! a class path with the pure Java look-alike
+        TmpDir tmp("log4q-registration-check-");
+    }
+
+    constructor() : QUnit::Test("Log4q registration check", "1.0", \ARGV) {
+        QoreJavaCompiler compiler();
+        auto out = compiler.compile(RegName, PureJavaSource);
+        pure_bytecode = out.file.openInputStream().readAllBytes();
+        mkdir(tmp.path + "/org/qore/log4q", 0755, True);
+        File f();
+        f.open2(tmp.path + "/org/qore/log4q/Log4qAppender$Registration.class", O_CREAT | O_TRUNC | O_WRONLY);
+        f.write(pure_bytecode);
+        f.close();
+
+        addTestCase("a look-alike with a Qore parent from another class loader is refused", \qoreParent(),
+            "loader");
+        addTestCase("a look-alike with a Qore parent defined in the Program's class loader is refused",
+            \qoreParent(), "define_class");
+        addTestCase("documented limit: a pure Java look-alike is accepted", \pureJava());
+        foreach string restriction in ((Sandboxed, NoUncontrolled)) {
+            addTestCase("restricted code (" + restriction + ") cannot present a look-alike", \restricted(),
+                restriction);
+        }
+        set_return_value(main());
+    }
+
+    # a Java class that extends a Qore class has a class of the jni module (language "Java"), and its Qore parent
+    # implements attach() and close()
+    private qoreParent(string how) {
+        hash<string, string> rv = runChild(how);
+        assertEq("LOG4Q-REGISTRATION-ERROR: expected a Java org.qore.log4q.Log4qAppender$Registration; got an object "
+            "of Java class Jni::org::qore::log4q::Log4qAppender__Registration, which inherits Qore class SpoofBase",
+            rv.result);
+        assertEq("0", rv.attached);
+    }
+
+    # the check is by name: a pure Java class of that name gets the callbacks (see Log4qRegistration::constructor())
+    private pureJava() {
+        assertEq({"result": "ACCEPTED", "attached": "1", "closed": "1"}, runChild("pure-java"));
+    }
+
+    # code that a sandbox or PO_NO_UNCONTROLLED_APIS restricts can neither override getClass(), nor define or compile
+    # a Java class, nor add a class path
+    private restricted(string restriction) {
+        hash<string, string> rv;
+        # a Qore subclass of a Java class that overrides getClass()
+        rv."getClass() override" = tryRoute(restriction, "class Fake inherits Jni::java::lang::Object {
+    *Jni::java::lang::Class getClass() {
+        return Jni::java::lang::Class::forName(\"" + RegName + "\");
+    }
+    attach(auto sink, auto cleanup) {}
+    close() {}
+}
+string sub run() { return register(new Fake()); }
+");
+        # define_class() with the bytecode of the pure Java look-alike
+        rv."define_class()" = tryRoute(restriction, "string sub run(binary b) {
+    return register(define_class(\"org/qore/log4q/Log4qAppender$Registration\", b).newInstance());
+}
+", pure_bytecode);
+        # the Java compiler, which trusted code makes available to the Program
+        rv.QoreJavaCompiler = tryRoute(restriction, "string sub run(string src) {
+    Jni::org::qore::jni::compiler::QoreJavaCompiler compiler();
+    compiler.compile(\"" + RegName + "\", src);
+    return register(compiler.loadClass(\"" + RegName + "\").getDeclaredConstructor().newInstance());
+}
+", PureJavaSource, True);
+        # a class path with the pure Java look-alike
+        rv."add-classpath" = tryRoute(restriction, "%module-cmd(jni) add-classpath " + tmp.path + "
+string sub run() { return register(new Jni::org::qore::log4q::Log4qAppender__Registration()); }
+");
+        assertEq(keys Refusals{restriction}, keys rv);
+        foreach hash<auto> i in (rv.pairIterator()) {
+            assertRegex(Refusals{restriction}{i.key}, i.value, i.key);
+        }
+    }
+
+    #! runs the code in a Program with the restriction: returns "parse: <error>", "run: <error>" or the result
+    private string tryRoute(string restriction, string code, auto arg, bool with_compiler = False) {
+        Program p = getRestricted(restriction);
+        if (with_compiler) {
+            # trusted code makes the compiler available to the Program
+            p.issueModuleCmd("jni", "add-classpath " + get_script_dir() + "/../../build/qore-jni-compiler.jar");
+        }
+        try {
+            p.parse(RegisterSource + code, "restricted");
+        } catch (hash<ExceptionInfo> ex) {
+            return sprintf("parse: %s: %s", ex.err, ex.desc);
+        }
+        try {
+            return exists arg ? p.callFunction("run", arg) : p.callFunction("run");
+        } catch (hash<ExceptionInfo> ex) {
+            return sprintf("run: %s: %s", ex.err, ex.desc);
+        }
+    }
+
+    #! returns a Program with the restriction
+    private static Program getRestricted(string restriction) {
+        Program p;
+        if (restriction == Sandboxed) {
+            p = new Program(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            SandboxManager sm();
+            sm.setFilesystemDefaultPolicy(True);
+            sm.setNetworkDefaultPolicy(True);
+            sm.setUncontrolledApiPolicy(False);
+            p.setSandboxManager(sm);
+        } else {
+            p = new Program(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+        }
+        p.loadModule("jni");
+        return p;
+    }
+
+    #! runs registration-check-child.q in the execution mode of this test; returns the values that it printed
+    private hash<string, string> runChild(string how) {
+        list<string> args = map $1, QORE_ARGV[1..], $1 =~ /^--exec-mode=/;
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS %s -b "
+            "--enable-debug %s %s %s 2>&1", shellQuote(QORE_ARGV[0]), (map shellQuote($1), args).join(" "),
+            shellQuote(get_script_dir() + "/registration-check-child.q"), shellQuote(how));
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", how, rc, out);
+        }
+        assertEq(0, rc, sprintf("%s: exit code: %s", how, out));
+        assertRegex("(^|\n)end\n", out, sprintf("%s: the child ran to its end: %s", how, out));
+        hash<string, string> rv;
+        foreach string line in (out.split("\n")) {
+            *list<*string> kv = (line =~ x/^(result|attached|closed): (.*)$/);
+            if (kv) {
+                rv{kv[0]} = kv[1];
+            }
+        }
+        return rv;
+    }
+
+    #! returns the argument quoted for the shell
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}

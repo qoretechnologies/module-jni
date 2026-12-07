@@ -105,7 +105,8 @@ class Main inherits Test {
     }
 
     # a Java class that extends a Qore class has a class of the jni module (language "Java"), but the getClass()
-    # of its Qore parent overrides Java's
+    # of its Qore parent overrides Java's, and its Qore parent implements attach() and close(): a class with a Qore
+    # class in its hierarchy is refused
     private spoofingJavaClass() {
         QoreJavaCompiler compiler();
         compiler::CompilerOutput out = compiler.compile("org.qore.log4q.test.SpoofRegistration",
@@ -121,7 +122,8 @@ public class SpoofRegistration extends qore.SpoofBase {
         assertEq("Java", Reflection::Class::getClass(spoof).getLanguage());
         assertEq("org.qore.log4q.Log4qAppender$Registration", spoof.getClass().getName());
         RecordingLogger logger();
-        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Java class org.qore.log4q.test.SpoofRegistration",
+        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Java class "
+            "Jni::org::qore::log4q::test::SpoofRegistration, which inherits Qore class SpoofBase",
             sub () { Log4qRegistration registration(logger, spoof); });
         assertEq(0, spoof.attached);
     }
