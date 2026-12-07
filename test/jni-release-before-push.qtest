@@ -54,6 +54,10 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
             "class map entry cannot be allocated", \classMapAddGlobalTypeTest());
         addTestCase("a new class of a Program given as a type to a class of the module's class map built in the "
             "meantime whose class map entry cannot be allocated", \classMapAddCrossMapTest());
+        addTestCase("a new class given to an object of the class made by its static initializer whose class map "
+            "entry cannot be allocated", \classMapAddStaticInitSelfTest());
+        addTestCase("a new class given as the parent class to a subclass built by its static initializer whose class "
+            "map entry cannot be allocated", \classMapAddStaticInitParentTest());
         addTestCase("the in-progress marker of a class whose entry cannot be allocated", \classCreateMarkerTest());
         addTestCase("the binary name of a new class that cannot be allocated", \classInternalNameTest());
         addTestCase("the binary name of java.lang.Object that cannot be allocated in the module's initialization",
@@ -253,6 +257,54 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         # the class whose entry could not be allocated is deleted with the Program, as the other class no longer
         # uses it then
         assertEq(kept, liveCount("class") - classes, name);
+    }
+
+    classMapAddStaticInitSelfTest() {
+        # the static initializer of InitSelf, which runs while the class of InitSelf is being built, gives Qore code an
+        # object of InitSelf, made with the partial class of InitSelf, also with pending class types (qore#7703); the
+        # entry of InitSelf then cannot be allocated; the object can still be used
+        checkStaticInitHandOut("self", ("org/qore/jni/test/InitSelf",), "\"InitSelf\"");
+    }
+
+    classMapAddStaticInitParentTest() {
+        # the static initializer of HandOutParent, which runs while the class of HandOutParent is being built, gives
+        # Qore code an object of its subclass HandOutChild, whose class is built then with the partial class of
+        # HandOutParent as its parent class, also with pending class types (qore#7703); the entry of HandOutChild is
+        # added, then the entry of HandOutParent cannot be allocated; the object can still be used, also with the
+        # method of its parent class
+        checkStaticInitHandOut("parent", ("org/qore/jni/test/HandOutParent",), "21",
+            "org/qore/jni/test/HandOutChild");
+    }
+
+    #! Runs test/jni-release-before-push-static-init.q with \a mode, and checks that the class whose class map entry
+    #! cannot be allocated, \a failed, is not leaked, and that the object given by its static initializer can be used
+    /** The child process runs the case in Programs of its own, whose class loaders load the test jar, so that the
+        static initializer runs in each of them; the test's own Program has the test jar in its classpath.  \a f is
+        the value printed by the code that uses the object, and \a created the class whose entry is added before the
+        entry fails, if any.  Run the child with valgrind to see a use of a deleted class.
+    */
+    private checkStaticInitHandOut(string mode, list<string> failed, string f, *string created) {
+        string cmd = sprintf("ulimit -c 0; %s -b --enable-debug %s %s 2>&1", shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-release-before-push-static-init.q"), mode);
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)import error: MEMORY-ALLOCATION-ERROR\n", out);
+        assertRegex("(^|\n)pending: False\n", out, "the fail point was reached");
+        # the entry that failed is the class's own
+        foreach string jpath in (failed) {
+            assertRegex(sprintf("(^|\n)state: %s none\n", jpath), out, jpath);
+        }
+        if (created) {
+            assertRegex(sprintf("(^|\n)state: %s created\n", created), out, created);
+        }
+        assertRegex(sprintf("(^|\n)f: %s\n", f), out);
+        # the class whose entry could not be allocated is deleted with the Program and the object, which no longer
+        # use it then: the same classes are kept as when the import succeeds
+        *list<*string> m = (out =~ x/(?:^|\n)kept: ([0-9]+)\n/);
+        assertEq(1, m.size(), out);
+        assertRegex(sprintf("(^|\n)new classes: %s\n", m[0]), out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
     }
 
     classMapAddPublishIncompleteTest() {
