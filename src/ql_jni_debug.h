@@ -352,8 +352,48 @@ private:
 #ifdef DEBUG
 //! A test fail point at an allocation (see dbg_jni_alloc_fail_point()); nothing in release builds (qore#8737)
 #define DBG_JNI_ALLOC_FAIL_POINT(point) dbg_jni_alloc_fail_point(DbgJniFailPoint::point)
+
+//! Counts the live objects of the class \a T, which has a member of this type (qore#8737)
+/** So that a test can check that the objects of a class are neither leaked nor deleted twice without valgrind; see
+    Jni::org::qore::jni::dbg_jni_live_count()
+*/
+template <typename T>
+class DbgJniLiveCount {
+public:
+    DLLLOCAL DbgJniLiveCount() noexcept {
+        count.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    DLLLOCAL DbgJniLiveCount(const DbgJniLiveCount&) noexcept : DbgJniLiveCount() {
+    }
+
+    DLLLOCAL DbgJniLiveCount& operator=(const DbgJniLiveCount&) noexcept {
+        return *this;
+    }
+
+    DLLLOCAL ~DbgJniLiveCount() {
+        count.fetch_sub(1, std::memory_order_relaxed);
+    }
+
+    //! Returns the number of live objects of \a T
+    DLLLOCAL static int64 get() noexcept {
+        return count.load(std::memory_order_relaxed);
+    }
+
+private:
+    static inline std::atomic<int64> count{0};
+};
+
+//! The number of lists of the columns of JDBC results in the column format that the array of the lists owns: added
+//! when a list is made, subtracted when the result hash takes a list or the array dereferences it; a negative value
+//! is a list released twice (qore#8737)
+DLLLOCAL extern std::atomic<int64> dbg_jni_jdbc_column_lists;
+
+//! Adds \a n to Jni::org::qore::jni::dbg_jni_live_count("jdbc-column-list"); nothing in release builds
+#define DBG_JNI_JDBC_COLUMN_LISTS(n) dbg_jni_jdbc_column_lists.fetch_add(n, std::memory_order_relaxed)
 #else
 #define DBG_JNI_ALLOC_FAIL_POINT(point)
+#define DBG_JNI_JDBC_COLUMN_LISTS(n)
 #endif
 
 #endif // QORE_JNI_QL_JNI_DEBUG_H

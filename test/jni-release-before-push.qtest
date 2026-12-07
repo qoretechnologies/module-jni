@@ -8,7 +8,9 @@
 # build of the module (Jni::org::qore::jni::dbg_jni_fail_point()), and checks that the error reaches the caller and
 # that nothing is leaked:
 # - a converted value that is a Qore object: its destructor runs once the test's own reference is gone
-# - other values (a list, a class, a marker): run the test with valgrind; a leak is reported as "definitely lost"
+# - a class, a method and the list of a JDBC column: the number of live objects of their kind, from
+#   Jni::org::qore::jni::dbg_jni_live_count(), is as before once the Program that made them is deleted
+# - other values (a marker, a binary name): run the test with valgrind; a leak is reported as "definitely lost"
 
 %modern
 %no-child-restrictions
@@ -73,6 +75,11 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
     }
 
+    #! Returns the number of live objects of \a kind (see Jni::org::qore::jni::dbg_jni_live_count())
+    private static int liveCount(string kind) {
+        return Jni::org::qore::jni::dbg_jni_live_count(kind);
+    }
+
     #! Returns a new Program with the test jar in its classpath, whose classes are loaded by its own class loader
     private Program getProgram() {
         Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
@@ -125,6 +132,8 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         # the list of the second column cannot be added: the list of the first column is in the array of lists
         setFailPoint("jdbc-column-list", 1);
         assertAllocFails(sub () { ds.select("multi:typed=duplicates"); });
+        # the list of the first column was dereferenced once
+        assertEq(0, liveCount("jdbc-column-list"));
         assertEq({"id": (1,), "id_1": (2,), "id_2": (3,)}, ds.select("multi:typed=duplicates"));
     }
 
@@ -134,17 +143,31 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         # the list of the second column cannot be added to the hash, which has the list of the first column
         setFailPoint("jdbc-column-key", 1);
         assertAllocFails(sub () { ds.select("multi:typed=duplicates"); });
+        # the list of the first column, which the result hash has, is not dereferenced again by the array of lists
+        assertEq(0, liveCount("jdbc-column-list"));
         assertEq({"id": (1,), "id_1": (2,), "id_2": (3,)}, ds.select("multi:typed=duplicates"));
+        assertEq(0, liveCount("jdbc-column-list"));
     }
 
     classTrackMethodTest() {
-        Program p = getProgram();
-        setFailPoint("class-track-method");
-        assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.A"); });
-        # the class is created once the slot can be allocated
-        p.issueModuleCmd("jni", "import org.qore.jni.test.A");
-        p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "track-method");
-        assertEq(1, p.callFunction("f"));
+        # the classes of the JDK that the class uses are made first, in the module's class map, which keeps them
+        {
+            Program p = getProgram();
+            p.issueModuleCmd("jni", "import org.qore.jni.test.A");
+        }
+        int methods = liveCount("method");
+        {
+            Program p = getProgram();
+            setFailPoint("class-track-method");
+            assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.A"); });
+            # the class is created once the slot can be allocated
+            p.issueModuleCmd("jni", "import org.qore.jni.test.A");
+            p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "track-method");
+            assertEq(1, p.callFunction("f"));
+        }
+        # the method whose slot could not be allocated was deleted with the failed class, and the others with the
+        # Program
+        assertEq(methods, liveCount("method"));
     }
 
     classMapAddTest() {

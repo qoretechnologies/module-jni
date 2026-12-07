@@ -1207,6 +1207,7 @@ public:
         for (auto& i : l) {
             // a slot whose list could not be allocated, or whose list the result hash has, is empty
             if (i) {
+                DBG_JNI_JDBC_COLUMN_LISTS(-1);
                 i->deref(xsink);
             }
         }
@@ -1221,6 +1222,7 @@ public:
             DBG_JNI_ALLOC_FAIL_POINT(JdbcColumnList);
             l.push_back(nullptr);
             l.back() = new QoreListNode(autoTypeInfo);
+            DBG_JNI_JDBC_COLUMN_LISTS(1);
         }
     }
 
@@ -1234,6 +1236,7 @@ public:
             for (size_t i = 0, e = cvec.size(); i < e; ++i) {
                 DBG_JNI_ALLOC_FAIL_POINT(JdbcColumnKey);
                 rv->setKeyValue(cvec[i].qname.c_str(), l[i], xsink);
+                DBG_JNI_JDBC_COLUMN_LISTS(-1);
                 // the hash has the list now (also if it failed: it is discarded then), so that the list is not
                 // dereferenced again by the destructor if the list of a later column cannot be added (qore#8737)
                 l[i] = nullptr;

@@ -668,6 +668,31 @@ static QoreValue f_dbg_jni_canonical_loader_leaked_refs(const QoreListNode* args
     return jni::Globals::dbgCanonicalLoaderLeakedRefs();
 }
 
+std::atomic<int64> dbg_jni_jdbc_column_lists{0};
+
+//! Returns the number of live objects of a kind, so that a test can check that they are neither leaked nor released
+//! twice without valgrind (qore#8737)
+/** \a kind: \c "class" (the %Qore classes of Java classes, also their copies imported into other Programs),
+    \c "method" (the Java methods and constructors of the %Qore classes of Java classes) or \c "jdbc-column-list"
+    (the lists of the columns of a JDBC result in the column format that are being built; a negative value is a list
+    released twice).  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_live_count(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    const QoreStringNode* kind = get_param_value(args, 0).get<const QoreStringNode>();
+    if (!strcmp(kind->c_str(), "class")) {
+        return DbgJniLiveCount<jni::JniQoreClass>::get();
+    }
+    if (!strcmp(kind->c_str(), "method")) {
+        return DbgJniLiveCount<jni::BaseMethod>::get();
+    }
+    if (!strcmp(kind->c_str(), "jdbc-column-list")) {
+        return dbg_jni_jdbc_column_lists.load(std::memory_order_relaxed);
+    }
+    xsink->raiseException("DBG-JNI-LIVE-COUNT-ERROR", "unknown kind '%s'; expecting \"class\", \"method\" or "
+        "\"jdbc-column-list\"", kind->c_str());
+    return QoreValue();
+}
+
 //! Returns the Java class loader context of the current thread as seen by Java code run with a plain Env (qore#8285)
 /** Returns a hash with the keys \c attached (true if the thread was attached to the JVM before the call) and
     \c context (true if \c QoreURLClassLoader.getCurrent() returns a class loader on the thread): the Env made here
@@ -1756,6 +1781,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_canonical_loader_leaked_refs", f_dbg_jni_canonical_loader_leaked_refs, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_live_count", f_dbg_jni_live_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo, 1,
+        stringTypeInfo, QoreValue(), "kind");
     ns.addBuiltinVariant("dbg_jni_thread_context", f_dbg_jni_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
         hashTypeInfo);
     ns.addBuiltinVariant("dbg_jni_clear_thread_context", f_dbg_jni_clear_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
