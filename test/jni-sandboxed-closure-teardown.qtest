@@ -1,0 +1,161 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# Java can keep a Qore closure after the Program that created it has been deleted: the dispatcher of an invocation
+# handler (implement_interface()), or an org.qore.jni.QoreClosure, is released only when Java releases it, or by the
+# module's shutdown at the end of the process.  When code that a sandbox governs created the closure in a method of a
+# class of its Program, the release, and a call of the closure, read the class of that code after it had been freed
+# with the Program's code: the process crashed at exit (SIGSEGV in QoreClass::getSourceProgram(), from
+# QoreClosureNode::derefImpl() in jni::QoreCodeDispatcher::destroy(), seen with a Log4q registration whose Java
+# appender never ran its cleanup).  The closure now references the class (Qore library, qore#8894).
+#
+# Each case runs test/jni-sandboxed-closure-teardown-child.q in a new process, in the execution mode of this process:
+# a crash would end the child, and the module's shutdown runs when the process exits.
+
+%modern
+
+%requires QUnit
+%exec-class JniSandboxedClosureTeardownTest
+
+class JniSandboxedClosureTeardownTest inherits QUnit::Test {
+    constructor() : QUnit::Test("JNI closures of sandboxed code that outlive their Program", "1.0") {
+        addTestCase("regression: a handler's closure released at exit", \exitCase());
+        addTestCase("regression: a handler destroyed after the Program", \destroyCase());
+        addTestCase("regression: a proxy called after the Program", \callCase());
+        addTestCase("regression: a QoreClosure released at exit", \closureObjectCase());
+        addTestCase("a closure of a method released at exit", \methodCase());
+        addTestCase("control: a closure of a function released at exit", \plainCase());
+        addTestCase("control: no sandbox", \unsandboxedCase());
+        set_return_value(main());
+    }
+
+    exitCase() {
+        hash<auto> res = runChild("exit", "class", True);
+        assertEq("Runnable proxy", getResult(res, "proxy"), res.out);
+        checkExit(res);
+    }
+
+    destroyCase() {
+        hash<auto> res = runChild("destroy", "class", True);
+        assertEq("done", getResult(res, "destroy"), res.out);
+        checkExit(res);
+    }
+
+    callCase() {
+        hash<auto> res = runChild("call", "class", True);
+        # the closure's Program has been deleted: the call raises an exception in Java, which is thrown to Qore
+        assertRegex("PROGRAM-ERROR|JNI-ERROR", getResult(res, "call"), res.out);
+        assertEq("done", getResult(res, "destroy"), res.out);
+        checkExit(res);
+    }
+
+    closureObjectCase() {
+        hash<auto> res = runChild("closure-object", "class", True);
+        assertEq("1", getResult(res, "closures"), res.out);
+        checkExit(res);
+    }
+
+    methodCase() {
+        foreach string case_name in (("exit", "destroy")) {
+            checkExit(runChild(case_name, "method", True));
+        }
+    }
+
+    plainCase() {
+        foreach string case_name in (("exit", "destroy", "closure-object")) {
+            checkExit(runChild(case_name, "plain", True));
+        }
+    }
+
+    unsandboxedCase() {
+        foreach string case_name in (("exit", "destroy", "closure-object")) {
+            checkExit(runChild(case_name, "class", False));
+        }
+        hash<auto> res = runChild("call", "class", False);
+        assertRegex("PROGRAM-ERROR|JNI-ERROR", getResult(res, "call"), res.out);
+        checkExit(res);
+    }
+
+    #! runs the child with the case and returns its exit status and its output (stdout and stderr)
+    private hash<auto> runChild(string case_name, string how, bool sandboxed) {
+        # the variables that make the JVM print a notice on startup are removed, as the output of the child is checked;
+        # an expected crash writes no core file and no JVM error file in the current directory; the JVM options of
+        # this process are kept (ex: -Xint under valgrind)
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s timeout 400 %s -b --enable-debug%s %s %s %s %s 2>&1",
+            shellQuote(trim((ENV.QORE_JNI_JVM_ARGS ?? "") + " -XX:-CreateCoredumpOnCrash -XX:ErrorFile=/dev/null")),
+            shellQuote(QORE_ARGV[0]),
+            execModeOpts(), shellQuote(get_script_dir() + "jni-sandboxed-closure-teardown-child.q"),
+            shellQuote(case_name), shellQuote(how), sandboxed ? "1" : "0");
+        int rc;
+        string out = backquote(cmd, \rc);
+        string label = sprintf("%s %s %s", case_name, how, sandboxed ? "sandboxed" : "unsandboxed");
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", label, rc, out);
+        }
+        hash<auto> res = {"rc": rc, "out": out, "label": label, "case": case_name};
+        assertEq("deleted", getResult(res, "program"), label + ": " + out);
+        # the child runs in the execution mode given to this process
+        if (*string exec_mode = execModeOptions()."exec-mode") {
+            assertEq(string(ExecModes{exec_mode}), getResult(res, "exec mode"), label + ": exec mode");
+        }
+        return res;
+    }
+
+    #! checks that the child ran to its end and exited with status 0 (the module's shutdown runs at its exit)
+    private checkExit(hash<auto> res) {
+        assertEq(res.case, getResult(res, "after"), res.label + ": the child ran to its end: " + res.out);
+        assertFalse(res.out =~ /unhandled QORE|Assertion|SIGSEGV/, res.label + ": " + res.out);
+        assertEq(0, res.rc, res.label + ": exit status: " + res.out);
+    }
+
+    #! returns the value of the first line of the output with the label, or a placeholder
+    private static string getResult(hash<auto> res, string label) {
+        string prefix = label + ": ";
+        foreach string line in (res.out.split("\n")) {
+            if (line.equalPartial(prefix)) {
+                return line.substr(prefix.length());
+            }
+        }
+        return sprintf("<no result for %s in %s>", label, res.label);
+    }
+
+    #! the values of Qore::ExecMode by the names of the --exec-mode option
+    const ExecModes = {"ast": EM_AST, "ir": EM_IR, "jit": EM_JIT, "tiered": EM_TIERED};
+
+    #! returns the options of this process that set the execution mode (--exec-mode and the JIT thresholds), given as
+    #! "--name=value" or "--name value", by name (ex: "exec-mode": "jit")
+    private static hash<string, string> execModeOptions() {
+        hash<string, string> rv = {};
+        # the options of qore are the arguments before the script path; the arguments after it, which are the
+        # arguments of the script, are in ARGV
+        int script_path = QORE_ARGV.size() - ARGV.size() - 1;
+        for (int i = 1; i < script_path; ++i) {
+            *list<auto> m = (QORE_ARGV[i] =~ x/^--(exec-mode|jit-ir-threshold|jit-jit-threshold)(?:=(.*))?$/);
+            if (!m) {
+                continue;
+            }
+            if (exists m[1]) {
+                rv{m[0]} = m[1];
+            } else if (i + 1 < script_path) {
+                rv{m[0]} = QORE_ARGV[++i];
+            }
+        }
+        return rv;
+    }
+
+    #! returns the options of this process that set the execution mode, quoted for the shell
+    private static string execModeOpts() {
+        string rv = "";
+        foreach hash<auto> i in (execModeOptions().pairIterator()) {
+            rv += " " + shellQuote(sprintf("--%s=%s", i.key, i.value));
+        }
+        return rv;
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}
