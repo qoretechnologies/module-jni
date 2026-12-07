@@ -16,9 +16,7 @@
       new class whose partial class was already given to a class built in the meantime, when either class is in a
       namespace that no Program owns (ex: a class of the JDK or of the JVM's class path, built in the module's own
       namespace), is taken from its holder first, and is still leaked if its class map entry cannot be allocated, as
-      a class in such a namespace can use it with no reference to it.  A %Qore value given to the internal builder
-      of a column of a JDBC result in the column format, which does not accept a generic %Qore value, was also
-      leaked with the error; it is now dereferenced
+      a class in such a namespace can use it with no reference to it
       (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller

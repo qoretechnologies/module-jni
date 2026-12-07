@@ -11,9 +11,9 @@
 # - a class, a method and the list of a JDBC column: the number of live objects of their kind, from
 #   Jni::org::qore::jni::dbg_jni_live_count(), is as before once the Program that made them is deleted, or, for a
 #   class whose binary name cannot be allocated, as before the import once the error is raised
-# - other values (a marker, the binary name of java.lang.Object in the module's initialization, which fails, so that
-#   the module, whose counters are gone with it, cannot be loaded again): run the test with valgrind; a leak is
-#   reported as "definitely lost"
+# - other values (a marker, and the class of java.lang.Object whose binary name cannot be allocated in the module's
+#   initialization, which then fails, so that the module, whose counters are gone with it, cannot be loaded again):
+#   run the test with valgrind; a leak is reported as "definitely lost"
 
 %modern
 %no-child-restrictions
