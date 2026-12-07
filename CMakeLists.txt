@@ -1567,7 +1567,23 @@ set(CPP_SRC
     src/QoreJdbcPreparedStatement.cpp
 )
 
+# The optional Log4j 2 adapter is loaded by the application that owns Log4j Core.
+# Its backend is a build input only and is never added to the JNI or provider classpaths.
+set(LOG4Q_LOG4J_CORE_JAR "" CACHE FILEPATH "Log4j 2 Core JAR for building the optional log4q appender")
+set(LOG4Q_LOG4J_API_JAR "${CMAKE_CURRENT_SOURCE_DIR}/qlib/ExcelDataProvider/jar/log4j-api-2.24.3.jar"
+    CACHE FILEPATH "Log4j 2 API JAR matching LOG4Q_LOG4J_CORE_JAR")
+if(LOG4Q_LOG4J_CORE_JAR)
+    add_jar(qore-log4q src/java/org/qore/log4q/Log4qAppender.java
+        INCLUDE_JARS "${LOG4Q_LOG4J_CORE_JAR}" "${LOG4Q_LOG4J_API_JAR}")
+    add_jar(qore-log4q-test test/log4q/Log4qFixture.java test/log4q/Log4qLifecycleTest.java
+        test/log4q/Log4qJavaCaller.java
+        INCLUDE_JARS qore-log4q "${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar" "${LOG4Q_LOG4J_CORE_JAR}" "${LOG4Q_LOG4J_API_JAR}")
+    add_dependencies(qore-log4q-test qore-jni-jar)
+    install_jar(qore-log4q DESTINATION share/qore/java)
+endif()
+
 set(QMOD
+    qlib/Log4q
     qlib/BusyLightDataProvider
     qlib/MqttDataProvider
     qlib/OpcUaDataProvider
@@ -1698,6 +1714,7 @@ qore_external_user_module("qlib/MqttDataProvider" "")
 qore_external_user_module("qlib/OpcUaDataProvider" "")
 qore_external_user_module("qlib/BusyLightDataProvider" "MqttDataProvider")
 qore_external_user_module("qlib/ExcelDataProvider" "")
+qore_external_user_module("qlib/Log4q" "")
 qore_external_user_module("qlib/KafkaDataProvider" "")
 qore_external_user_module("qlib/JakartaJmsDataProvider" "")
 qore_external_user_module("qlib/WordDataProvider" "ExcelDataProvider")
@@ -1826,6 +1843,35 @@ endif()
 # daemon thread does in native_cleanup_dispatch()) must not crash.  See
 # src/Globals.cpp (QoreForeignThreadHelper).
 enable_testing()
+if(TARGET qore-log4q)
+    set(_log4q_cp "${CMAKE_CURRENT_BINARY_DIR}/qore-log4q-test.jar" "${CMAKE_CURRENT_BINARY_DIR}/qore-log4q.jar"
+        "${LOG4Q_LOG4J_CORE_JAR}" "${LOG4Q_LOG4J_API_JAR}")
+    set(_log4q_java_cp ${_log4q_cp} "${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar")
+    if(WIN32)
+        set(_log4q_sep ";")
+    else()
+        set(_log4q_sep ":")
+        string(REPLACE ";" ":" _log4q_java_cp "${_log4q_java_cp}")
+        string(REPLACE ";" ":" _log4q_cp "${_log4q_cp}")
+    endif()
+    # the AOT-compiled Log4q first, then the module path of the build's scripts (cmake/QoreBuildModulePath.cmake):
+    # this build's jni module and the found Qore's modules
+    set(_log4q_module_env ${QORE_JNI_BUILD_MODULE_ENV})
+    list(TRANSFORM _log4q_module_env REPLACE "^QORE_MODULE_DIR="
+        "QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}/qlib-qmod/Log4q${_log4q_sep}")
+    add_test(NAME log4q_java_caller COMMAND ${CMAKE_COMMAND} -E env "QORE_LIBRARY=${QORE_LIBRARY}"
+        ${_log4q_module_env} ${Java_JAVA_EXECUTABLE} --enable-native-access=ALL-UNNAMED
+        -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader -cp "${_log4q_java_cp}"
+        org.qore.log4q.test.Log4qJavaCaller)
+    set_tests_properties(log4q_java_caller PROPERTIES TIMEOUT 60)
+    add_test(NAME log4q_lifecycle COMMAND ${Java_JAVA_EXECUTABLE} -cp "${_log4q_cp}"
+        org.qore.log4q.test.Log4qLifecycleTest)
+    set_tests_properties(log4q_lifecycle PROPERTIES TIMEOUT 30)
+    add_test(NAME log4q_forwarding COMMAND ${CMAKE_COMMAND} -E env "QORE_JNI_CLASSPATH=${_log4q_cp}"
+        ${_log4q_module_env} ${QORE_EXECUTABLE} -DLOG4Q_TEST_AOT
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/forwarding.qtest)
+    set_tests_properties(log4q_forwarding PROPERTIES TIMEOUT 60)
+endif()
 add_test(NAME java_public_method_access COMMAND ${Java_JAVA_EXECUTABLE}
     -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
     JavaMethodAccessTest)

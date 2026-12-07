@@ -98,6 +98,11 @@
       Java (ex: \c QoreJavaCompiler(loader), as \c QoreJavaCompiler(Iterable) and \c QoreJavaCompiler(String[])
       take one argument; give every argument: \c QoreJavaCompiler(loader, NOTHING)); a method that a %Qore class
       declares, which may override a Java method, still takes such a call
+    - the new @ref log4qintro "Log4q" module forwards the events of an application's Log4j 2 logger to a %Qore logger
+      (\c Logger module), with the rendered message, the Java category, the thread, the event time, the context data
+      and the exception with its causes; its Java appender, \c qore-log4q.jar, is built only when a Log4j 2 Core jar
+      is given at build time (\c LOG4Q_LOG4J_CORE_JAR), and no Log4j binaries are distributed with the module
+      (qore#4090)
     - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
       or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
       root Programs, such as the %Program of a library module that the child %Program loaded first, could not find
