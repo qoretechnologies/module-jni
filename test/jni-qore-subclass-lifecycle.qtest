@@ -6,6 +6,7 @@
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %requires QUnit
+%requires Util
 %requires jni
 %module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
 %module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
@@ -348,6 +349,19 @@ public class PbChild extends q8753a.PaMid {
     }
 }
 ",
+            # overrides a method that the constructor of its Qore class calls
+            "JavaCtorOver": "public class JavaCtorOver extends qore.CBase {
+    public JavaCtorOver() throws Throwable {
+        super();
+    }
+    public String name() {
+        return \"javactor\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaCtorOver();
+    }
+}
+",
         };
 
         #! a Java class whose static initializer creates an object of the class
@@ -477,6 +491,20 @@ class ArgBase {
         Log::events += \"ArgBase destructor\";
     }
 }
+
+# its constructor calls a method that a Java subclass overrides
+class CBase {
+    constructor() {
+        Log::events += \"CBase constructor\";
+        Log::events += \"CBase constructor \" + name();
+    }
+    destructor() {
+        Log::events += \"CBase destructor\";
+    }
+    string name() {
+        return \"cbase\";
+    }
+}
 ";
 
         #! the code of the target Program after the classes are defined
@@ -502,6 +530,7 @@ class ArgBase {
 %module-cmd(jni) import JavaGenLeaf2
 %module-cmd(jni) import JavaCounter
 %module-cmd(jni) import JavaPtr
+%module-cmd(jni) import JavaCtorOver
 
 class QGC inherits JavaGC {
     constructor() {
@@ -1020,6 +1049,23 @@ hash<auto> sub arg_child_java() {
     rv.after_clear = take_events();
     return rv;
 }
+
+# creates an object whose Qore class's constructor calls a method that the Java class overrides
+hash<auto> sub ctor_over_case(string how) {
+    take_events();
+    hash<auto> rv;
+    try {
+        object o = how == \"java\" ? JavaCtorOver::create() : new JavaCtorOver();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
 ";
     }
 
@@ -1061,7 +1107,11 @@ hash<auto> sub arg_child_java() {
         addTestCase("Qore subclass of the Java class in a child Program", \childProgramTest());
         addTestCase("a builtin Qore superclass", \counterTest());
         addTestCase("negative: the constructor for a Qore object that exists", \ptrTest());
+        addTestCase("negative: the Qore class's constructor calls a method that the Java class overrides",
+            \ctorOverrideTest());
         addTestCase("a static initializer creates an object of the class", \singletonTest());
+        addTestCase("a static initializer creates an object of the class imported from the classpath",
+            \singletonImportTest());
         addTestCase("Kotlin subclass", \kotlinTest());
         set_return_value(main());
     }
@@ -1510,6 +1560,23 @@ hash<auto> sub arg_child_java() {
         assertEq((), rv.after_clear);
     }
 
+    ctorOverrideTest() {
+        Program p = getTarget();
+        # the constructor of the Qore class runs before the Java object is attached to the Qore object: a method that
+        # the Java class overrides cannot be called from it
+        hash<auto> rv = p.callFunction("ctor_over_case", "new");
+        assertRegex("^OBJECT-INCOMPATIBLE: ", rv.err, rv.err);
+        assertEq(("CBase constructor",), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+
+        rv = p.callFunction("ctor_over_case", "java");
+        assertRegex("^OBJECT-INCOMPATIBLE: ", rv.err, rv.err);
+        assertEq(("CBase constructor",), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+    }
+
     singletonTest() {
         QoreJavaCompiler compiler();
         on_exit compiler.close();
@@ -1521,11 +1588,55 @@ hash<auto> sub arg_child_java() {
         # the object that it creates is one that Java creates, which is saved; it is checked before any static member
         # of the class is used, as using one would run the static initializer if it had not run yet
         p.issueModuleCmd("jni", "define-class JavaSingle " + single.toBase64());
+        checkSingletonSaved(p, "JavaSingle");
+        checkSingleton(p, "JavaSingle");
+    }
+
+    singletonImportTest() {
+        # a class of its own, so that it is not the class that another test case defines
+        string cls = "JavaSingleImport";
+        QoreJavaCompiler compiler();
+        on_exit compiler.close();
+        binary single = compiler.compile({cls: replace(SingletonSource, "JavaSingle", cls)}){cls}.file
+            .openInputStream().readAllBytes();
+        string dir = sprintf("%s%sjni-qore-subclass-import-%d-%s", tmp_location(), DirSep, getpid(),
+            get_random_string(8));
+        mkdir(dir, 0700);
+        string file = dir + DirSep + cls + ".class";
+        on_exit {
+            if (is_file(file)) {
+                unlink(file);
+            }
+            rmdir(dir);
+        }
+        {
+            File f();
+            f.open2(file, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+            f.write(single);
+        }
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.loadModule("jni");
+        # the object that the static initializer saves is released also if a check fails
+        on_exit p.callFunction("remove_thread_data", "_jni_save");
+        p.issueModuleCmd("jni", "add-classpath " + dir);
+        # the class is only on the classpath: its static initializer has not run
+        assertEq(NOTHING, p.callFunction("get_thread_data", "_jni_save"));
+        # the static initializer runs when the class is imported, before Qore code can create an object of the class
+        p.issueModuleCmd("jni", "import " + cls);
+        checkSingletonSaved(p, cls);
+        checkSingleton(p, cls);
+    }
+
+    #! checks that the static initializer has run and created one object, which Java created and saved
+    private checkSingletonSaved(Program p, string cls) {
         *list<auto> saved = p.callFunction("get_thread_data", "_jni_save");
-        assertEq(1, saved.size());
-        assertEq("JavaSingle", saved[0].className());
-        remove saved;
-        p.parse("%modern
+        assertEq(1, saved.size(), cls);
+        assertEq(cls, saved[0].className(), cls);
+    }
+
+    #! checks the object that the static initializer has created, and an object that Qore code creates
+    private checkSingleton(Program p, string cls) {
+        p.parse(replace("%modern
 %module-cmd(jni) import JavaSingle
 hash<auto> sub t() {
     # first, before any static member of the class is used
@@ -1544,17 +1655,17 @@ hash<auto> sub t() {
     remove_thread_data(\"_jni_save\");
     return rv;
 }
-", "singleton");
+", "JavaSingle", cls), "singleton");
         hash<auto> rv = p.callFunction("t");
-        assertEq(1, rv.saved_before);
-        assertEq(1, rv.initialized);
-        assertTrue(rv.instance_same);
-        assertTrue(rv.instance_saved);
+        assertEq(1, rv.saved_before, cls);
+        assertEq(1, rv.initialized, cls);
+        assertTrue(rv.instance_same, cls);
+        assertTrue(rv.instance_saved, cls);
         # an object that Qore code creates is its own object
-        assertTrue(rv.same);
-        assertTrue(rv.distinct);
-        assertEq(2, rv.constructed);
-        assertEq(1, rv.saved);
+        assertTrue(rv.same, cls);
+        assertTrue(rv.distinct, cls);
+        assertEq(2, rv.constructed, cls);
+        assertEq(1, rv.saved, cls);
     }
 
     kotlinTest() {
@@ -1675,4 +1786,11 @@ class ArgBase {
 
 class VarBase {
     constructor(...) {}
+}
+
+class CBase {
+    constructor() {}
+    string name() {
+        return "cbase";
+    }
 }
