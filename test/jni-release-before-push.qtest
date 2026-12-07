@@ -9,8 +9,11 @@
 # that nothing is leaked:
 # - a converted value that is a Qore object: its destructor runs once the test's own reference is gone
 # - a class, a method and the list of a JDBC column: the number of live objects of their kind, from
-#   Jni::org::qore::jni::dbg_jni_live_count(), is as before once the Program that made them is deleted
-# - other values (a marker, a binary name): run the test with valgrind; a leak is reported as "definitely lost"
+#   Jni::org::qore::jni::dbg_jni_live_count(), is as before once the Program that made them is deleted, or, for a
+#   class whose binary name cannot be allocated, as before the import once the error is raised
+# - other values (a marker, the binary name of java.lang.Object in the module's initialization, which fails, so that
+#   the module, whose counters are gone with it, cannot be loaded again): run the test with valgrind; a leak is
+#   reported as "definitely lost"
 
 %modern
 %no-child-restrictions
@@ -197,13 +200,30 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
     }
 
     classMapAddTest() {
-        Program p = getProgram();
-        # a class with no parent class of the Program's class loader, so that the entry of the class itself fails
-        setFailPoint("class-map-add");
-        assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.A"); });
-        p.issueModuleCmd("jni", "import org.qore.jni.test.A");
-        p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "map-add");
-        assertEq(1, p.callFunction("f"));
+        # imports the class into a new Program and uses it; with \a fail, the class map entry of the class cannot be
+        # allocated first
+        code run = sub (bool fail) {
+            Program p = getProgram();
+            if (fail) {
+                # a class with no parent class of the Program's class loader, so that the entry of the class itself
+                # fails
+                setFailPoint("class-map-add");
+                assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.A"); });
+            }
+            p.issueModuleCmd("jni", "import org.qore.jni.test.A");
+            p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "map-add");
+            assertEq(1, p.callFunction("f"));
+        };
+        # the classes of the JDK that the class uses are made first, in the module's class map, which keeps them
+        run(False);
+        # the classes that a Program whose classes are built so keeps after it is deleted, if any (qore#8873)
+        int classes = liveCount("class");
+        run(False);
+        int kept = liveCount("class") - classes;
+        classes = liveCount("class");
+        run(True);
+        # the class whose entry could not be allocated was deleted with the error, and not leaked
+        assertEq(kept, liveCount("class") - classes);
     }
 
     classMapAddHandedOutTest() {
@@ -436,18 +456,25 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
     }
 
     classInternalNameTest() {
+        # the fail point is reached by the first class that the import creates, before the class makes any other
+        # class: the number of live classes is as before the import once the error is raised, as the class is
+        # deleted with the error, and not leaked
         # a class of a Program's class loader
         {
             Program p = getProgram();
             setFailPoint("class-internal-name");
+            int classes = liveCount("class");
             assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.ClosureTest1"); });
+            assertEq(classes, liveCount("class"));
             p.issueModuleCmd("jni", "import org.qore.jni.test.ClosureTest1");
         }
         # a class of the JVM's classpath, created in the module's own class map
         {
             Program p = getProgram();
             setFailPoint("class-internal-name");
+            int classes = liveCount("class");
             assertAllocFails(sub () { p.issueModuleCmd("jni", "import java.util.zip.Adler32"); });
+            assertEq(classes, liveCount("class"));
             p.issueModuleCmd("jni", "import java.util.zip.Adler32");
             p.parse("int sub f() { Jni::java::util::zip::Adler32 a(); a.update(1); return a.getValue(); }",
                 "internal-name");
