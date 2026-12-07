@@ -52,6 +52,11 @@ public final class Log4qFixture implements AutoCloseable {
     }
 
     public String emitAndCaptureError() {
+        return emitAndCaptureError("ERROR");
+    }
+
+    /** Emits an event at the given level and returns the Log4j status errors reported while it is logged. */
+    public String emitAndCaptureError(String level) {
         StringBuilder report = new StringBuilder();
         StatusListener listener = new StatusListener() {
             @Override public Level getStatusLevel() { return Level.ERROR; }
@@ -61,7 +66,7 @@ public final class Log4qFixture implements AutoCloseable {
         StatusLogger status = StatusLogger.getLogger();
         status.registerListener(listener);
         try {
-            emit("ERROR");
+            emit(level);
         } finally {
             status.removeListener(listener);
         }

@@ -2,6 +2,9 @@
 # Copyright 2026 Qore Technologies, s.r.o.
 %modern
 %prepend-module-path "${SCRIPT_DIR}/../../build"
+%ifndef LOG4Q_TEST_AOT
+%prepend-module-path "${SCRIPT_DIR}/../../qlib"
+%endif
 %requires QUnit
 %requires Logger
 %requires Log4q
@@ -30,10 +33,40 @@ class WatchedLogger inherits RecordingLogger {
 
 class Main inherits Test {
     constructor() : Test("Log4j 2 forwarding", "1.0", \ARGV) {
+        addTestCase("the Log4q module under test", \moduleSource());
         addTestCase("real Java events, filtering, rendering and diagnostic context", \events());
         addTestCase("independent registrations and callback lifetime", \lifetime());
         addTestCase("self-close releases the logger while the closed registration is retained", \selfClose());
+        addTestCase("OFF and ALL are thresholds, not event levels", \thresholdLevels());
         set_return_value(main());
+    }
+
+    # the log4q_forwarding ctest defines LOG4Q_TEST_AOT and tests the AOT-compiled module of the build
+    private moduleSource() {
+        string filename = get_module_hash().Log4q.filename;
+%ifdef LOG4Q_TEST_AOT
+        assertRegex("/qlib-qmod/Log4q/Log4q\\.qmod$", filename);
+%else
+        assertEq(realpath(get_script_dir() + "/../../qlib/Log4q/Log4q.qm"), realpath(filename));
+%endif
+    }
+
+    private thresholdLevels() {
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        RecordingLogger logger();
+        # the Qore logger would take any event, so only the appender can drop these
+        logger.setLevel("ALL");
+        Log4qRegistration registration(logger, fixture.newAppender());
+        on_exit registration.close();
+        # Log4j passes an event logged at OFF (the most specific level) or ALL (with an ALL threshold) to appenders
+        foreach string level in (("OFF", "ALL")) {
+            fixture.emit(level);
+            assertEq(0, logger.events.size(), level);
+        }
+        fixture.emit("INFO");
+        assertEq(1, logger.events.size());
+        assertEq("INFO", logger.events[0].getLevel().getStr());
     }
 
     private events() {
@@ -112,9 +145,12 @@ class Main inherits Test {
             assertEq(1, b.events.size());
         }
         assertEq(1, fixture.count());
+        # the nested event is dropped before Log4j's AppenderControl sees the recursion, which it would report as a
+        # status error ("Recursive call to appender")
         a.on_event = sub () { fixture.emit("WARN"); };
-        fixture.emit("INFO");
+        assertEq("", fixture.emitAndCaptureError("INFO"));
         assertEq(2, a.events.size());
+        assertEq("INFO", a.events[-1].getLevel().getStr());
         a.on_event = sub () { throw "TEST-LOG4Q", "test logger failed"; };
         string report = fixture.emitAndCaptureError();
         assertTrue(report =~ /Could not deliver a Log4j event to Qore/);
