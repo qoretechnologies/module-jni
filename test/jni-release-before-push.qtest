@@ -149,12 +149,12 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
 
     classMapAddTest() {
         Program p = getProgram();
+        # a class with no parent class of the Program's class loader, so that the entry of the class itself fails
         setFailPoint("class-map-add");
-        assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.B"); });
-        p.issueModuleCmd("jni", "import org.qore.jni.test.B");
-        p.parse("bool sub f() { return (new Jni::org::qore::jni::test::B()) instanceof Jni::org::qore::jni::test::B; }",
-            "map-add");
-        assertTrue(p.callFunction("f"));
+        assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.A"); });
+        p.issueModuleCmd("jni", "import org.qore.jni.test.A");
+        p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "map-add");
+        assertEq(1, p.callFunction("f"));
     }
 
     classCreateMarkerTest() {
