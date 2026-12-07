@@ -2,7 +2,8 @@
 # Copyright 2026 Qore Technologies, s.r.o.
 # presents a look-alike of org.qore.log4q.Log4qAppender$Registration to Log4qRegistration
 # (see registration-check.qtest)
-# usage: registration-check-child.q loader|define_class|pure-java|impostor|param-impostor|iface-impostor
+# usage: registration-check-child.q loader|define_class|pure-java|impostor|param-impostor|iface-impostor|
+#     super-impostor
 %modern
 %prepend-module-path "${SCRIPT_DIR}/../../build"
 %prepend-module-path "${SCRIPT_DIR}/../../qlib"
@@ -65,11 +66,12 @@ public final class Log4qAppender$Registration {
 }
 ";
 
-        /*  The bytecode of Java classes that declare a getClass() method that javac refuses, in base64.  It was made
-            with the JDK class-file API (java.lang.classfile, JDK 24 and later) by gen/ImpostorGen.java, at class file
-            version 61 (Java 17), so that every JDK that the module supports loads it.  Each class has a public
-            constructor, and attach(java.util.function.Consumer, java.lang.Runnable) and close() methods that do
-            nothing; each getClass() returns new Thread("org.qore.log4q.Log4qAppender$Registration").
+        /*  The bytecode of Java classes that declare or inherit a getClass() method that javac refuses, in base64.
+            It was made with the JDK class-file API (java.lang.classfile, JDK 24 and later) by gen/ImpostorGen.java,
+            at class file version 61 (Java 17), so that every JDK that the module supports loads it.  Each class that
+            is presented is final and has a public constructor, and attach(java.util.function.Consumer,
+            java.lang.Runnable) and close() methods that do nothing; each getClass() returns
+            new Thread("org.qore.log4q.Log4qAppender$Registration").
         */
         #! public final class org.qore.log4q.test.Impostor: java.lang.Thread getClass()
         const Impostor =
@@ -103,6 +105,22 @@ public final class Log4qAppender$Registration {
             "dW5uYWJsZTspVgEABWNsb3NlAQAhb3JnL3FvcmUvbG9nNHEvdGVzdC9JbXBvc3RvcklmYWNlBwAMAQAEQ29kZQAxAAIABAABAA0A"
             "AAADAAEABQAGAAEADgAAABEAAQABAAAABSq3AAixAAAAAAABAAkACgABAA4AAAANAAAAAwAAAAGxAAAAAAABAAsABgABAA4AAAAN"
             "AAAAAQAAAAGxAAAAAAAA";
+
+        #! public class org.qore.log4q.test.SuperBase: java.lang.Thread getClass(); it has no attach() or close()
+        const SuperBase =
+            "yv66vgAAAD0AEwEAHW9yZy9xb3JlL2xvZzRxL3Rlc3QvU3VwZXJCYXNlBwABAQAQamF2YS9sYW5nL09iamVjdAcAAwEABjxpbml0"
+            "PgEAAygpVgwABQAGCgAEAAcBAAhnZXRDbGFzcwEAFCgpTGphdmEvbGFuZy9UaHJlYWQ7AQAQamF2YS9sYW5nL1RocmVhZAcACwEA"
+            "KW9yZy5xb3JlLmxvZzRxLkxvZzRxQXBwZW5kZXIkUmVnaXN0cmF0aW9uCAANAQAVKExqYXZhL2xhbmcvU3RyaW5nOylWDAAFAA8K"
+            "AAwAEAEABENvZGUAIQACAAQAAAAAAAIAAQAFAAYAAQASAAAAEQABAAEAAAAFKrcACLEAAAAAAAEACQAKAAEAEgAAABYAAwABAAAA"
+            "CrsADFkSDrcAEbAAAAAAAAA=";
+
+        #! public final class org.qore.log4q.test.SuperImpostor extends org.qore.log4q.test.SuperBase, which declares
+        #! no getClass() method and inherits the one of its superclass
+        const SuperImpostor =
+            "yv66vgAAAD0ADQEAIW9yZy9xb3JlL2xvZzRxL3Rlc3QvU3VwZXJJbXBvc3RvcgcAAQEAHW9yZy9xb3JlL2xvZzRxL3Rlc3QvU3Vw"
+            "ZXJCYXNlBwADAQAGPGluaXQ+AQADKClWDAAFAAYKAAQABwEABmF0dGFjaAEANChMamF2YS91dGlsL2Z1bmN0aW9uL0NvbnN1bWVy"
+            "O0xqYXZhL2xhbmcvUnVubmFibGU7KVYBAAVjbG9zZQEABENvZGUAMQACAAQAAAAAAAMAAQAFAAYAAQAMAAAAEQABAAEAAAAFKrcA"
+            "CLEAAAAAAAEACQAKAAEADAAAAA0AAAADAAAAAbEAAAAAAAEACwAGAAEADAAAAA0AAAABAAAAAbEAAAAAAAA=";
     }
 
     constructor() {
@@ -136,7 +154,7 @@ public final class Log4qAppender$Registration {
         printf("end\n");
     }
 
-    #! presents an object of a class that declares a getClass() method
+    #! presents an object of a class that declares or inherits a getClass() method
     private static impostor(string how) {
         object obj;
         switch (how) {
@@ -150,6 +168,11 @@ public final class Log4qAppender$Registration {
             case "iface-impostor":
                 define_class("org/qore/log4q/test/ImpostorIface", parse_base64_string(ImpostorIface));
                 obj = define_class("org/qore/log4q/test/IfaceImpostor", parse_base64_string(IfaceImpostor))
+                    .newInstance();
+                break;
+            case "super-impostor":
+                define_class("org/qore/log4q/test/SuperBase", parse_base64_string(SuperBase));
+                obj = define_class("org/qore/log4q/test/SuperImpostor", parse_base64_string(SuperImpostor))
                     .newInstance();
                 break;
             default:

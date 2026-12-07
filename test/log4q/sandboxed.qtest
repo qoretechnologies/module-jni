@@ -13,7 +13,8 @@
 #! Log4q registrations in sandboxed Programs (qore#4090)
 /** Code that a sandbox governs can construct a Log4qRegistration if the sandbox allows uncontrolled APIs.  For a
     sandbox that refuses them, the host constructs the registration with the sandboxed Program's logger (full support
-    is qore#8888).
+    is qore#8888).  A Program with PO_NO_UNCONTROLLED_APIS constructs a Log4qRegistration with a registration that the
+    host hands it.
 */
 class Main inherits QUnit::Test {
     public {
@@ -89,6 +90,7 @@ list<string> sub own() {
         addTestCase("a sandbox that allows uncontrolled APIs: a registration that it creates", \allowingOwn());
         addTestCase("a sandbox that refuses uncontrolled APIs: the host constructs the registration",
             \refusingHost());
+        addTestCase("PO_NO_UNCONTROLLED_APIS: a registration from the host", \noUncontrolledHost());
         set_return_value(main());
     }
 
@@ -123,6 +125,23 @@ list<string> sub own() {
             fixture.emit("INFO");
         }
         assertEq(0, fixture.count());
+        assertEq((Message,), p.callFunction("messages"));
+    }
+
+    # a Program with PO_NO_UNCONTROLLED_APIS cannot call the jni module's uncontrolled APIs itself, but it can attach
+    # its logger to the registration that the host hands it, and receives its events until it closes it
+    private noUncontrolledHost() {
+        Program p(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+        p.loadModule("jni");
+        p.parse(SandboxedSource, "no-uncontrolled");
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        assertEq("ACCEPTED", p.callFunction("register", fixture.newAppender()));
+        assertEq(1, fixture.count());
+        fixture.emit("INFO");
+        p.callFunction("unregister");
+        assertEq(0, fixture.count());
+        fixture.emit("INFO");
         assertEq((Message,), p.callFunction("messages"));
     }
 

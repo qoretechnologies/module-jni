@@ -50,8 +50,8 @@ string sub register(object obj) {
 }
 ";
 
-        #! the Java classes that declare a getClass() method (see registration-check-child.q): case -> the class that
-        #! is presented, and the class that declares the method
+        #! the Java classes that declare or inherit a getClass() method (see registration-check-child.q): case -> the
+        #! class that is presented, and the class that declares the method
         const Impostors = {
             # getClass() returns a java.lang.Thread whose getName() is the name of the registration class, and jni
             # calls it for obj.getClass()
@@ -60,6 +60,9 @@ string sub register(object obj) {
             "param-impostor": ("ParamImpostor", "ParamImpostor"),
             # an interface's default getClass(): obj.getClass() runs java.lang.Object's, but the method is declared
             "iface-impostor": ("IfaceImpostor", "ImpostorIface"),
+            # the class declares no getClass() and inherits the one of its superclass, which jni calls for
+            # obj.getClass()
+            "super-impostor": ("SuperImpostor", "SuperBase"),
         };
 
         #! the restrictions of a Program
@@ -117,7 +120,8 @@ string sub register(object obj) {
             \qoreParent(), "define_class");
         addTestCase("documented limit: a pure Java look-alike is accepted", \pureJava());
         foreach string how in (Impostors.keyIterator()) {
-            addTestCase("a Java class that declares a getClass() method is refused (" + how + ")", \impostor(), how);
+            addTestCase("a Java class that declares or inherits a getClass() method is refused (" + how + ")",
+                \impostor(), how);
         }
         foreach string restriction in ((Sandboxed, NoUncontrolled)) {
             addTestCase("restricted code (" + restriction + ") cannot present a look-alike", \restricted(),
