@@ -2,14 +2,17 @@
 # Copyright 2026 Qore Technologies, s.r.o.
 %modern
 %prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
 %requires QUnit
 %requires Logger
 %requires Log4q
+%module-cmd(jni) import java.util.ArrayList
 %exec-class Main
 
 class Main inherits Test {
     constructor() : Test("Log4q event snapshot without a Log4j backend", "1.0", \ARGV) {
         addTestCase("rendered Java fields use the Qore Logger contract", \snapshot());
+        addTestCase("a registration must be a Java Log4qAppender.Registration", \registrationType());
         set_return_value(main());
     }
 
@@ -26,5 +29,13 @@ class Main inherits Test {
         assertEq("producer", ev.getJavaThreadName());
         assertEq({}, ev.getJavaContext());
         assertEq((), ev.getJavaContextStack());
+    }
+
+    private registrationType() {
+        Logger logger();
+        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Qore class Qore::Thread::Mutex",
+            sub () { Log4qRegistration registration(logger, new Mutex()); });
+        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Java class java.util.ArrayList",
+            sub () { Log4qRegistration registration(logger, new ArrayList()); });
     }
 }

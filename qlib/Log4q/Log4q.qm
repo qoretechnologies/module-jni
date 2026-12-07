@@ -24,7 +24,8 @@ module Log4q {
     Set the CMake variable \c LOG4Q_LOG4J_CORE_JAR to the path to the application's Log4j 2 Core JAR to build
     the optional \c qore-log4q.jar. Set \c LOG4Q_LOG4J_API_JAR to the API JAR of the same version
     (the default is 2.24.3). The adapter installs in \c share/qore/java. Place it on the application's
-    classpath beside its Log4j implementation. The Qore module itself can load with just Logger and jni.
+    classpath beside its Log4j implementation. The Qore module itself needs only the Logger, jni and reflection
+    modules, and loads without Log4j.
 
     The Java component that owns the named configuration can expose a registration to Qore:
     @code{.java}
@@ -100,6 +101,7 @@ public namespace Log4q {
         }
 
         constructor(LoggerInterface logger, object java_appender) {
+            checkRegistration(java_appender);
             # JVM-primary AOT modules resolve the bridge classes in their receiving Program.
             Reflection::Class handler_class("Jni::org::qore::jni::QoreInvocationHandler");
             handler = handler_class.newObject(makeCallback(logger));
@@ -118,6 +120,22 @@ public namespace Log4q {
             *object current = appender;
             if (current) {
                 current.close();
+            }
+        }
+
+        # The Java class is optional and can come from any class loader of the application, so it is checked by name
+        # at run time, and only after the object is known to be a Java object.
+        private static checkRegistration(object java_appender) {
+            Reflection::Class java_object("Jni::java::lang::Object");
+            Reflection::Class cls = Reflection::Class::getClass(java_appender);
+            if (!cls.isEqual(java_object) && !cls.getInheritanceAccess(java_object)) {
+                throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
+                    "got an object of Qore class %s", cls.getPathName());
+            }
+            string name = java_appender.getClass().getName();
+            if (name != "org.qore.log4q.Log4qAppender$Registration") {
+                throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
+                    "got an object of Java class %s", name);
             }
         }
 
@@ -158,7 +176,15 @@ public namespace Log4q {
             *Log4qAttachment attachment;
         }
 
-        #! Attaches the unused registration returned by the application's Log4qAppender.forLogger()
+        /** Attaches the unused registration returned by the application's Log4qAppender.forLogger()
+
+            @param logger the Qore logger that receives the events
+            @param java_appender the unused Java \c org.qore.log4q.Log4qAppender.Registration returned by
+            \c Log4qAppender.forLogger()
+
+            @throw LOG4Q-REGISTRATION-ERROR \a java_appender is not a Java
+            \c org.qore.log4q.Log4qAppender.Registration
+        */
         constructor(LoggerInterface logger, object java_appender) {
             attachment = new Log4qAttachment(logger, java_appender);
         }
