@@ -3625,6 +3625,16 @@ static std::unique_ptr<GeneratedBindingLease> jni_find_indirect_qore_base(Env& e
     return nullptr;
 }
 
+// the Java object of an object of a Java class that extends a Qore class stays with the object until the destructors
+// of all its classes have run, so that the destructor of the Qore class can call a method that the Java class
+// overrides; otherwise the Java class's default destructor (it has no destructor of its own) releases it before the
+// destructors of its base classes run, and such a call raises OBJECT-ALREADY-DELETED (qore#8753)
+static void jni_keep_java_object_for_base_destructors(JniQoreClass& qc) {
+#ifdef _QORE_HAS_RELEASE_PRIVATE_DATA_AFTER_DESTRUCTORS
+    qc.setReleasePrivateDataAfterDestructors();
+#endif
+}
+
 void QoreJniClassMap::addIndirectQoreBaseClass(Env& env, JniQoreClass& qc, jclass parent) {
     auto binding = jni_find_indirect_qore_base(env, parent, nullptr);
     if (!binding) {
@@ -3638,6 +3648,7 @@ void QoreJniClassMap::addIndirectQoreBaseClass(Env& env, JniQoreClass& qc, jclas
     printd(5, "QoreJniClassMap::addIndirectQoreBaseClass() Java class '%s' (%d) has Qore parent '%s' (%d) through "
         "Java superclasses\n", qc.getName(), qc.getID(), qore_parent->getName(), qore_parent->getID());
     qc.addBaseClass(qore_parent, false);
+    jni_keep_java_object_for_base_destructors(qc);
     // the Java object cannot be copied
     qc.setCopy(nullptr, exec_java_subclass_copy);
 }
@@ -3672,6 +3683,7 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
                     // constructor runs it (qore_object_create()); the destructor runs when the object is destroyed,
                     // whichever created it (qore#8753)
                     qc.addBaseClass(qore_parent, false);
+                    jni_keep_java_object_for_base_destructors(qc);
                     // the Java object cannot be copied
                     qc.setCopy(nullptr, exec_java_subclass_copy);
                     qc.addBuiltinVirtualBaseClass(QC_OBJECT);

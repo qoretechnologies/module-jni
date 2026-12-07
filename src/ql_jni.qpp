@@ -502,6 +502,27 @@ bool conditional_access_supported() [flags=CONSTANT] {
 #endif
 }
 
+//! Returns true if the destructor of a %Qore class can call the methods of a Java subclass on its object
+/** With a %Qore library that has \c QoreClass::setReleasePrivateDataAfterDestructors()
+    (\c _QORE_HAS_RELEASE_PRIVATE_DATA_AFTER_DESTRUCTORS), the Java object of an object of a Java class that extends a
+    %Qore class stays with the object until the destructors of all its classes have run, so that the destructor of the
+    %Qore class can call a method that the Java class overrides; see @ref jni_qore_object_lifecycle_subclasses
+    (qore#8753).  Built with an older %Qore library, the Java object is released before the destructor of the %Qore
+    class runs, and such a call raises an \c OBJECT-ALREADY-DELETED exception.
+
+    @return @ref True if the module was built with a %Qore library that keeps the Java object of such an object until
+    the destructors of its classes have run
+
+    @since jni 3.0
+ */
+bool base_destructor_java_calls_supported() [flags=CONSTANT] {
+#ifdef _QORE_HAS_RELEASE_PRIVATE_DATA_AFTER_DESTRUCTORS
+    return true;
+#else
+    return false;
+#endif
+}
+
 //! Returns true if the module creates the classes named in signatures after the class that names them
 /** With a %Qore library that has pending class types (\c _QORE_HAS_PENDING_CLASS_TYPE), the Java classes named in the
     signatures of the methods, constructors and fields of a class being built are created once the class is complete,

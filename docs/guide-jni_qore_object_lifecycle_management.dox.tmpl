@@ -114,6 +114,14 @@ on_exit {
     the construction, as in earlier versions: no object is left, the destructor of the %Qore class does not run, and,
     for an object that Java code creates, the exception is raised by the Java constructor and nothing is saved.
 
+    The destructor of the %Qore class, which runs after the destructors of its subclasses, can call the methods that
+    the Java class overrides, whichever side created the object: the Java object stays with the %Qore object until the
+    destructors of all its classes have run, and is released then.  This requires a %Qore library with
+    \c QoreClass::setReleasePrivateDataAfterDestructors() (see
+    @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"); built
+    with an older %Qore library, the module releases the Java object before the destructor of the %Qore class runs,
+    and such a call raises an \c OBJECT-ALREADY-DELETED exception.
+
     The %Qore class of a Java class that extends the %Qore class through other Java classes has the %Qore class as its
     first base class, and the methods of the Java classes between them, so that the methods that a Java class
     overrides take precedence over the methods of the %Qore class, as in Java (the methods that Java does not inherit

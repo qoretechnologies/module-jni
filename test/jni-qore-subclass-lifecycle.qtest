@@ -349,6 +349,31 @@ public class PbChild extends q8753a.PaMid {
     }
 }
 ",
+            # overrides a method that the destructor of its Qore class calls
+            "JavaDtor": "public class JavaDtor extends qore.DBase {
+    public JavaDtor() throws Throwable {
+        super();
+    }
+    public String name() {
+        return \"javadtor\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaDtor();
+    }
+}
+",
+            "JavaDtorGC": "public class JavaDtorGC extends JavaDtor {
+    public JavaDtorGC() throws Throwable {
+        super();
+    }
+    public String name() {
+        return \"javadtorgc\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaDtorGC();
+    }
+}
+",
             # overrides a method that the constructor of its Qore class calls
             "JavaCtorOver": "public class JavaCtorOver extends qore.CBase {
     public JavaCtorOver() throws Throwable {
@@ -492,6 +517,19 @@ class ArgBase {
     }
 }
 
+# its destructor calls a method that a Java subclass overrides
+class DBase {
+    private {
+        Sentinel s = new Sentinel(\"dbase\");
+    }
+    destructor() {
+        Log::events += \"DBase destructor \" + name();
+    }
+    string name() {
+        return \"dbase\";
+    }
+}
+
 # its constructor calls a method that a Java subclass overrides
 class CBase {
     constructor() {
@@ -530,7 +568,15 @@ class CBase {
 %module-cmd(jni) import JavaGenLeaf2
 %module-cmd(jni) import JavaCounter
 %module-cmd(jni) import JavaPtr
+%module-cmd(jni) import JavaDtor
+%module-cmd(jni) import JavaDtorGC
 %module-cmd(jni) import JavaCtorOver
+
+class QDtor inherits JavaDtor {
+    destructor() {
+        Log::events += \"QDtor destructor \" + name();
+    }
+}
 
 class QGC inherits JavaGC {
     constructor() {
@@ -1050,6 +1096,42 @@ hash<auto> sub arg_child_java() {
     return rv;
 }
 
+# creates an object whose Qore class's destructor calls a method that the Java class overrides, and destroys it
+hash<auto> sub dtor_case(string how) {
+    take_events();
+    hash<auto> rv;
+    try {
+        {
+            object o;
+            switch (how) {
+                case \"new\":
+                case \"delete\": o = new JavaDtor(); break;
+                case \"reflection\": o = Reflection::Class::forName(\"JavaDtor\").newObject(); break;
+                case \"java\": o = JavaDtor::create(); break;
+                case \"gc-new\": o = new JavaDtorGC(); break;
+                case \"gc-java\": o = JavaDtorGC::create(); break;
+                case \"qore\": o = new QDtor(); break;
+                default: throw \"UNKNOWN\", how;
+            }
+            rv.name = o.name();
+            rv.after_create = take_events();
+            if (how == \"delete\") {
+                delete o;
+                rv.after_delete = take_events();
+            }
+        }
+        rv.after_scope = take_events();
+        clear_saved();
+        rv.after_clear = take_events();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+        rv.events = take_events();
+        clear_saved();
+    }
+    return rv;
+}
+
 # creates an object whose Qore class's constructor calls a method that the Java class overrides
 hash<auto> sub ctor_over_case(string how) {
     take_events();
@@ -1107,6 +1189,7 @@ hash<auto> sub ctor_over_case(string how) {
         addTestCase("Qore subclass of the Java class in a child Program", \childProgramTest());
         addTestCase("a builtin Qore superclass", \counterTest());
         addTestCase("negative: the constructor for a Qore object that exists", \ptrTest());
+        addTestCase("the Qore class's destructor calls a method that the Java class overrides", \dtorOverrideTest());
         addTestCase("negative: the Qore class's constructor calls a method that the Java class overrides",
             \ctorOverrideTest());
         addTestCase("a static initializer creates an object of the class", \singletonTest());
@@ -1560,6 +1643,54 @@ hash<auto> sub ctor_over_case(string how) {
         assertEq((), rv.after_clear);
     }
 
+    dtorOverrideTest() {
+        Program p = getTarget();
+        if (!Jni::org::qore::jni::base_destructor_java_calls_supported()) {
+            # built with a Qore library that releases the Java object before the destructor of the Qore class runs
+            hash<auto> rv = p.callFunction("dtor_case", "new");
+            assertRegex("^OBJECT-ALREADY-DELETED: ", rv.err, rv.err);
+            testSkip("the jni module was built with a Qore library without "
+                "QoreClass::setReleasePrivateDataAfterDestructors()");
+        }
+        # the destructor of the Qore class runs after the Java object's class has been destroyed, as the destructor of
+        # a base class runs after the destructor of its subclass, and calls the method that the Java class overrides
+        list<string> dtor = ("DBase destructor javadtor", "sentinel dbase");
+        foreach string how in ("new", "reflection", "qore", "delete") {
+            hash<auto> rv = p.callFunction("dtor_case", how);
+            assertEq("no exception", rv.err, how);
+            assertEq("javadtor", rv.name, how);
+            assertEq((), rv.after_create, how);
+            if (how == "delete") {
+                assertEq(dtor, rv.after_delete, how);
+                assertEq((), rv.after_scope, how);
+            } else if (how == "qore") {
+                assertEq(("QDtor destructor javadtor",) + dtor, rv.after_scope, how);
+            } else {
+                assertEq(dtor, rv.after_scope, how);
+            }
+            assertEq((), rv.after_clear, how);
+        }
+        # an object that Java code creates: destroyed when the saved reference is released
+        hash<auto> rv = p.callFunction("dtor_case", "java");
+        assertEq("no exception", rv.err);
+        assertEq("javadtor", rv.name);
+        assertEq((), rv.after_scope);
+        assertEq(dtor, rv.after_clear);
+
+        # a Java class that extends the Qore class through another Java class
+        list<string> gc_dtor = ("DBase destructor javadtorgc", "sentinel dbase");
+        rv = p.callFunction("dtor_case", "gc-new");
+        assertEq("no exception", rv.err);
+        assertEq("javadtorgc", rv.name);
+        assertEq(gc_dtor, rv.after_scope);
+        rv = p.callFunction("dtor_case", "gc-java");
+        assertEq("no exception", rv.err);
+        assertEq("javadtorgc", rv.name);
+        assertEq((), rv.after_scope);
+        assertEq(gc_dtor, rv.after_clear);
+        assertEq(0, p.callFunction("saved_count"));
+    }
+
     ctorOverrideTest() {
         Program p = getTarget();
         # the constructor of the Qore class runs before the Java object is attached to the Qore object: a method that
@@ -1786,6 +1917,12 @@ class ArgBase {
 
 class VarBase {
     constructor(...) {}
+}
+
+class DBase {
+    string name() {
+        return "dbase";
+    }
 }
 
 class CBase {

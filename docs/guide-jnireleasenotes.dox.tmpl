@@ -33,7 +33,12 @@
       created and saved.  This concerns, for example, Qorus interface classes written in Java (services, jobs,
       workflow steps) that hand \c this to code that runs after the %Qore code that created the object has
       released it; such code must keep a %Qore reference to the object as long as it uses it; see
-      @ref jni_qore_object_lifecycle_subclasses
+      @ref jni_qore_object_lifecycle_subclasses.
+      With a %Qore library that has \c QoreClass::setReleasePrivateDataAfterDestructors(), the destructor of the
+      %Qore class, which now runs, can call the methods that the Java class overrides; with an older library, such a
+      call raises \c OBJECT-ALREADY-DELETED; the new
+      @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"
+      function tells which
       (qoretechnologies/qore#8753)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
