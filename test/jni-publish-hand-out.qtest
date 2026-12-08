@@ -18,6 +18,8 @@
 #   is unusable, with the error of the build
 # - "class-save": the partial class of HandOutFailParent is published, then its entry in the compilation cache of the
 #   Program cannot be allocated: the error is raised with the error of the build
+# - "class-namespace-add": HandOutParent cannot be added to its namespace once its entry is added: the class is
+#   unusable, and its Qore class is deleted with the Program (the number of live classes)
 #
 # The objects that were allocated with a raw pointer before a call that can fail are not leaked (qore#8872): the copy
 # of a class imported into another Program (the number of live classes), and, run with valgrind ("definitely lost"),
@@ -450,19 +452,27 @@ list<string> sub use_params() {
     }
 
     namespaceAddTest() {
-        # the class that cannot be added to its namespace is abandoned, not deleted (see jni_add_class_to_namespace()):
-        # run with valgrind, the value of its constant VALUE is "definitely lost"
         # the namespace adds of HandOutChild and HandOutParent, in that order: the last one fails
         int hits = countHits("class-namespace-add", sub () { newProgram().issueModuleCmd("jni", "import " + Parent); });
         assertGe(2, hits);
-        Program p = newProgram();
-        setFailPoint("class-namespace-add", hits - 1);
-        assertThrows("MEMORY-ALLOCATION-ERROR", \p.issueModuleCmd(), ("jni", "import " + Parent));
-        assertReached();
-        # the class whose entry was removed is unusable, and the object, which uses it, can be used
-        assertEq(2, p.callFunction("child"));
-        assertUnusable(p, Parent, "MEMORY-ALLOCATION-ERROR", "memory could not be allocated");
-        assertEq(2, p.callFunction("child"));
+        # the classes that a Program that imports the class keeps after it is deleted, if any
+        int classes = liveCount("class");
+        newProgram().issueModuleCmd("jni", "import " + Parent);
+        int kept = liveCount("class") - classes;
+        classes = liveCount("class");
+        {
+            Program p = newProgram();
+            setFailPoint("class-namespace-add", hits - 1);
+            assertThrows("MEMORY-ALLOCATION-ERROR", \p.issueModuleCmd(), ("jni", "import " + Parent));
+            assertReached();
+            # the class whose entry was removed is unusable, and the object, which uses it, can be used
+            assertEq(2, p.callFunction("child"));
+            assertUnusable(p, Parent, "MEMORY-ALLOCATION-ERROR", "memory could not be allocated");
+            assertEq(2, p.callFunction("child"));
+        }
+        # the class that could not be added to its namespace is deleted once the Program, whose class HandOutChild
+        # has it as its parent class, is deleted, and not leaked
+        assertEq(kept, liveCount("class") - classes);
     }
 
     failPointThenTest() {

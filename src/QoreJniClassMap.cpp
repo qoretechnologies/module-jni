@@ -2387,29 +2387,40 @@ void jni_log_dropped_error(const char* jpath) noexcept {
         jni_utf8_to_default(jpath).c_str(), u.unusable_desc.empty() ? "unknown error" : u.unusable_desc.c_str());
 }
 
-//! Adds the class of the new entry \a jpath to its namespace; if it cannot be added, the entry is removed, and the
-//! class is abandoned (qore#8872)
-/** Called with m held, once the class map entry is added and the class is taken from its holder.  The class is not
-    deleted if it cannot be added: the namespace can have it, or have set it up, in part, and code that was given the
-    partial class of the build can use it with no reference to it.
+//! Adds the class \a qc of the new entry \a jpath to its namespace, then takes the class from \a qc_holder, if the
+//! holder still has it; if it cannot be added, the entry is removed (qore#8872)
+/** Called with m held, once the class map entry is added (see jni_add_new_class_entry()).  If the class cannot be
+    added, the holder releases its reference to it, which deletes it once the classes built in the meantime that have
+    a reference to it release theirs, unless the namespace took the class before the failure (it is then in the class
+    list of the namespace, which releases it), or a class can use it with no reference to it (it was then taken from
+    its holder before, by jni_release_unowned_hand_out(), and is leaked).
 */
 void jni_add_class_to_namespace(QoreJniClassMapBase& map, QoreNamespace& ns, const std::string& jpath,
-        JniQoreClass* qc) {
+        JniQoreClass* qc, QoreClassHolder& qc_holder) {
+    assert(!qc_holder || static_cast<QoreClass*>(qc_holder) == qc);
     try {
         // a test fail point: the class cannot be added to its namespace
         DBG_JNI_ALLOC_FAIL_POINT(ClassNamespaceAdd);
         ns.addSystemClass(qc);
     } catch (...) {
         map.remove(jpath);
+        if (ns.findLocalClass(qc->getName()) == qc) {
+            // the namespace has the class: it releases it
+            qc_holder.release();
+        }
         throw;
     }
+    qc_holder.release();
 }
 }
 
 namespace {
-//! Adds the class map entry of the new class \a qc, then takes the class from \a qc_holder, if the holder still has
-//! it (qore#8737)
-/** If the entry cannot be allocated, the holder releases its reference to the class, so that it is not leaked: a
+//! Adds the class map entry of the new class \a qc, which stays in \a qc_holder, if the holder still has it, until
+//! it is published (qore#8737)
+/** The caller takes the class from its holder once it is published (see jni_add_class_to_namespace()), or, for a
+    class published at the end of initIntern(), right after the entry is added.
+
+    If the entry cannot be allocated, the holder releases its reference to the class, so that it is not leaked: a
     class built in the meantime that was given the partial class (ClassCreateInProgress::handed_out) has its own
     reference to it, which keeps it while that class uses it, if that class has it as its parent class
     (BCSMList::append() references the class), or as a type and that class was published in a namespace that a
@@ -2439,7 +2450,6 @@ void jni_add_new_class_entry(QoreJniClassMapBase& map, const char* jpath, JniQor
     assert(!qc_holder || static_cast<QoreClass*>(qc_holder) == qc);
     DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
     map.add(jpath, qc);
-    qc_holder.release();
 }
 
 //! Takes the new class of \a qc_holder, which is published in \a ns, from its holder if a class built in the meantime
@@ -2565,7 +2575,7 @@ bool jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
 #endif
             jni_add_new_class_entry(map, jpath, qc, qc_holder);
             if (!bootstrap_unpublished) {
-                jni_add_class_to_namespace(map, *ns, fin.getJpath(), qc);
+                jni_add_class_to_namespace(map, *ns, fin.getJpath(), qc, qc_holder);
                 published = true;
                 committed = qc;
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
@@ -2577,6 +2587,7 @@ bool jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
             } else {
                 // published with the other classes built by initIntern(), at its end (qore#7702); the entry was
                 // allocated above: no exception
+                qc_holder.release();
                 bootstrap_unpublished->emplace_back(ns, qc);
                 published = true;
                 committed = qc;
@@ -3766,9 +3777,10 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             }
 #endif
         } else {
-            // the entry is added before the class is taken from its holder, so that the class is not leaked if the
-            // entry cannot be allocated, unless a class built in the meantime can use it with no reference to it: it
-            // is then taken first, before anything here can throw (see jni_add_new_class_entry(); qore#8737)
+            // the class is taken from its holder once it is published in its namespace, so that it is not leaked if
+            // the entry cannot be allocated or the class cannot be added to its namespace, unless a class built in the
+            // meantime can use it with no reference to it: it is then taken first, before anything here can throw
+            // (see jni_add_new_class_entry() and jni_add_class_to_namespace(); qore#8737, qore#8872)
             jni_release_unowned_hand_out(*ns, qc_holder, handed_out, marker->handed_to_unowned);
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
             // validated before the class is published, so that the binding cannot fail once it is (qore#7703)
@@ -3776,7 +3788,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
 #endif
             jni_add_new_class_entry(map, jpath, qc, qc_holder);
             if (!bootstrap) {
-                jni_add_class_to_namespace(map, *ns, jpath_key, qc);
+                jni_add_class_to_namespace(map, *ns, jpath_key, qc, qc_holder);
                 published = true;
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
                 if (pending) {
@@ -3786,6 +3798,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             } else {
                 // the members of the class are added before it is published in its namespace, at the end of
                 // initIntern() (qore#7702); the entry was allocated above: no exception
+                qc_holder.release();
                 bootstrap_unpublished.emplace_back(ns, qc);
                 published = true;
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
