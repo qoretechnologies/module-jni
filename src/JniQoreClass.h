@@ -26,6 +26,8 @@
 
 #define _QORE_JNI_QORECLASS_H
 
+#include "ql_jni_debug.h"
+
 #include <string>
 
 namespace jni {
@@ -119,6 +121,11 @@ private:
     std::string bin_name;
 
     static type_vec_t paramTypeInfo;
+
+#ifdef DEBUG
+    //! counts the live classes, also the copies imported into other Programs (qore#8737)
+    DbgJniLiveCount<JniQoreClass> dbg_live;
+#endif
 
     DLLLOCAL JniQoreClass() {
     }

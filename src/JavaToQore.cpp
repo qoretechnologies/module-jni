@@ -321,7 +321,11 @@ QoreValue JavaToQore::convertToQore(LocalReference<jobject> v, QoreProgram* pgm,
                     mixed_types = true;
                 }
 
-                entries.emplace_back(std::move(key_utf8), val.release());
+                // the slot is added before the value is released from its holder, so that the value is not leaked
+                // if the slot cannot be allocated (qore#8737)
+                DBG_JNI_ALLOC_FAIL_POINT(ConvertMapEntry);
+                entries.emplace_back(std::move(key_utf8), QoreValue());
+                entries.back().second = val.release();
             }
         }
 
@@ -420,7 +424,11 @@ QoreValue JavaToQore::convertToQore(LocalReference<jobject> v, QoreProgram* pgm,
                 mixed_types = true;
             }
 
-            elements.push_back(val.release());
+            // the slot is added before the value is released from its holder, so that the value is not leaked if
+            // the slot cannot be allocated (qore#8737)
+            DBG_JNI_ALLOC_FAIL_POINT(ConvertListElement);
+            elements.emplace_back();
+            elements.back() = val.release();
         }
 
         // Determine the type info based on common type

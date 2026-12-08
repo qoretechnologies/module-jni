@@ -6,6 +6,19 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a value released from its holder before a call that can fail to allocate was leaked when the allocation
+      failed (\c std::bad_alloc): an element of a \c java.util.List or an entry of a \c java.util.Map converted to a
+      %Qore list or hash, the list of a column of a JDBC result in the column format (and the lists of the columns
+      already added to the result were dereferenced twice), a method that a Java class keeps, a new %Qore class
+      whose class map entry, in-progress marker or binary name could not be allocated (also \c java.lang.Object in
+      the module's initialization), and the global reference to a class loader in the cache of canonical class
+      loaders.  The slot or entry is now allocated before the value is taken from its holder, with one exception: a
+      new class whose partial class was already given to a class built in the meantime, when either class is in a
+      namespace that no Program owns (ex: a class of the JDK or of the JVM's class path, built in the module's own
+      namespace), is taken from its holder first, and is still leaked if its class map entry cannot be allocated, as
+      a class in such a namespace can use it with no reference to it
+      (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
+      (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
       overload matched the call (ex: <tt>f(int)</tt> over <tt>f(Object)</tt> of a class of a named module that does
@@ -85,6 +98,11 @@
       Java (ex: \c QoreJavaCompiler(loader), as \c QoreJavaCompiler(Iterable) and \c QoreJavaCompiler(String[])
       take one argument; give every argument: \c QoreJavaCompiler(loader, NOTHING)); a method that a %Qore class
       declares, which may override a Java method, still takes such a call
+    - the new @ref log4qintro "Log4q" module forwards the events of an application's Log4j 2 logger to a %Qore logger
+      (\c Logger module), with the rendered message, the Java category, the thread, the event time, the context data
+      and the exception with its causes; its Java appender, \c qore-log4q.jar, is built only when a Log4j 2 Core jar
+      is given at build time (\c LOG4Q_LOG4J_CORE_JAR), and no Log4j binaries are distributed with the module
+      (qore#4090)
     - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
       or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
       root Programs, such as the %Program of a library module that the child %Program loaded first, could not find
