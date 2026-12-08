@@ -51,4 +51,122 @@ code callback = sub (object obj) {
 }
 set_save_object_callback(callback);
     @endcode
+
+    @section jni_qore_object_lifecycle_chaining Chaining the Save Object Callback
+
+    @ref Jni::org::qore::jni::set_save_object_callback() "set_save_object_callback()" returns the callback that it
+    replaces, or @ref nothing if none was set.  The callbacks are swapped atomically, so each call gets the callback
+    that it replaced, also when several threads set callbacks at once.  Code that needs the objects created while it
+    runs (ex: to release them at a given point) can therefore set a callback that forwards each object to the one set
+    before, and set that one again when it is done:
+
+    @code{.py}
+list<object> my_objects = ();
+*code previous;
+code callback = sub (object obj) {
+    my_objects += obj;
+    if (previous) {
+        # the callback set before saves the object too
+        previous(obj);
+    }
+};
+previous = set_save_object_callback(callback);
+on_exit {
+    # restores the callback set before; the one returned is this one
+    set_save_object_callback(previous);
+}
+    @endcode
+
+    When no callback was set before, \c previous is @ref nothing and the object is only saved by \c callback, as
+    the thread-local list is used only when no callback is set.
+
+    Setting the callback returned again restores the state from before only when the changes are nested (each code
+    that sets a callback restores the one it replaced before the code that set the replaced one does), as in the
+    example on one thread: if another thread sets a callback after this one, which chains this one, restoring
+    \c previous here removes that thread's callback too.
+
+    @section jni_qore_object_lifecycle_subclasses Java Subclasses of Qore Classes
+
+    An object of a Java (or Kotlin) class that extends a %Qore class (a \c qore.* class), directly or through other
+    Java classes (ex: <tt>JavaGrandChild extends JavaChild</tt>, where <tt>JavaChild extends qore.Base</tt>), is one
+    %Qore object, whichever side creates it; the member initializers and the constructor of the %Qore class run once on
+    it, and its destructor runs when it is destroyed:
+    - when %Qore code creates it (ex: <tt>new JavaChild()</tt>, or <tt>Class::forName("JavaChild").newObject()</tt>),
+      the %Qore class's constructor runs first, without arguments, and then the Java constructor, whose call of the
+      %Qore class's constructor (\c super()) binds the Java object to the %Qore object, so that the rest of the Java
+      constructor can call the methods of the object; the %Qore references to the object manage its lifetime: it is not
+      saved, and the save object callback is not called for it.  Java's \c this is a weak reference to the object, as
+      for any %Qore object: it converts back to the same %Qore object while %Qore references it, and calls made with it
+      after the object has been destroyed raise \c OBJECT-ALREADY-DELETED.  If the Java constructor fails, no object is
+      left (the %Qore class's destructor does not run for an object whose construction failed).  As the %Qore class's
+      constructor runs without arguments, a %Qore class whose constructor requires arguments cannot be the superclass
+      of a Java class whose objects %Qore code creates, and the Java constructor cannot pass arguments to the
+      constructor of the %Qore class for such an object: a \c JNI-ERROR exception is raised if it does (%Qore has no
+      API with which a builtin class can give the constructor of its base class arguments, as a %Qore subclass can
+      with <tt>: Base(args)</tt>; see qoretechnologies/qore#8874)
+    - when Java code creates it (ex: <tt>new JavaChild()</tt> in Java), the Java constructor's call of \c super() runs
+      the %Qore class's constructor with its arguments, and the object is saved as described above, as any %Qore
+      object that Java code creates; if the Java constructor fails after \c super(), the object stays saved
+
+    The constructor of the %Qore class runs before the Java object is attached to the %Qore object, whichever side
+    creates the object: a method that the Java class overrides cannot be called on the object while it runs (ex: by the
+    constructor itself, or by code that it calls).  The call raises an \c OBJECT-INCOMPATIBLE exception, which fails
+    the construction, as in earlier versions: no object is left, the destructor of the %Qore class does not run, and,
+    for an object that Java code creates, the exception is raised by the Java constructor and nothing is saved.
+
+    The destructor of the %Qore class, which runs after the destructors of its subclasses, can call the methods that
+    the Java class overrides, whichever side created the object: the Java object stays with the %Qore object until the
+    destructors of all its classes have run, and is released then.  This requires a %Qore library with
+    \c QoreClass::setReleasePrivateDataAfterDestructors() (see
+    @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"); built
+    with an older %Qore library, the Java object is released before the destructor of the %Qore class runs, and such a
+    call raises an \c OBJECT-ALREADY-DELETED exception.  With a %Qore library that keeps the Java object, the
+    destructor can also raise an exception after it has called such a method: the exception reaches the code that
+    releases the object, and the Java object is still released after the destructors have run.
+
+    The %Qore class of a Java class that extends the %Qore class through other Java classes has the %Qore class as its
+    first base class, and the methods of the Java classes between them, so that the methods that a Java class
+    overrides take precedence over the methods of the %Qore class, as in Java (the methods that Java does not inherit
+    are not added: the private methods of a Java superclass, and its methods with package access if its package has
+    another name than the package of the class; the class loaders of the packages are not compared, and a method with
+    package access is added also when a Java superclass between them is in another package; whether such a method can
+    be called is checked when it is called).
+
+    If the Java constructor deletes the object that %Qore code creates (ex: it calls \c destroy() after \c super(), or
+    passes \c this to code that deletes it), the destructor of the %Qore class runs once, and the object is returned
+    deleted, as when the constructor of a %Qore class deletes \c self: assigning it raises a \c RUNTIME-TYPE-ERROR
+    exception.  If the Java constructor of an object that Java code creates calls \c destroy(), the destructor of the
+    %Qore class runs once, and the Java object has no %Qore object anymore, as any Java object whose %Qore object was
+    released with \c destroy(): it cannot be converted to a %Qore value (a \c JNI-ERROR exception is raised).  In
+    both cases the destructor of the %Qore class runs before the Java constructor returns: with a %Qore library that
+    keeps the Java object until the destructors have run (see above), a method that the Java class overrides that the
+    destructor calls sees the Java object as the constructor has left it (ex: a field that the constructor sets after
+    \c destroy() is not set yet), as the methods that a Java constructor calls before it has finished do.
+
+    An object of such a class cannot be copied, as its Java object cannot be: %Qore runs the copy methods of the %Qore
+    class and its base classes first, as for any class, and then a \c JNI-ERROR exception is raised; the copy is
+    destroyed, as any object whose copy fails (the destructors of its classes run), and the original object is not
+    affected.  As the copy has no Java object, a destructor that calls a method of the Java class on it raises an
+    exception.
+
+    A Java constructor that constructs another object of its own class before it calls \c super() (ex: in an argument
+    of \c super()) cannot construct an object that %Qore code creates: the constructor of the other object calls
+    \c super() first, so its Java object is bound to the %Qore object that %Qore code creates, and the construction
+    raises a \c JNI-ERROR exception, also when the construction of the other object fails and the Java code catches
+    its exception.  As the Java object whose constructor is running is not known before its constructor calls
+    \c super(), the Java object whose \c super() runs later is then an object that Java code creates, with its own
+    %Qore object, which is saved as described above, and stays saved when the construction fails.  %Qore code that
+    the Java constructor calls, before or after \c super(), can create other objects of the class: each one is bound
+    to its own %Qore object.  The static initializer of the Java class runs when its %Qore class is made (ex: by
+    \c define-class or by \c import), before %Qore code can create an object of the class: an object of the class
+    that it creates is an object that Java code creates.
+
+    A Java constructor that calls the constructor of the generated %Qore class with a
+    \c org.qore.jni.QoreJavaObjectPtr argument (the constructor that the module uses for a %Qore object that exists)
+    cannot construct an object that %Qore code creates: its Java object is not bound to the %Qore object, and a
+    \c JNI-ERROR exception is raised; no object is left.
+
+    @since %jni 3.0 (qoretechnologies/qore#8753): before, an object that %Qore code created was two %Qore objects, the
+    one returned, on which the %Qore class's constructor never ran, and one created by the Java constructor and saved;
+    and the destructor of the %Qore class never ran
 */
