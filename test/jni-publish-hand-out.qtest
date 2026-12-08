@@ -19,7 +19,11 @@
 # - "class-save": the partial class of HandOutFailParent is published, then its entry in the compilation cache of the
 #   Program cannot be allocated: the error is raised with the error of the build
 # - "class-namespace-add": HandOutParent cannot be added to its namespace once its entry is added: the class is
-#   unusable, and its Qore class is deleted with the Program (the number of live classes)
+#   unusable, and its Qore class is deleted with the Program (the number of live classes); HandOutTypeClass, whose
+#   static initializer imports HandOutTypeUser, whose methods name HandOutTypeClass while it is built, cannot be
+#   added to its namespace: it is released, and the pending class type in the methods is bound when it is built again
+# - "class-publish-incomplete" and "dropped-error-sink": the sink that converts the error of the failed publication,
+#   which is dropped, cannot be allocated: the error of the build is raised, and no Java exception is left pending
 #
 # The objects that were allocated with a raw pointer before a call that can fail are not leaked (qore#8872): the copy
 # of a class imported into another Program (the number of live classes), and, run with valgrind ("definitely lost"),
@@ -73,6 +77,12 @@ string sub state(string jpath) {
         #! an interface with a method that takes a FailParent
         const FailUser = "org.qore.jni.test.HandOutFailUser";
 
+        #! a class whose static initializer imports TypeUserPath, whose methods name the class
+        const TypeClass = "org.qore.jni.test.HandOutTypeClass";
+        const TypeClassPath = "org/qore/jni/test/HandOutTypeClass";
+        const TypeUserPath = "org/qore/jni/test/HandOutTypeUser";
+        const TypeImplPath = "org/qore/jni/test/HandOutTypeImpl";
+
         #! a skip count larger than the number of times that a point is reached
         const CountSkip = 1000000;
     }
@@ -100,9 +110,15 @@ string sub state(string jpath) {
         addTestCase("the error of a class marked unusable that cannot be allocated", \unusableErrorTest());
         addTestCase("the private data of a new Java object that cannot be given to its Qore object",
             \objectSetPrivateTest());
+        addTestCase("the private data of a CreatorClasspath object that cannot be given to its object",
+            \creatorClasspathSetPrivateTest());
         addTestCase("a class given out while it was built that cannot be added to its namespace",
             \namespaceAddTest());
         addTestCase("a chained fail point with an unknown name", \failPointThenTest());
+        addTestCase("the sink of an error dropped by a failed publication that cannot be allocated",
+            \droppedErrorSinkTest());
+        addTestCase("a class named as a type while it was built that cannot be added to its namespace",
+            \typeUserNamespaceAddTest());
         set_return_value(main());
     }
 
@@ -451,6 +467,39 @@ list<string> sub use_params() {
         assertEq(2768625435, p.callFunction("crc"));
     }
 
+    creatorClasspathSetPrivateTest() {
+        string jar = get_script_dir() + "qore-jni-test.jar";
+        int live = liveCount("creator-classpath");
+        {
+            Jni::org::qore::jni::CreatorClasspath cp(jar);
+            assertEq(live + 1, liveCount("creator-classpath"));
+        }
+        assertEq(live, liveCount("creator-classpath"));
+        setFailPoint("object-set-private");
+        assertThrows("MEMORY-ALLOCATION-ERROR", sub () { Jni::org::qore::jni::CreatorClasspath cp(jar); });
+        assertReached();
+        # the data that the object did not take is released (the fail point is before QoreObject::setPrivate(): the
+        # case of data that the object stored before an allocation failed is not reached here)
+        assertEq(live, liveCount("creator-classpath"));
+    }
+
+    droppedErrorSinkTest() {
+        Program p = newProgram();
+        # the publication of the partial class fails, then the sink that converts that error, which is dropped, cannot
+        # be allocated: the error of the build is raised, and no Java exception is left pending; the dropped error is
+        # the std::bad_alloc of the fail point, so the case of a dropped jni::Exception, which is ignored then
+        # (jni::Exception::ignore()), is not reached here: no step of the publication raises one at a fail point
+        setFailPoint("class-publish-incomplete", 0, "dropped-error-sink");
+        importFailParent(p);
+        assertReached();
+        assertEq(2, p.callFunction("child"));
+        assertUnusable(p, FailParent, "JNI-ERROR", FailError);
+        # Java calls work: no Java exception is pending
+        p.issueModuleCmd("jni", "import java.util.zip.CRC32");
+        p.parse("int sub crc() { Jni::java::util::zip::CRC32 c(); c.update(1); return c.getValue(); }", "dropped");
+        assertEq(2768625435, p.callFunction("crc"));
+    }
+
     namespaceAddTest() {
         # the namespace adds of HandOutChild and HandOutParent, in that order: the last one fails
         int hits = countHits("class-namespace-add", sub () { newProgram().issueModuleCmd("jni", "import " + Parent); });
@@ -473,6 +522,70 @@ list<string> sub use_params() {
         # the class that could not be added to its namespace is deleted once the Program, whose class HandOutChild
         # has it as its parent class, is deleted, and not leaked
         assertEq(kept, liveCount("class") - classes);
+    }
+
+    typeUserNamespaceAddTest() {
+        # the classes of the JDK that the classes use are made first, in the module's class map, which keeps them;
+        # then the classes that a Program that imports the classes keeps after it is deleted, if any, are counted
+        int kept;
+        for (int i = 0; i < 2; ++i) {
+            int classes = liveCount("class");
+            {
+                Program p = newTypeUserProgram(False);
+                on_exit p.setGlobalVarValue("type_pgm", NOTHING);
+                p.issueModuleCmd("jni", "import " + TypeClass);
+                assertEq("created", p.callFunction("state", TypeClassPath));
+            }
+            kept = liveCount("class") - classes;
+        }
+        int classes = liveCount("class");
+        {
+            Program p = newTypeUserProgram(True);
+            on_exit p.setGlobalVarValue("type_pgm", NOTHING);
+            # the static initializer of HandOutTypeClass imports HandOutTypeUser, whose methods name HandOutTypeClass
+            # while it is built, and HandOutTypeImpl, and then sets the fail point: HandOutTypeClass cannot be added
+            # to its namespace
+            assertThrows("MEMORY-ALLOCATION-ERROR", \p.issueModuleCmd(), ("jni", "import " + TypeClass));
+            assertReached();
+            assertEq("created", p.callFunction("state", TypeUserPath));
+            assertEq("created", p.callFunction("state", TypeImplPath));
+            # the methods of HandOutTypeUser name HandOutTypeClass through its pending class type, which was not
+            # bound, and not through its partial class, which was never given out: it was released when it could not
+            # be added to its namespace, and no type refers to it
+            assertEq("none", p.callFunction("state", TypeClassPath));
+            assertEq(5, p.callFunction("type_call", "impl"));
+            assertNothing(p.callFunction("type_call", "getTypeClass"));
+            assertEq(-1, p.callFunction("type_call", "useType"));
+            # the class is built again, and the pending class type is bound to it
+            p.issueModuleCmd("jni", "import " + TypeClass);
+            assertEq("created", p.callFunction("state", TypeClassPath));
+            assertEq(4, p.callFunction("type_use_class"));
+        }
+        # the class that could not be added to its namespace is not leaked
+        assertEq(kept, liveCount("class") - classes);
+    }
+
+    #! A Program whose code imports HandOutTypeUser and HandOutTypeImpl when HandOutTypeClass is built; with
+    #! \a fail, it then sets the fail point of the namespace add of HandOutTypeClass
+    private static Program newTypeUserProgram(bool fail) {
+        Program p = newProgram();
+        p.parse("our *Program type_pgm;
+sub build_type_user() {
+    type_pgm.issueModuleCmd(\"jni\", \"import org.qore.jni.test.HandOutTypeUser\");
+    type_pgm.issueModuleCmd(\"jni\", \"import org.qore.jni.test.HandOutTypeImpl\");
+" + (fail ? "    Jni::org::qore::jni::dbg_jni_fail_point(\"class-namespace-add\");
+" : "") + "}
+auto sub type_call(string m, *list<auto> args) {
+    object o = create_object(\"Jni::org::qore::jni::test::HandOutTypeImpl\");
+    return call_object_method_args(o, m, args);
+}
+int sub type_use_class() {
+    object o = create_object(\"Jni::org::qore::jni::test::HandOutTypeImpl\");
+    return o.useType(create_object(\"Jni::org::qore::jni::test::HandOutTypeClass\"));
+}
+", "type-user");
+        p.setGlobalVarValue("type_pgm", p);
+        return p;
     }
 
     failPointThenTest() {
