@@ -4244,6 +4244,14 @@ static JNINativeMethod javaClassBuilderNativeMethods[] = {
 static ForkAbandonedContainer<std::unordered_map<std::string, jobject>> canonical_loader_cache;
 static QoreThreadLock canonical_loader_cache_lock;
 
+#ifdef DEBUG
+//! the global references made for the cache of canonical class loaders that are not deleted yet (qore#8737)
+static std::atomic<int64> dbg_canonical_loader_refs{0};
+#define DBG_CANONICAL_LOADER_REFS(n) dbg_canonical_loader_refs.fetch_add(n, std::memory_order_relaxed)
+#else
+#define DBG_CANONICAL_LOADER_REFS(n)
+#endif
+
 // Helper: cache a loader, creating an independent global ref to keep it alive.
 static void cacheCanonicalLoader(const char* bin_name, jobject loader) {
     JNIEnv* jenv = jni::Jvm::getEnv();
@@ -4252,10 +4260,22 @@ static void cacheCanonicalLoader(const char* bin_name, jobject loader) {
         return;
     }
     AutoLocker al(canonical_loader_cache_lock);
-    auto [it, inserted] = canonical_loader_cache.emplace(bin_name, global);
+    // counted with the lock held, so that the count of leaked references read with the lock is exact
+    DBG_CANONICAL_LOADER_REFS(1);
+    bool inserted;
+    try {
+        DBG_JNI_ALLOC_FAIL_POINT(CanonicalLoaderCache);
+        inserted = canonical_loader_cache.emplace(bin_name, global).second;
+    } catch (...) {
+        // the entry cannot be allocated: the reference is deleted, as the cache does not have it (qore#8737)
+        jenv->DeleteGlobalRef(global);
+        DBG_CANONICAL_LOADER_REFS(-1);
+        throw;
+    }
     if (!inserted) {
         // Already cached by another thread; release our extra ref
         jenv->DeleteGlobalRef(global);
+        DBG_CANONICAL_LOADER_REFS(-1);
     }
 }
 
@@ -4326,6 +4346,7 @@ static jobject lookupCanonicalLoaderCache(Env& env, const char* bin_name) {
     if (!pgm_ptr) {
         JNIEnv* jenv = jni::Jvm::getEnv();
         jenv->DeleteGlobalRef(cached);
+        DBG_CANONICAL_LOADER_REFS(-1);
         canonical_loader_cache.erase(it);
         return nullptr;
     }
@@ -4597,6 +4618,14 @@ jobject Globals::getModuleClassLoader(const char* name) {
     return jpc->getClassLoader();
 }
 
+#ifdef DEBUG
+int64 Globals::dbgCanonicalLoaderLeakedRefs() {
+    AutoLocker al(canonical_loader_cache_lock);
+    return dbg_canonical_loader_refs.load(std::memory_order_relaxed)
+        - static_cast<int64>(canonical_loader_cache.size());
+}
+#endif
+
 void Globals::removeCanonicalLoaderCacheEntries(jobject loader) {
     JNIEnv* jenv = nullptr;
     try {
@@ -4609,6 +4638,7 @@ void Globals::removeCanonicalLoaderCacheEntries(jobject loader) {
     while (it != canonical_loader_cache.end()) {
         if (jenv->IsSameObject(it->second, loader)) {
             jenv->DeleteGlobalRef(it->second);
+            DBG_CANONICAL_LOADER_REFS(-1);
             it = canonical_loader_cache.erase(it);
         } else {
             ++it;
