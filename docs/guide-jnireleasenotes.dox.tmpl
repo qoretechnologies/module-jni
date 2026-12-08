@@ -19,9 +19,6 @@
       a class in such a namespace can use it with no reference to it
       (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
-    - Fixed: the placeholder class of a bound pending class type was kept after its %Program was deleted, so a
-      pending class type created later with a placeholder class at the same address was confused with it: a debug
-      build failed an assertion, and a release build read the freed %Program's data (qore#8890)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
       overload matched the call (ex: <tt>f(int)</tt> over <tt>f(Object)</tt> of a class of a named module that does

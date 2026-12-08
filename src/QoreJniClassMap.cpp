@@ -2641,6 +2641,8 @@ void QoreJniClassMap::releaseProgramPending(QoreJniClassMapBase& map) {
     std::vector<std::pair<QorePendingClass*, Class*>> rel;
     {
         JniClassMapLocker al;
+        // allocated before anything is changed: if it fails, the map is unchanged, and nothing below can throw
+        rel.reserve(map.pending_classes.size());
         for (auto& i : map.pending_classes) {
             // the key that the entry was added with: the class of a bound pending class's types is its class, and an
             // entry left with the address of the freed placeholder class would collide with a placeholder class
