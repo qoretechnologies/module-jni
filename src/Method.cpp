@@ -147,11 +147,14 @@ bool JavaPackageAccess::isOpenToProgram(JNIEnv* e, const QoreProgram* call_pgm) 
     ++dbg_program_checks;
 #endif
     JniPendingExceptionScope pending(e);
-    // the class loader of the Program: a Program without jni data has none yet, and the package cannot be open to the
-    // unnamed module of a class loader that does not exist
+    // the class loader of the Program; a Program without jni data has none yet: the call creates it (see
+    // exec_java_method() and exec_java_constructor() in QoreJniClassMap.cpp), and no code can have opened the package
+    // to the unnamed module of a class loader that does not exist yet, so the package is open to it only if it is open
+    // to every unnamed module, as it is to Globals::allUnnamedModule, the unnamed module of a class loader that no code
+    // is given; not answered as closed, which would let another overload be taken for the first calls of the Program
     jobject loader = JniExternalProgramData::getProgramClassLoader(e, call_pgm);
     if (!loader) {
-        return false;
+        return jni_module_is_open(e, module, (jstring)package, Globals::allUnnamedModule);
     }
     jobject mod = e->CallObjectMethod(loader, Globals::methodClassLoaderGetUnnamedModule);
     e->DeleteLocalRef(loader);

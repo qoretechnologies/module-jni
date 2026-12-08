@@ -136,6 +136,13 @@ private:
 
     //! Returns true if the package is open now to the unnamed module of the class loader of \a call_pgm, which is
     //! not the %Program of \c target (qore#8566); see isOpenNow()
+    /** A %Program that has no class loader yet gets one at its first call, whose unnamed module no package can have
+        been opened to by name: the package is then checked against Globals::allUnnamedModule.  Not cached: a package
+        opened to a class loader's module stays open, but a %Program's address can be reused by another %Program after
+        it is deleted, and keeping a module for a cache would keep its class loader alive; only the objects of a
+        %Qore class of another %Program that inherits a Java class make this check (the objects that another %Program
+        creates of a copy of the Java class belong to the %Program that created the class)
+    */
     DLLLOCAL bool isOpenToProgram(JNIEnv* e, const QoreProgram* call_pgm) const noexcept;
 };
 

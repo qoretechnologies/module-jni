@@ -53,6 +53,8 @@ public class ConditionalAccessTest inherits QUnit::Test {
         addTestCase("a child Program takes the public member while the package is not open", \childProgramTest());
         addTestCase("a subclass in a child Program takes the members with package access open to the child only",
             \subclassOpenToChildTest());
+        addTestCase("the objects that a child Program creates of the class that it has from its parent are checked "
+            "against the child's class loader", \copiedClassChildTest());
         addTestCase("a thread attached by the check gets its Java context later", \attachContextTest());
         addTestCase("a thread attached by a Program's teardown gets its Java context later",
             \teardownAttachContextTest());
@@ -498,6 +500,34 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", "c
         # the public members
         assertFalse(call_static_method(path, "isOpenTo", programModule()));
         assertEq(expected("public"), callAll());
+    }
+
+    #! a child Program has a copy of the Java class of its parent (not a subclass); the objects that it creates of the
+    #! class belong to the Program that created the class, whose class loader calls their members (see
+    #! exec_java_method()), so their members are checked against the module of that class loader, as the objects of
+    #! the parent are, and not against the child's, also once the package is open to the child's (qore#8566)
+    copiedClassChildTest() {
+        skipIfNoObjectCheck();
+        assertFalse(call_static_method(path, "isOpenTo", programModule()));
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.parse("object sub make(string path) { return create_object(path, 1); }
+string sub call_h(object o) { return o.h(1); }
+object sub child_module() { return get_class_loader().getUnnamedModule(); }", "copied");
+        call_static_method(path, "openTo", p.callFunction("child_module"));
+        assertTrue(call_static_method(path, "isOpenTo", p.callFunction("child_module")));
+        auto checks = dbgCall("dbg_jni_package_access_program_checks");
+        # the public members are taken for the child's objects, as the package is not open to the module of the class
+        # loader that calls them, whichever Program makes the call
+        object o = p.callFunction("make", path);
+        assertEq("public", o.how());
+        assertEq("public", p.callFunction("call_h", o));
+        assertEq("public", o.h(1));
+        assertEq("public", call_object_method(o, "h", 1));
+        assertEq("public", p.callFunction("call_h", fixture));
+        if (checks.typeCode()) {
+            assertEq(checks, dbgCall("dbg_jni_package_access_program_checks"),
+                "no other class loader than the one of the Program that created the class is checked");
+        }
     }
 
     #! with the package open to the module of the class loader of the Program that created the Java class only, the
