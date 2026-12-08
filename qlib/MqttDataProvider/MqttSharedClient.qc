@@ -378,8 +378,8 @@ class MqttCallbackDispatcher {
     }
 
     #! Acknowledges a QoS 1 message that all the handlers that were given it accepted (qore#6398)
-    /** An error is reported to the handlers and not raised: Paho closes the connection when its callback raises an
-        error
+    /** An error is reported to the handlers and not raised: Paho ignores an error that its message callback raises,
+        and logs it only at its \c FINE level, so the error would be lost
     */
     private:internal acknowledge(string topic, MqttMessage message, list<MqttHandlerRegistration> called) {
         # Paho acknowledged a QoS 2 message when it arrived; a QoS 0 message has no acknowledgment
@@ -388,7 +388,7 @@ class MqttCallbackDispatcher {
         }
         int id = message.getId();
         try {
-            # the reference is cleared when the client was released
+            # the reference is cleared when Java has collected the client after its release
             *MqttClient client = ack_client.get();
             if (client) {
                 client.messageArrivedComplete(id, 1);
@@ -400,7 +400,7 @@ class MqttCallbackDispatcher {
                 try {
                     reg.reportError(msg);
                 } catch (hash<ExceptionInfo> ex1) {
-                    # the error cannot be reported; it is not raised on the client's callback thread
+                    # the error cannot be reported; Paho would ignore it on the client's callback thread
                 }
             }
         }
