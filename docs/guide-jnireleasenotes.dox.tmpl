@@ -6,6 +6,16 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a %Qore class that was given to other code while it was built (ex: the class of an object that a Java
+      static initializer gave to %Qore code) could be deleted while that code still used it, or dropped from the
+      class map with no error, when it could not be published: its abstract methods could not be resolved, it could
+      not be added to the class map, or the build failed and the partial class could not be initialized or saved.
+      The class is now published whenever it can be, and a later error is raised to the caller; otherwise the Java
+      class is marked unusable in the class map, and a later import of it raises the error of the build instead of
+      building another %Qore class for it.  Also, a value made with \c new was leaked when the call after it failed
+      to allocate: the string of \c get_version(), the copy of a class imported into another Program, the module's
+      info hash, the jni data of a Program that could not be attached to it and the namespaces of the module's
+      initialization (qore#8872)
     - Fixed: a value released from its holder before a call that can fail to allocate was leaked when the allocation
       failed (\c std::bad_alloc): an element of a \c java.util.List or an entry of a \c java.util.Map converted to a
       %Qore list or hash, the list of a column of a JDBC result in the column format (and the lists of the columns
