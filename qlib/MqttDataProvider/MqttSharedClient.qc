@@ -22,8 +22,6 @@
     DEALINGS IN THE SOFTWARE.
 */
 
-%module-cmd(jni) import java.lang.ref.WeakReference
-
 # the namespace is not exported: code outside the module cannot name the classes
 namespace Priv {
 #! The registration of a provider's callback handler with a shared MQTT client (qore#7967)
@@ -38,6 +36,9 @@ class MqttHandlerRegistration {
         #! The handler, called with the Java method of the callback and its arguments
         code handler;
 
+        #! Reports an error of the client's callback that the handler did not raise; called with the error message
+        *code error_handler;
+
         #! If the handler is registered; cleared when it is removed, so that a dispatch that began before that does
         #! not call it any more
         bool active = True;
@@ -47,9 +48,15 @@ class MqttHandlerRegistration {
     }
 
     #! Creates the registration
-    constructor(string topic, code handler) {
+    /** @param topic the subscription topic filter of the provider
+        @param handler the handler, called with the Java method of the callback and its arguments
+        @param error_handler reports an error of the client's callback that the handler did not raise, such as an
+        error of the acknowledgment of a message that the handler accepted; called with the error message
+    */
+    constructor(string topic, code handler, *code error_handler) {
         self.topic = topic;
         self.handler = handler;
+        self.error_handler = error_handler;
     }
 
     #! Returns the subscription topic filter of the provider
@@ -58,12 +65,22 @@ class MqttHandlerRegistration {
     }
 
     #! Calls the handler unless it was removed
+    /** @return @ref True if the handler was called, @ref False if it was removed
+    */
     bool call(Method method, *list<auto> args) {
         if (!active) {
             return False;
         }
         handler(method, args);
         return True;
+    }
+
+    #! Reports an error of the client's callback that the handler did not raise, if the provider gave a handler for
+    #! it
+    reportError(string msg) {
+        if (error_handler) {
+            error_handler(msg);
+        }
     }
 
     #! Marks the handler removed
@@ -109,6 +126,10 @@ class MqttHandlerRegistration {
     alive.
 */
 class MqttCallbackDispatcher {
+    #! Creates the dispatcher
+    /** @param manual_client the client, if it acknowledges messages manually (the \c manual_acks option): the
+        dispatcher acknowledges a QoS 1 message when all the handlers that were given it accepted it (qore#6398)
+    */
     constructor(*MqttClient manual_client) {
         if (manual_client) {
             ack_client = new WeakReference(manual_client);
@@ -116,7 +137,10 @@ class MqttCallbackDispatcher {
     }
 
     private:internal {
-        # The client owns the Java callback that calls this dispatcher.
+        #! The client whose messages the dispatcher acknowledges, with the \c manual_acks option (qore#6398)
+        /** A weak reference: the client owns the Java callback that calls this dispatcher, so a strong reference
+            would make a cycle of global references that keeps the client alive
+        */
         *WeakReference ack_client;
 
         #! The registered handlers: the registration's unique hash -> the registration
@@ -301,6 +325,13 @@ class MqttCallbackDispatcher {
     #! The callback of the Paho client: calls the handlers
     /** A handler that is removed while a dispatch runs is not called any more; one that a dispatch is calling when
         it is removed completes that call
+
+        With the \c manual_acks option, a QoS 1 message is acknowledged when at least one active handler was given it
+        and none raised an error (qore#6398): a message that a handler refused, or that no active handler matched, is
+        not acknowledged, and the broker sends it again when the client reconnects with the session.  A QoS 2
+        message is acknowledged by Paho itself: it sends PUBREC when the message arrives, before the handlers are
+        called, and PUBCOMP when the broker sends PUBREL; Paho's messageArrivedComplete() would send another PUBCOMP
+        for it, without a PUBREL.
     */
     dispatch(Method method, *list<auto> args) {
         string name = method.getName();
@@ -326,24 +357,50 @@ class MqttCallbackDispatcher {
             string msg_topic = args[0];
             regs = (select regs, $1.matches(msg_topic)) ?? ();
         }
-        bool accepted = False;
+        # the handlers that were given the event
+        list<MqttHandlerRegistration> called = ();
         bool failed = False;
         foreach MqttHandlerRegistration reg in (regs) {
             try {
                 if (reg.call(method, args)) {
-                    accepted = True;
+                    called += reg;
                 }
             } catch (hash<ExceptionInfo> ex) {
-                # Continue delivering to the other handlers even when one refuses the message.
+                # a handler reports its own errors, also the refusal of a message with the manual_acks option; one
+                # handler's error does not keep the others from their events
+                called += reg;
                 failed = True;
             }
         }
-        if (ack_client && name == "messageArrived" && accepted && !failed) {
-            MqttMessage message = args[1];
-            if (message.getQos()) {
-                *MqttClient client = ack_client.get();
-                if (client) {
-                    client.messageArrivedComplete(message.getId(), message.getQos());
+        if (ack_client && name == "messageArrived" && called && !failed) {
+            acknowledge(args[0], args[1], called);
+        }
+    }
+
+    #! Acknowledges a QoS 1 message that all the handlers that were given it accepted (qore#6398)
+    /** An error is reported to the handlers and not raised: Paho closes the connection when its callback raises an
+        error
+    */
+    private:internal acknowledge(string topic, MqttMessage message, list<MqttHandlerRegistration> called) {
+        # Paho acknowledged a QoS 2 message when it arrived; a QoS 0 message has no acknowledgment
+        if (message.getQos() != 1) {
+            return;
+        }
+        int id = message.getId();
+        try {
+            # the reference is cleared when the client was released
+            *MqttClient client = ack_client.get();
+            if (client) {
+                client.messageArrivedComplete(id, 1);
+            }
+        } catch (hash<ExceptionInfo> ex) {
+            string msg = sprintf("MQTT: Error acknowledging message %d on topic %y; the broker sends it again when "
+                "the client reconnects with the session: %s", id, topic, get_exception_string(ex));
+            foreach MqttHandlerRegistration reg in (called) {
+                try {
+                    reg.reportError(msg);
+                } catch (hash<ExceptionInfo> ex1) {
+                    # the error cannot be reported; it is not raised on the client's callback thread
                 }
             }
         }

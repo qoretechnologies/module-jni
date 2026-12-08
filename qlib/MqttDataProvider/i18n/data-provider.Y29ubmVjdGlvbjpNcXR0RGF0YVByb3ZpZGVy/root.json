@@ -164,12 +164,12 @@
           "message": "Manual acknowledgments"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
-          "source": "Acknowledge messages after their handlers succeed",
-          "message": "Acknowledge messages after their handlers succeed"
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "Acknowledge QoS 1 messages after their handlers succeed"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
-          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
-          "message": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment."
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment."
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWF4X3JlY29ubmVjdF9kZWxheQ.display_name": {
           "source": "Max reconnect delay",

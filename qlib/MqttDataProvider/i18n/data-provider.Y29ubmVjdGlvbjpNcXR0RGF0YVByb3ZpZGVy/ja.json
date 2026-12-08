@@ -180,16 +180,16 @@
           "message": "最大MQTTパケットサイズ（バイト単位）"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
-          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
-          "message": "QoS 1 と 2 では、該当するすべての有効なハンドラーが正常に終了してからメッセージに確認応答を返します。ハンドラーは例外を送出することで配信を拒否できます。再接続後に未確認のメッセージを再受信するには、固定のクライアント ID を使用し、クリーンスタートを無効にして、セッションの有効期限を切断期間より長く設定します。QoS 0 では確認応答を返しません。"
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "QoS 1 のメッセージでは、該当するすべての有効なハンドラーが正常に終了してから確認応答を返します。ハンドラーは例外を送出することでメッセージを拒否できます。拒否されたメッセージ、検証に失敗したメッセージ、有効なハンドラーに該当しないメッセージには確認応答を返しません。クライアントが固定のクライアント ID、無効にしたクリーンスタート、切断期間より長いセッションの有効期限で再接続すると、ブローカーは未確認のメッセージを再送信します。それまでは各メッセージが受信最大数 (receive maximum) の枠を 1 つ使用し、すべての枠が使用されるとブローカーはメッセージの送信を停止します。QoS 2 のメッセージは到着時に確認応答され、QoS 0 のメッセージには確認応答がありません。"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
           "source": "Manual acknowledgments",
           "message": "手動確認応答"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
-          "source": "Acknowledge messages after their handlers succeed",
-          "message": "ハンドラーの処理が成功した後でメッセージに確認応答を返す"
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "ハンドラーの処理が成功した後で QoS 1 メッセージに確認応答を返す"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",

@@ -230,11 +230,31 @@ module MqttDataProvider {
     the handler of its disconnected event, Paho starts its reconnect timer after the release, which no Paho API
     stops, and its thread keeps the process from exiting (qore#7967).
 
-    Set the constructor option \c manual_acks to \c True to acknowledge an incoming QoS 1 or 2 message
-    after all matching active handlers have processed it. An observer signals a refusal by throwing. The client
-    withholds acknowledgment on failure, so an observer that already succeeded may see the message again.
-    For redelivery on reconnect, use the same client ID, set \c clean_start to \c False, and set
-    \c session_expiry_interval long enough for the broker to retain the session. QoS 0 has no acknowledgment.
+    @section mqttdataprovider_manual_acks MQTT Manual Acknowledgments
+
+    With the constructor option \c manual_acks set to \c True, an incoming QoS 1 message is acknowledged (PUBACK)
+    only after all the active providers whose subscription topic filter it matches have given it to their observers,
+    and no observer raised an exception: an observer refuses a message by throwing.  The other providers and
+    observers still receive a refused message, so an observer that accepted it can receive it again.  These messages
+    are not acknowledged:
+    - a message that an observer refused
+    - a message that fails the validation of an AsyncAPI schema: it is refused every time it is received
+    - a message that no active provider's topic filter matches, such as a message that arrives while the events of
+      all the providers of the connection are stopped
+
+    The broker sends an unacknowledged message again when the client connects again with its session: use the same
+    \c client_id, set \c clean_start to \c False, and set \c session_expiry_interval long enough for the broker to
+    keep the session during the disconnect.  The client does not reconnect by itself to receive it: until it
+    reconnects, each unacknowledged message uses a slot of the client's \c receive_maximum (the number of QoS 1 and
+    QoS 2 messages that the broker sends without their acknowledgment), and when they are all used, the broker
+    sends no more messages to the client.  The application must therefore reconnect after messages were not
+    acknowledged, for example after a back-off delay: stop the events of all the providers that share the
+    connection (a provider and its copies and children), which disconnects the client, and create a new provider.
+
+    QoS 2 messages are acknowledged on arrival as without \c manual_acks: the Paho client sends PUBREC before the
+    observers receive the message, so the broker does not send a refused QoS 2 message again.  QoS 0 messages have
+    no acknowledgment.  Without \c manual_acks, every message is acknowledged after the observers have received
+    it, also when an observer raised an exception.
 
     @section mqttdataprovider_examples MQTT Data Provider Examples
 
@@ -290,7 +310,10 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
 
-    - added the \c manual_acks constructor option for handler-controlled message acknowledgment (qore#6398)
+    - added the \c manual_acks constructor option, which acknowledges a QoS 1 message only when the observers
+      accepted it, so that the broker sends a refused message again when the client reconnects with its session
+      (see @ref mqttdataprovider_manual_acks)
+      (<a href="https://github.com/qoretechnologies/qore/issues/6398">issue 6398</a>)
     - fixed a bug where a message send could fail with \c PSEUDO-METHOD-DOES-NOT-EXIST or
       \c OBJECT-ALREADY-DELETED when the provider's events were stopped during the send (ex: by an observer of the
       connected event): the send now holds the provider's share of the client while it connects and publishes, so it

@@ -180,16 +180,16 @@
           "message": "최대 MQTT 패킷 크기(바이트 단위)"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
-          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
-          "message": "QoS 1과 2에서는 해당하는 모든 활성 처리기가 성공적으로 반환된 후 메시지 수신을 확인합니다. 처리기는 예외를 발생시켜 전달을 거부할 수 있습니다. 다시 연결한 후 미확인 메시지를 다시 받으려면 고정 클라이언트 ID를 사용하고 클린 스타트를 비활성화하며 세션 만료 간격을 연결이 끊긴 시간보다 길게 설정하세요. QoS 0에는 수신 확인이 없습니다."
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "QoS 1 메시지는 해당하는 모든 활성 처리기가 성공적으로 반환된 후에만 수신을 확인합니다. 처리기는 예외를 발생시켜 메시지를 거부할 수 있습니다. 거부된 메시지, 검증에 실패한 메시지, 해당하는 활성 처리기가 없는 메시지는 수신 확인되지 않습니다. 클라이언트가 고정 클라이언트 ID, 비활성화된 클린 스타트, 연결이 끊긴 시간보다 긴 세션 만료 간격으로 다시 연결하면 브로커는 미확인 메시지를 다시 보냅니다. 그때까지 각 메시지는 수신 최대값(receive maximum)의 한 자리를 차지하며, 모든 자리가 차면 브로커는 메시지 전송을 중지합니다. QoS 2 메시지는 도착 시 수신 확인되며, QoS 0 메시지에는 수신 확인이 없습니다."
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
           "source": "Manual acknowledgments",
           "message": "수동 수신 확인"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
-          "source": "Acknowledge messages after their handlers succeed",
-          "message": "처리기가 성공한 후 메시지 수신 확인"
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "처리기가 성공한 후 QoS 1 메시지 수신 확인"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",

@@ -180,16 +180,16 @@
           "message": "Maks. rozmiar pakietu MQTT w bajtach"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
-          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
-          "message": "Przy QoS 1 i 2 wiadomość jest potwierdzana dopiero po pomyślnym zakończeniu wszystkich pasujących aktywnych procedur obsługi. Procedura odrzuca dostarczenie, zgłaszając wyjątek. Aby ponownie otrzymać niepotwierdzone wiadomości po wznowieniu połączenia, używaj stałego identyfikatora klienta, wyłącz czysty start i ustaw czas wygaśnięcia sesji dłuższy niż przerwa w połączeniu. QoS 0 nie używa potwierdzeń."
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "Przy QoS 1 wiadomość jest potwierdzana dopiero po pomyślnym zakończeniu wszystkich pasujących aktywnych procedur obsługi. Procedura odrzuca wiadomość, zgłaszając wyjątek; wiadomości odrzucone, wiadomości, które nie przeszły walidacji, i wiadomości, do których nie pasuje żadna aktywna procedura, nie są potwierdzane. Broker ponownie wysyła niepotwierdzone wiadomości, gdy klient połączy się ponownie ze stałym identyfikatorem klienta, wyłączonym czystym startem i czasem wygaśnięcia sesji dłuższym niż przerwa w połączeniu. Do tego czasu każda z nich zajmuje jedno miejsce maksymalnej liczby odbieranych wiadomości (receive maximum), a gdy wszystkie miejsca są zajęte, broker przestaje wysyłać wiadomości. Wiadomości QoS 2 są potwierdzane po odebraniu, a wiadomości QoS 0 nie są potwierdzane."
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
           "source": "Manual acknowledgments",
           "message": "Ręczne potwierdzenia"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
-          "source": "Acknowledge messages after their handlers succeed",
-          "message": "Potwierdzaj wiadomości po pomyślnym zakończeniu ich obsługi"
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "Potwierdzaj wiadomości QoS 1 po pomyślnym zakończeniu ich obsługi"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",

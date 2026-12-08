@@ -89,13 +89,17 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             },
             "manual_acks": <DataProviderOptionInfo>{
                 "display_name": "Manual acknowledgments",
-                "short_desc": "Acknowledge messages after their handlers succeed",
+                "short_desc": "Acknowledge QoS 1 messages after their handlers succeed",
                 "type": AbstractDataProviderTypeMap."bool",
                 "default_value": False,
-                "desc": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return "
-                    "successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged "
-                    "messages again after reconnecting, use a stable client ID, disable clean start, and configure "
-                    "a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
+                "desc": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return "
+                    "successfully. A handler refuses a message by throwing an exception; a refused message, a "
+                    "message that fails validation, and a message that no active handler matches are not "
+                    "acknowledged. The broker sends unacknowledged messages again after the client reconnects with a "
+                    "stable client ID, clean start disabled, and a session expiry interval longer than the "
+                    "disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops "
+                    "sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 "
+                    "messages have no acknowledgment.",
             },
             "clean_start": <DataProviderOptionInfo>{
                 "display_name": "Clean start",
@@ -664,7 +668,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         try {
             # the handler receives the messages of the provider's subscription and the client's other callbacks; the
             # client can be shared with other providers, whose handlers are called as well (qore#7967)
-            setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token);
+            setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token, \mqttCallbackError());
 
             # the provider's events can be stopped as soon as its handler is registered (ex: by an observer on the
             # client's callback thread, when the shared connection is subscribed already): then there is nothing more
@@ -823,6 +827,17 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             reportCallbackError("MQTT: Error in message callback: %s", get_exception_string(ex));
             rethrow;
         }
+    }
+
+    #! Reports an error of the client's callback that the provider's handler did not raise
+    /** Such as an error of the acknowledgment of a message that the provider's observers accepted, with the
+        \c manual_acks option (qore#6398)
+
+        private:internal: an override in a subclass, which restricted code can declare, would receive the errors of
+        the client that the provider shares
+    */
+    private:internal mqttCallbackError(string msg) {
+        reportCallbackError("%s", msg);
     }
 
     #! Converts Java UserProperty list to a Qore hash

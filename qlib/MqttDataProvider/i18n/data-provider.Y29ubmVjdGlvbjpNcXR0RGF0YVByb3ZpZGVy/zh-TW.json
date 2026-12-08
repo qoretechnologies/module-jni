@@ -180,16 +180,16 @@
           "message": "最大 MQTT 封包大小（位元組）"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
-          "source": "For QoS 1 and 2, acknowledge a message only after all matching active handlers return successfully. A handler refuses delivery by throwing an exception. To receive unacknowledged messages again after reconnecting, use a stable client ID, disable clean start, and configure a session expiry interval long enough for the disconnect. QoS 0 has no acknowledgment.",
-          "message": "對於 QoS 1 和 2，只有在所有相符且啟用的處理常式都成功完成後，才會確認訊息。處理常式可透過擲回例外狀況來拒絕傳遞。若要在重新連線後再次收到未確認的訊息，請使用固定的用戶端 ID，停用全新啟動，並將工作階段到期間隔設為長於連線中斷的時間。QoS 0 不使用確認。"
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "對於 QoS 1 訊息，只有在所有相符且啟用的處理常式都成功完成後，才會傳送確認。處理常式可透過擲回例外狀況來拒絕訊息；被拒絕的訊息、未通過驗證的訊息，以及沒有相符的啟用處理常式的訊息都不會被確認。當用戶端以固定的用戶端 ID、停用全新啟動，並以長於連線中斷時間的工作階段到期間隔重新連線時，代理程式會重新傳送未確認的訊息。在此之前，每則訊息都會佔用接收上限 (receive maximum) 的一個位置，所有位置都被佔用時，代理程式會停止傳送訊息。QoS 2 訊息在抵達時即會確認，QoS 0 訊息則沒有確認。"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
           "source": "Manual acknowledgments",
           "message": "手動確認"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
-          "source": "Acknowledge messages after their handlers succeed",
-          "message": "處理常式成功後確認訊息"
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "處理常式成功後確認 QoS 1 訊息"
         },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
