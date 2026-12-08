@@ -1649,15 +1649,18 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq(0, broker.waitDone());
     }
 
-    #! With manual_acks, an error of an acknowledgment is logged and does not close the connection (qore#6398)
-    /** Paho closes the connection when its callback raises an error.  The test replaces the client that the
+    #! With manual_acks, an error of an acknowledgment is logged, and the connection delivers and acknowledges the
+    #! next message (qore#6398)
+    /** Paho ignores an error that its message callback raises, and logs it only at its FINE level, so an error of
+        the acknowledgment that the dispatcher raised would be lost.  The test replaces the client that the
         dispatcher acknowledges the messages with, with the reflection module, by the closed client of another
-        provider, so that the acknowledgment fails; the provider receives the next message on the connection when the
-        dispatch of the earlier one is done
+        provider, so that the acknowledgment of the first message fails; when the error is logged, it restores the
+        provider's client, and the broker receives the acknowledgment of the next message
     */
     manualAcksErrorTest() {
         MqttFakeBroker broker(1);
-        MqttTestLogAppender log();
+        Queue logq();
+        MqttTestLogAppender log(logq);
         Logger logger("mqtt-6398-ack-error", LoggerLevel::getLevelDebug());
         logger.addAppender(log);
         {
@@ -1672,20 +1675,25 @@ public class MqttDataProviderTest inherits QUnit::Test {
             object dispatcher = getDispatcher(dp);
             Reflection::NormalMember ack_client = Reflection::Class::getClass(dispatcher)
                 .getNormalMember("ack_client");
-            object ref = ack_client.getValue(getDispatcher(unconnected));
-            # a closed client raises an error when it acknowledges a message, as one that its disconnect thread
-            # released can
-            ref.get().close();
-            ack_client.setValue(dispatcher, ref);
+            object client_ref = ack_client.getValue(dispatcher);
+            object closed_ref = ack_client.getValue(getDispatcher(unconnected));
+            # a closed client raises an error when it acknowledges a message
+            closed_ref.get().close();
+            ack_client.setValue(dispatcher, closed_ref);
             broker.deliver(<320700017400010031>);
-            broker.deliver(<320700017400020032>);
             assertEq(1, seen.get(10s).id);
-            assertEq(2, seen.get(10s).id, "the connection is not closed by the error of the acknowledgment");
-            assertEq(1, log.count("MQTT: Error acknowledging message 1 on topic \"t\""),
-                "the error of the acknowledgment is logged");
+            string prefix = "MQTT: Error acknowledging message 1 on topic \"t\"";
+            while (!logq.get(10s).equalPartial(prefix)) {
+            }
+            ack_client.setValue(dispatcher, client_ref);
+            broker.deliver(<320700017400020032>);
+            assertEq(2, seen.get(10s).id);
+            assertEq("PUBACK 2", broker.waitFor("PUBACK"),
+                "the connection is not closed by the error of the acknowledgment");
+            assertEq(1, log.count(prefix), "the error of the acknowledgment is logged once");
         }
         assertEq(0, broker.waitDone());
-        assertEq((), broker.getAcks(), "the client that failed to acknowledge the messages sent no acknowledgment");
+        assertEq(("PUBACK 2",), broker.getAcks(), "only the message whose acknowledgment succeeded is acknowledged");
     }
 
     #! Returns the dispatcher of the provider's shared client, with the reflection module
