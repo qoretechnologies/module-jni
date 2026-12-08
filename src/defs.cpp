@@ -265,6 +265,22 @@ static bool throwable_names_secret(JNIEnv* env, jthrowable original) {
         env->ExceptionClear();
         return true;
     }
+    // the frame is popped on every exit, also when an allocation below fails (std::bad_alloc; qore#8872)
+    class LocalFrameGuard {
+    public:
+        DLLLOCAL LocalFrameGuard(JNIEnv* env) : env(env) {
+        }
+
+        DLLLOCAL ~LocalFrameGuard() {
+            env->PopLocalFrame(nullptr);
+        }
+
+        LocalFrameGuard(const LocalFrameGuard&) = delete;
+        LocalFrameGuard& operator=(const LocalFrameGuard&) = delete;
+
+    private:
+        JNIEnv* env;
+    } frame_guard(env);
     bool rv = false;
     jmethodID get_next = env->GetMethodID(Globals::classSQLException, "getNextException",
         "()Ljava/sql/SQLException;");
@@ -332,7 +348,6 @@ static bool throwable_names_secret(JNIEnv* env, jthrowable original) {
             }
         }
     }
-    env->PopLocalFrame(nullptr);
     return rv;
 }
 

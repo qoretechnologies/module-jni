@@ -275,6 +275,31 @@ enum class DbgJniFailPoint {
     //! QoreJniClassMap::checkBindPending() and then QoreJniClassMap::bindPending() (each reached once per binding;
     //! the skip count selects which); its warning is printed once the lock is released (qore#7703)
     PendingBind,
+    //! the abstract-method resolution of a class built outside the module's initialization fails once the class is
+    //! built, before it is published (std::bad_alloc; qore#8872)
+    ClassResolveAbstract,
+    //! the publication of the partial class of a build that failed after the class was given to other code fails
+    //! before the class is published, as when its initialization cannot allocate (std::bad_alloc; qore#8872)
+    ClassPublishIncomplete,
+    //! the entry of a published class in the compilation cache of the Program cannot be allocated
+    //! (JniExternalProgramData::saveClass(); std::bad_alloc; qore#8872)
+    ClassSave,
+    //! the version string of the JNI interface cannot be formatted (Functions::getVersion(); std::bad_alloc;
+    //! qore#8872)
+    VersionString,
+    //! the members of a copy of a class imported into another Program cannot be allocated
+    //! (JniQoreClass::copyImport(); std::bad_alloc; qore#8872)
+    ClassCopyImport,
+    //! an entry of the module's "info" hash cannot be allocated (jni_qore_module_desc(); std::bad_alloc; qore#8872)
+    ModuleInfo,
+    //! the status string of Jni::dbg_jni_wait_child_status() cannot be formatted (std::bad_alloc; qore#8872)
+    WaitChildStatus,
+    //! an allocation of the module's initialization fails while it creates its namespaces (std::bad_alloc; the skip
+    //! count selects the point: 0 before Jni::java::lang is added to its parent namespace, 1 once the namespaces of
+    //! Jni::org::qore::jni have their classes and functions; qore#8872)
+    InitNamespace,
+    //! the jni data of a Program cannot be attached to the Program (std::bad_alloc; qore#8872)
+    ProgramDataAttach,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

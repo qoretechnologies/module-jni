@@ -136,10 +136,48 @@ public:
         bool global = false;
         //! the Java class, while the marker exists (the class's managed user data once the class takes it)
         Class* jc = nullptr;
+        //! the error code of the failure that made the Java class unusable, once the marker is in
+        //! QoreJniClassMapBase::jcmap_unusable (qore#8872); empty if it could not be allocated
+        std::string unusable_err;
+        //! the description of that failure; empty if it could not be allocated
+        std::string unusable_desc;
     };
     // markers keyed by java path (ex 'java/lang/Object'); guarded by QoreJniClassMap::m
     typedef ForkAbandonedContainer<std::map<std::string, ClassCreateInProgress*>> in_progress_class_map_t;
     in_progress_class_map_t jcmap_inprogress;
+
+    //! The markers of the Java classes that cannot be used in this map, keyed by Java internal name (qore#8872)
+    /** A build whose partial class was given to other code (ClassCreateInProgress::handed_out) and whose class then
+        could not be published moves its marker here from jcmap_inprogress, with the error of the failure: the code
+        that has the partial class keeps it, so another Qore class for the Java class would not be the class of the
+        objects or the parent class of the subclasses that use the partial class.
+        QoreJniClassMap::createClassInNamespace() raises the error for every later creation of the class instead.
+        The marker's node is moved from jcmap_inprogress, so that nothing is allocated when the class is marked.  The
+        markers are owned by this map; guarded by QoreJniClassMap::m.
+    */
+    in_progress_class_map_t jcmap_unusable;
+
+    DLLLOCAL QoreJniClassMapBase() = default;
+
+    //! Deletes the markers of the unusable classes; in a child process created with fork(), they are abandoned with
+    //! their container (see ForkAbandonedContainer)
+    DLLLOCAL ~QoreJniClassMapBase() {
+        if (!Jvm::isForkedChild()) {
+            for (auto& i : jcmap_unusable) {
+                delete i.second;
+            }
+        }
+    }
+
+    QoreJniClassMapBase(const QoreJniClassMapBase&) = delete;
+    QoreJniClassMapBase& operator=(const QoreJniClassMapBase&) = delete;
+
+    //! Returns the marker of the Java class if it cannot be used in this map, or nullptr; called with
+    //! QoreJniClassMap::m held (qore#8872)
+    DLLLOCAL const ClassCreateInProgress* findUnusable(const std::string& jpath) const {
+        in_progress_class_map_t::const_iterator i = jcmap_unusable.find(jpath);
+        return i == jcmap_unusable.end() ? nullptr : i->second;
+    }
 
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
     //! The pending class type of a Java class whose Qore class cannot be created when a signature names it
@@ -189,6 +227,14 @@ public:
 
         assert(jcmap.find(name) == jcmap.end());
         jcmap[name] = qc;
+    }
+
+    //! Removes the entry of a class that could not be published (qore#8872); allocates nothing
+    DLLLOCAL void remove(const std::string& name) noexcept {
+        jcmap_t::iterator i = jcmap.find(name);
+        if (i != jcmap.end()) {
+            jcmap.erase(i);
+        }
     }
 
     //! Replaces an existing mapping (used when a duplicate class is detected after the initial add)
@@ -374,7 +420,7 @@ public:
 
 #ifdef DEBUG
     //! Returns the state of the class with the given internal name in the global class map, or in the class map of
-    //! \a pgm if not null: "none", "in-progress" or "created" (a test hook; qore#7703)
+    //! \a pgm if not null: "none", "in-progress", "unusable" (qore#8872) or "created" (a test hook; qore#7703)
     DLLLOCAL const char* dbgClassState(const char* jpath, QoreProgram* pgm);
 
     //! Returns the state of the pending class type of the class with the given internal name in the global class
@@ -971,6 +1017,15 @@ public:
     */
     DLLLOCAL void addGlobalClasspath(Env& env, jstring path, const char* source);
 
+    //! Marks the data as not attached to its Program, which is alive, before it is dereferenced (qore#8872)
+    /** The destructor then leaves the state of the Program's jdbc connections, which only the teardown of the Program
+        may mark deleted, and releases the class loader as when the constructor fails (see
+        releaseFailedClassLoader()), so that the thread does not keep it as its context class loader
+    */
+    DLLLOCAL void markUnattached() noexcept {
+        unattached = true;
+    }
+
 private:
     //! Releases the class loader of a root Program's jni data whose constructor failed
     DLLLOCAL void releaseFailedClassLoader(Env& env) noexcept;
@@ -1180,6 +1235,8 @@ protected:
     GlobalReference<jobject> classLoader;
     //! true if \c classLoader is the system class loader, whose reference \c Globals::syscl owns (bootstrap mode)
     bool borrowedClassLoader = false;
+    //! true if the data could not be attached to its Program, which is alive (see markUnattached())
+    bool unattached = false;
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
     //! the sink for the errors of the destructor, set by doDeref(ExceptionSink*) just before it deletes the object;
     //! if null, the destructor reports them as unhandled exceptions
@@ -1367,6 +1424,11 @@ protected:
 
     DLLLOCAL int addClassConstants(Env& env, jstring jname, const QoreClass& qcls,
         LocalReference<jobject>& bb, QoreProgram* pgm);
+
+#ifdef DEBUG
+    //! counts the live jni data of Programs, so that a test can see data that is leaked (qore#8872)
+    DbgJniLiveCount<JniExternalProgramData> dbg_live;
+#endif
 };
 
 //! Sets the thread's Java context for a read of a Java value only if converting the value runs Java code (qore#6551)

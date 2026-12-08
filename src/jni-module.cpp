@@ -378,75 +378,69 @@ void jni_qore_module_desc(QoreModuleInfo& mod_info) {
     mod_info.parse_cmd = jni_module_parse_cmd;
     mod_info.license = QL_MIT;
     mod_info.license_str = "MIT";
+    // the Qore library takes over the hash
+    mod_info.info = jni_make_module_info();
+}
+
+QoreHashNode* jni_make_module_info() {
     // the features of the module that depend on the Qore library it was built with, in the "info" key of the module
-    // hash (get_module_hash()); the Qore library takes over the hash
-    QoreHashNode* info = nullptr;
+    // hash (get_module_hash()); the hash is owned until it is returned, so that it is not leaked if an entry cannot be
+    // allocated (qore#8872)
+    ExceptionSink xsink;
+    ReferenceHolder<QoreHashNode> info(&xsink);
+    // adds a feature, as True; the hash is made with the first one
+    [[maybe_unused]] auto add = [&info] (const char* feature) {
+        if (!info) {
+            info = new QoreHashNode(autoTypeInfo);
+        }
+        // a test fail point: the entry cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(ModuleInfo);
+        info->setKeyValue(feature, true, nullptr);
+    };
 #ifdef _QORE_HAS_SANDBOX_UNCONTROLLED_API_POLICY
     // "uncontrolled_api_policy": code counts as restricted only if a governing sandbox refuses uncontrolled APIs
     // (qore#5741, jni_sandbox_restricts_caller()); without it, any governing sandbox restricts the code
-    info = new QoreHashNode(autoTypeInfo);
-    info->setKeyValue("uncontrolled_api_policy", true, nullptr);
+    add("uncontrolled_api_policy");
 #endif
 #if defined(_QORE_HAS_DATASOURCE_OPTION_RESTRICTIONS) && defined(QORE_JNI_HAS_COMMAND_CONTEXT)
     // "jdbc_option_setter": the jdbc driver judges its options by the code that set them (qore#5741), which it does
     // only when both are available (QoreJdbcConnection::setOption())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("jdbc_option_setter", true, nullptr);
+    add("jdbc_option_setter");
 #endif
 #ifdef _QORE_HAS_BUILTIN_CALL_SITE_PROGRAM
     // "builtin_call_site_program": the Program of the code that calls Java is the call site's of the builtin call,
     // also for code that another Program called directly (qore#7023, qore#7028; JniJavaCallerScope::callSite())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("builtin_call_site_program", true, nullptr);
+    add("builtin_call_site_program");
 #endif
 #ifdef _QORE_HAS_FUNCTION_OWN_CALL_PROGRAM_CONTEXT
     // "function_own_call_program_context": the body of every function, closure and method runs with its own Program
     // as the Program context of the calls that it makes, so library code that calls other library code names its own
     // Program, which the module resolves to the Program of the code that the library code serves (qore#7394;
     // jni_calling_code_program())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("function_own_call_program_context", true, nullptr);
+    add("function_own_call_program_context");
 #endif
 #ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
     // "program_creator_sandbox": a Program that code with a restricting sandbox created counts as sandboxed for the
     // attribution of the Java code on the stack (qore#7023, qore#7028)
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("program_creator_sandbox", true, nullptr);
+    add("program_creator_sandbox");
 #endif
 #ifdef _QORE_HAS_DATASOURCE_CONNECT_CHOOSERS
     // "jdbc_connect_choosers": the jdbc driver judges the code that chose a connection, also the code that set its
     // database name (qore#6142, QoreJdbcConnection::checkChoosers())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("jdbc_connect_choosers", true, nullptr);
+    add("jdbc_connect_choosers");
 #endif
 #ifdef _QORE_HAS_DATASOURCE_CHOOSER_CALLER_DOMAINS
     // "jdbc_chooser_caller_domains": the jdbc driver limits a connection that library code chose for restricted code
     // to the allow-listed drivers (qore#7910, QoreJdbcConnection::checkChoosers())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("jdbc_chooser_caller_domains", true, nullptr);
+    add("jdbc_chooser_caller_domains");
 #endif
 #ifdef _QORE_HAS_SANDBOX_RESTRICTS_API
     // "sandbox_restricts_api": uncontrolled code (the jdbc driver, check_class_option()) is refused unless the
     // governing sandbox trusts the code with uncontrolled APIs, as aggregated over compositions by
     // QoreSandboxManager::trustsUncontrolledApis() (jni_sandbox_refuses_uncontrolled_code())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("sandbox_restricts_api", true, nullptr);
+    add("sandbox_restricts_api");
 #endif
-    mod_info.info = info;
+    return info.release();
 }
 
 // global type compatibility option
@@ -879,7 +873,9 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
         sig_vec.push_back(sr_sig);
     }
 #endif
-    QoreStringNode* err = qore_reassign_signals(sig_vec, QORE_JNI_MODULE_NAME, true);
+    // the error is owned until the exception takes it, so that it is not leaked if a call before can fail to allocate
+    // (qore#8872)
+    SimpleRefHolder<QoreStringNode> err(qore_reassign_signals(sig_vec, QORE_JNI_MODULE_NAME, true));
     if (err) {
 #ifndef Q_WINDOWS
         if (sr_alone) {
@@ -888,7 +884,7 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
             sig_vec.pop_back();
         }
 #endif
-        xsink.raiseException("MODULE-INIT-ERROR", err);
+        xsink.raiseException("MODULE-INIT-ERROR", err.release());
         return;
     }
     signals_assigned = true;
@@ -938,7 +934,7 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
         }
         if (err) {
             err->prepend("Could not create the Java Virtual Machine: ");
-            xsink.raiseException("MODULE-INIT-ERROR", err);
+            xsink.raiseException("MODULE-INIT-ERROR", err.release());
             return;
         }
         vm_created = true;
