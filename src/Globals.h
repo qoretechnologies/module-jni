@@ -845,6 +845,12 @@ public:
     */
     DLLLOCAL static void removeCanonicalLoaderCacheEntries(jobject loader);
 
+#ifdef DEBUG
+    //! Returns the number of global references made for the cache of canonical class loaders that are neither in
+    //! the cache nor deleted: references that are leaked (qore#8737)
+    DLLLOCAL static int64 dbgCanonicalLoaderLeakedRefs();
+#endif
+
 private:
     //! Stops the NativeCleanup thread; see stopNativeCleanupThread()
     DLLLOCAL static void stopNativeCleanupThreadIntern();

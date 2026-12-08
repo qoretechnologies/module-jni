@@ -35,6 +35,7 @@
 #include "Class.h"
 #include "Globals.h"
 #include "Env.h"
+#include "ql_jni_debug.h"
 
 #include <atomic>
 #include <memory>
@@ -452,6 +453,10 @@ protected:
     unsigned min_overload_arity = 0;
     // reflected executable type
     Kind kind = Kind::Method;
+#ifdef DEBUG
+    //! counts the live methods (qore#8737)
+    DbgJniLiveCount<BaseMethod> dbg_live;
+#endif
 };
 
 class Method : public BaseMethod {
