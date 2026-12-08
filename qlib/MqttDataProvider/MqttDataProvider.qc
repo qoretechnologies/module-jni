@@ -36,6 +36,7 @@
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import java.util.Properties
 %module-cmd(jni) import java.lang.Runnable
+%module-cmd(jni) import java.lang.ref.WeakReference
 
 %try-module json >= 1.5
 %define NoJson

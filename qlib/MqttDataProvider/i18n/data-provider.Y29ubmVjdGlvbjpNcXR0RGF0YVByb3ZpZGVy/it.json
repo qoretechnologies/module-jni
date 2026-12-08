@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "Dimensione massima del pacchetto MQTT in byte"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "Con QoS 1, un messaggio viene confermato solo quando tutti i gestori attivi interessati terminano con successo. Un gestore rifiuta un messaggio sollevando un’eccezione; i messaggi rifiutati, quelli che non superano la convalida e quelli che non interessano alcun gestore attivo non vengono confermati. Il broker invia di nuovo i messaggi non confermati quando il client si riconnette con un ID client stabile, l’avvio pulito disattivato e un intervallo di scadenza della sessione più lungo della disconnessione. Fino ad allora, ciascuno occupa un posto del massimo di ricezione (receive maximum) e il broker smette di inviare messaggi quando tutti i posti sono occupati. I messaggi QoS 2 vengono confermati all’arrivo e i messaggi QoS 0 non prevedono conferme."
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "Conferme manuali"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "Conferma i messaggi QoS 1 dopo che i gestori hanno completato l’elaborazione"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "Nessuna decodifica; restituisci i payload dei messaggi come dati binari"
