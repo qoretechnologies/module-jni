@@ -12,10 +12,12 @@
       not be added to the class map, or the build failed and the partial class could not be initialized or saved.
       The class is now published whenever it can be, and a later error is raised to the caller; otherwise the Java
       class is marked unusable in the class map, and a later import of it raises the error of the build instead of
-      building another %Qore class for it.  Also, a value made with \c new was leaked when the call after it failed
-      to allocate: the string of \c get_version(), the copy of a class imported into another Program, the module's
-      info hash, the jni data of a Program that could not be attached to it and the namespaces of the module's
-      initialization (qore#8872)
+      building another %Qore class for it; a class marked unusable in the module's global class map stays unusable
+      for the life of the process, and one marked in a Program's class map for the life of the Program.  Also, a
+      value made with \c new was leaked when the call after it failed to allocate: the string of \c get_version(),
+      the copy of a class imported into another Program, the module's info hash, the jni data of a Program that could
+      not be attached to it, the private data of a new Java object or invocation handler that could not be given to
+      its %Qore object, and the namespaces of the module's initialization (qore#8872)
     - Fixed: a value released from its holder before a call that can fail to allocate was leaked when the allocation
       failed (\c std::bad_alloc): an element of a \c java.util.List or an entry of a \c java.util.Map converted to a
       %Qore list or hash, the list of a column of a JDBC result in the column format (and the lists of the columns
