@@ -241,6 +241,9 @@ public:
         BaseMethod::initPackageAccess()
     */
     DLLLOCAL static GlobalReference<jobject> allUnnamedModule;
+    //! the platform class loader (\c ClassLoader.getPlatformClassLoader()); with the boot class loader, the class loaders
+    //! whose class names are unique in the JVM (see jni_find_jtmap_ancestor_type())
+    DLLLOCAL static GlobalReference<jobject> platformClassLoader;
 
     DLLLOCAL static GlobalReference<jclass> classQoreURLClassLoader;              // org.qore.jni.QoreURLClassLoader
     DLLLOCAL static jmethodID ctorQoreURLClassLoader;                             // QoreURLClassLoader(long)
@@ -841,6 +844,12 @@ public:
         in the static cache.
     */
     DLLLOCAL static void removeCanonicalLoaderCacheEntries(jobject loader);
+
+#ifdef DEBUG
+    //! Returns the number of global references made for the cache of canonical class loaders that are neither in
+    //! the cache nor deleted: references that are leaked (qore#8737)
+    DLLLOCAL static int64 dbgCanonicalLoaderLeakedRefs();
+#endif
 
 private:
     //! Stops the NativeCleanup thread; see stopNativeCleanupThread()

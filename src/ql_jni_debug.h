@@ -33,6 +33,7 @@
 #include <jni.h>
 
 #include <atomic>
+#include <new>
 
 #ifdef DEBUG
 //! Registers debug-build-only diagnostic functions in the Jni namespace
@@ -62,6 +63,17 @@ DLLLOCAL void dbg_jni_run_class_build_gate(const char* jpath);
 //! Records that the calling thread waits for the creation of the class with the internal name \a jpath by another
 //! thread (see Jni::dbg_jni_wait_class_create_waiter()); called only while a class build gate is armed
 DLLLOCAL void dbg_jni_class_create_waiting(const char* jpath);
+
+//! Counts a wait of a thread for the creation of a class by another thread (qore#7703)
+DLLLOCAL void dbg_jni_note_class_create_wait();
+
+//! Counts a wait refused because it would close a cycle of waits (qore#8135)
+DLLLOCAL void dbg_jni_note_class_cycle_refusal();
+
+//! Holds the thread that builds the class with the internal name \a jpath once its members are added, before it is
+//! published, once, if a publication gate is armed for it (see Jni::dbg_jni_arm_class_publish_gate()); called with no
+//! class-map lock held (qore#7703)
+DLLLOCAL void dbg_jni_run_class_publish_gate(const char* jpath);
 
 //! Holds the thread that was woken from its wait for the creation of the class with the internal name \a jpath, once,
 //! if a wake gate is armed for it (see Jni::dbg_jni_arm_class_wake_gate()), then fails if the \c "class-wake" fail
@@ -235,6 +247,34 @@ enum class DbgJniFailPoint {
     //! the check whether the package of a member with package access is open to its caller
     //! (jni::JavaPackageAccess::isOpenNow()): its Java call fails, and leaves its Java exception pending (qore#8285)
     PackageAccessCheck,
+    //! the slot of a converted entry of a java.util.Map converted to a hash cannot be allocated (std::bad_alloc;
+    //! qore#8737)
+    ConvertMapEntry,
+    //! the slot of a converted element of a java.util.List converted to a list cannot be allocated
+    //! (std::bad_alloc; qore#8737)
+    ConvertListElement,
+    //! the slot of the list of a column of a JDBC result in the column format cannot be allocated (std::bad_alloc;
+    //! qore#8737)
+    JdbcColumnList,
+    //! the list of a column of a JDBC result in the column format cannot be added to the result hash, before the
+    //! hash takes it (std::bad_alloc; qore#8737)
+    JdbcColumnKey,
+    //! the slot of a method that a Java class keeps cannot be allocated (std::bad_alloc; qore#8737)
+    ClassTrackMethod,
+    //! the entry of a new class in a class map cannot be allocated (std::bad_alloc; qore#8737)
+    ClassMapAdd,
+    //! the entry of the in-progress marker of a class being created cannot be allocated (std::bad_alloc;
+    //! qore#8737)
+    ClassCreateMarker,
+    //! the binary name of a new class cannot be allocated (std::bad_alloc; qore#8737)
+    ClassInternalName,
+    //! the entry of the class loader of a class in the cache of canonical class loaders cannot be allocated
+    //! (std::bad_alloc; qore#8737)
+    CanonicalLoaderCache,
+    //! the binding of a pending class type to its class fails with the class map lock held, in
+    //! QoreJniClassMap::checkBindPending() and then QoreJniClassMap::bindPending() (each reached once per binding;
+    //! the skip count selects which); its warning is printed once the lock is released (qore#7703)
+    PendingBind,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -280,6 +320,13 @@ DLLLOCAL inline bool dbg_jni_fail_at(DbgJniFailPoint point) {
     return dbg_jni_fail_point_set.load(std::memory_order_acquire) && dbg_jni_fail_point_hit(point);
 }
 
+//! Throws std::bad_alloc, as the allocation that follows would, if the code at \a point must fail (qore#8737)
+DLLLOCAL inline void dbg_jni_alloc_fail_point(DbgJniFailPoint point) {
+    if (dbg_jni_fail_at(point)) {
+        throw std::bad_alloc();
+    }
+}
+
 //! Records that a thread found the lock of the abstract-method resolution of the classes held, and waits for it
 //! (qore#7993); see Jni::dbg_jni_wait_abstract_resolve_contender()
 DLLLOCAL void dbg_jni_abstract_resolve_contended();
@@ -315,6 +362,53 @@ private:
     const QoreClass& qc;
     bool copy;
 };
+#endif
+
+#ifdef DEBUG
+//! A test fail point at an allocation (see dbg_jni_alloc_fail_point()); nothing in release builds (qore#8737)
+#define DBG_JNI_ALLOC_FAIL_POINT(point) dbg_jni_alloc_fail_point(DbgJniFailPoint::point)
+
+//! Counts the live objects of the class \a T, which has a member of this type (qore#8737)
+/** So that a test can check that the objects of a class are neither leaked nor deleted twice without valgrind; see
+    Jni::org::qore::jni::dbg_jni_live_count()
+*/
+template <typename T>
+class DbgJniLiveCount {
+public:
+    DLLLOCAL DbgJniLiveCount() noexcept {
+        count.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    DLLLOCAL DbgJniLiveCount(const DbgJniLiveCount&) noexcept : DbgJniLiveCount() {
+    }
+
+    DLLLOCAL DbgJniLiveCount& operator=(const DbgJniLiveCount&) noexcept {
+        return *this;
+    }
+
+    DLLLOCAL ~DbgJniLiveCount() {
+        count.fetch_sub(1, std::memory_order_relaxed);
+    }
+
+    //! Returns the number of live objects of \a T
+    DLLLOCAL static int64 get() noexcept {
+        return count.load(std::memory_order_relaxed);
+    }
+
+private:
+    static inline std::atomic<int64> count{0};
+};
+
+//! The number of lists of the columns of JDBC results in the column format that the array of the lists owns: added
+//! when a list is made, subtracted when the result hash takes a list or the array dereferences it; a negative value
+//! is a list released twice (qore#8737)
+DLLLOCAL extern std::atomic<int64> dbg_jni_jdbc_column_lists;
+
+//! Adds \a n to Jni::org::qore::jni::dbg_jni_live_count("jdbc-column-list"); nothing in release builds
+#define DBG_JNI_JDBC_COLUMN_LISTS(n) dbg_jni_jdbc_column_lists.fetch_add(n, std::memory_order_relaxed)
+#else
+#define DBG_JNI_ALLOC_FAIL_POINT(point)
+#define DBG_JNI_JDBC_COLUMN_LISTS(n)
 #endif
 
 #endif // QORE_JNI_QL_JNI_DEBUG_H

@@ -1,0 +1,161 @@
+#!/usr/bin/env qore
+# Copyright 2026 Qore Technologies, s.r.o.
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../../build"
+%prepend-module-path "${SCRIPT_DIR}/../../qlib"
+%requires QUnit
+%requires Logger
+%requires Log4q
+%requires jni
+%module-cmd(jni) import org.qore.log4q.test.Log4qFixture
+%exec-class Main
+
+#! Log4q registrations in sandboxed Programs (qore#4090)
+/** Code that a sandbox governs can construct a Log4qRegistration if the sandbox allows uncontrolled APIs.  For a
+    sandbox that refuses them, the host constructs the registration with the sandboxed Program's logger (full support
+    is qore#8888).  A Program with PO_NO_UNCONTROLLED_APIS constructs a Log4qRegistration with a registration that the
+    host hands it.
+*/
+class Main inherits QUnit::Test {
+    public {
+        #! the message of the event that Log4qFixture::emit() logs
+        const Message = "Processed café at 100%: %s";
+
+        #! the code of the sandboxed Program
+        const SandboxedSource = "%requires Logger
+%requires Log4q
+
+class RecordingLogger inherits Qore::Logger::Logger {
+    public {
+        list<string> messages = ();
+    }
+
+    constructor() : Qore::Logger::Logger(\"sandboxed\", \"TRACE\") {
+    }
+
+    logEvent(LoggerEvent ev) {
+        push messages, ev.getMessage();
+    }
+}
+
+our *RecordingLogger logger;
+our *Log4qRegistration registration;
+
+RecordingLogger sub get_logger() {
+    return logger ?? (logger = new RecordingLogger());
+}
+
+string sub register(object obj) {
+    try {
+        registration = new Log4qRegistration(get_logger(), obj);
+        return \"ACCEPTED\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+sub unregister() {
+    if (registration) {
+        registration.close();
+    }
+}
+
+list<string> sub messages() {
+    return get_logger().messages;
+}
+";
+
+        #! the code of a sandboxed Program that creates its own registration
+        const OwnSource = "%module-cmd(jni) import org.qore.log4q.test.Log4qFixture
+
+list<string> sub own() {
+    Log4qFixture fixture();
+    on_exit fixture.close();
+    string rv = register(fixture.newAppender());
+    if (rv != \"ACCEPTED\") {
+        return (rv,);
+    }
+    fixture.emit(\"INFO\");
+    unregister();
+    if (fixture.count()) {
+        return (\"attached after close\",);
+    }
+    return messages();
+}
+";
+    }
+
+    constructor() : QUnit::Test("Log4q in sandboxed Programs", "1.0", \ARGV) {
+        addTestCase("a sandbox that allows uncontrolled APIs: a registration from the host", \allowingHost());
+        addTestCase("a sandbox that allows uncontrolled APIs: a registration that it creates", \allowingOwn());
+        addTestCase("a sandbox that refuses uncontrolled APIs: the host constructs the registration",
+            \refusingHost());
+        addTestCase("PO_NO_UNCONTROLLED_APIS: a registration from the host", \noUncontrolledHost());
+        set_return_value(main());
+    }
+
+    # the host hands its registration to the sandboxed Program, which attaches its own logger
+    private allowingHost() {
+        Program p = getSandboxed(True);
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        assertEq("ACCEPTED", p.callFunction("register", fixture.newAppender()));
+        fixture.emit("INFO");
+        p.callFunction("unregister");
+        assertEq(0, fixture.count());
+        fixture.emit("INFO");
+        assertEq((Message,), p.callFunction("messages"));
+    }
+
+    # the sandboxed Program creates the Java registration and attaches its own logger
+    private allowingOwn() {
+        Program p = getSandboxed(True, OwnSource);
+        assertEq((Message,), p.callFunction("own"));
+    }
+
+    # the sandboxed Program cannot attach the registration, so the host attaches the Program's logger
+    private refusingHost() {
+        Program p = getSandboxed(False);
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        assertRegex("^INVALID-FUNCTION-ACCESS: .*uncontrolled API", p.callFunction("register", fixture.newAppender()));
+        {
+            Log4qRegistration registration(p.callFunction("get_logger"), fixture.newAppender());
+            on_exit registration.close();
+            fixture.emit("INFO");
+        }
+        assertEq(0, fixture.count());
+        assertEq((Message,), p.callFunction("messages"));
+    }
+
+    # a Program with PO_NO_UNCONTROLLED_APIS cannot call the jni module's uncontrolled APIs itself, but it can attach
+    # its logger to the registration that the host hands it, and receives its events until it closes it
+    private noUncontrolledHost() {
+        Program p(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+        p.loadModule("jni");
+        p.parse(SandboxedSource, "no-uncontrolled");
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        assertEq("ACCEPTED", p.callFunction("register", fixture.newAppender()));
+        assertEq(1, fixture.count());
+        fixture.emit("INFO");
+        p.callFunction("unregister");
+        assertEq(0, fixture.count());
+        fixture.emit("INFO");
+        assertEq((Message,), p.callFunction("messages"));
+    }
+
+    #! returns a Program with a sandbox that refuses filesystem and network access, and allows or refuses
+    #! uncontrolled APIs
+    private static Program getSandboxed(bool uncontrolled, string code = "") {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(False);
+        sm.setNetworkDefaultPolicy(False);
+        sm.setUncontrolledApiPolicy(uncontrolled);
+        p.setSandboxManager(sm);
+        p.loadModule("jni");
+        p.parse(SandboxedSource + code, "sandboxed");
+        return p;
+    }
+}

@@ -26,6 +26,8 @@
 
 #define _QORE_JNI_QORECLASS_H
 
+#include "ql_jni_debug.h"
+
 #include <string>
 
 namespace jni {
@@ -36,7 +38,7 @@ class JniQoreClass : public QoreBuiltinClass {
 public:
     DLLLOCAL JniQoreClass(QoreProgram* pgm, const char* name, const char* path, const char* jname)
             : QoreBuiltinClass(pgm, name, path, QDOM_UNCONTROLLED_API), jname(jname) {
-        // the Program's jni data is not checked here: the class is created under the class-map lock, a leaf, and
+        // the Program's jni data is not checked here: the class is created under the class-map lock, an inner lock, and
         // QoreProgram::getExternalData() takes the Program's lock
         assert(pgm);
         addMethod(nullptr, "memberGate", (q_external_method_t)memberGate, Public, 0, QDOM_UNCONTROLLED_API,
@@ -138,6 +140,11 @@ private:
     std::string bin_name;
 
     static type_vec_t paramTypeInfo;
+
+#ifdef DEBUG
+    //! counts the live classes, also the copies imported into other Programs (qore#8737)
+    DbgJniLiveCount<JniQoreClass> dbg_live;
+#endif
 
     DLLLOCAL JniQoreClass() {
     }

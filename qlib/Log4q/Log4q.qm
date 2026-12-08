@@ -1,0 +1,282 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%requires Logger
+%requires jni
+%requires reflection
+
+module Log4q {
+    version = "1.0";
+    desc = "Forwards Log4j 2 Core events to Qore Logger";
+    author = "Qore Technologies, s.r.o.";
+    url = "https://github.com/qoretechnologies/module-jni";
+    license = "MIT";
+}
+
+/** @page log4qintro Forwarding Log4j 2 events to Qore
+
+    Log4q attaches to one named Log4j Core configuration selected by the application. Applications keep their
+    existing configuration, appenders, levels and additivity. Choose the exact LoggerConfig for the category
+    you intend to forward. Log4j's getLoggerConfig(name) can return an ancestor when the name has no exact match.
+    The adapter rejects the root configuration.
+
+    Set the CMake variable \c LOG4Q_LOG4J_CORE_JAR to the path to the application's Log4j 2 Core JAR to build
+    the optional \c qore-log4q.jar. Set \c LOG4Q_LOG4J_API_JAR to the API JAR of the same version
+    (the default is 2.24.3). The adapter installs in \c share/qore/java. Place it on the application's
+    classpath beside its Log4j implementation. The Qore module itself needs only the Logger, jni and reflection
+    modules, and loads without Log4j.
+
+    The Java component that owns the named configuration can expose a registration to Qore:
+    @code{.java}
+    public Log4qAppender.Registration newLogRegistration() {
+        return Log4qAppender.forLogger(ordersConfig);
+    }
+    @endcode
+    In the receiving Qore Program, pass an existing LoggerInterface and the fresh registration:
+    @code{.py}
+    %requires Log4q
+    Log4qRegistration registration(logger, application.newLogRegistration());
+    on_exit registration.close();
+    @endcode
+    A JVM-primary application can also construct the Qore registration itself, after initializing its JNI
+    context and loading Log4q. The example uses a thread-local saved Qore object as described in
+    @ref jni_qore_object_lifecycle_managementguide:
+    @code{.java}
+    QoreObject registration = QoreJavaApi.newObjectSave("Log4q::Log4qRegistration", qoreLogger,
+            Log4qAppender.forLogger(ordersConfig));
+    try {
+        log.info("Order {} completed", orderId);
+    } finally {
+        registration.callMethod("close");
+    }
+    @endcode
+
+    Both the Java logger and the Qore logger filter events. TRACE, DEBUG, INFO, WARN, ERROR and FATAL map
+    by name. Custom levels use Log4j's standard-level band. OFF and ALL act as thresholds. Qore receives
+    the rendered message, Java logger category and logger FQCN, producing thread ID and name, event time
+    to the millisecond, and copies of the mapped and nested diagnostic contexts. For an exception the Qore
+    throwable contains its Java class, message and rendered stack trace with causes. A synchronous recursive
+    call to this appender is suppressed. Delivery errors go to the appender's Log4j error handler.
+
+    Keep the registration for the lifetime of the attachment. Call close() before replacing the Java
+    configuration or unloading the receiving Qore Program. Closing detaches just that registration and
+    waits for admitted deliveries. When called from its own callback, close() detaches immediately and the
+    callback finishes on return. Releasing the last Qore reference also closes the registration.
+
+    The wait for deliveries on other threads has no time limit. Never close a registration, or release its last
+    reference, while holding a lock that the Qore logger or its appenders take: the delivery would wait for the
+    lock, and close() for the delivery.
+
+    Log4qRegistration checks that it was given a Java object of a class named
+    \c org.qore.log4q.Log4qAppender$Registration, that no class in the object's Qore class hierarchy is a Qore
+    class, and that no class in it but \c java.lang.Object has a method named \c getClass in the Qore class that
+    the jni module made for it, so that the object's getClass() is Java's final Object.getClass(). The jni module
+    omits synthetic methods that are not bridge methods, and methods with parameter types that it does not support,
+    from its Qore classes; Qore code cannot call them. The check catches mistakes; it is not a security boundary.
+    The class can come from any class loader, as each Qore Program has its own, so it is checked by name, and code
+    that can define or compile Java classes or add class paths can present a pure Java look-alike class of that
+    name, whose attach() and close() then receive the registration's callbacks. Only code that has the jni module's
+    uncontrolled APIs can do this: code that \c PO_NO_UNCONTROLLED_APIS or a sandbox that refuses uncontrolled APIs
+    restricts can do none of it.
+
+    Code that a sandbox governs can construct a Log4qRegistration only if the sandbox allows uncontrolled APIs: the
+    attachment calls the jni module's uncontrolled APIs for its caller. A Program that only
+    \c PO_NO_UNCONTROLLED_APIS restricts (no sandbox governs it) can construct one with a registration that the host
+    hands it. For a Program whose sandbox refuses uncontrolled APIs, trusted host code constructs the registration
+    with the sandboxed Program's logger, and the events are delivered to that logger:
+    @code{.py}
+# host code, which no sandbox governs
+Log4qRegistration registration(sandboxed_program.callFunction("get_logger"), application.newLogRegistration());
+on_exit registration.close();
+    @endcode
+    Constructing the registration in such a Program is planned in
+    <a href="https://github.com/qoretechnologies/qore/issues/8888">qore#8888</a>.
+*/
+
+public namespace Log4q {
+    #! A Log4j event with a snapshot of the originating Java thread and its diagnostic context
+    public class Log4qEvent inherits LoggerEvent {
+        private {
+            string thread_name;
+            hash<auto> java_context;
+            list<auto> context_stack;
+        }
+
+        constructor(LoggerLevel level, hash<auto> ev, *hash<ExceptionInfo> throwable)
+                : LoggerEvent(ev.fqcn ?? "", ev.category ?? "", level, "%s", (ev.message,), NOTHING,
+                    ev.threadId, 1970-01-01Z + milliseconds(ev.time), throwable) {
+            thread_name = ev.threadName ?? "";
+            java_context = ev."context" ?? {};
+            context_stack = ev.contextStack ?? ();
+        }
+
+        #! Returns the name of the Java thread that created the log event
+        string getJavaThreadName() { return thread_name; }
+
+        #! Returns the event's mapped diagnostic context
+        hash<auto> getJavaContext() { return java_context; }
+
+        #! Returns the event's nested diagnostic context in its original order
+        list<auto> getJavaContextStack() { return context_stack; }
+    }
+
+    # The Java callback can hold this attachment until its last delivery returns. The public registration
+    # stays outside that cycle, so even dropping its last reference during a delivery starts the drain.
+    class Log4qAttachment {
+        private {
+            *object appender;
+            *object handler;
+        }
+
+        constructor(LoggerInterface logger, object java_appender) {
+            checkRegistration(java_appender);
+            # JVM-primary AOT modules resolve the bridge classes in their receiving Program.
+            Reflection::Class handler_class("Jni::org::qore::jni::QoreInvocationHandler");
+            handler = handler_class.newObject(makeCallback(logger));
+            on_error release();
+            auto sink = implement_interface(handler, load_class("java/util/function/Consumer"));
+            # The release proxy has a separate dispatcher, so it can destroy the event handler once
+            # every call has left it. Java discards this proxy after invoking it once.
+            object finalizer = handler_class.newObject(\releaseCallback());
+            on_error finalizer.destroy();
+            auto cleanup = implement_interface(finalizer, load_class("java/lang/Runnable"));
+            appender = java_appender;
+            java_appender.attach(sink, cleanup);
+        }
+
+        close() {
+            *object current = appender;
+            if (current) {
+                current.close();
+            }
+        }
+
+        # Guards against mistakes; it is not a security boundary (see log4qintro).
+        #
+        # Guaranteed: the object is a Java object (its class was made by the jni module for a Java class), no class
+        # in its Qore class hierarchy is a Qore class (a Java class can extend a Qore class, and the Qore class could
+        # then implement attach() and close()), no class in it but java.lang.Object has a method named getClass in its
+        # jni class (see below), and the class of the Java object is named org.qore.log4q.Log4qAppender$Registration.
+        #
+        # Not guaranteed: that the class is the one of qore-log4q.jar.  Each Qore Program has its own class loader,
+        # and the application's registration can come from any of them, so no class object identifies the real class:
+        # it is checked by name.  Code that can define or compile Java classes or add class paths can present a pure
+        # Java class of that name whose attach() and close() do anything.  This is not a security boundary: only
+        # code with the jni module's uncontrolled APIs can do that.
+        private static checkRegistration(object java_appender) {
+            Reflection::Class java_object("Jni::java::lang::Object");
+            Reflection::Class cls = Reflection::Class::getClass(java_appender);
+            if (cls.getLanguage() != "Java" || (!cls.isEqual(java_object) && !cls.getInheritanceAccess(java_object))) {
+                throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
+                    "got an object of %s class %s", cls.getLanguage(), cls.getPathName());
+            }
+            # The object's getClass() is called below, so it must be Java's final Object.getClass(), which returns
+            # the class of the Java object.  A Qore class can override getClass(), and a Java class made from bytecode
+            # can declare or inherit a getClass() that javac refuses: with another return type (which jni would call
+            # for getClass()), or with parameters.  So no class in the hierarchy but java.lang.Object may have a
+            # method named getClass in the Qore class that jni made for it; this is checked from those Qore classes,
+            # without calling the object.  jni omits synthetic methods that are not bridge methods, and methods with
+            # parameter types that it does not support, from its Qore classes: Qore code, and so the call below,
+            # cannot call them.  (A reflection call of java.lang.Object's getClass() is not used: the reflection
+            # module refuses it to the module's code when a sandbox governs the caller, whatever Program the object
+            # belongs to.)
+            foreach Reflection::Class c in (cls.getClassHierarchy()) {
+                if (c.getLanguage() != "Java") {
+                    throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java "
+                        "org.qore.log4q.Log4qAppender$Registration; got an object of Java class %s, which inherits "
+                        "Qore class %s", cls.getPathName(), c.getPathName());
+                }
+                if (!c.isEqual(java_object) && (select c.getMethods(), $1.getName() == "getClass")) {
+                    throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java "
+                        "org.qore.log4q.Log4qAppender$Registration; got an object of Java class %s, whose class %s "
+                        "declares a getClass() method", cls.getPathName(), c.getPathName());
+                }
+            }
+            string name = java_appender.getClass().getName();
+            if (name != "org.qore.log4q.Log4qAppender$Registration") {
+                throw "LOG4Q-REGISTRATION-ERROR", sprintf("expected a Java org.qore.log4q.Log4qAppender$Registration; "
+                    "got an object of Java class %s", name);
+            }
+        }
+
+        private releaseCallback(object method, *list<auto> args) {
+            release();
+        }
+
+        private release() {
+            *object h = remove handler;
+            on_exit appender = NOTHING;
+            if (h) {
+                h.destroy();
+            }
+        }
+
+        private static code makeCallback(LoggerInterface logger) {
+            return sub (object method, *list<auto> args) {
+                hash<auto> ev = args[0];
+                LoggerLevel level = LoggerLevel::getLevel(string(ev.level));
+                if (!logger.isEnabledFor(level)) {
+                    return;
+                }
+                *hash<ExceptionInfo> throwable;
+                if (exists ev.exception) {
+                    throwable = <ExceptionInfo>{
+                        "type": "User", "err": ev.exception, "desc": ev.description ?? "",
+                        "arg": ev.stackTrace, "lang": "Java",
+                    };
+                }
+                logger.logEvent(new Log4qEvent(level, ev, throwable));
+            };
+        }
+    }
+
+    #! Owns the attachment of one Java appender to the named configuration supplied by its application
+    public class Log4qRegistration {
+        private {
+            *Log4qAttachment attachment;
+        }
+
+        /** Attaches the unused registration returned by the application's Log4qAppender.forLogger()
+
+            @param logger the Qore logger that receives the events
+            @param java_appender the unused Java \c org.qore.log4q.Log4qAppender.Registration returned by
+            \c Log4qAppender.forLogger()
+
+            @throw LOG4Q-REGISTRATION-ERROR \a java_appender is not a Java object, a class in its Qore class
+            hierarchy is a Qore class, a class in it other than \c java.lang.Object has a method named \c getClass
+            in the Qore class that the jni module made for it (jni omits synthetic methods that are not bridge
+            methods, and methods with parameter types that it does not support, which Qore code cannot call), or its
+            Java class is not named \c org.qore.log4q.Log4qAppender$Registration
+
+            @note the check catches mistakes and is not a security boundary: code that can define or compile Java
+            classes or add class paths can pass a pure Java class with that name, whose attach() and close() then
+            get the callbacks; only code with the jni module's uncontrolled APIs can do that (see @ref log4qintro)
+        */
+        constructor(LoggerInterface logger, object java_appender) {
+            attachment = new Log4qAttachment(logger, java_appender);
+        }
+
+        copy() {
+            throw "LOG4Q-COPY-ERROR", "a Log4q registration has a single owner";
+        }
+
+        #! Closes the registration; see close() for the wait for admitted deliveries
+        destructor() {
+            close();
+        }
+
+        /** Detaches the appender and waits for admitted deliveries, except when called from the delivery itself
+
+            The wait for deliveries on other threads has no time limit.  Do not call close(), or release the
+            last reference to the registration, while holding a lock that the Qore logger or its appenders take:
+            a delivery waiting for that lock would never finish, and close() would never return.
+        */
+        close() {
+            if (attachment) {
+                attachment.close();
+            }
+        }
+    }
+
+}

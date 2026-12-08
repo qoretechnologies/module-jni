@@ -1,0 +1,511 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# A value released from its holder before a call that can fail to allocate (ex: push_back()) was leaked when the
+# allocation failed (qore#8737).  Each case makes the allocation fail with std::bad_alloc at a fail point of a debug
+# build of the module (Jni::org::qore::jni::dbg_jni_fail_point()), and checks that the error reaches the caller and
+# that nothing is leaked:
+# - a converted value that is a Qore object: its destructor runs once the test's own reference is gone
+# - a class, a method and the list of a JDBC column: the number of live objects of their kind, from
+#   Jni::org::qore::jni::dbg_jni_live_count(), is as before once the Program that made them is deleted, or, for a
+#   class whose binary name cannot be allocated, as before the import once the error is raised
+# - other values (a marker, and the class of java.lang.Object whose binary name cannot be allocated in the module's
+#   initialization, which then fails, so that the module, whose counters are gone with it, cannot be loaded again):
+#   run the test with valgrind; a leak is reported as "definitely lost"
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import java.util.HashMap
+%module-cmd(jni) import org.qore.jni.test.JdbcTransactionDriver
+
+%exec-class JniReleaseBeforePushTest
+
+#! Counts the destruction of its objects
+class Tracked {
+    public {
+        #! the number of objects of the class destroyed
+        static int destroyed = 0;
+    }
+
+    destructor() {
+        ++destroyed;
+    }
+}
+
+class JniReleaseBeforePushTest inherits QUnit::Test {
+    constructor() : Test("jni release before push test", "1.0", \ARGV) {
+        addTestCase("an element of a java.util.List whose slot cannot be allocated", \listElementTest());
+        addTestCase("an entry of a java.util.Map whose slot cannot be allocated", \mapEntryTest());
+        addTestCase("the list of a JDBC result column whose slot cannot be allocated", \jdbcColumnListTest());
+        addTestCase("the list of a JDBC result column that cannot be added to the result", \jdbcColumnKeyTest());
+        addTestCase("a method of a class whose slot cannot be allocated", \classTrackMethodTest());
+        addTestCase("a new class whose class map entry cannot be allocated", \classMapAddTest());
+        addTestCase("a new class given to a class built in the meantime whose class map entry cannot be allocated",
+            \classMapAddHandedOutTest());
+        addTestCase("a class published as it is after its build failed whose class map entry cannot be allocated",
+            \classMapAddPublishIncompleteTest());
+        addTestCase("a new class of the module's class map given as a type to a class built in the meantime whose "
+            "class map entry cannot be allocated", \classMapAddGlobalTypeTest());
+        addTestCase("a new class of a Program given as a type to a class of the module's class map built in the "
+            "meantime whose class map entry cannot be allocated", \classMapAddCrossMapTest());
+        addTestCase("a new class given to an object of the class made by its static initializer whose class map "
+            "entry cannot be allocated", \classMapAddStaticInitSelfTest());
+        addTestCase("a new class given as the parent class to a subclass built by its static initializer whose class "
+            "map entry cannot be allocated", \classMapAddStaticInitParentTest());
+        addTestCase("the in-progress marker of a class whose entry cannot be allocated", \classCreateMarkerTest());
+        addTestCase("the binary name of a new class that cannot be allocated", \classInternalNameTest());
+        addTestCase("the binary name of java.lang.Object that cannot be allocated in the module's initialization",
+            \objectInternalNameTest());
+        addTestCase("the entry of a canonical class loader that cannot be allocated", \canonicalLoaderCacheTest());
+        set_return_value(main());
+    }
+
+    globalTearDown() {
+        # no fail point is left set
+        Jni::org::qore::jni::dbg_jni_fail_point();
+    }
+
+    #! Sets the fail point \a point, to fail when it is reached for the (\a skip + 1)th time on this thread
+    private setFailPoint(string point, int skip = 0) {
+        Jni::org::qore::jni::dbg_jni_fail_point(point, skip);
+    }
+
+    #! Asserts that \a code fails with the error of a failed allocation, at the fail point set before
+    private assertAllocFails(code code) {
+        try {
+            code();
+            assertTrue(False, "expected an exception");
+        } catch (hash<ExceptionInfo> ex) {
+            assertEq("MEMORY-ALLOCATION-ERROR", ex.err, ex.desc);
+        }
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+    }
+
+    #! Skips the case if the module was built with a Qore library that has pending class types (qore#7703)
+    /** The type lookup of a class build then gives a class whose build is in progress a pending class type instead
+        of its partial class, and a class named only by a type is built after the build that names it instead of
+        during it (ex: FailedParentChild, the type of FailedParentBase.VALUE, is no longer built, with its parent
+        class, while FailedParentBase is built), so the partial class that the case needs is not handed out to
+        another class
+    */
+    private skipWithPendingClassTypes() {
+        if (Jni::org::qore::jni::pending_class_types_supported()) {
+            testSkip("the jni module was built with a Qore library with pending class types: no partial class is "
+                "given to a class built in the meantime by its type lookup (qore#7703)");
+        }
+    }
+
+    #! Returns the number of live objects of \a kind (see Jni::org::qore::jni::dbg_jni_live_count())
+    private static int liveCount(string kind) {
+        return Jni::org::qore::jni::dbg_jni_live_count(kind);
+    }
+
+    #! Returns a new Program with the test jar in its classpath, whose classes are loaded by its own class loader
+    private Program getProgram() {
+        Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+        p.issueModuleCmd("jni", "add-classpath " + get_script_dir() + "qore-jni-test.jar");
+        return p;
+    }
+
+    listElementTest() {
+        int destroyed = Tracked::destroyed;
+        {
+            Tracked t1();
+            Tracked t2();
+            ArrayList l();
+            l.add(t1);
+            l.add(t2);
+            # the second element fails: the first is in the list of converted values, the second only in its holder
+            setFailPoint("convert-list-element", 1);
+            assertAllocFails(sub () { l.clone(); });
+            # the list is converted once the slot can be allocated
+            assertEq((t1, t2), l.clone());
+        }
+        # no reference of the failed conversion is left
+        assertEq(destroyed + 2, Tracked::destroyed);
+    }
+
+    mapEntryTest() {
+        int destroyed = Tracked::destroyed;
+        {
+            Tracked t1();
+            Tracked t2();
+            HashMap m();
+            m.put("a", t1);
+            m.put("b", t2);
+            setFailPoint("convert-map-entry", 1);
+            assertAllocFails(sub () { m.clone(); });
+            assertEq({"a": t1, "b": t2}, m.clone());
+        }
+        assertEq(destroyed + 2, Tracked::destroyed);
+    }
+
+    #! Returns a datasource of the test JDBC driver
+    private Datasource datasource() {
+        JdbcTransactionDriver::reset();
+        return new Datasource("jdbc:@qore-transaction-test:fixture");
+    }
+
+    jdbcColumnListTest() {
+        Datasource ds = datasource();
+        on_exit ds.rollback();
+        # the list of the second column cannot be added: the list of the first column is in the array of lists
+        setFailPoint("jdbc-column-list", 1);
+        assertAllocFails(sub () { ds.select("multi:typed=duplicates"); });
+        # the list of the first column was dereferenced once
+        assertEq(0, liveCount("jdbc-column-list"));
+        assertEq({"id": (1,), "id_1": (2,), "id_2": (3,)}, ds.select("multi:typed=duplicates"));
+    }
+
+    jdbcColumnKeyTest() {
+        Datasource ds = datasource();
+        on_exit ds.rollback();
+        # the list of the second column cannot be added to the hash, which has the list of the first column
+        setFailPoint("jdbc-column-key", 1);
+        assertAllocFails(sub () { ds.select("multi:typed=duplicates"); });
+        # the list of the first column, which the result hash has, is not dereferenced again by the array of lists
+        assertEq(0, liveCount("jdbc-column-list"));
+        assertEq({"id": (1,), "id_1": (2,), "id_2": (3,)}, ds.select("multi:typed=duplicates"));
+        assertEq(0, liveCount("jdbc-column-list"));
+    }
+
+    classTrackMethodTest() {
+        # the classes of the JDK that the class uses are made first, in the module's class map, which keeps them
+        {
+            Program p = getProgram();
+            p.issueModuleCmd("jni", "import org.qore.jni.test.A");
+        }
+        int methods = liveCount("method");
+        {
+            Program p = getProgram();
+            setFailPoint("class-track-method");
+            assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.A"); });
+            # the class is created once the slot can be allocated
+            p.issueModuleCmd("jni", "import org.qore.jni.test.A");
+            p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "track-method");
+            assertEq(1, p.callFunction("f"));
+        }
+        # the method whose slot could not be allocated was deleted with the failed class, and the others with the
+        # Program
+        assertEq(methods, liveCount("method"));
+    }
+
+    classMapAddTest() {
+        # imports the class into a new Program and uses it; with \a fail, the class map entry of the class cannot be
+        # allocated first
+        code run = sub (bool fail) {
+            Program p = getProgram();
+            if (fail) {
+                # a class with no parent class of the Program's class loader, so that the entry of the class itself
+                # fails
+                setFailPoint("class-map-add");
+                assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.A"); });
+            }
+            p.issueModuleCmd("jni", "import org.qore.jni.test.A");
+            p.parse("int sub f() { return (new Jni::org::qore::jni::test::A()).f(); }", "map-add");
+            assertEq(1, p.callFunction("f"));
+        };
+        # the classes of the JDK that the class uses are made first, in the module's class map, which keeps them
+        run(False);
+        # the classes that a Program whose classes are built so keeps after it is deleted, if any (qore#8873)
+        int classes = liveCount("class");
+        run(False);
+        int kept = liveCount("class") - classes;
+        classes = liveCount("class");
+        run(True);
+        # the class whose entry could not be allocated was deleted with the error, and not leaked
+        assertEq(kept, liveCount("class") - classes);
+    }
+
+    classMapAddHandedOutTest() {
+        skipWithPendingClassTypes();
+        # the class of FailedParentChild, made for the type of FailedParentBase.VALUE while the class of
+        # FailedParentBase is being built, has the partial class of FailedParentBase as its parent class; its entry is
+        # added (skipped), then the entry of FailedParentBase cannot be allocated; the class of FailedParentChild
+        # still has its parent class: an object of the class, which is made with its parent classes, can be made and
+        # used; the classes of a Program that builds these classes are kept once the Program is deleted, also with no
+        # error, so that the class is not deleted either way: a leak of it is reported by valgrind as "definitely
+        # lost"
+        checkHandedOutClassMapAdd("org.qore.jni.test.FailedParentBase", "org.qore.jni.test.FailedParentChild",
+            "int sub f() { Jni::org::qore::jni::test::FailedParentChild c(); return c.child(); }", 2);
+        # the class of MutualB, made for the return type of MutualA.getB() while the class of MutualA is being built,
+        # has the partial class of MutualA as the return type of MutualB.getA(), and not as a parent class; the class
+        # is deleted with the Program, so that a leak of it is seen in the number of live classes
+        checkHandedOutClassMapAdd("org.qore.jni.test.MutualA", "org.qore.jni.test.MutualB",
+            "string sub f() { Jni::org::qore::jni::test::MutualB b(); return b.getA().className(); }", "MutualA");
+    }
+
+    #! Checks that the class \a name, whose class map entry cannot be allocated after its partial class was given to
+    #! the class \a other, built in the meantime, is not leaked
+    /** The class is deleted when it is no longer used, at the latest with the Program; \a code, with the function
+        \c f() returning \a expected, uses the class \a other after the error
+    */
+    private checkHandedOutClassMapAdd(string name, string other, string code, auto expected) {
+        # imports the class into a new Program, then uses the other class; with \a fail, the class map entry of the
+        # class cannot be allocated
+        code run = sub (bool fail) {
+            Program p = getProgram();
+            if (fail) {
+                # the entry of the other class, built first, is skipped
+                setFailPoint("class-map-add", 1);
+                assertAllocFails(sub () { p.issueModuleCmd("jni", "import " + name); });
+            } else {
+                p.issueModuleCmd("jni", "import " + name);
+            }
+            p.issueModuleCmd("jni", "import " + other);
+            p.parse(code, "map-add-handed-out");
+            assertEq(expected, p.callFunction("f"));
+        };
+        # the classes of the JDK that the classes and the code use are made first, in the module's class map, which
+        # keeps them
+        run(False);
+        # the classes that a Program whose classes are built so keeps after it is deleted, if any
+        int classes = liveCount("class");
+        run(False);
+        int kept = liveCount("class") - classes;
+        classes = liveCount("class");
+        run(True);
+        # the class whose entry could not be allocated is deleted with the Program, as the other class no longer
+        # uses it then
+        assertEq(kept, liveCount("class") - classes, name);
+    }
+
+    classMapAddStaticInitSelfTest() {
+        # the static initializer of InitSelf, which runs while the class of InitSelf is being built, gives Qore code an
+        # object of InitSelf, made with the partial class of InitSelf, also with pending class types (qore#7703); the
+        # entry of InitSelf then cannot be allocated; the object can still be used
+        checkStaticInitHandOut("self", ("org/qore/jni/test/InitSelf",), "\"InitSelf\"");
+    }
+
+    classMapAddStaticInitParentTest() {
+        # the static initializer of HandOutParent, which runs while the class of HandOutParent is being built, gives
+        # Qore code an object of its subclass HandOutChild, whose class is built then with the partial class of
+        # HandOutParent as its parent class, also with pending class types (qore#7703); the entry of HandOutChild is
+        # added, then the entry of HandOutParent cannot be allocated; the object can still be used, also with the
+        # method of its parent class
+        checkStaticInitHandOut("parent", ("org/qore/jni/test/HandOutParent",), "21",
+            "org/qore/jni/test/HandOutChild");
+    }
+
+    #! Runs test/jni-release-before-push-static-init.q with \a mode, and checks that the class whose class map entry
+    #! cannot be allocated, \a failed, is not leaked, and that the object given by its static initializer can be used
+    /** The child process runs the case in Programs of its own, whose class loaders load the test jar, so that the
+        static initializer runs in each of them; the test's own Program has the test jar in its classpath.  \a f is
+        the value printed by the code that uses the object, and \a created the class whose entry is added before the
+        entry fails, if any.  Run the child with valgrind to see a use of a deleted class.
+    */
+    private checkStaticInitHandOut(string mode, list<string> failed, string f, *string created) {
+        string cmd = sprintf("ulimit -c 0; %s -b --enable-debug %s %s 2>&1", shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-release-before-push-static-init.q"), mode);
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)import error: MEMORY-ALLOCATION-ERROR\n", out);
+        assertRegex("(^|\n)pending: False\n", out, "the fail point was reached");
+        # the entry that failed is the class's own
+        foreach string jpath in (failed) {
+            assertRegex(sprintf("(^|\n)state: %s none\n", jpath), out, jpath);
+        }
+        if (created) {
+            assertRegex(sprintf("(^|\n)state: %s created\n", created), out, created);
+        }
+        assertRegex(sprintf("(^|\n)f: %s\n", f), out);
+        # the class whose entry could not be allocated is deleted with the Program and the object, which no longer
+        # use it then: the same classes are kept as when the import succeeds
+        *list<*string> m = (out =~ x/(?:^|\n)kept: ([0-9]+)\n/);
+        assertEq(1, m.size(), out);
+        assertRegex(sprintf("(^|\n)new classes: %s\n", m[0]), out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
+    }
+
+    classMapAddPublishIncompleteTest() {
+        skipWithPendingClassTypes();
+        # the class of IncompleteSuper, built while the class of IncompleteChild is being built, has the partial class
+        # of IncompleteChild as the return type of IncompleteSuper.make(); the build of IncompleteChild then fails, as
+        # its interface IncompleteBroken cannot be initialized, and its partial class is published as it is
+        # (jni_publish_incomplete_class(); qore#7985); the entry of IncompleteSuper, made first, is skipped, then the
+        # entry of IncompleteChild cannot be allocated there: the class is not published (qore#8872), and the holder
+        # releases its reference to it, as the class of IncompleteSuper, in the namespace of the Program, has its own
+        code run = sub (bool fail) {
+            Program p = getProgram();
+            if (fail) {
+                setFailPoint("class-map-add", 1);
+            }
+            # the import gets the error of the build (the Java class of IncompleteBroken can be initialized by the
+            # class loader of this Program, or have been by that of the test's Program): the error of the entry is
+            # not raised, which shows that it is the entry of jni_publish_incomplete_class(), the only one whose
+            # error is not raised to the caller
+            try {
+                p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteChild");
+                assertTrue(False, "expected an exception");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq("JNI-ERROR", ex.err, ex.desc);
+                assertRegex("ExceptionInInitializerError|NoClassDefFoundError: Could not initialize class "
+                    "org.qore.jni.test.IncompleteBroken", ex.desc);
+            }
+            if (fail) {
+                assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+                # no fail point is left set if it was not reached
+                Jni::org::qore::jni::dbg_jni_fail_point();
+            }
+            # the return type of IncompleteSuper.make() is the class whose entry could not be allocated: the parse
+            # reads it (a use of a deleted class is seen with valgrind)
+            p.issueModuleCmd("jni", "import org.qore.jni.test.IncompleteSuper");
+            p.parse("auto sub make() { return Jni::org::qore::jni::test::IncompleteSuper::make(); }", "publish");
+        };
+        # the classes of the JDK that the classes use are made first, in the module's class map, which keeps them
+        run(False);
+        # the classes that a Program whose classes are built so keeps after it is deleted (qore#8873), with the class
+        # of IncompleteChild published as it is
+        int classes = liveCount("class");
+        run(False);
+        int kept = liveCount("class") - classes;
+        classes = liveCount("class");
+        run(True);
+        # one class fewer is kept: the class of IncompleteChild, which was not published, is deleted once it is no
+        # longer used, and not leaked (once qore#8873 is fixed, the Programs keep no classes, and this case expects
+        # no class to be kept)
+        assertEq(kept - 1, liveCount("class") - classes);
+    }
+
+    classMapAddGlobalTypeTest() {
+        skipWithPendingClassTypes();
+        # the classes of the test jar are loaded by the JVM's own class loader in a child process, so that they are
+        # built in the module's own class map, in a namespace that no Program owns: the class of MutualB, given the
+        # partial class of MutualA as a type, has no reference to it, so the class of MutualA is kept, and leaked
+        # (qore#8872), when its entry cannot be allocated; were it deleted, the other Program of the child would use
+        # it in the parse of the call of MutualB.getA(): run test/jni-release-before-push-global.q with valgrind to see
+        # that use, as the deleted memory is usually still readable
+        string jvm_args = trim((ENV.QORE_JNI_JVM_ARGS ?? "") + " -Djava.class.path=" + get_script_dir()
+            + "qore-jni-test.jar");
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s %s -b --enable-debug %s 2>&1", shellQuote(jvm_args), shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-release-before-push-global.q"));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)import error: MEMORY-ALLOCATION-ERROR\n", out);
+        assertRegex("(^|\n)pending: False\n", out, "the fail point was reached");
+        # the classes of MutualB and MutualA: the class of MutualA is kept
+        assertRegex("(^|\n)new classes: 2\n", out);
+        assertRegex("(^|\n)get_a: MutualA\n", out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
+    }
+
+    #! Runs test/jni-release-before-push-cross.q with \a args, and returns its output
+    private string runCrossMapChild(string args) {
+        string cmd = sprintf("ulimit -c 0; %s -b --enable-debug %s %s 2>&1", shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-release-before-push-cross.q"), args);
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
+        return out;
+    }
+
+    classMapAddCrossMapTest() {
+        skipWithPendingClassTypes();
+        # in a child process, so that the classes of org.w3c.dom are not built yet: a Program defines its own
+        # org.w3c.dom.Document, whose parent interface org.w3c.dom.Node, of the JDK, is built in the meantime in the
+        # module's own class map, in a namespace that no Program owns, and is given the partial class of the
+        # Program's Document as a type, with no reference to it; the class of the Program's Document is kept, and
+        # leaked (qore#8872), when its entry cannot be allocated, although its own namespace is the Program's; were it
+        # deleted, another Program of the child would use it in the import of Node and the parse of the call of
+        # Node.getOwnerDocument(): run test/jni-release-before-push-cross.q with valgrind to see that use (see its
+        # usage), as the deleted memory is usually still readable
+        #
+        # the first run counts the class map entries that the definition adds: the entry of the Program's Document,
+        # the class being defined, is the last one
+        string out = runCrossMapChild("count");
+        assertRegex("(^|\n)no error\n", out);
+        *list<*string> m = (out =~ x/(?:^|\n)hits: ([0-9]+)\n/);
+        assertEq(1, m.size(), out);
+        int hits = m[0].toInt();
+        # Node, Document and the other classes of org.w3c.dom that the definition makes
+        assertGt(2, hits, out);
+        m = (out =~ x/(?:^|\n)new classes: ([0-9]+)\n/);
+        assertEq(1, m.size(), out);
+        int classes = m[0].toInt();
+
+        # the second run fails the last entry
+        out = runCrossMapChild(sprintf("fail %d", hits - 1));
+        assertRegex("(^|\n)define error: MEMORY-ALLOCATION-ERROR\n", out);
+        assertRegex("(^|\n)pending: False\n", out, "the fail point was reached");
+        # the class of the Program's Document is kept: the same classes are alive as when the definition succeeds
+        assertRegex(sprintf("(^|\n)new classes: %d\n", classes), out);
+        assertRegex("(^|\n)parsed\n", out);
+    }
+
+    classCreateMarkerTest() {
+        Program p = getProgram();
+        setFailPoint("class-create-marker");
+        assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.C"); });
+        p.issueModuleCmd("jni", "import org.qore.jni.test.C");
+        p.parse("bool sub f() { return (new Jni::org::qore::jni::test::C()) instanceof Jni::org::qore::jni::test::C; }",
+            "create-marker");
+        assertTrue(p.callFunction("f"));
+    }
+
+    classInternalNameTest() {
+        # the fail point is reached by the first class that the import creates, before the class makes any other
+        # class: the number of live classes is as before the import once the error is raised, as the class is
+        # deleted with the error, and not leaked
+        # a class of a Program's class loader
+        {
+            Program p = getProgram();
+            setFailPoint("class-internal-name");
+            int classes = liveCount("class");
+            assertAllocFails(sub () { p.issueModuleCmd("jni", "import org.qore.jni.test.ClosureTest1"); });
+            assertEq(classes, liveCount("class"));
+            p.issueModuleCmd("jni", "import org.qore.jni.test.ClosureTest1");
+        }
+        # a class of the JVM's classpath, created in the module's own class map
+        {
+            Program p = getProgram();
+            setFailPoint("class-internal-name");
+            int classes = liveCount("class");
+            assertAllocFails(sub () { p.issueModuleCmd("jni", "import java.util.zip.Adler32"); });
+            assertEq(classes, liveCount("class"));
+            p.issueModuleCmd("jni", "import java.util.zip.Adler32");
+            p.parse("int sub f() { Jni::java::util::zip::Adler32 a(); a.update(1); return a.getValue(); }",
+                "internal-name");
+            assertEq(131074, p.callFunction("f"));
+        }
+    }
+
+    objectInternalNameTest() {
+        # the class of java.lang.Object is the first class created by the module's initialization, in a child process
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_DBG_FAIL_POINT=class-internal-name %s -b --enable-debug %s 2>&1", shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + DirSep + "jni-release-before-push-child.q"));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)exception: MEMORY-ALLOCATION-ERROR: ", out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
+    }
+
+    canonicalLoaderCacheTest() {
+        # a class of a user module is loaded by the class loader of the module's Program: the loader is cached for
+        # the name of the class; the error is not raised to the caller: the class is made by the Program's own loader
+        Program p = getProgram();
+        setFailPoint("canonical-loader-cache");
+        p.issueModuleCmd("jni", "import qoremod.QUnit.TestReporter");
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+        assertEq(0, Jni::org::qore::jni::dbg_jni_canonical_loader_leaked_refs());
+    }
+
+    #! quotes a string for the shell
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+}
