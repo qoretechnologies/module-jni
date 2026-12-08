@@ -1,10 +1,10 @@
 /* -*- mode: c++; indent-tabs-mode: nil -*- */
 /*
-    QoreJniClassMap.h
+    QoreJniPrivateData.h
 
     Qore Programming Language JNI Module
 
-    Copyright (C) 2016 - 2023 Qore Technologies, s.r.o.
+    Copyright (C) 2016 - 2026 Qore Technologies, s.r.o.
 
     This library is free software; you can redistribute it and/or
     modify it under the terms of the GNU Lesser General Public
@@ -27,6 +27,7 @@
 
 #include "GlobalReference.h"
 #include "LocalReference.h"
+#include "ql_jni_debug.h"
 
 namespace jni {
 
@@ -51,7 +52,34 @@ public:
 protected:
    GlobalReference<jobject> jobj;
 
+#ifdef DEBUG
+   //! counts the live private data, so that a test can see data that is leaked (qore#8872)
+   DbgJniLiveCount<QoreJniPrivateData> dbg_live;
+#endif
+
    DLLLOCAL QoreJniPrivateData() = default;
 };
+
+//! Gives \a pd to \a self as its private data for the class \a key; \a pd is released if \a self does not take it
+/** The caller gives its reference to \a pd in any case.  QoreObject::setPrivate() can fail to allocate once it has
+    stored the data (ex: in the entries of the parent classes): the data is then the object's, which releases it, and
+    is not released here (qore#8872)
+*/
+DLLLOCAL inline void jni_set_private_data(QoreObject& self, qore_classid_t key, AbstractPrivateData* pd) {
+    try {
+        // a test fail point: the data cannot be given to the object
+        DBG_JNI_ALLOC_FAIL_POINT(ObjectSetPrivate);
+        self.setPrivate(key, pd);
+    } catch (...) {
+        if (AbstractPrivateData* stored = self.getReferencedPrivateDataIfExists(key)) {
+            // the reference taken here; the object keeps its own
+            assert(stored == pd);
+            stored->deref();
+        } else {
+            pd->deref();
+        }
+        throw;
+    }
+}
 }
 #endif

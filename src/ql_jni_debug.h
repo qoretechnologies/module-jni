@@ -300,6 +300,13 @@ enum class DbgJniFailPoint {
     InitNamespace,
     //! the jni data of a Program cannot be attached to the Program (std::bad_alloc; qore#8872)
     ProgramDataAttach,
+    //! the error of a class that is marked unusable cannot be allocated, once the class is marked (std::bad_alloc;
+    //! qore#8872)
+    ClassUnusableError,
+    //! the private data of a new Java object cannot be given to its Qore object (std::bad_alloc; qore#8872)
+    ObjectSetPrivate,
+    //! a new class cannot be added to its namespace, once its entry is in the class map (std::bad_alloc; qore#8872)
+    ClassNamespaceAdd,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -313,10 +320,12 @@ DLLLOCAL extern std::atomic<int> dbg_jni_classpath_jdk_feature;
 //! Sets the fail point named \a name for the calling thread, as Jni::dbg_jni_fail_point() does
 /** @param name the name of the fail point
     @param skip the number of times that the point is reached on the calling thread before it fails
+    @param then the name of a fail point that is set, to fail the first time that it is reached, once the point
+    \a name fails, or nullptr (qore#8872)
 
-    @return 0 if set, -1 if \a name is not the name of a fail point
+    @return 0 if set, -1 if \a name is not the name of a fail point, -2 if \a then is not
 */
-DLLLOCAL int dbg_jni_set_fail_point(const char* name, int64 skip = 0);
+DLLLOCAL int dbg_jni_set_fail_point(const char* name, int64 skip = 0, const char* then = nullptr);
 
 //! Sets the fail point named in the \c QORE_JNI_DBG_FAIL_POINT environment variable, if any, for the calling thread
 /** Called at the start of the module's initialization, so that a test can make the initialization fail at a point

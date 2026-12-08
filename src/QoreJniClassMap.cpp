@@ -2112,26 +2112,29 @@ public:
         finish();
     }
 
-    //! Marks the Java class unusable in the map, with the error of the failure, instead of removing the marker: the
-    //! build gave its partial class to other code, and the class could not be published (qore#8872)
+    //! Marks the Java class unusable in the map instead of removing the marker: the build gave its partial class to
+    //! other code, and the class could not be published (qore#8872)
     /** Called with m held.  The marker's node is moved to QoreJniClassMapBase::jcmap_unusable, which allocates
-        nothing; the error is moved to the marker.  The waiters are woken: they find the class unusable.  The marker
-        no longer refers to the class or to its Java class, which the class owns.
+        nothing, so that the class is marked whatever happens next; its error is set in the marker that is returned
+        afterwards, with m held (an unusable class with no error raises an unknown error).  The waiters are woken: they
+        find the class unusable.  The marker no longer refers to the class or to its Java class, which the class owns.
+
+        @return the marker, which the map owns
     */
-    DLLLOCAL void markUnusable(std::string& err, std::string& desc) noexcept {
+    DLLLOCAL QoreJniClassMapBase::ClassCreateInProgress* markUnusable() noexcept {
         assert(marker);
         marker_node_t node = map.jcmap_inprogress.extract(jpath);
         assert(node && node.mapped() == marker);
         assert(map.jcmap_unusable.find(jpath) == map.jcmap_unusable.end());
         marker->partial = nullptr;
         marker->jc = nullptr;
-        marker->unusable_err.swap(err);
-        marker->unusable_desc.swap(desc);
         map.jcmap_unusable.insert(std::move(node));
         // the waits for the creation end with it, before the waiting threads run again (qore#8135)
         jni_class_create_ended(marker->serial);
         QoreJniClassMap::class_create_cond.broadcast();
+        QoreJniClassMapBase::ClassCreateInProgress* rv = marker;
         marker = nullptr;
+        return rv;
     }
 
 private:
@@ -2214,35 +2217,59 @@ void jni_get_exception_text(ExceptionSink& xsink, std::string& err, std::string&
     as they are.
 */
 [[noreturn]] void jni_raise_unusable(ClassCreateMarkerFinalizer& fin) {
-    ExceptionSink xsink;
-    JniCurrentError rc = jni_convert_current_exception(xsink);
+    JniCurrentError rc = JniCurrentError::Unknown;
+    // the error of the build, in its own sink, or nullptr if it cannot be allocated
+    std::unique_ptr<ExceptionSink> xsink;
+    // the text of the error of the class, which stays empty (an unknown error) if it cannot be allocated
     std::string err, desc;
-    switch (rc) {
-        case JniCurrentError::Converted:
-            jni_get_exception_text(xsink, err, desc);
-            break;
-        case JniCurrentError::BadAlloc:
-        case JniCurrentError::Failed:
-            try {
+    // true if the error of the class could not be allocated
+    bool failed = false;
+    try {
+        // a test fail point: the error cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(ClassUnusableError);
+        xsink.reset(new ExceptionSink);
+        rc = jni_convert_current_exception(*xsink);
+        switch (rc) {
+            case JniCurrentError::Converted:
+                jni_get_exception_text(*xsink, err, desc);
+                break;
+            case JniCurrentError::BadAlloc:
+            case JniCurrentError::Failed:
                 err = "MEMORY-ALLOCATION-ERROR";
                 desc = "memory could not be allocated";
-            } catch (...) {
-                // the text could not be allocated: the error is described as unknown
-            }
-            break;
-        case JniCurrentError::Unknown:
-            break;
+                break;
+            case JniCurrentError::Unknown:
+                break;
+        }
+    } catch (...) {
+        // the error of the class could not be allocated: it raises an unknown error
+        failed = true;
+        err.clear();
+        desc.clear();
     }
+    // the class is marked and its error set in one critical section, which allocates nothing, so that the class is
+    // marked in every case, and other threads never see it without its error
     {
         JniClassMapLocker al;
-        fin.markUnusable(err, desc);
+        QoreJniClassMapBase::ClassCreateInProgress* u = fin.markUnusable();
+        u->unusable_err.swap(err);
+        u->unusable_desc.swap(desc);
+    }
+    if (failed) {
+        // the error being handled is raised as std::bad_alloc, with no Java exception left pending, unless it was
+        // converted already
+        if (!xsink || !*xsink) {
+            Jvm::getEnv()->ExceptionClear();
+            xsink.reset();
+            throw std::bad_alloc();
+        }
     }
     switch (rc) {
         case JniCurrentError::Converted:
-            throw XsinkException(xsink);
+            throw XsinkException(*xsink);
         case JniCurrentError::Failed:
             // the original exception can have been changed by the failed conversion
-            xsink.clear();
+            xsink->clear();
             throw std::bad_alloc();
         case JniCurrentError::BadAlloc:
         case JniCurrentError::Unknown:
@@ -2312,6 +2339,45 @@ void jni_add_after_publish_error(ExceptionSink& after_xsink, const char* jpath, 
     }
 }
 
+//! Logs the error being handled, which is not raised, with printd() (qore#8872)
+/** Called in a handler of an error that is dropped as the partial class of a failed build could not be published;
+    the error of the build is raised instead.  The Java exception of a jni::JavaException is not left pending.
+*/
+void jni_log_dropped_error(const char* jpath) noexcept {
+#ifndef DEBUG
+    // printd() logs nothing in a release build: the error is only cleared
+    (void)jpath;
+    Jvm::getEnv()->ExceptionClear();
+#else
+    try {
+        ExceptionSink xsink;
+        switch (jni_convert_current_exception(xsink)) {
+            case JniCurrentError::Converted: {
+                std::string err, desc;
+                jni_get_exception_text(xsink, err, desc);
+                printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: %s: %s\n",
+                    jpath, err.c_str(), desc.c_str());
+                xsink.clear();
+                break;
+            }
+            case JniCurrentError::BadAlloc:
+            case JniCurrentError::Failed:
+                xsink.clear();
+                printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: memory "
+                    "could not be allocated\n", jpath);
+                break;
+            case JniCurrentError::Unknown:
+                printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: unknown "
+                    "error\n", jpath);
+                break;
+        }
+    } catch (...) {
+        // nothing is logged; no Java exception is left pending
+        Jvm::getEnv()->ExceptionClear();
+    }
+#endif
+}
+
 //! Raises the error of a Java class that cannot be used in a class map (see QoreJniClassMapBase::jcmap_unusable;
 //! qore#8872)
 [[noreturn]] void jni_throw_unusable(const QoreJniClassMapBase::ClassCreateInProgress& u, const char* jpath) {
@@ -2330,6 +2396,8 @@ void jni_add_after_publish_error(ExceptionSink& after_xsink, const char* jpath, 
 void jni_add_class_to_namespace(QoreJniClassMapBase& map, QoreNamespace& ns, const std::string& jpath,
         JniQoreClass* qc) {
     try {
+        // a test fail point: the class cannot be added to its namespace
+        DBG_JNI_ALLOC_FAIL_POINT(ClassNamespaceAdd);
         ns.addSystemClass(qc);
     } catch (...) {
         map.remove(jpath);
@@ -2521,20 +2589,15 @@ bool jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
             }
         }
         fin.commit();
-    } catch (jni::Exception& e) {
-        if (published) {
-            // the class is published: the error is raised with the error of the build
-            jni_add_after_publish_error(after_xsink, jpath, "entered in the class map");
-        } else {
-            // the class could not be published; the error of the build is raised (see above)
-            e.ignore();
-        }
     } catch (...) {
         if (published) {
             // the class is published: the error is raised with the error of the build
             jni_add_after_publish_error(after_xsink, jpath, "entered in the class map");
+        } else {
+            // the class could not be published; the error of the build is raised (see above), and this error is
+            // logged only
+            jni_log_dropped_error(jpath);
         }
-        // otherwise the class could not be published; the error of the build is raised (see above)
     }
     if (committed) {
         // the class is published: an error from here on is raised with the error of the build
@@ -3017,6 +3080,11 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
             }
             // the class of a Java class that is unusable in the map is not created (qore#8872)
             if (const ClassCreateInProgress* u = map->findUnusable(jname)) {
+                if (no_create) {
+                    // as for a class that is not created: no type of a Qore method can name it (see
+                    // JniTypeNoCreateScope); done, with no type
+                    return nullptr;
+                }
                 jni_throw_unusable(*u, jname);
             }
             in_progress_class_map_t::iterator i = map->jcmap_inprogress.find(jname);
@@ -7596,8 +7664,9 @@ static void exec_java_constructor(const QoreMethod& qmeth, BaseMethod* m, QoreOb
         }
         */
 
+        // the object takes the data, which is released if it cannot be given to it (qore#8872)
         QoreJniPrivateData* jd = new QoreJniPrivateData(m->newQoreInstance(args, jpc));
-        self->setPrivate(qmeth.getClass()->getID(), jd);
+        jni_set_private_data(*self, qmeth.getClass()->getID(), jd);
         // an object that sandboxed code creates keeps it as its origin, also when the object belongs to another
         // Program (ex: an object of a class that another Program's class loader defined), so that the module's calls
         // of its methods for other code are governed by it (qore#7081); only once sandboxed code has used Java.  A
