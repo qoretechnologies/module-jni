@@ -12,7 +12,10 @@
 # appender never ran its cleanup).  The closure now references the class (Qore library, qore#8894).
 #
 # Each case runs test/jni-sandboxed-closure-teardown-child.q in a new process, in the execution mode of this process:
-# a crash would end the child, and the module's shutdown runs when the process exits.
+# a crash would end the child, and the module's shutdown runs when the process exits.  The child runs with
+# MALLOC_PERTURB_ and with no thread cache (glibc; the thread cache keeps freed memory without overwriting it), so
+# that memory that has been freed is overwritten: reading the freed class then crashes every time, and not only when
+# its memory has not been reused.  With another C library (ex: musl) the variables have no effect.
 
 %modern
 
@@ -25,7 +28,8 @@ class JniSandboxedClosureTeardownTest inherits QUnit::Test {
         addTestCase("regression: a handler destroyed after the Program", \destroyCase());
         addTestCase("regression: a proxy called after the Program", \callCase());
         addTestCase("regression: a QoreClosure released at exit", \closureObjectCase());
-        addTestCase("a closure of a method released at exit", \methodCase());
+        # the object of a method's closure keeps its class
+        addTestCase("control: a closure of a method released at exit", \methodCase());
         addTestCase("control: a closure of a function released at exit", \plainCase());
         addTestCase("control: no sandbox", \unsandboxedCase());
         set_return_value(main());
@@ -46,7 +50,7 @@ class JniSandboxedClosureTeardownTest inherits QUnit::Test {
     callCase() {
         hash<auto> res = runChild("call", "class", True);
         # the closure's Program has been deleted: the call raises an exception in Java, which is thrown to Qore
-        assertRegex("PROGRAM-ERROR|JNI-ERROR", getResult(res, "call"), res.out);
+        assertEq("PROGRAM-ERROR", getResult(res, "call"), res.out);
         assertEq("done", getResult(res, "destroy"), res.out);
         checkExit(res);
     }
@@ -74,7 +78,7 @@ class JniSandboxedClosureTeardownTest inherits QUnit::Test {
             checkExit(runChild(case_name, "class", False));
         }
         hash<auto> res = runChild("call", "class", False);
-        assertRegex("PROGRAM-ERROR|JNI-ERROR", getResult(res, "call"), res.out);
+        assertEq("PROGRAM-ERROR", getResult(res, "call"), res.out);
         checkExit(res);
     }
 
@@ -82,8 +86,10 @@ class JniSandboxedClosureTeardownTest inherits QUnit::Test {
     private hash<auto> runChild(string case_name, string how, bool sandboxed) {
         # the variables that make the JVM print a notice on startup are removed, as the output of the child is checked;
         # an expected crash writes no core file and no JVM error file in the current directory; the JVM options of
-        # this process are kept (ex: -Xint under valgrind)
+        # this process are kept (ex: -Xint under valgrind); glibc overwrites freed memory (MALLOC_PERTURB_, with no
+        # thread cache; see the top of the file)
         string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "GLIBC_TUNABLES=${GLIBC_TUNABLES:+$GLIBC_TUNABLES:}glibc.malloc.tcache_count=0 MALLOC_PERTURB_=165 "
             "QORE_JNI_JVM_ARGS=%s timeout 400 %s -b --enable-debug%s %s %s %s %s 2>&1",
             shellQuote(trim((ENV.QORE_JNI_JVM_ARGS ?? "") + " -XX:-CreateCoredumpOnCrash -XX:ErrorFile=/dev/null")),
             shellQuote(QORE_ARGV[0]),
