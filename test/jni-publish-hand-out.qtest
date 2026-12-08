@@ -68,6 +68,9 @@ string sub state(string jpath) {
         #! the error of the build of FailParent
         const FailError = "ExceptionInInitializerError";
 
+        #! an interface with a method that takes a FailParent
+        const FailUser = "org.qore.jni.test.HandOutFailUser";
+
         #! a skip count larger than the number of times that a point is reached
         const CountSkip = 1000000;
     }
@@ -90,6 +93,14 @@ string sub state(string jpath) {
         addTestCase("the jni data of a Program that cannot be attached to it", \programDataAttachTest());
         addTestCase("a namespace of the module's initialization that cannot be added", \initNamespaceTest());
         addTestCase("the string of dbg_jni_wait_child_status() that cannot be formatted", \waitChildStatusTest());
+        addTestCase("the byte code of a Qore class implementing a method that takes an unusable class",
+            \noCreateUnusableTest());
+        addTestCase("the error of a class marked unusable that cannot be allocated", \unusableErrorTest());
+        addTestCase("the private data of a new Java object that cannot be given to its Qore object",
+            \objectSetPrivateTest());
+        addTestCase("a class given out while it was built that cannot be added to its namespace",
+            \namespaceAddTest());
+        addTestCase("a chained fail point with an unknown name", \failPointThenTest());
         set_return_value(main());
     }
 
@@ -109,9 +120,10 @@ string sub state(string jpath) {
         Jni::org::qore::jni::dbg_jni_fail_point();
     }
 
-    #! Sets the fail point \a point, to fail when it is reached for the (\a skip + 1)th time on this thread
-    private setFailPoint(string point, int skip = 0) {
-        Jni::org::qore::jni::dbg_jni_fail_point(point, skip);
+    #! Sets the fail point \a point, to fail when it is reached for the (\a skip + 1)th time on this thread; then the
+    #! point \a then, if any, fails the first time that it is reached
+    private setFailPoint(string point, int skip = 0, *string then) {
+        Jni::org::qore::jni::dbg_jni_fail_point(point, skip, then);
     }
 
     #! Asserts that the fail point set before was reached
@@ -267,6 +279,7 @@ string sub state(string jpath) {
         assertEq(2, p.callFunction("child"));
     }
 
+    #! the string is a Qore value that has no live count: run the test with valgrind to see a leak
     versionStringTest() {
         setFailPoint("version-string");
         assertThrows("MEMORY-ALLOCATION-ERROR", \Jni::org::qore::jni::get_version());
@@ -299,6 +312,7 @@ string sub state(string jpath) {
         assertEq(kept, liveCount("class") - classes);
     }
 
+    #! the hash is a Qore value that has no live count: run the test with valgrind to see a leak
     moduleInfoTest() {
         *hash<auto> info = Jni::org::qore::jni::dbg_jni_module_info();
         if (!info) {
@@ -321,8 +335,10 @@ string sub state(string jpath) {
         setFailPoint("program-data-attach");
         assertThrows("MEMORY-ALLOCATION-ERROR", \p.issueModuleCmd(), ("jni", "import java.util.zip.CRC32"));
         assertReached();
-        # the data that could not be attached is deleted
+        # the data that could not be attached is deleted, and its class loader, which its constructor made the
+        # context class loader of the thread, is not left as the context of the thread
         assertEq(live, liveCount("program-data"));
+        assertFalse(Jni::org::qore::jni::dbg_jni_thread_context_stale());
         # the data is created again, and attached
         p.issueModuleCmd("jni", "import java.util.zip.CRC32");
         p.parse("int sub f() { Jni::java::util::zip::CRC32 c(); c.update(1); return c.getValue(); }", "attach");
@@ -357,11 +373,106 @@ string sub state(string jpath) {
         }
     }
 
+    #! the string is a Qore value that has no live count: run the child with valgrind to see a leak
     waitChildStatusTest() {
         string out = runChild("jni-publish-hand-out-child.q", "");
         assertRegex("(^|\n)error: MEMORY-ALLOCATION-ERROR\n", out);
         assertRegex("(^|\n)pending: False\n", out, "the fail point was reached");
         assertRegex("(^|\n)status: exited 3\n", out);
+    }
+
+    noCreateUnusableTest() {
+        Program p = newProgram();
+        # FailParent, the type of the parameter of its method, is built once the class is (with a warning, as its
+        # build fails), and the publication of its partial class fails: FailParent is unusable
+        setFailPoint("class-publish-incomplete");
+        p.issueModuleCmd("jni", "import " + FailUser);
+        assertReached();
+        assertEq("unusable", p.callFunction("state", FailParentPath));
+        # the byte code of the Qore class compares its method with the Java method, whose parameter type is
+        # unusable: as for a class that is not created, it is no match (not the auto type of a class that cannot be
+        # loaded), and the Qore method, whose parameter type cannot name the class, does not override it
+        p.parse("class QoreUser inherits Jni::org::qore::jni::test::HandOutFailUser {
+    int use(auto v) {
+        return 5;
+    }
+}
+int sub user() {
+    QoreUser u();
+    return u.use(NOTHING);
+}
+# the parameter types of the methods named use() of the Java class generated for QoreUser
+list<string> sub use_params() {
+    object cls = Jni::org::qore::jni::get_class_loader().loadClass(\"qore.QoreUser\");
+    list<string> rv = ();
+    foreach object m in (cls.getDeclaredMethods()) {
+        if (m.getName() == \"use\") {
+            foreach object t in (m.getParameterTypes()) {
+                rv += t.getName();
+            }
+        }
+    }
+    return rv;
+}", "no-create");
+        assertEq(5, p.callFunction("user"));
+        # the byte code is generated: the Qore method is a method of its own, which does not override the Java method
+        list<string> params = p.callFunction("use_params");
+        assertTrue(params.size() > 0, sprintf("%y", params));
+        assertFalse(inlist(FailParent, params), sprintf("%y", params));
+        assertEq("unusable", p.callFunction("state", FailParentPath));
+    }
+
+    unusableErrorTest() {
+        Program p = newProgram();
+        # the publication of the partial class fails, then the error of the unusable class cannot be allocated
+        setFailPoint("class-publish-incomplete", 0, "class-unusable-error");
+        assertThrows("MEMORY-ALLOCATION-ERROR", \p.issueModuleCmd(), ("jni", "import " + FailParent));
+        assertReached();
+        assertEq(2, p.callFunction("child"));
+        # the class is unusable all the same, with an unknown error: no second Qore class is built for it
+        assertUnusable(p, FailParent, "JNI-ERROR", "unknown error");
+        assertEq(2, p.callFunction("child"));
+    }
+
+    objectSetPrivateTest() {
+        Program p = newProgram();
+        p.issueModuleCmd("jni", "import java.util.zip.CRC32");
+        p.parse("int sub crc() { Jni::java::util::zip::CRC32 c(); c.update(1); return c.getValue(); }",
+            "set-private");
+        assertEq(2768625435, p.callFunction("crc"));
+        int live = liveCount("private-data");
+        setFailPoint("object-set-private");
+        assertThrows("MEMORY-ALLOCATION-ERROR", \p.callFunction(), "crc");
+        assertReached();
+        # the data that the object did not take is released
+        assertEq(live, liveCount("private-data"));
+        assertEq(2768625435, p.callFunction("crc"));
+    }
+
+    namespaceAddTest() {
+        # the class that cannot be added to its namespace is abandoned, not deleted (see jni_add_class_to_namespace()):
+        # run with valgrind, the value of its constant VALUE is "definitely lost"
+        # the namespace adds of HandOutChild and HandOutParent, in that order: the last one fails
+        int hits = countHits("class-namespace-add", sub () { newProgram().issueModuleCmd("jni", "import " + Parent); });
+        assertGe(2, hits);
+        Program p = newProgram();
+        setFailPoint("class-namespace-add", hits - 1);
+        assertThrows("MEMORY-ALLOCATION-ERROR", \p.issueModuleCmd(), ("jni", "import " + Parent));
+        assertReached();
+        # the class whose entry was removed is unusable, and the object, which uses it, can be used
+        assertEq(2, p.callFunction("child"));
+        assertUnusable(p, Parent, "MEMORY-ALLOCATION-ERROR", "memory could not be allocated");
+        assertEq(2, p.callFunction("child"));
+    }
+
+    failPointThenTest() {
+        # the error names the point that is unknown, and no point is set
+        assertThrows("DBG-JNI-FAIL-POINT-ERROR", "unknown point 'no-such-point';", \setFailPoint(),
+            ("class-save", 0, "no-such-point"));
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending());
+        assertThrows("DBG-JNI-FAIL-POINT-ERROR", "unknown point 'no-such-point';", \setFailPoint(),
+            ("no-such-point", 0, "class-save"));
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending());
     }
 
     #! Returns \a str quoted for the shell
