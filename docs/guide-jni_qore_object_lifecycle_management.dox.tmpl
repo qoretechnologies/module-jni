@@ -120,9 +120,9 @@ on_exit {
     \c QoreClass::setReleasePrivateDataAfterDestructors() (see
     @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"); built
     with an older %Qore library, the Java object is released before the destructor of the %Qore class runs, and such a
-    call raises an \c OBJECT-ALREADY-DELETED exception.  The destructor can also raise an exception after such a call:
-    the exception reaches the code that releases the object, and the Java object is still released after the
-    destructors have run.
+    call raises an \c OBJECT-ALREADY-DELETED exception.  With a %Qore library that keeps the Java object, the
+    destructor can also raise an exception after it has called such a method: the exception reaches the code that
+    releases the object, and the Java object is still released after the destructors have run.
 
     The %Qore class of a Java class that extends the %Qore class through other Java classes has the %Qore class as its
     first base class, and the methods of the Java classes between them, so that the methods that a Java class

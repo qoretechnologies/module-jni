@@ -1165,6 +1165,7 @@ hash<auto> sub dtor_case(string how) {
     } catch (hash<ExceptionInfo> ex) {
         rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
         rv.events = take_events();
+        rv.saved = saved_count();
         clear_saved();
     }
     return rv;
@@ -1763,22 +1764,23 @@ hash<auto> sub ctor_over_case(string how) {
         rv = p.callFunction("dtor_case", "throw");
         assertEq("DTOR-ERROR: javadtor", rv.err);
         assertEq(dtor, rv.events);
-        assertEq(0, p.callFunction("saved_count"));
+        assertEq(0, rv.saved);
 
         # the Java constructor deletes the object: the destructor runs while the Java constructor runs, and the override
         # sees the Java object as the constructor has left it (the field is set after destroy())
         rv = p.callFunction("dtor_case", "early");
         assertRegex("^RUNTIME-TYPE-ERROR: .*deleted object of class 'JavaDtorEarly'", rv.err, rv.err);
         assertEq(("DBase destructor early:null", "sentinel dbase"), rv.events);
-        assertEq(0, p.callFunction("saved_count"));
+        assertEq(0, rv.saved);
         # the same when Java code creates the object: the Java object has no Qore object anymore and cannot be returned
         rv = p.callFunction("dtor_case", "early-java");
         assertRegex("^JNI-ERROR: .*the Qore object has been released", rv.err, rv.err);
         assertEq(("DBase destructor early:null", "sentinel dbase"), rv.events);
-        assertEq(0, p.callFunction("saved_count"));
+        # as for any object that Java code creates, the reference saved is to the deleted object
+        assertEq(1, rv.saved);
 
-        # a child Program's copy of the class: the destructor of the Qore class, whose events are logged in this
-        # Program's class Log, calls the override
+        # a child Program, which shares the class: the destructor of the Qore class, which logs in this Program's
+        # class Log, calls the override
         rv = p.callFunction("dtor_child_case");
         assertEq("no exception", rv.err, rv.err);
         assertEq("javadtor", rv.name);
