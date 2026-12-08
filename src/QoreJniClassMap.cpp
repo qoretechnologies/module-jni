@@ -2447,9 +2447,9 @@ void jni_add_class_to_namespace(QoreJniClassMapBase& map, QoreNamespace& ns, con
             // conservative state: an incomplete marking event is completed by the next one
             // (completePendingRuntimeMarking()); a class that is not marked reachable (systemClassCommitted()) has its
             // members read through the accessor path as not final (runtimeHierarchyMembersFinal()); a class missing
-            // from the class index of the root namespace is found through its namespace.  The one exception is a class with a parent class that was a partial class when
-            // it was built: its later completion (qore_class_private::completeBuiltinData()) changes its methods in
-            // place, as for a class that no other thread can reach, which a thread that took the class from the
+            // from the class index of the root namespace is found through its namespace.  The one exception is a class
+            // with a parent class that was a partial class when it was built: its later completion
+            // (qore_class_private::completeBuiltinData()) changes its methods in place, as for a class that no other thread can reach, which a thread that took the class from the
             // namespace in the meantime could see half done; this needs an allocation failure in libqore after the
             // class was added to the list, while a parent class of the class is still built (qore#8872).  The class
             // is published: a class given to other code while it was built is not marked unusable, which would make
@@ -2651,8 +2651,11 @@ bool jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
         fin.commit();
     } catch (...) {
         if (published) {
-            // the class is published: the error is raised with the error of the build
-            jni_add_after_publish_error(after_xsink, jpath, "entered in the class map");
+            // the class is published: the error is raised with the error of the build; with no committed class, the
+            // namespace took the class before its addition failed, and its class map entry was removed (see
+            // jni_add_class_to_namespace())
+            jni_add_after_publish_error(after_xsink, jpath, committed ? "entered in the class map"
+                : "completely added to its namespace");
         } else {
             // the class could not be published; the error of the build is raised (see above), and this error is
             // logged only

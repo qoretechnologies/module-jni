@@ -347,6 +347,28 @@ static void jni_release_signals() {
 }
 
 static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink);
+
+//! Raises the error of a C++ exception other than a jni exception in a callback of the module, which libqore calls
+//! with no handler for C++ exceptions: they must not unwind into it (qore#8872)
+/** Called in a catch block: std::bad_alloc raises MEMORY-ALLOCATION-ERROR (not ExceptionSink::outOfMemory(), which
+    ends the process), any other exception JNI-ERROR; \a what says what the module could not do.  If the error itself
+    cannot be allocated, none is raised
+*/
+static void jni_raise_callback_error(ExceptionSink& xsink, const char* what) noexcept {
+    try {
+        try {
+            throw;
+        } catch (std::bad_alloc&) {
+            xsink.raiseException("MEMORY-ALLOCATION-ERROR", "the jni module could not allocate the memory that it "
+                "needed to %s", what);
+        } catch (std::exception& e) {
+            xsink.raiseException("JNI-ERROR", "the jni module could not %s: %s", what, e.what());
+        } catch (...) {
+            xsink.raiseException("JNI-ERROR", "the jni module could not %s: unknown C++ exception", what);
+        }
+    } catch (...) {
+    }
+}
 #if defined(QORE_JNI_HAS_COMMAND_CONTEXT) && !defined(NDEBUG)
 static bool jni_command_rules_match_commands();
 #endif
@@ -964,6 +986,11 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
         err->prepend("JVM initialization failed: ");
         xsink.raiseException("MODULE-INIT-ERROR", err.release());
         return;
+    } catch (std::bad_alloc&) {
+        // ex: the jni data of the global context Program cannot be attached to it; raised as the other errors of the
+        // initialization instead of unwinding into libqore's module loader (qore#8872)
+        jni_raise_callback_error(xsink, "initialize the module");
+        return;
     }
 
     // Spawn the NativeCleanup C++ background thread now that the bootstrap
@@ -997,19 +1024,6 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
     init_done = true;
 }
 
-//! Raises the error of an allocation that failed in jni_module_ns_init(), which fails the load of the module
-/** Not ExceptionSink::outOfMemory(), which ends the process (qore#8872)
-*/
-static void jni_ns_init_out_of_memory(ExceptionSink& xsink) noexcept {
-    try {
-        xsink.raiseException("MEMORY-ALLOCATION-ERROR", "the jni module could not allocate the memory that it needed "
-            "to add its namespace and data to the Program");
-    } catch (...) {
-        // the error cannot be allocated either: the Program has no jni data, which is created when it uses the module
-        // (JniExternalProgramData::getCreateJniProgramData())
-    }
-}
-
 static void jni_module_ns_init(QoreNamespace* rns, QoreNamespace* qns, ExceptionSink& xsink) {
     QoreProgram* pgm = getProgram();
     // we can ignore the first program to be initialized when bootstrapping
@@ -1034,11 +1048,13 @@ static void jni_module_ns_init(QoreNamespace* rns, QoreNamespace* qns, Exception
     } catch (jni::Exception& e) {
         try {
             e.convert(&xsink);
-        } catch (std::bad_alloc&) {
-            jni_ns_init_out_of_memory(xsink);
+        } catch (...) {
+            jni_raise_callback_error(xsink, "add its namespace and data to the Program");
         }
-    } catch (std::bad_alloc&) {
-        jni_ns_init_out_of_memory(xsink);
+    } catch (...) {
+        // if no error can be raised, the Program has no jni data, which is created when it uses the module
+        // (JniExternalProgramData::getCreateJniProgramData())
+        jni_raise_callback_error(xsink, "add its namespace and data to the Program");
     }
 }
 

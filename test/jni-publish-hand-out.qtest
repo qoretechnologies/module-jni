@@ -382,21 +382,21 @@ string sub state(string jpath) {
         return out;
     }
 
-    #! the jni data cannot be attached to the module's global context Program, created by the module's initialization,
-    #! then to the Program that loads the module (jni_module_ns_init()): the load of the module fails with the error,
-    #! which jni_module_ns_init() raised instead of letting it unwind into the module loader, which then aborted; the
-    #! data is released (also run the child with valgrind)
+    #! the jni data cannot be attached to the module's global context Program, created by the module's initialization
+    #! (jni_module_init()), then to the Program that loads the module (jni_module_ns_init()): the load of the module
+    #! fails with the module's error, which both raise instead of letting std::bad_alloc unwind into libqore's module
+    #! loader (with jni_module_ns_init(), the loader then aborted); the data is released (run the child with valgrind
+    #! to see a leak: the data has no live count once the module's load failed)
     loadProgramDataAttachTest() {
-        foreach string point in (("program-data-attach", "program-data-attach:1")) {
+        foreach hash<auto> i in ({"point": "program-data-attach", "what": "initialize the module"},
+                {"point": "program-data-attach:1", "what": "add its namespace and data to the Program"}) {
             string out = runChild("jni-release-before-push-child.q", "QORE_TEARDOWN_REPORT=1 QORE_JNI_DBG_FAIL_POINT="
-                + point);
-            assertRegex("(^|\n)exception: MEMORY-ALLOCATION-ERROR: ", out, point);
-            assertNRegex("(^|\n)loaded\n", out, point);
-            assertNRegex("\\[TEARDOWN\\] namespace '[^']*Jni", out, point + ": no namespace of the module is left");
+                + i.point);
+            assertRegex("(^|\n)exception: MEMORY-ALLOCATION-ERROR: the jni module could not allocate the memory that "
+                "it needed to " + i.what + "\n", out, i.point);
+            assertNRegex("(^|\n)loaded\n", out, i.point);
+            assertNRegex("\\[TEARDOWN\\] namespace '[^']*Jni", out, i.point + ": no namespace of the module is left");
         }
-        # the error of the Program that loads the module is the module's, not the generic error of a builtin call
-        string out = runChild("jni-release-before-push-child.q", "QORE_JNI_DBG_FAIL_POINT=program-data-attach:1");
-        assertRegex("(^|\n)exception: MEMORY-ALLOCATION-ERROR: the jni module could not allocate", out);
     }
 
     initNamespaceTest() {
