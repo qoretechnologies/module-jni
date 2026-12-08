@@ -16,8 +16,11 @@
       for the life of the process, and one marked in a Program's class map for the life of the Program.  Also, a
       value made with \c new was leaked when the call after it failed to allocate: the string of \c get_version(),
       the copy of a class imported into another Program, the module's info hash, the jni data of a Program that could
-      not be attached to it, the private data of a new Java object or invocation handler that could not be given to
-      its %Qore object, and the namespaces of the module's initialization (qore#8872)
+      not be attached to it, the private data of a new Java object, an invocation handler or a
+      @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" object that could not be given to its %Qore
+      object, and the namespaces of the module's initialization; a new class that cannot be added to its namespace
+      is now released instead of leaked, unless a class can use it with no reference to it (see below)
+      (qore#8872)
     - Fixed: a value released from its holder before a call that can fail to allocate was leaked when the allocation
       failed (\c std::bad_alloc): an element of a \c java.util.List or an entry of a \c java.util.Map converted to a
       %Qore list or hash, the list of a column of a JDBC result in the column format (and the lists of the columns
@@ -27,8 +30,8 @@
       loaders.  The slot or entry is now allocated before the value is taken from its holder, with one exception: a
       new class whose partial class was already given to a class built in the meantime, when either class is in a
       namespace that no Program owns (ex: a class of the JDK or of the JVM's class path, built in the module's own
-      namespace), is taken from its holder first, and is still leaked if its class map entry cannot be allocated, as
-      a class in such a namespace can use it with no reference to it
+      namespace), is taken from its holder first, and is still leaked if its class map entry cannot be allocated or
+      the class cannot be added to its namespace, as a class in such a namespace can use it with no reference to it
       (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
