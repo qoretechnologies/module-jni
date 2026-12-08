@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "Maximálna veľkosť paketu MQTT v bajtoch"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "Pri QoS 1 sa správa potvrdí až po úspešnom dokončení všetkých príslušných aktívnych obslužných rutín. Rutina odmietne správu vyvolaním výnimky; odmietnutá správa, správa, ktorá neprejde validáciou, a správa, ktorej nezodpovedá žiadna aktívna rutina, sa nepotvrdia. Broker pošle nepotvrdené správy znova, keď sa klient znova pripojí so stálym ID klienta, vypnutým čistým štartom a časom platnosti relácie dlhším ako čas odpojenia. Dovtedy každá z nich zaberá jedno miesto z maximálneho počtu prijímaných správ (receive maximum) a po ich vyčerpaní broker prestane posielať správy. Správy QoS 2 sa potvrdzujú pri prijatí a správy QoS 0 sa nepotvrdzujú."
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "Ručné potvrdzovanie"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "Potvrdiť správy QoS 1 po úspešnom dokončení ich spracovania"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "Žiadne dekódovanie; vrátiť obsah správ ako binárne dáta"

@@ -79,6 +79,12 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("an observer stops events while another provider is registered and messages flow",
             \callbackStopWithRegisteredSharerTest());
         addTestCase("an observer releases the last provider of a connection", \callbackReleasesLastShareTest());
+        addTestCase("broker redelivers after an observer refuses a message", \brokerRedeliveryTest());
+        addTestCase("shared handlers acknowledge each successful message once", \manualAcksTest());
+        addTestCase("QoS 2 is acknowledged by the client with manual acknowledgments", \manualAcksQos2Test());
+        addTestCase("a message that no provider matches is not acknowledged", \manualAcksUnmatchedTest());
+        addTestCase("an acknowledgment error is logged and keeps the connection", \manualAcksErrorTest());
+        addTestCase("automatic acknowledgment after an observer error", \automaticAcksTest());
         addTestCase("fake broker: a refused subscription raises an error and is made again",
             \fakeBrokerSubackRefusedTest());
         addTestCase("fake broker: a joined pending subscribe fails", \fakeBrokerPendingJoinFailsTest());
@@ -1513,6 +1519,205 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq(1, log.count("MQTT: Disconnected from"), "the client is disconnected once");
     }
 
+    #! With manual_acks, the broker sends a message that an observer refused again when the client reconnects with
+    #! its session (qore#6398)
+    /** The message sent again is identified by its payload: a broker can give it another packet identifier
+        (Artemis does).  The observer accepts a second message, which the client receives when the dispatch of the
+        refused one is done, as the client dispatches its messages one at a time, in order: an acknowledgment of the
+        refused message, if the client sent one (without manual_acks, or if a refusal did not keep the dispatcher
+        from acknowledging it), was given to the client's sender then, which sends it before the DISCONNECT, so that
+        the broker does not send the message again, and the test fails
+    */
+    brokerRedeliveryTest() {
+        checkBroker();
+        string id = "qore-6398-" + get_random_string(8);
+        string topic = "qore/test/" + id;
+        hash<auto> options = {"url": mqtt_url, "client_id": id, "subscription_topic": topic,
+            "subscription_qos": 1, "manual_acks": True, "clean_start": False, "session_expiry_interval": 60};
+        hash<auto> refused = {"test": id, "n": 1};
+        hash<auto> accepted = {"test": id, "n": 2};
+        {
+            Queue seen();
+            MqttDataProvider subscriber(options);
+            subscriber.registerObserver(new MqttPayloadRefusingObserver(seen, refused));
+            subscriber.observersReady();
+            MqttDataProvider publisher({"url": mqtt_url, "subscription_topic": topic});
+            foreach hash<auto> payload in ((refused, accepted)) {
+                publisher.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": topic,
+                    "payload": payload, "qos": 1});
+            }
+            assertEq(refused, seen.get(10s).payload, "the observer receives the message that it refuses");
+            # the dispatch of the refused message is done
+            assertEq(accepted, seen.get(10s).payload, "the observer receives the message that it accepts");
+            subscriber.stopEvents();
+        }
+        {
+            Queue seen();
+            MqttDataProvider subscriber(options);
+            subscriber.registerObserver(new MqttTestObserver(seen));
+            subscriber.observersReady();
+            on_exit subscriber.stopEvents();
+            # the broker sends the unacknowledged messages again in their order: the refused message first, and the
+            # accepted one only if the client disconnected before its acknowledgment was sent
+            hash<auto> msg = seen.get(10s);
+            assertEq(refused, msg.payload, "the broker sends the refused message again");
+            assertEq(1, msg.qos);
+        }
+    }
+
+    #! With manual_acks, a QoS 1 message is acknowledged once, when all the providers that were given it accepted
+    #! it; a QoS 0 message has no acknowledgment (qore#6398)
+    manualAcksTest() {
+        MqttFakeBroker broker(1);
+        hash<auto> options = {"url": broker.url, "client_id": "manual-acks", "subscription_topic": "t",
+            "subscription_qos": 1, "manual_acks": True, "clean_start": False, "session_expiry_interval": 60};
+        Queue seen();
+        {
+            MqttDataProvider dp(options);
+            dp.registerObserver(new MqttRefusingObserver());
+            dp.observersReady();
+            MqttDataProvider copy = dp.copy();
+            copy.registerObserver(new MqttTestObserver(seen));
+            copy.observersReady();
+            # QoS 0, then QoS 1 packets with identifiers 1 and 2. The observer refuses 1.
+            broker.deliver(<30050001740030>);
+            broker.deliver(<320700017400010031>);
+            broker.deliver(<320700017400020032>);
+            assertEq(0, seen.get(10s).qos);
+            assertEq(1, seen.get(10s).id);
+            assertEq(2, seen.get(10s).id);
+            assertEq("PUBACK 2", broker.waitFor("PUBACK"));
+            copy.stopEvents();
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone());
+        assertEq(("PUBACK 2",), broker.getAcks(), "each successful delivery is acknowledged once");
+    }
+
+    #! With manual_acks, a QoS 2 message is acknowledged by Paho as without the option, also when an observer
+    #! refused it, and no PUBCOMP is sent before the broker's PUBREL (qore#6398)
+    /** Paho sends PUBREC when a QoS 2 message arrives, before the observers receive it, and PUBCOMP when the broker
+        sends PUBREL; an acknowledgment of a QoS 2 message by the dispatcher sent another PUBCOMP, without a PUBREL.
+        The client acknowledges a QoS 1 message that follows when the dispatch of the earlier ones is done, and sends
+        its acknowledgments in order, so the acknowledgments that the broker received before it are all of them
+    */
+    manualAcksQos2Test() {
+        MqttFakeBroker broker(1, {"1": 2});
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": "manual-acks-qos2", "subscription_topic": "t",
+                "subscription_qos": 2, "manual_acks": True});
+            dp.registerObserver(new MqttRefusingObserver());
+            dp.observersReady();
+            on_exit dp.stopEvents();
+            # QoS 2 packets 1, which the observer refuses, and 2, then QoS 1 packet 3
+            broker.deliver(<340700017400010031>);
+            broker.deliver(<340700017400020032>);
+            broker.deliver(<320700017400030033>);
+            assertEq("PUBACK 3", broker.waitFor("PUBACK"));
+            assertEq(("PUBREC 1", "PUBREC 2", "PUBACK 3"), broker.getAcks(), "no PUBCOMP is sent without PUBREL");
+            # the PUBREL of each QoS 2 packet is answered with one PUBCOMP; then QoS 1 packet 4
+            broker.deliver(<62020001>);
+            broker.deliver(<62020002>);
+            broker.deliver(<320700017400040034>);
+            assertEq("PUBACK 4", broker.waitFor("PUBACK 4"));
+            assertEq(("PUBREC 1", "PUBREC 2", "PUBACK 3", "PUBCOMP 1", "PUBCOMP 2", "PUBACK 4"), broker.getAcks(),
+                "each PUBREL is answered with one PUBCOMP");
+        }
+        assertEq(0, broker.waitDone());
+    }
+
+    #! With manual_acks, a message that no active provider's topic filter matches is not acknowledged (qore#6398)
+    /** Such as a message of a session's earlier subscription, or one that arrives while the provider's events are
+        stopped: no observer processed it, so the broker sends it again when the client reconnects with the session
+    */
+    manualAcksUnmatchedTest() {
+        MqttFakeBroker broker(1);
+        {
+            Queue seen();
+            MqttDataProvider dp({"url": broker.url, "client_id": "manual-acks-unmatched", "subscription_topic": "t",
+                "subscription_qos": 1, "manual_acks": True});
+            dp.registerObserver(new MqttTestObserver(seen));
+            dp.observersReady();
+            on_exit dp.stopEvents();
+            # QoS 1 packet 1 on topic "u", which the provider's filter does not match, then packet 2 on topic "t"
+            broker.deliver(<320700017500010031>);
+            broker.deliver(<320700017400020032>);
+            assertEq(2, seen.get(10s).id, "the provider receives only the message that its filter matches");
+            assertEq("PUBACK 2", broker.waitFor("PUBACK"));
+            assertEq(("PUBACK 2",), broker.getAcks(), "the message that no provider matches is not acknowledged");
+        }
+        assertEq(0, broker.waitDone());
+    }
+
+    #! With manual_acks, an error of an acknowledgment is logged, and the connection delivers and acknowledges the
+    #! next message (qore#6398)
+    /** Paho ignores an error that its message callback raises, and logs it only at its FINE level, so an error of
+        the acknowledgment that the dispatcher raised would be lost.  The test replaces the client that the
+        dispatcher acknowledges the messages with, with the reflection module, by the closed client of another
+        provider, so that the acknowledgment of the first message fails; when the error is logged, it restores the
+        provider's client, and the broker receives the acknowledgment of the next message
+    */
+    manualAcksErrorTest() {
+        MqttFakeBroker broker(1);
+        Queue logq();
+        MqttTestLogAppender log(logq);
+        Logger logger("mqtt-6398-ack-error", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+        {
+            Queue seen();
+            MqttDataProvider dp({"url": broker.url, "client_id": "manual-acks-error", "subscription_topic": "t",
+                "subscription_qos": 1, "manual_acks": True});
+            dp.setLogger(logger);
+            dp.registerObserver(new MqttTestObserver(seen));
+            dp.observersReady();
+            on_exit dp.stopEvents();
+            MqttDataProvider unconnected(UnreachableOpts + {"subscription_topic": "t", "manual_acks": True});
+            object dispatcher = getDispatcher(dp);
+            Reflection::NormalMember ack_client = Reflection::Class::getClass(dispatcher)
+                .getNormalMember("ack_client");
+            object client_ref = ack_client.getValue(dispatcher);
+            object closed_ref = ack_client.getValue(getDispatcher(unconnected));
+            # a closed client raises an error when it acknowledges a message
+            closed_ref.get().close();
+            ack_client.setValue(dispatcher, closed_ref);
+            broker.deliver(<320700017400010031>);
+            assertEq(1, seen.get(10s).id);
+            string prefix = "MQTT: Error acknowledging message 1 on topic \"t\"";
+            while (!logq.get(10s).equalPartial(prefix)) {
+            }
+            ack_client.setValue(dispatcher, client_ref);
+            broker.deliver(<320700017400020032>);
+            assertEq(2, seen.get(10s).id);
+            assertEq("PUBACK 2", broker.waitFor("PUBACK"),
+                "the connection is not closed by the error of the acknowledgment");
+            assertEq(1, log.count(prefix), "the error of the acknowledgment is logged once");
+        }
+        assertEq(0, broker.waitDone());
+        assertEq(("PUBACK 2",), broker.getAcks(), "only the message whose acknowledgment succeeded is acknowledged");
+    }
+
+    #! Returns the dispatcher of the provider's shared client, with the reflection module
+    private static object getDispatcher(AbstractMqttDataProvider dp) {
+        object shared = Reflection::Class::forName("MqttDataProvider::AbstractMqttDataProvider")
+            .getNormalMember("client").getValue(dp);
+        return Reflection::Class::getClass(shared).getNormalMember("dispatcher").getValue(shared);
+    }
+
+    #! Without manual_acks, a QoS 1 message is acknowledged also when an observer raised an error
+    automaticAcksTest() {
+        MqttFakeBroker broker(1);
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": "auto-acks", "subscription_topic": "t",
+                "subscription_qos": 1});
+            dp.registerObserver(new MqttRefusingObserver());
+            dp.observersReady();
+            broker.deliver(<320700017400010031>);
+            assertEq("PUBACK 1", broker.waitFor("PUBACK"));
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone());
+    }
+
     #! A subscription that the broker refuses in its SUBACK raises MQTT-SUBSCRIBE-ERROR, and is made again by the
     #! next provider that starts its events (qore#7967)
     /** Paho does not raise an error for a refused subscription; it was recorded as made for the connection
@@ -2161,9 +2366,21 @@ components:
 /** It accepts a given number of connections on a port that the OS assigns, grants each connect, and answers each
     SUBSCRIBE with a SUBACK that has the reason code configured for it (granted QoS 1 by default), optionally only
     after a gate for it is opened; the packets that it receives are pushed to \c events ("CONNECT", "SUBSCRIBE <n>",
-    "PUBLISH", "DISCONNECT"), so that a test waits for them with bounded waits instead of sleeping
+    "PUBLISH", "PUBACK <id>", "PUBREC <id>", "PUBCOMP <id>", "DISCONNECT"), so that a test waits for them with bounded
+    waits instead of sleeping
+
+    Each connection has a thread that reads its packets and one that sends the packets to it, in the order in which
+    they were queued for it: the server's answers and the packets that a test delivers (qore#6398).  A socket
+    refuses a send while another thread sends on it (\c SOCKET-ASYNC-MODE-ERROR)
 */
 class MqttFakeBroker {
+    #! the names of the acknowledgments of PUBLISH packets by their packet type
+    const AckNames = {
+        "64": "PUBACK",
+        "80": "PUBREC",
+        "112": "PUBCOMP",
+    };
+
     public {
         #! the packets received, in order
         Queue events();
@@ -2182,8 +2399,11 @@ class MqttFakeBroker {
         hash<string, int> sub_rc;
         #! the gate of the SUBACK of a SUBSCRIBE by its number, from 1
         hash<string, Counter> sub_gate;
-        #! the accepted connections
-        list<Socket> sockets = ();
+        #! the queues of the packets to send to the accepted connections, which their writer threads send
+        list<Queue> outs = ();
+        #! the acknowledgments of PUBLISH packets that the server received, in order: "PUBACK <id>", "PUBREC <id>" and
+        #! "PUBCOMP <id>"
+        list<string> acks = ();
         Mutex m();
     }
 
@@ -2194,6 +2414,20 @@ class MqttFakeBroker {
         ls.listen();
         serving.inc();
         background acceptConnections(connections);
+    }
+
+    #! Sends a packet to the most recently accepted connection, after the packets queued for it before
+    deliver(binary packet) {
+        m.lock();
+        on_exit m.unlock();
+        outs[-1].push(packet);
+    }
+
+    #! Returns the acknowledgments of PUBLISH packets that the server received, in order
+    list<string> getAcks() {
+        m.lock();
+        on_exit m.unlock();
+        return acks;
     }
 
     #! Closes the gate of the SUBACK of the given SUBSCRIBE; returns the gate, which the test opens with dec()
@@ -2242,12 +2476,8 @@ class MqttFakeBroker {
     drop() {
         m.lock();
         on_exit m.unlock();
-        foreach Socket s in (sockets) {
-            try {
-                s.send(<e0018b>);
-            } catch (hash<ExceptionInfo> ex) {
-                # the connection is closed already
-            }
+        foreach Queue out in (outs) {
+            out.push(<e0018b>);
         }
     }
 
@@ -2268,13 +2498,14 @@ class MqttFakeBroker {
             if (!s) {
                 return;
             }
+            Queue out();
             {
                 m.lock();
                 on_exit m.unlock();
-                sockets += s;
+                outs += out;
             }
             serving.inc();
-            background serve(s);
+            background serve(s, out);
         }
     }
 
@@ -2292,10 +2523,31 @@ class MqttFakeBroker {
         return v;
     }
 
-    private serve(Socket s) {
+    #! Sends the packets queued for a connection, until the reader thread is done with it; then closes it
+    private write(Socket s, Queue out) {
         on_exit serving.dec();
-        # the connection is closed when it is done, also when it was idle for too long
         on_exit s.close();
+        while (True) {
+            # the reader thread queues NOTHING when it is done
+            *binary packet = out.get();
+            if (!packet) {
+                return;
+            }
+            try {
+                s.send(packet);
+            } catch (hash<ExceptionInfo> ex) {
+                # the client closed the connection: the remaining packets are dropped
+            }
+        }
+    }
+
+    #! Reads the packets of a connection, and queues the answers for its writer thread
+    private serve(Socket s, Queue out) {
+        on_exit serving.dec();
+        serving.inc();
+        background write(s, out);
+        # the writer thread closes the connection when this thread is done, also when it was idle for too long
+        on_exit out.push(NOTHING);
         try {
             while (True) {
                 int h = s.recvu1(30s);
@@ -2303,7 +2555,7 @@ class MqttFakeBroker {
                 binary body = len ? s.recvBinary(len, 30s) : binary();
                 switch (h & 0xf0) {
                     case 0x10:
-                        s.send(<2003000000>);
+                        out.push(<2003000000>);
                         events.push("CONNECT");
                         break;
                     case 0x80: {
@@ -2321,14 +2573,26 @@ class MqttFakeBroker {
                         if (gate) {
                             gate.waitForZero(30s);
                         }
-                        s.send(<9004> + body.substr(0, 2) + <00> + parse_hex_string(sprintf("%02x", rc)));
+                        out.push(<9004> + body.substr(0, 2) + <00> + parse_hex_string(sprintf("%02x", rc)));
                         break;
                     }
                     case 0x30:
                         events.push("PUBLISH");
                         break;
+                    case 0x40:
+                    case 0x50:
+                    case 0x70: {
+                        string ack = sprintf("%s %d", AckNames{h & 0xf0}, body[0] * 256 + body[1]);
+                        {
+                            m.lock();
+                            on_exit m.unlock();
+                            acks += ack;
+                        }
+                        events.push(ack);
+                        break;
+                    }
                     case 0xc0:
-                        s.send(<d000>);
+                        out.push(<d000>);
                         break;
                     case 0xe0:
                         events.push("DISCONNECT");
@@ -2562,6 +2826,39 @@ class MqttTestObserver inherits Observer {
     update(string event_id, hash<auto> data) {
         if (event_id == MqttDataProvider::EVENT_MQTT_MESSAGE) {
             queue.push(data);
+        }
+    }
+}
+
+#! An observer that receives the messages, and refuses the message with a given payload by raising an error
+#! (qore#6398)
+class MqttPayloadRefusingObserver inherits Observer {
+    private {
+        Queue queue;
+        hash<auto> refused;
+    }
+
+    constructor(Queue queue, hash<auto> refused) {
+        self.queue = queue;
+        self.refused = refused;
+    }
+
+    update(string event_id, hash<auto> data) {
+        if (event_id != MqttDataProvider::EVENT_MQTT_MESSAGE) {
+            return;
+        }
+        queue.push(data);
+        if (data.payload == refused) {
+            throw "MESSAGE-REFUSED", sprintf("the observer refuses the message with payload %y", refused);
+        }
+    }
+}
+
+#! An observer that refuses the message with packet identifier 1 by raising an error (qore#6398)
+class MqttRefusingObserver inherits Observer {
+    update(string event_id, hash<auto> data) {
+        if (event_id == MqttDataProvider::EVENT_MQTT_MESSAGE && data.id == 1) {
+            throw "MESSAGE-REFUSED", "could not process message";
         }
     }
 }
