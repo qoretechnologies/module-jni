@@ -29,7 +29,7 @@
       it replaces (atomically, also when several threads set callbacks at once), so that a callback can forward the
       objects to the one set before and set it again when done; the callback replaced is released when the value
       returned is released, at once when it is discarded; see @ref jni_qore_object_lifecycle_chaining
-      (qoretechnologies/qore#8753)
+      (<a href="https://github.com/qoretechnologies/qore/issues/8753">issue 8753</a>)
     - Fixed: an object of a Java or Kotlin class extending a %Qore class that %Qore code created (with \c new or
       \c Class::newObject()) was two %Qore objects: the one returned, on which the %Qore class's constructor never
       ran, and one created by the Java constructor and saved in thread-local data (or passed to the save object
@@ -55,10 +55,10 @@
       @ref jni_qore_object_lifecycle_subclasses.
       With a %Qore library that has \c QoreClass::setReleasePrivateDataAfterDestructors(), the destructor of the
       %Qore class, which now runs, can call the methods that the Java class overrides; with an older library, such a
-      call raises \c OBJECT-ALREADY-DELETED; the new
-      @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"
-      function tells which
-      (qoretechnologies/qore#8753)
+      call raises an exception (\c OBJECT-ALREADY-DELETED, or \c OBJECT-INCOMPATIBLE with older %Qore libraries); the
+      new @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"
+      function tells which.
+      (<a href="https://github.com/qoretechnologies/qore/issues/8753">issue 8753</a>)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
       overload matched the call (ex: <tt>f(int)</tt> over <tt>f(Object)</tt> of a class of a named module that does
