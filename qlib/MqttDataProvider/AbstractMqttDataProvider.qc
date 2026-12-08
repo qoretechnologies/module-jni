@@ -380,15 +380,18 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
 
         @param handler the handler, called with the Java method and its arguments
         @param token a token of the module's code
+        @param error_handler reports an error of the client's callback that the handler did not raise, such as an
+        error of the acknowledgment of a message with the \c manual_acks option (qore#6398); called with the error
+        message
 
         @throw MQTT-CLIENT-ERROR the provider has released its client
 
         @see getMqttClientIntern()
     */
-    final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token) {
+    final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token, *code error_handler) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        Priv::MqttHandlerRegistration reg(topic, handler);
+        Priv::MqttHandlerRegistration reg(topic, handler, error_handler);
         # concurrent starts of the provider leave one registration
         cb_lck.lock();
         on_exit cb_lck.unlock();
@@ -492,15 +495,17 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     #! Sets the MQTT client and its connection options for the classes of this module (qore#7866)
     /** @param cinfo the hash that getClient() returns
         @param token a token of the module's code
+        @param manual_acks if the client acknowledges a QoS 1 message when the handlers that were given it accepted
+        it (the \c manual_acks option, qore#6398)
 
         @see getMqttClientIntern()
     */
-    final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token) {
+    final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token, bool manual_acks = False) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
         # an earlier client of the provider is released, not deleted, as other providers can share it (qore#7967)
         releaseClient();
-        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts);
+        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts, manual_acks);
     }
 
     #! Releases the provider's share of the MQTT client for the classes of this module (qore#7866)
