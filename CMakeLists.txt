@@ -215,6 +215,28 @@ if(QORE_JNI_HAVE_DECIMAL128_BUFFER)
 endif()
 message(STATUS "Qore decimal128 buffer API support: ${QORE_JNI_HAVE_DECIMAL128_BUFFER}")
 
+# QoreObject::getReferencedPrivateDataIfExists(), which has no feature macro, tells whether an object took private
+# data whose QoreObject::setPrivate() failed (qore#8872)
+include(CheckCXXSourceCompiles)
+set(_save_CMAKE_REQUIRED_INCLUDES "${CMAKE_REQUIRED_INCLUDES}")
+set(_save_CMAKE_REQUIRED_LIBRARIES "${CMAKE_REQUIRED_LIBRARIES}")
+set(CMAKE_REQUIRED_INCLUDES ${QORE_INCLUDE_DIRS})
+set(CMAKE_REQUIRED_LIBRARIES ${QORE_LIBRARY})
+check_cxx_source_compiles("
+#include <qore/Qore.h>
+
+int main() {
+    AbstractPrivateData* (QoreObject::*get)(qore_classid_t) const = &QoreObject::getReferencedPrivateDataIfExists;
+    return get ? 0 : 1;
+}
+" QORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS)
+set(CMAKE_REQUIRED_INCLUDES "${_save_CMAKE_REQUIRED_INCLUDES}")
+set(CMAKE_REQUIRED_LIBRARIES "${_save_CMAKE_REQUIRED_LIBRARIES}")
+if(QORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS)
+    add_definitions(-DQORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS=1)
+endif()
+message(STATUS "Qore getReferencedPrivateDataIfExists() support: ${QORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS}")
+
 SET(_qore_jni_sentinel ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.sentinel)
 SET(_qore_jni_compiler_sentinel ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-compiler.sentinel)
 

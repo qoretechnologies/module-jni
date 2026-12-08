@@ -307,6 +307,9 @@ enum class DbgJniFailPoint {
     ObjectSetPrivate,
     //! a new class cannot be added to its namespace, once its entry is in the class map (std::bad_alloc; qore#8872)
     ClassNamespaceAdd,
+    //! the sink that converts the error dropped when the partial class of a failed build cannot be published cannot
+    //! be allocated (jni_log_dropped_error(); std::bad_alloc; qore#8872)
+    DroppedErrorSink,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -432,6 +435,10 @@ public:
 private:
     static inline std::atomic<int64> count{0};
 };
+
+//! The kind of DbgJniLiveCount of the private data of Jni::org::qore::jni::CreatorClasspath objects, which is
+//! declared in QC_CreatorClasspath.qpp only (qore#8872)
+struct DbgJniCreatorClasspathData {};
 
 //! The number of lists of the columns of JDBC results in the column format that the array of the lists owns: added
 //! when a list is made, subtracted when the result hash takes a list or the array dereferences it; a negative value

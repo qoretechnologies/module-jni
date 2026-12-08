@@ -2339,43 +2339,71 @@ void jni_add_after_publish_error(ExceptionSink& after_xsink, const char* jpath, 
     }
 }
 
-//! Logs the error being handled, which is not raised, with printd() (qore#8872)
+//! Logs the error being handled, which is not raised, with printd(), and discards it (qore#8872)
 /** Called in a handler of an error that is dropped as the partial class of a failed build could not be published;
-    the error of the build is raised instead.  The Java exception of a jni::JavaException is not left pending.
+    the error of the build is raised instead.  The error is handled the same way in every build: it is converted and
+    cleared, so that the Java exception of a jni::JavaException is not left pending, and the exceptions of a
+    jni::XsinkException are not reported as unhandled when it is destroyed; printd() logs nothing in a release build.
+    If the sink of the conversion cannot be allocated, the error is ignored (jni::Exception::ignore()) and not
+    logged.  No Java exception is left pending in any case.
 */
 void jni_log_dropped_error(const char* jpath) noexcept {
-#ifndef DEBUG
-    // printd() logs nothing in a release build: the error is only cleared
+    // used only by printd(), which is empty in a release build
     (void)jpath;
-    Jvm::getEnv()->ExceptionClear();
-#else
+    std::unique_ptr<ExceptionSink> xsink;
     try {
-        ExceptionSink xsink;
-        switch (jni_convert_current_exception(xsink)) {
+        // a test fail point: the sink cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(DroppedErrorSink);
+        xsink.reset(new ExceptionSink);
+    } catch (...) {
+        // handled below, once this handler has ended, so that the error that a rethrow raises is the caller's again
+    }
+    if (!xsink) {
+        // nothing is logged, and the error being handled by the caller, which is rethrown here, is discarded
+        try {
+            throw;
+        } catch (jni::Exception& e) {
+            e.ignore();
+        } catch (...) {
+        }
+    } else {
+        // the error is converted and cleared before it is logged, as printd() can fail to allocate in a debug build
+        switch (jni_convert_current_exception(*xsink)) {
             case JniCurrentError::Converted: {
                 std::string err, desc;
-                jni_get_exception_text(xsink, err, desc);
-                printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: %s: %s\n",
-                    jpath, err.c_str(), desc.c_str());
-                xsink.clear();
+                jni_get_exception_text(*xsink, err, desc);
+                xsink->clear();
+                try {
+                    printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: %s: "
+                        "%s\n", jpath, err.c_str(), desc.c_str());
+                } catch (...) {
+                    // not logged
+                }
                 break;
             }
             case JniCurrentError::BadAlloc:
             case JniCurrentError::Failed:
-                xsink.clear();
-                printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: memory "
-                    "could not be allocated\n", jpath);
+                xsink->clear();
+                try {
+                    printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: "
+                        "memory could not be allocated\n", jpath);
+                } catch (...) {
+                    // not logged
+                }
                 break;
             case JniCurrentError::Unknown:
-                printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: unknown "
-                    "error\n", jpath);
+                try {
+                    printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: "
+                        "unknown error\n", jpath);
+                } catch (...) {
+                    // not logged
+                }
                 break;
         }
-    } catch (...) {
-        // nothing is logged; no Java exception is left pending
-        Jvm::getEnv()->ExceptionClear();
     }
-#endif
+    // a Java exception that the conversion did not take is not left pending (the caller raises the Java exception of
+    // the build again)
+    Jvm::getEnv()->ExceptionClear();
 }
 
 //! Raises the error of a Java class that cannot be used in a class map (see QoreJniClassMapBase::jcmap_unusable;
@@ -2405,7 +2433,24 @@ void jni_add_class_to_namespace(QoreJniClassMapBase& map, QoreNamespace& ns, con
     } catch (...) {
         map.remove(jpath);
         if (ns.findLocalClass(qc->getName()) == qc) {
-            // the namespace has the class: it releases it
+            // the namespace has the class: it releases it.  QoreNamespace::addSystemClass() failed after it added the
+            // class to the class list of the namespace (std::bad_alloc in the completion of the marking event, in
+            // qore_class_private::systemClassCommitted() or in the update of the class index of the root namespace),
+            // and libqore has no API to finish or undo the addition: the class stays in the namespace, and a later
+            // build of the Java class in this map takes it as its Qore class through the "already exists" path
+            // (findLocalClass() in createClassInNamespace() and jni_publish_incomplete_class()) instead of building
+            // another one.  That is safe for its memory: the namespace owns the class, which has its abstract methods
+            // resolved before it is added and is complete (populated) or, from jni_publish_incomplete_class(), the
+            // partial class of a failed build published as it is, as it would be had the addition succeeded; and the
+            // class map entry, added then, refers to the namespace's class.  The steps that did not run leave it in a
+            // conservative state: an incomplete marking event is completed by the next one
+            // (completePendingRuntimeMarking()); a class that is not marked reachable (systemClassCommitted()) has its
+            // members read through the accessor path as not final (runtimeHierarchyMembersFinal()); a class missing
+            // from the class index of the root namespace is found through its namespace.  The one exception is a class with a parent class that was a partial class when
+            // it was built: its later completion (qore_class_private::completeBuiltinData()) changes its methods in
+            // place, as for a class that no other thread can reach, which a thread that took the class from the
+            // namespace in the meantime could see half done; this needs an allocation failure in libqore after the
+            // class was added to the list, while a parent class of the class is still built (qore#8872)
             qc_holder.release();
         }
         throw;

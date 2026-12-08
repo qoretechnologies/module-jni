@@ -559,6 +559,7 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"class-unusable-error", DbgJniFailPoint::ClassUnusableError},
     {"object-set-private", DbgJniFailPoint::ObjectSetPrivate},
     {"class-namespace-add", DbgJniFailPoint::ClassNamespaceAdd},
+    {"dropped-error-sink", DbgJniFailPoint::DroppedErrorSink},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip, const char* then) {
@@ -657,11 +658,12 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     classes and functions; with \c QORE_JNI_DBG_FAIL_POINT) and
     \c "program-data-attach" (attaching the new jni data of a Program to the Program), \c "class-unusable-error"
     (the error of a class that is marked unusable, once it is marked), \c "object-set-private" (giving the private
-    data of a new Java object to its Qore object) and \c "class-namespace-add" (adding a new class to its namespace,
-    once its entry is in the class map).  The point is passed \a skip times on the thread and fails when it is
-    reached the next time, so that a test can make a later check of a call fail; with \a then, the point \a then is
-    set once the point fails, and fails the first time that it is reached on the thread, so that a test can make a
-    step fail in the handling of the first failure (qore#8872).  The point fails only on the thread that set it (the
+    data of a new Java object to its Qore object), \c "class-namespace-add" (adding a new class to its namespace,
+    once its entry is in the class map) and \c "dropped-error-sink" (the sink that converts the error dropped when
+    the partial class of a failed build cannot be published).  The point is passed \a skip times on the thread and
+    fails when it is reached the next time, so that a test can make a later check of a call fail; with \a then, the
+    point \a then is set once the point fails, and fails the first time that it is reached on the thread, so that a
+    test can make a step fail in the handling of the first failure (qore#8872).  The point fails only on the thread that set it (the
     module is torn down on the thread that ends the process), so that a test can prove that the C++ exception thrown
     there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
     test/jni-cpp-exception-escape.qtest.  DEBUG builds only.
@@ -689,7 +691,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
             "\"class-create-marker\", \"class-internal-name\", \"canonical-loader-cache\", "
             "\"class-resolve-abstract\", \"class-publish-incomplete\", \"class-save\", \"version-string\", "
             "\"class-copy-import\", \"module-info\", \"wait-child-status\", \"init-namespace\", "
-            "\"program-data-attach\", \"class-unusable-error\", \"object-set-private\", \"class-namespace-add\""
+            "\"program-data-attach\", \"class-unusable-error\", \"object-set-private\", \"class-namespace-add\", "
+            "\"dropped-error-sink\""
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
             ", \"program-release\" or \"program-copy-result\""
 #else
@@ -774,8 +777,9 @@ std::atomic<int64> dbg_jni_jdbc_column_lists{0};
 /** \a kind: \c "class" (the %Qore classes of Java classes, also their copies imported into other Programs),
     \c "method" (the Java methods and constructors of the %Qore classes of Java classes), \c "jdbc-column-list"
     (the lists of the columns of a JDBC result in the column format that are being built; a negative value is a list
-    released twice), \c "program-data" (the jni data of Programs) or \c "private-data" (the private data of the
-    %Qore objects of Java objects).  DEBUG builds only.
+    released twice), \c "program-data" (the jni data of Programs), \c "private-data" (the private data of the
+    %Qore objects of Java objects) or \c "creator-classpath" (the private data of
+    Jni::org::qore::jni::CreatorClasspath objects; qore#8872).  DEBUG builds only.
 */
 static QoreValue f_dbg_jni_live_count(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
     const QoreStringNode* kind = get_param_value(args, 0).get<const QoreStringNode>();
@@ -794,8 +798,11 @@ static QoreValue f_dbg_jni_live_count(const QoreListNode* args, RuntimeConfig& r
     if (!strcmp(kind->c_str(), "private-data")) {
         return DbgJniLiveCount<jni::QoreJniPrivateData>::get();
     }
+    if (!strcmp(kind->c_str(), "creator-classpath")) {
+        return DbgJniLiveCount<DbgJniCreatorClasspathData>::get();
+    }
     xsink->raiseException("DBG-JNI-LIVE-COUNT-ERROR", "unknown kind '%s'; expecting \"class\", \"method\", "
-        "\"jdbc-column-list\", \"program-data\" or \"private-data\"", kind->c_str());
+        "\"jdbc-column-list\", \"program-data\", \"private-data\" or \"creator-classpath\"", kind->c_str());
     return QoreValue();
 }
 
