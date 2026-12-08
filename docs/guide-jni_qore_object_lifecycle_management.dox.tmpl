@@ -119,8 +119,10 @@ on_exit {
     destructors of all its classes have run, and is released then.  This requires a %Qore library with
     \c QoreClass::setReleasePrivateDataAfterDestructors() (see
     @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"); built
-    with an older %Qore library, the module releases the Java object before the destructor of the %Qore class runs,
-    and such a call raises an \c OBJECT-ALREADY-DELETED exception.
+    with an older %Qore library, the Java object is released before the destructor of the %Qore class runs, and such a
+    call raises an \c OBJECT-ALREADY-DELETED exception.  The destructor can also raise an exception after such a call:
+    the exception reaches the code that releases the object, and the Java object is still released after the
+    destructors have run.
 
     The %Qore class of a Java class that extends the %Qore class through other Java classes has the %Qore class as its
     first base class, and the methods of the Java classes between them, so that the methods that a Java class
@@ -135,7 +137,11 @@ on_exit {
     deleted, as when the constructor of a %Qore class deletes \c self: assigning it raises a \c RUNTIME-TYPE-ERROR
     exception.  If the Java constructor of an object that Java code creates calls \c destroy(), the destructor of the
     %Qore class runs once, and the Java object has no %Qore object anymore, as any Java object whose %Qore object was
-    released with \c destroy(): it cannot be converted to a %Qore value (a \c JNI-ERROR exception is raised).
+    released with \c destroy(): it cannot be converted to a %Qore value (a \c JNI-ERROR exception is raised).  In
+    both cases the destructor of the %Qore class runs before the Java constructor returns: with a %Qore library that
+    keeps the Java object until the destructors have run (see above), a method that the Java class overrides that the
+    destructor calls sees the Java object as the constructor has left it (ex: a field that the constructor sets after
+    \c destroy() is not set yet), as the methods that a Java constructor calls before it has finished do.
 
     An object of such a class cannot be copied, as its Java object cannot be: %Qore runs the copy methods of the %Qore
     class and its base classes first, as for any class, and then a \c JNI-ERROR exception is raised; the copy is
