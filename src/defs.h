@@ -47,6 +47,31 @@
 #define QORE_JNI_PROGRAM_DATA_SINK 1
 #endif
 
+//! The code flags of the %Qore variants of a Java method or constructor that has an overload taking fewer arguments
+/** A parameter of a Java method accepts no value, to pass a Java \c null, so a call with fewer arguments than the
+    parameters matched the variant (with the missing parameters given no value) and could win over the variant with as
+    many parameters as the call has arguments (ex: \c LinkedList.add(1) called \c add(int, E); qore#7990).  With
+    \c QCF_NO_PARTIAL_ARGS, a variant is not a candidate for a call that gives some, but not all, of its parameters; a
+    call without arguments still matches it.  See BaseMethod::getPartialArgsFlags().
+*/
+#ifdef _QORE_HAS_QCF_NO_PARTIAL_ARGS
+#define QORE_JNI_VARIANT_FLAGS QCF_NO_PARTIAL_ARGS
+#else
+#define QORE_JNI_VARIANT_FLAGS QCF_NO_FLAGS
+#endif
+
+//! The code flag of the %Qore variants of a Java member with package access that may not be callable (qore#8285)
+/** A Java constructor or method with package access can be called only if its class's package is open to the code
+    that calls it; with \c QCF_CONDITIONAL_ACCESS, the run-time variant search asks the module whether it can be called
+    now (see JniQoreClass::memberCallableNow()), and takes another variant that matches the call while it
+    cannot.  See BaseMethod::initPackageAccess().
+*/
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+#define QORE_JNI_CONDITIONAL_ACCESS_FLAG QCF_CONDITIONAL_ACCESS
+#else
+#define QORE_JNI_CONDITIONAL_ACCESS_FLAG QCF_NO_FLAGS
+#endif
+
 //! Returns true if a sandbox that does not trust the calling code governs it
 /** With a %Qore that has the uncontrolled-API policy of sandboxes (\c SandboxManager::setUncontrolledApiPolicy()),
     code counts as restricted only if a governing sandbox refuses uncontrolled APIs (the default), so that code that a
@@ -365,6 +390,21 @@ public:
     }
 };
 
+//! Raised when the partial class of a build in progress on the thread would be given to the conversion of the value of
+//! a Java static final field (qore#7703)
+/** The conversion of the value of a constant of a class being built cannot use the partial class of another class
+    that is being built on the thread (ex: an enum constant with a body, whose class extends the enum, or a value of
+    a subclass): the field is then declared as a static variable that reads the value when it is used (see
+    QoreJniClassMap::doFields()).  It is not relaxed like other errors of the type of a member (see
+    QoreJniClassMap::getQoreTypeIntern()).
+*/
+class JniPartialClassRefused : public QoreJniException {
+public:
+    DLLLOCAL JniPartialClassRefused(const char* jpath) : QoreJniException("JNI-PARTIAL-CLASS-REFUSED",
+            "the Qore class of Java class '%s' is being built and cannot be used for the value of a constant", jpath) {
+    }
+};
+
 /**
  * \brief A C++ wrapper for an exception raised in the ExceptionSink.
  */
@@ -448,6 +488,28 @@ static inline void jni_check_name(const char* name, size_t len, const char* what
 static inline int jni_check_classpath(const char* cp, size_t len, const char* err, ExceptionSink* xsink) {
     return q_check_no_nul(cp, len, "classpath", "classpaths", err, xsink);
 }
+
+//! Reads the strict provider allowlist from the environment when the module is initialized (qore#5742)
+/** \c QORE_JNI_PROVIDER_ALLOWED_CLASSES and \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS: colon-separated lists of class
+    names and absolute paths; either variable, when it is defined, also empty, enables strict mode (see
+    \c Jni::org::qore::jni::enable_provider_allowlist()); invalid entries are ignored.  Only the first call reads
+    them.
+*/
+DLLLOCAL void jni_provider_allowlist_init();
+
+//! Raises an exception if strict provider allowlist mode is on and the classpath has an entry that is not allowed
+/** See \c Jni::org::qore::jni::check_provider_classpath() (qore#5742)
+
+    @param provider the provider, driver or connection that uses the option, for the error
+    @param option the name of the option, for the error
+    @param cp the classpath as it is given, before environment variable substitution (a \c '$' is refused)
+    @param len the length of the classpath in bytes
+    @param xsink the exception is raised here if the classpath is not allowed
+
+    @return 0 if the classpath is allowed or strict mode is off, -1 if it is refused and the exception was raised
+*/
+DLLLOCAL int jni_provider_check_classpath(const char* provider, const char* option, const char* cp, size_t len,
+        ExceptionSink* xsink);
 
 //! Throws XsinkException if a classpath has a NUL character (qore#6771); see jni_check_classpath()
 static inline void jni_check_classpath(const QoreString& cp, const char* err) {

@@ -26,6 +26,8 @@
 
 #define _QORE_JNI_QORECLASS_H
 
+#include "ql_jni_debug.h"
+
 #include <string>
 
 namespace jni {
@@ -36,7 +38,7 @@ class JniQoreClass : public QoreBuiltinClass {
 public:
     DLLLOCAL JniQoreClass(QoreProgram* pgm, const char* name, const char* path, const char* jname)
             : QoreBuiltinClass(pgm, name, path, QDOM_UNCONTROLLED_API), jname(jname) {
-        // the Program's jni data is not checked here: the class is created under the class-map lock, a leaf, and
+        // the Program's jni data is not checked here: the class is created under the class-map lock, an inner lock, and
         // QoreProgram::getExternalData() takes the Program's lock
         assert(pgm);
         addMethod(nullptr, "memberGate", (q_external_method_t)memberGate, Public, 0, QDOM_UNCONTROLLED_API,
@@ -46,6 +48,11 @@ public:
         setGateAccessFlag();
         setLanguage("Java");
         setRelaxedAbstractMatch();
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+        // the variants of Java members with package access whose package is not open have QCF_CONDITIONAL_ACCESS
+        // (qore#8285); a copy of the class (ex: imported into another Program) has the check of the class
+        setVariantCallableCheck(memberCallableNow);
+#endif
     }
 
     DLLLOCAL JniQoreClass(const JniQoreClass& old) : QoreBuiltinClass(old), jname(old.jname),
@@ -96,6 +103,17 @@ public:
     static QoreValue memberGate(const QoreMethod& meth, void* m, QoreObject* self, QoreJniPrivateData* jd,
         const QoreListNode* args, q_rt_flags_t rtflags, ExceptionSink* xsink);
 
+    //! Returns true if the Java member of a variant with QCF_CONDITIONAL_ACCESS can be called now (qore#8285)
+    /** The callable check of every Java class: \a ptr is the BaseMethod of the variant; a Java constructor or method
+        with package access can be called only while its package is open to the code calling it (see
+        BaseMethod::initPackageAccess()); called by the run-time variant search of any thread: it calls no %Qore code,
+        takes no lock and raises nothing
+
+        @param qc the class of the variant
+        @param ptr the BaseMethod of the variant; nullptr for a variant with no Java member, which can be called
+    */
+    DLLLOCAL static bool memberCallableNow(const QoreClass& qc, const void* ptr) noexcept;
+
 private:
     // java dot name for the class; ex: "java.lang.Object"; a nested class has "__" instead of '$'
     std::string jname;
@@ -103,6 +121,11 @@ private:
     std::string bin_name;
 
     static type_vec_t paramTypeInfo;
+
+#ifdef DEBUG
+    //! counts the live classes, also the copies imported into other Programs (qore#8737)
+    DbgJniLiveCount<JniQoreClass> dbg_live;
+#endif
 
     DLLLOCAL JniQoreClass() {
     }

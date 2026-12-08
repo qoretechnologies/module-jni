@@ -1,0 +1,368 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+%modern
+%no-child-restrictions
+
+%requires QUnit
+
+%exec-class JniProviderStrictAllowlistTest
+
+#! The opt-in strict provider allowlist of the jni module for the JDBC and Jakarta JMS providers (qore#5742)
+/** In strict mode, which an administrator enables with the \c QORE_JNI_PROVIDER_ALLOWED_CLASSES or
+    \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS environment variable or with the setters of the jni module, the JDBC data
+    provider's \c driver_class and \c classpath, the Jakarta JMS data provider's \c connection_factory_class and
+    \c provider_classpath and the \c classpath option of the \c jdbc driver accept only the classes and classpath
+    entries that the administrator allowed, from every caller, trusted code included.  Strict mode is off by default,
+    which keeps the behaviour unchanged, and only unrestricted code can enable it or change the allowlist.
+
+    The allowlist is process-wide state that can only grow, so each case runs
+    test/jni-provider-strict-allowlist-child.q in a child process of its own; no case needs a database or a broker: the
+    classes and classpath entries are placeholders, so a value that is not refused fails later.
+*/
+class JniProviderStrictAllowlistTest inherits QUnit::Test {
+    private:internal {
+        const ClassesVar = "QORE_JNI_PROVIDER_ALLOWED_CLASSES";
+        const ClasspathsVar = "QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS";
+        const Cls = "com.example.qoretest.AllowedDriver";
+        const Dir = "/nonexistent-qore-test-dir/allowed";
+
+        #! The class values that the allowed class allows (see the child)
+        const AllowedClassValues = ("allowed", "slash");
+        #! The class values that it does not allow
+        const RefusedClassValues = ("other", "padded", "array", "package");
+        #! The classpath values that the allowed directory allows
+        const AllowedClasspathValues = ("dir", "trailing", "jar", "wildcard", "sub", "two", "semicolon");
+        #! The classpath values that it does not allow
+        const RefusedClasspathValues = ("other", "sibling", "parent", "dot", "double", "relative", "env", "mixed",
+            "wild-mid", "above", "root", "backslash");
+
+        const ClassPaths = ("check", "jdbc", "jms");
+        const ClasspathPaths = ("check", "jdbc", "jms", "dbi");
+    }
+
+    constructor() : QUnit::Test("JNI strict provider allowlist", "1.0", \ARGV) {
+        addTestCase("strict mode is off by default: the behaviour is unchanged", \offTest());
+        addTestCase("strict mode from the environment", \envTest());
+        addTestCase("an empty environment variable enables strict mode", \envEmptyTest());
+        addTestCase("invalid entries of the environment variables are ignored", \envInvalidTest());
+        addTestCase("a change of the environment after the start changes nothing", \setenvTest());
+        addTestCase("without /proc, the environment when the module is loaded is read", \setenvFallbackTest());
+        addTestCase("strict mode from the setters", \setterTest());
+        addTestCase("strict mode without an allowlist", \enableTest());
+        addTestCase("the setters with invalid arguments", \setterInvalidTest());
+        addTestCase("the setters with values in another encoding", \setterEncodingTest());
+        addTestCase("the setters are refused to restricted code", \setterRestrictedTest());
+        addTestCase("restricted code in strict mode", \restrictedTest());
+        set_return_value(main());
+    }
+
+    #! Runs the child in the given mode with the environment variables given
+    /** @param mode the mode of the child
+        @param env the environment variables for the child
+        @param wrap a command that runs the child, as its arguments
+    */
+    private hash<string, string> runChild(string mode, *hash<string, string> env, *string wrap) {
+        # the default encoding is UTF-8, whatever the locale: the encoded cases compare bytes of ISO-8859-1 strings
+        # with UTF-8 paths
+        string cmd = sprintf("%s env -u %s -u %s QORE_CHARSET=UTF-8 %s %s -b --enable-debug %s %s %s %s", wrap ?? "",
+            ClassesVar,
+            ClasspathsVar,
+            (map sprintf("%s=%s", $1.key, shellQuote($1.value)), env.pairIterator()).join(" "),
+            shellQuote(QORE_ARGV[0]), shellQuote(get_script_dir() + DirSep + "jni-provider-strict-allowlist-child.q"),
+            shellQuote(mode), shellQuote(Cls), shellQuote(Dir));
+        int rc;
+        string out = backquote(cmd + " 2>&1", \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", cmd, rc, out);
+        }
+        assertEq(0, rc, mode + ": exit status: " + out);
+        assertRegex("(^|\n)end\n", out, mode + ": the child ran to its end: " + out);
+        hash<string, string> rv = {};
+        foreach string line in (out.split("\n")) {
+            *list<*string> m = (line =~ x/^([^\t]+)\t(.*)$/);
+            if (m) {
+                rv{m[0]} = m[1];
+            }
+        }
+        return rv;
+    }
+
+    #! Returns the string quoted for the shell
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+
+    #! Checks that the result is not a refusal of the strict allowlist
+    private assertNotStrict(*string result, string label) {
+        assertTrue(exists result, label + ": result");
+        assertNRegex("^PERMISSION-DENIED: .*strict provider allowlist", result ?? "", label);
+        assertNRegex("^(PERMISSION-DENIED|JNI-SANDBOX-ERROR):", result ?? "", label + ": not refused");
+    }
+
+    #! Checks that the result is the refusal of a class that the strict allowlist does not allow
+    private assertClassRefused(*string result, string label) {
+        assertRegex("^PERMISSION-DENIED: .* names a Java class that the administrator did not allow, and the strict "
+            "provider allowlist is enabled", result ?? "<no result>", label);
+        assertRegex(ClassesVar, result ?? "", label + ": the environment variable is named");
+        assertRegex("allow_provider_class\\(\\)", result ?? "", label + ": the setter is named");
+    }
+
+    #! Checks that the result is the refusal of a classpath that the strict allowlist does not allow
+    private assertClasspathRefused(*string result, string label) {
+        assertRegex("^PERMISSION-DENIED: .* adds a classpath entry that the administrator did not allow, and the "
+            "strict provider allowlist is enabled", result ?? "<no result>", label);
+        assertRegex(ClasspathsVar, result ?? "", label + ": the environment variable is named");
+        assertRegex("allow_provider_classpath\\(\\)", result ?? "", label + ": the setter is named");
+    }
+
+    #! Checks the results of every value in every entry path
+    /** @param classes_allowed if the allowed class is allowed
+        @param classpaths_allowed if the allowed directory is allowed
+        @param strict if strict mode is on
+    */
+    private assertValues(hash<string, string> res, bool classes_allowed, bool classpaths_allowed, bool strict,
+            string label) {
+        assertEq(strict ? "True" : "False", res.enabled, label + ": enabled");
+        foreach string v in (AllowedClassValues + RefusedClassValues) {
+            bool allowed = !strict || (classes_allowed && inlist(v, AllowedClassValues));
+            foreach string path in (ClassPaths) {
+                string key = sprintf("class:%s:%s", v, path);
+                string l = label + ": " + key;
+                if (allowed) {
+                    assertNotStrict(res{key}, l);
+                    if (path == "check") {
+                        assertEq("ok", res{key}, l);
+                    }
+                } else {
+                    assertClassRefused(res{key}, l);
+                }
+            }
+        }
+        # a value in another encoding
+        if (strict) {
+            if (classpaths_allowed) {
+                assertEq("ok", res."cpx:latin1-allowed:check", label + ": ISO-8859-1 allowed");
+            } else {
+                assertClasspathRefused(res."cpx:latin1-allowed:check", label + ": ISO-8859-1 allowed");
+            }
+            assertClasspathRefused(res."cpx:latin1-parent:check", label + ": ISO-8859-1 parent");
+        } else {
+            assertEq("ok", res."cpx:latin1-allowed:check", label + ": ISO-8859-1 allowed");
+            assertEq("ok", res."cpx:latin1-parent:check", label + ": ISO-8859-1 parent");
+        }
+        foreach string v in (AllowedClasspathValues + RefusedClasspathValues + "comma") {
+            foreach string path in (ClasspathPaths) {
+                string key = sprintf("cp:%s:%s", v, path);
+                string l = label + ": " + key;
+                bool allowed;
+                if (v == "comma") {
+                    # the providers split classpaths at commas, the jdbc driver does not: for it the value is one
+                    # path below the allowed directory
+                    allowed = !strict || (classpaths_allowed && path == "dbi");
+                    if (path == "check") {
+                        continue;
+                    }
+                } else {
+                    allowed = !strict || (classpaths_allowed && inlist(v, AllowedClasspathValues));
+                }
+                # the JMS provider classpath is used with the allowed class
+                if (path == "jms" && strict && !classes_allowed && allowed) {
+                    assertClassRefused(res{key}, l + ": the factory class");
+                    continue;
+                }
+                if (allowed) {
+                    assertNotStrict(res{key}, l);
+                    if (path == "check") {
+                        assertEq("ok", res{key}, l);
+                    }
+                } else {
+                    assertClasspathRefused(res{key}, l);
+                }
+            }
+        }
+    }
+
+    offTest() {
+        hash<string, string> res = runChild("paths");
+        assertValues(res, False, False, False, "off");
+    }
+
+    envTest() {
+        hash<string, string> res = runChild("paths", {ClassesVar: Cls, ClasspathsVar: Dir});
+        assertValues(res, True, True, True, "both variables");
+        # either variable enables strict mode
+        res = runChild("paths", {ClassesVar: "com.example.qoretest.X:" + Cls});
+        assertValues(res, True, False, True, "classes only");
+        res = runChild("paths", {ClasspathsVar: "/nonexistent-qore-test-dir/x:" + Dir});
+        assertValues(res, False, True, True, "classpaths only");
+    }
+
+    setenvTest() {
+        hash<string, string> res = runChild("setenv");
+        if (res."startup-env" == "proc") {
+            # set after the start: strict mode stays off
+            assertValues(res, False, False, False, "set after the start");
+            # unset after the start: strict mode stays on with the allowlist of the start
+            res = runChild("unsetenv", {ClassesVar: Cls, ClasspathsVar: Dir});
+            assertEq("proc", res."startup-env", "unset after the start: the environment of the start");
+            assertValues(res, True, True, True, "unset after the start");
+        } else {
+            # without a copy of the environment of the start, the current environment when the module is loaded is
+            # read
+            assertEq("current", res."startup-env", "the environment when the module is loaded");
+            assertSetenvFallback(res, runChild("unsetenv", {ClassesVar: Cls, ClasspathsVar: Dir}));
+        }
+    }
+
+    #! The results of the "setenv" and "unsetenv" children with the current environment when the module is loaded
+    private assertSetenvFallback(hash<string, string> setenv_res, hash<string, string> unsetenv_res) {
+        # set before the module is loaded: strict mode with the directory that was set
+        assertValues(setenv_res, False, True, True, "fallback: set before the module is loaded");
+        # unset before the module is loaded: strict mode stays off
+        assertEq("current", unsetenv_res."startup-env", "fallback: unset: the environment when the module is loaded");
+        assertValues(unsetenv_res, False, False, False, "fallback: unset before the module is loaded");
+    }
+
+    #! The fallback of a process without /proc/self/environ, in a user and mount namespace (Linux)
+    setenvFallbackTest() {
+        if (Platform.OS != "Linux") {
+            testSkip("the environment of the start is only read from /proc on Linux");
+        }
+        # in a mount namespace of the child, where an unprivileged user can mount a tmpfs, a tmpfs on /proc holds only
+        # /proc/self/stat and /proc/self/maps of the child: the JVM, which the jni module creates on the primordial
+        # thread, finds that thread's stack with them, and without them it fails to start at random (SIGSEGV or a
+        # StackOverflowError while its boot layer is initialized).  They are bound from the directory of the shell's
+        # PID, which exec keeps, by paths relative to the shell's current directory, which still reaches it below the
+        # tmpfs
+        string wrap = "unshare --user --map-root-user --mount sh -c 'set -e; w=$PWD; cd \"/proc/$$\"; "
+            "mount -t tmpfs none /proc; mkdir /proc/self; for f in stat maps; do : > \"/proc/self/$f\"; "
+            "mount --bind \"$f\" \"/proc/self/$f\"; done; cd \"$w\"; exec \"$0\" \"$@\"'";
+        int rc;
+        string out = backquote(wrap + " sh -c 'test ! -e /proc/self/environ && test -r /proc/self/maps' 2>&1", \rc);
+        if (rc) {
+            testSkip("cannot run a child without /proc/self/environ: " + trim(out));
+        }
+        hash<string, string> setenv_res = runChild("setenv", NOTHING, wrap);
+        assertEq("current", setenv_res."startup-env", "fallback: setenv: the environment when the module is loaded");
+        assertSetenvFallback(setenv_res, runChild("unsetenv", {ClassesVar: Cls, ClasspathsVar: Dir}, wrap));
+    }
+
+    envEmptyTest() {
+        hash<string, string> res = runChild("paths", {ClassesVar: ""});
+        assertValues(res, False, False, True, "empty classes variable");
+        res = runChild("paths", {ClasspathsVar: ""});
+        assertValues(res, False, False, True, "empty classpaths variable");
+    }
+
+    envInvalidTest() {
+        list<string> invalid_classes = ("a b", "1x", "[Lx;", "x..y", " " + Cls);
+        list<string> invalid_paths = ("relative", "/", Dir + "/../x", Dir + "/*", Dir + "/", " " + Dir);
+        hash<string, string> res = runChild("paths", {
+            ClassesVar: (invalid_classes + (Cls, "")).join(":"),
+            ClasspathsVar: (invalid_paths + (Dir, "")).join(":"),
+        });
+        assertValues(res, True, True, True, "valid and invalid entries");
+        # the refusals say that entries were ignored, without their values
+        assertRegex(sprintf("; %d entries of the %s environment variable were ignored", invalid_classes.size(),
+            ClassesVar), res."class:other:check" ?? "", "invalid classes: noted");
+        assertRegex(sprintf("; %d entries of the %s environment variable were ignored", invalid_paths.size(),
+            ClasspathsVar), res."cp:other:check" ?? "", "invalid classpaths: noted");
+        # no note without invalid entries
+        res = runChild("paths", {ClassesVar: Cls, ClasspathsVar: Dir});
+        assertNRegex("ignored", res."class:other:check" ?? "", "valid classes only: no note");
+        assertNRegex("ignored", res."cp:other:check" ?? "", "valid classpaths only: no note");
+    }
+
+    setterTest() {
+        hash<string, string> res = runChild("setter");
+        assertEq("False", res."enabled-before", "off before the setters");
+        assertEq("ok", res."allow-class", "allow_provider_class()");
+        assertEq("ok", res."allow-classpath", "allow_provider_classpath()");
+        assertValues(res, True, True, True, "setters");
+        # with the environment too
+        res = runChild("setter", {ClassesVar: "com.example.qoretest.X"});
+        assertEq("True", res."enabled-before", "on from the environment");
+        assertValues(res, True, True, True, "environment and setters");
+    }
+
+    setterEncodingTest() {
+        hash<string, string> res = runChild("setter-encoding");
+        assertEq("ok", res."allow-class:utf16", "allow_provider_class() with a UTF-16LE string");
+        assertEq("ok", res."allow-classpath:latin1", "allow_provider_classpath() with an ISO-8859-1 string");
+        # invalid values are still refused after the conversion
+        assertRegex("^JNI-ALLOWLIST-ERROR: a provider class", res."allow-class:utf16-invalid" ?? "",
+            "an invalid UTF-16LE class name");
+        assertRegex("^JNI-ALLOWLIST-ERROR: a provider classpath", res."allow-classpath:latin1-invalid" ?? "",
+            "an invalid ISO-8859-1 path");
+        assertEq("True", res.enabled, "enabled");
+        # the class and the path are allowed as they are checked, in the default encoding
+        assertEq("ok", res."class:allowed:check", "the allowed class");
+        assertEq("ok", res."class:allowed-utf16:check", "the allowed class in UTF-16LE");
+        assertClassRefused(res."class:other:check", "another class");
+        assertClassRefused(res."class:invalid:check", "an invalid class");
+        assertEq("ok", res."cp:allowed:check", "the allowed path");
+        assertEq("ok", res."cp:allowed-latin1:check", "the allowed path in ISO-8859-1");
+        assertClasspathRefused(res."cp:encoded:check", "the bytes of the path in ISO-8859-1");
+        assertClasspathRefused(res."cp:parent:check", "the parent directory");
+    }
+
+    enableTest() {
+        hash<string, string> res = runChild("enable");
+        assertEq("False", res."enabled-before", "off before");
+        assertEq("ok", res.enable, "enable_provider_allowlist()");
+        assertValues(res, False, False, True, "no allowlist");
+    }
+
+    setterInvalidTest() {
+        hash<string, string> res = runChild("setter-invalid");
+        int n = 0;
+        foreach string key in (keys res) {
+            if (key =~ /^allow-class:/) {
+                assertRegex("^JNI-ALLOWLIST-ERROR: a provider class", res{key}, key);
+                ++n;
+            } else if (key =~ /^allow-classpath:/) {
+                assertRegex("^JNI-ALLOWLIST-ERROR: a provider classpath", res{key}, key);
+                ++n;
+            }
+        }
+        assertEq(23, n, "invalid values checked");
+        # the invalid calls changed nothing
+        assertEq("False", res.enabled, "still off");
+    }
+
+    setterRestrictedTest() {
+        hash<string, string> res = runChild("setter-restricted");
+        foreach string label in ("PO_NO_EXTERNAL_PROCESS", "PO_NO_PROCESS_CONTROL", "PO_NO_UNCONTROLLED_APIS",
+                "PO_LOCKDOWN", "sandboxed", "lent") {
+            foreach string what in ("enable", "class", "classpath") {
+                string key = what + ":" + label;
+                assertRegex("^PERMISSION-DENIED: the calling code may not change the strict provider allowlist",
+                    res{key} ?? "<no result>", key);
+            }
+        }
+        assertRegex("^PERMISSION-DENIED: the calling code may not change the strict provider allowlist \\(allow a "
+            "class\\)", res."class:closure" ?? "", "closure");
+        # nothing changed
+        assertEq("False", res.enabled, "still off");
+        assertEq("ok", res."class:other:check", "still off: nothing refused");
+        # the host's own call of the library object
+        assertEq("ok", res."class:host-object", "the host's call");
+        assertEq("True", res."enabled-after-host", "on after the host's call");
+        assertEq("ok", res."class:allowed:after-host", "allowed by the host's call");
+        assertClassRefused(res."class:other:after-host", "other class after the host's call");
+        assertClasspathRefused(res."cp:dir:after-host", "the refused calls allowed no classpath");
+    }
+
+    restrictedTest() {
+        hash<string, string> res = runChild("restricted");
+        assertEq("ok", res."allow-class", "allow_provider_class()");
+        # the host's allowed class in a lent connection
+        assertNotStrict(res."restricted:lent", "the host's allowed class");
+        # the host's class that is not allowed, in a lent connection
+        assertClassRefused(res."restricted:lent-other", "the host's class that is not allowed");
+        # the restricted code's own choice is refused for its parse options first
+        assertRegex("^PERMISSION-DENIED: .*UNCONTROLLED_API", res."restricted:own" ?? "", "the restricted code's own");
+    }
+}

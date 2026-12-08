@@ -35,6 +35,8 @@
 #include "QoreToJava.h"
 #include "QoreJniClassMap.h"
 #include "JniHandleRegistry.h"
+#include "Method.h"
+#include "Jvm.h"
 
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -66,6 +68,39 @@
 static QoreValue f_dbg_jni_module_root_ns_cache_size(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
     return (int64)jni::get_module_root_ns_cache_program_count();
+}
+
+//! Returns true if the name of a compound type names an unbound pending class type, as a whole name, as the comparison
+//! of the types of the methods of a class does (qore#7703)
+/** The pending class types of the global class map and of the Program in context are checked.  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_type_name_names_unbound_pending(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    const QoreStringNode* name = get_param_value(args, 0).get<const QoreStringNode>();
+    TempEncodingHelper str(name, QCS_UTF8, xsink);
+    if (*xsink) {
+        return QoreValue();
+    }
+    jni::JniExternalProgramData* ctx = jni::jni_get_context();
+    jni::JniClassMapLocker al;
+    return jni::qjcm.typeNameNamesUnboundPending(str->c_str(), ctx);
+#else
+    xsink->raiseException("DBG-JNI-ERROR", "the module was built without pending class types");
+    return QoreValue();
+#endif
+}
+
+//! Returns the numbers of the warnings of the class map: \c after_unlock (made with the class map lock held, and
+//! printed once the thread released it) and \c locked (printed with the lock held) (qore#7703)
+/** DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_class_map_warning_counts(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    ReferenceHolder<QoreHashNode> h(new QoreHashNode(bigIntTypeInfo), xsink);
+    h->setKeyValue("after_unlock", jni::QoreJniClassMap::dbg_warnings_after_unlock.load(), xsink);
+    h->setKeyValue("locked", jni::QoreJniClassMap::dbg_warnings_locked.load(), xsink);
+    return h.release();
 }
 
 //! Returns the number of classes whose members were added after they were published in a namespace (qore#7702)
@@ -118,8 +153,11 @@ std::atomic<bool> dbg_jni_context_gate_set{false};
     test/jni-no-program-data.qtest; \c "issued-class": in the byte code generator, once it has accepted a class
     pointer that the module's own code gave, while it is issued on the thread - see test/jni-class-ptr.qtest;
     \c "code-gen-save": while the code generation lock is held, before a generated class is stored in the
-    compilation cache - see test/jni-compilation-cache-clear.qtest; with no code, a gate that has not run is
-    cleared
+    compilation cache - see test/jni-compilation-cache-clear.qtest; \c "creator-classpath": at the end of
+    CreatorClasspath::equals() when it returns true, between the check of a connection's classpath and its use - see
+    test/jni-provider-path-restricted.qtest; \c "class-option": at the end of check_class_option() when the option
+    passes, between the check of a connection's options and their use - see test/jni-kafka-creator-rule.qtest; with
+    no code, a gate that has not run is cleared
 */
 static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
@@ -139,9 +177,14 @@ static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeCon
             point = DbgJniGatePoint::IssuedClass;
         } else if (!strcmp(p, "code-gen-save")) {
             point = DbgJniGatePoint::CodeGenSave;
+        } else if (!strcmp(p, "creator-classpath")) {
+            point = DbgJniGatePoint::CreatorClasspath;
+        } else if (!strcmp(p, "class-option")) {
+            point = DbgJniGatePoint::ClassOption;
         } else if (strcmp(p, "lookup")) {
             xsink->raiseException("DBG-JNI-GATE-ERROR", "unknown gate point '%s'; expecting \"lookup\", "
-                "\"entry\", \"create\", \"issued-class\" or \"code-gen-save\"", p);
+                "\"entry\", \"create\", \"issued-class\", \"code-gen-save\", \"creator-classpath\" or "
+                "\"class-option\"", p);
             return QoreValue();
         }
     }
@@ -489,6 +532,17 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"inherited-methods", DbgJniFailPoint::InheritedMethods},
     {"init-tail", DbgJniFailPoint::InitTail},
     {"class-wake", DbgJniFailPoint::ClassWake},
+    {"package-access-check", DbgJniFailPoint::PackageAccessCheck},
+    {"convert-map-entry", DbgJniFailPoint::ConvertMapEntry},
+    {"convert-list-element", DbgJniFailPoint::ConvertListElement},
+    {"jdbc-column-list", DbgJniFailPoint::JdbcColumnList},
+    {"jdbc-column-key", DbgJniFailPoint::JdbcColumnKey},
+    {"class-track-method", DbgJniFailPoint::ClassTrackMethod},
+    {"class-map-add", DbgJniFailPoint::ClassMapAdd},
+    {"class-create-marker", DbgJniFailPoint::ClassCreateMarker},
+    {"class-internal-name", DbgJniFailPoint::ClassInternalName},
+    {"canonical-loader-cache", DbgJniFailPoint::CanonicalLoaderCache},
+    {"pending-bind", DbgJniFailPoint::PendingBind},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip) {
@@ -550,13 +604,25 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     test/jni-failed-parent-dependents.qtest), \c "class-constructors" (listing the constructors of a class before it
     is built fails with a Java exception), \c "inherited-methods" (listing the inherited methods of a class with
     varargs methods fails with a Java exception), \c "init-tail" (the module's initialization fails once its
-    classes are published; all qore#7985) and \c "class-wake" (a thread woken from its wait for another thread's
+    classes are published; all qore#7985), \c "class-wake" (a thread woken from its wait for another thread's
     creation of a class fails with the class map lock released: qore#8135, see
-    test/jni-class-creation-cycle.qtest).  The point is passed \a skip times on the thread and fails when it is
-    reached the next time, so that a test can make a later check of a call fail.  The point fails
-    only on the thread that set it (the module is torn down on the thread that ends the process), so that a test can
-    prove that the C++ exception thrown there does not escape into libqore (qore#6787, qore#6788, qore#6789) - see
-    test/jni-cpp-exception-escape.qtest.  DEBUG builds only.
+    test/jni-class-creation-cycle.qtest), \c "package-access-check" (the Java call of the check whether the package
+    of a member with package access is open to its caller fails, and leaves its Java exception pending: qore#8285,
+    see test/jni-conditional-access.qtest), \c "pending-bind" (the binding of a pending class type to its class
+    fails with the class map lock held: the check of the binding, then the binding itself, are each reached once per
+    binding; the warning is printed once the lock is released: qore#7703, see test/jni-class-pending-type.qtest).
+    The allocation points throw std::bad_alloc, as the allocation at the point would (qore#8737, see
+    test/jni-release-before-push.qtest): \c "convert-map-entry" and \c "convert-list-element" (the slot of a
+    converted entry of a java.util.Map or element of a java.util.List), \c "jdbc-column-list" (the slot of the list
+    of a column of a JDBC result in the column format), \c "jdbc-column-key" (adding the list of a column to the
+    result hash, before the hash takes it), \c "class-track-method" (the slot of a method that a Java class keeps),
+    \c "class-map-add" (the entry of a new class in a class map), \c "class-create-marker" (the entry of the
+    in-progress marker of a class being created), \c "class-internal-name" (the binary name of a new class) and
+    \c "canonical-loader-cache" (the entry of a class loader in the cache of canonical class loaders).  The point is
+    passed \a skip times on the thread and fails when it is reached the next time, so that a test can make a later
+    check of a call fail.  The point fails only on the thread that set it (the module is torn down on the thread that
+    ends the process), so that a test can prove that the C++ exception thrown there does not escape into libqore
+    (qore#6787, qore#6788, qore#6789) - see test/jni-cpp-exception-escape.qtest.  DEBUG builds only.
 */
 static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
     const QoreStringNode* point = get_param_value(args, 0).get<const QoreStringNode>();
@@ -573,7 +639,10 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
     if (dbg_jni_set_fail_point(point->c_str(), skip)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
             "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
-            "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\", \"class-wake\""
+            "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\", \"class-wake\", "
+            "\"package-access-check\", \"pending-bind\", \"convert-map-entry\", \"convert-list-element\", "
+            "\"jdbc-column-list\", \"jdbc-column-key\", \"class-track-method\", \"class-map-add\", "
+            "\"class-create-marker\", \"class-internal-name\", \"canonical-loader-cache\""
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
             ", \"program-release\" or \"program-copy-result\""
 #else
@@ -582,6 +651,23 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
             , point->c_str());
     }
     return QoreValue();
+}
+
+//! Returns True if a fail point set with Jni::dbg_jni_fail_point() has not been reached yet (qore#8737)
+/** So that a test can check that the code it runs reached the fail point that it set.  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_fail_point_pending(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    return dbg_jni_fail_point_set.load(std::memory_order_acquire);
+}
+
+//! Returns the number of times that a fail point set with Jni::dbg_jni_fail_point() is still to be passed before it
+//! fails, or -1 if no fail point is set (qore#8737)
+/** So that a test can count the times that the code it runs reaches a point: it sets the point with a large skip
+    count, and subtracts the count that this function returns from it.  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_fail_point_skip(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    std::lock_guard<std::mutex> guard(fail_point_lock);
+    return dbg_jni_fail_point_set.load(std::memory_order_relaxed) ? fail_point_skip : static_cast<int64>(-1);
 }
 
 bool dbg_jni_fail_point_hit(DbgJniFailPoint point) {
@@ -610,6 +696,92 @@ static QoreValue f_dbg_jni_program_data_sink(const QoreListNode* args, RuntimeCo
 #else
     return false;
 #endif
+}
+
+//! Returns the number of checks of members with package access that called Module.isOpen() at a call (qore#8285)
+/** A member of a class of the shared class loader is decided when its Qore class is built, and never checked at a
+    call: a test calls its members and expects this number not to change
+*/
+static QoreValue f_dbg_jni_package_access_live_checks(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::JavaPackageAccess::dbg_live_checks.load();
+}
+
+//! Returns the number of global references to class loaders made for the cache of canonical class loaders that are
+//! neither in the cache nor deleted: references that are leaked (qore#8737)
+static QoreValue f_dbg_jni_canonical_loader_leaked_refs(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::Globals::dbgCanonicalLoaderLeakedRefs();
+}
+
+std::atomic<int64> dbg_jni_jdbc_column_lists{0};
+
+//! Returns the number of live objects of a kind, so that a test can check that they are neither leaked nor released
+//! twice without valgrind (qore#8737)
+/** \a kind: \c "class" (the %Qore classes of Java classes, also their copies imported into other Programs),
+    \c "method" (the Java methods and constructors of the %Qore classes of Java classes) or \c "jdbc-column-list"
+    (the lists of the columns of a JDBC result in the column format that are being built; a negative value is a list
+    released twice).  DEBUG builds only.
+*/
+static QoreValue f_dbg_jni_live_count(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    const QoreStringNode* kind = get_param_value(args, 0).get<const QoreStringNode>();
+    if (!strcmp(kind->c_str(), "class")) {
+        return DbgJniLiveCount<jni::JniQoreClass>::get();
+    }
+    if (!strcmp(kind->c_str(), "method")) {
+        return DbgJniLiveCount<jni::BaseMethod>::get();
+    }
+    if (!strcmp(kind->c_str(), "jdbc-column-list")) {
+        return dbg_jni_jdbc_column_lists.load(std::memory_order_relaxed);
+    }
+    xsink->raiseException("DBG-JNI-LIVE-COUNT-ERROR", "unknown kind '%s'; expecting \"class\", \"method\" or "
+        "\"jdbc-column-list\"", kind->c_str());
+    return QoreValue();
+}
+
+//! Returns the Java class loader context of the current thread as seen by Java code run with a plain Env (qore#8285)
+/** Returns a hash with the keys \c attached (true if the thread was attached to the JVM before the call) and
+    \c context (true if \c QoreURLClassLoader.getCurrent() returns a class loader on the thread): the Env made here
+    sets the attach context of a thread only when it attaches it, or when the thread was attached without one, as Java
+    code that the module runs with a plain Env (ex: the static initializer of a class) does
+*/
+static QoreValue f_dbg_jni_thread_context(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    bool attached = jni::Jvm::getEnvIfAttached() != nullptr;
+    try {
+        jni::Env env;
+        jni::LocalReference<jobject> cl = env.callStaticObjectMethod(jni::Globals::classQoreURLClassLoader,
+            jni::Globals::methodQoreURLClassLoaderGetCurrent, nullptr);
+        ReferenceHolder<QoreHashNode> rv(new QoreHashNode(boolTypeInfo), xsink);
+        rv->setKeyValue("attached", attached, xsink);
+        rv->setKeyValue("context", cl != nullptr, xsink);
+        return rv.release();
+    } catch (jni::Exception& e) {
+        e.convert(xsink);
+        return QoreValue();
+    }
+}
+
+//! Clears the Java class loader context of the current thread, with an Env that does not set it (qore#8285)
+/** The Env made here does not set the attach context of the thread, as the module's teardown paths do: when this
+    call is the thread's first jni use, on a thread that the module attaches, or that runs with a
+    KnownThreadContextHelper, the next Env that sets the context sets it again; returns true if the thread had a
+    context
+*/
+static QoreValue f_dbg_jni_clear_thread_context(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    try {
+        jni::Env env(false);
+        jni::LocalReference<jobject> cl = env.callStaticObjectMethod(jni::Globals::classQoreURLClassLoader,
+            jni::Globals::methodQoreURLClassLoaderGetCurrent, nullptr);
+        if (!cl) {
+            return false;
+        }
+        env.callVoidMethod(cl, jni::Globals::methodQoreURLClassLoaderClearContext, nullptr);
+        return true;
+    } catch (jni::Exception& e) {
+        e.convert(xsink);
+        return QoreValue();
+    }
 }
 
 //! Returns the number of global context Programs created and deleted in the process (qore#6799)
@@ -966,6 +1138,23 @@ void dbg_jni_run_java_program_ptr_hook() noexcept {
     run_supplier_hook(java_program_ptr_hook);
 }
 
+// the hook run where the creation of a class loader is about to attach the thread to Qore under the shutdown gate;
+// see dbg_jni_run_class_loader_attach_hook()
+std::atomic<bool> dbg_jni_class_loader_attach_hook_set{false};
+static BooleanSupplierHook class_loader_attach_hook("class loader attach", dbg_jni_class_loader_attach_hook_set);
+
+//! Sets or clears the java.util.function.BooleanSupplier run where the creation of a class loader is about to attach
+//! the thread to Qore (see dbg_jni_run_class_loader_attach_hook())
+static QoreValue f_dbg_jni_set_class_loader_attach_hook(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    set_supplier_hook(args, class_loader_attach_hook, xsink);
+    return QoreValue();
+}
+
+void dbg_jni_run_class_loader_attach_hook() noexcept {
+    run_supplier_hook(class_loader_attach_hook);
+}
+
 //! Makes a new thread hold \a kind until dbg_jni_release_context_hold()
 static QoreValue dbg_hold_context(jni::Globals::DbgContextHoldKind kind, ExceptionSink* xsink) {
     if (!jni::Globals::dbgHoldContext(kind)) {
@@ -1058,6 +1247,17 @@ std::map<std::string, ClassBuildGate> class_build_gates;
 //! runs the gate with the given key (see dbg_jni_run_class_build_gate() and dbg_jni_run_class_wake_gate())
 static void dbg_jni_run_class_gate(const std::string& key);
 
+//! Waits on class_build_gate_cond until \a pred is true; with a timeout of 0 or more milliseconds, returns false if
+//! it elapses first (a hang guard for a test that fails; tests synchronize only on the events themselves)
+template <typename P>
+static bool dbg_jni_class_gate_wait(std::unique_lock<std::mutex>& lock, int64 timeout_ms, P pred) {
+    if (timeout_ms < 0) {
+        class_build_gate_cond.wait(lock, pred);
+        return true;
+    }
+    return class_build_gate_cond.wait_for(lock, std::chrono::milliseconds(timeout_ms), pred);
+}
+
 void dbg_jni_run_class_build_gate(const char* jpath) {
     dbg_jni_run_class_gate(jpath);
 }
@@ -1103,20 +1303,21 @@ static QoreValue f_dbg_jni_arm_class_build_gate(const QoreListNode* args, Runtim
     return QoreValue();
 }
 
-//! Waits until a thread is held by the gate of the given class
+//! Waits until a thread is held by the gate of the given class; returns False if \a timeout_ms (if not negative)
+//! elapses first
 static QoreValue f_dbg_jni_wait_class_build_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
     const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
     std::string name(jpath->c_str());
     std::unique_lock<std::mutex> lock(class_build_gate_lock);
     if (class_build_gates.find(name) == class_build_gates.end()) {
         return xsink->raiseException("DBG-JNI-HOOK-ERROR", "no class build gate is armed for '%s'", name.c_str());
     }
-    class_build_gate_cond.wait(lock, [&name] () {
+    return dbg_jni_class_gate_wait(lock, timeout_ms, [&name] () {
         auto i = class_build_gates.find(name);
         return i == class_build_gates.end() || i->second.entered;
     });
-    return QoreValue();
 }
 
 //! Releases the thread held by the gate of the given class
@@ -1151,16 +1352,19 @@ void dbg_jni_class_create_waiting(const char* jpath) {
 }
 
 //! Waits until a thread waits for the creation of the given class by another thread, and returns the number of
-//! such waits so far
+//! such waits so far; returns 0 if \a timeout_ms (if not negative) elapses first
 static QoreValue f_dbg_jni_wait_class_create_waiter(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
     const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
     std::string name(jpath->c_str());
     std::unique_lock<std::mutex> lock(class_build_gate_lock);
-    class_build_gate_cond.wait(lock, [&name] () {
-        auto i = class_create_waits.find(name);
-        return i != class_create_waits.end() && i->second > 0;
-    });
+    if (!dbg_jni_class_gate_wait(lock, timeout_ms, [&name] () {
+            auto i = class_create_waits.find(name);
+            return i != class_create_waits.end() && i->second > 0;
+        })) {
+        return 0;
+    }
     return class_create_waits[name];
 }
 
@@ -1186,20 +1390,21 @@ static QoreValue f_dbg_jni_arm_class_wake_gate(const QoreListNode* args, Runtime
     return QoreValue();
 }
 
-//! Waits until a thread is held by the wake gate of the given class
+//! Waits until a thread is held by the wake gate of the given class; returns False if \a timeout_ms (if not
+//! negative) elapses first
 static QoreValue f_dbg_jni_wait_class_wake_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
     const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
     std::string name = dbg_jni_wake_gate_key(jpath->c_str());
     std::unique_lock<std::mutex> lock(class_build_gate_lock);
     if (class_build_gates.find(name) == class_build_gates.end()) {
         return xsink->raiseException("DBG-JNI-HOOK-ERROR", "no class wake gate is armed for '%s'", jpath->c_str());
     }
-    class_build_gate_cond.wait(lock, [&name] () {
+    return dbg_jni_class_gate_wait(lock, timeout_ms, [&name] () {
         auto i = class_build_gates.find(name);
         return i == class_build_gates.end() || i->second.entered;
     });
-    return QoreValue();
 }
 
 //! Releases the thread held by the wake gate of the given class
@@ -1224,6 +1429,166 @@ static QoreValue f_dbg_jni_clear_class_build_gates(const QoreListNode* args, Run
     dbg_jni_class_build_gate_set.store(false, std::memory_order_release);
     class_build_gate_cond.notify_all();
     return QoreValue();
+}
+
+namespace {
+//! the class creation events counted for the tests of qore#7703, guarded by class_build_gate_lock
+struct ClassCreateEvents {
+    //! the waits of a thread for the creation of a class by another thread
+    int64 waits = 0;
+    //! the pokes of tests (see dbg_jni_class_create_poke())
+    int64 pokes = 0;
+    //! the waits refused because they would close a cycle of waits (qore#8135)
+    int64 refusals = 0;
+};
+ClassCreateEvents class_create_events;
+}
+
+void dbg_jni_note_class_create_wait() {
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    ++class_create_events.waits;
+    class_build_gate_cond.notify_all();
+}
+
+void dbg_jni_note_class_cycle_refusal() {
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    ++class_create_events.refusals;
+    class_build_gate_cond.notify_all();
+}
+
+//! Returns the class creation events once their sum reaches \a count, or when \a timeout_ms has elapsed
+/** The timeout is a hang guard for a test that fails: tests synchronize only on the events themselves
+*/
+static QoreValue f_dbg_jni_class_create_events(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    int64 count = get_param_value(args, 0).getAsBigInt();
+    int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
+    ClassCreateEvents ev;
+    bool ok;
+    {
+        std::unique_lock<std::mutex> lock(class_build_gate_lock);
+        ok = class_build_gate_cond.wait_for(lock, std::chrono::milliseconds(timeout_ms), [count] () {
+            return class_create_events.waits + class_create_events.pokes + class_create_events.refusals >= count;
+        });
+        ev = class_create_events;
+    }
+    ReferenceHolder<QoreHashNode> h(new QoreHashNode(autoTypeInfo), xsink);
+    h->setKeyValue("waits", ev.waits, xsink);
+    h->setKeyValue("pokes", ev.pokes, xsink);
+    h->setKeyValue("refusals", ev.refusals, xsink);
+    h->setKeyValue("timeout", !ok, xsink);
+    return h.release();
+}
+
+//! Counts a poke: a test thread reports that it went past a point where it could have waited
+static QoreValue f_dbg_jni_class_create_poke(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    ++class_create_events.pokes;
+    class_build_gate_cond.notify_all();
+    return QoreValue();
+}
+
+//! the key of the publication gate of a class in class_build_gates
+static std::string dbg_jni_publish_gate_key(const char* jpath) {
+    return std::string("publish:") + jpath;
+}
+
+void dbg_jni_run_class_publish_gate(const char* jpath) {
+    if (dbg_jni_class_build_gate_set.load(std::memory_order_acquire)) {
+        dbg_jni_run_class_gate(dbg_jni_publish_gate_key(jpath));
+    }
+}
+
+//! Arms a gate that holds the thread that builds the given class once its members are added, before it is
+//! published (qore#7703)
+static QoreValue f_dbg_jni_arm_class_publish_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    class_build_gates[dbg_jni_publish_gate_key(jpath->c_str())] = ClassBuildGate();
+    dbg_jni_class_build_gate_set.store(true, std::memory_order_release);
+    return QoreValue();
+}
+
+//! Waits until a thread is held by the publication gate of the given class; returns False if \a timeout_ms elapses
+//! first (a hang guard: the test fails)
+static QoreValue f_dbg_jni_wait_class_publish_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
+    std::string name = dbg_jni_publish_gate_key(jpath->c_str());
+    std::unique_lock<std::mutex> lock(class_build_gate_lock);
+    if (class_build_gates.find(name) == class_build_gates.end()) {
+        return xsink->raiseException("DBG-JNI-HOOK-ERROR", "no class publication gate is armed for '%s'",
+            jpath->c_str());
+    }
+    return dbg_jni_class_gate_wait(lock, timeout_ms, [&name] () {
+        auto i = class_build_gates.find(name);
+        return i == class_build_gates.end() || i->second.entered;
+    });
+}
+
+//! Releases the thread held by the publication gate of the given class
+static QoreValue f_dbg_jni_release_class_publish_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    std::lock_guard<std::mutex> lock(class_build_gate_lock);
+    auto i = class_build_gates.find(dbg_jni_publish_gate_key(jpath->c_str()));
+    if (i != class_build_gates.end()) {
+        i->second.released = true;
+    }
+    class_build_gate_cond.notify_all();
+    return QoreValue();
+}
+
+//! Returns the state of the class with the given internal name in the global class map, or in the current
+//! Program's if \a program is True: "none", "in-progress" or "created" (qore#7703)
+static QoreValue f_dbg_jni_class_state(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    bool program = get_param_value(args, 1).getAsBool();
+    return new QoreStringNode(jni::qjcm.dbgClassState(jpath->c_str(), program ? getProgram() : nullptr));
+}
+
+//! Returns the state of the pending class type of the class with the given internal name in the global class map,
+//! or in the current Program's if \a program is True: "none", "unbound" or "bound" (qore#7703)
+static QoreValue f_dbg_jni_pending_class_state(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    bool program = get_param_value(args, 1).getAsBool();
+    return new QoreStringNode(jni::qjcm.dbgPendingClassState(jpath->c_str(), program ? getProgram() : nullptr));
+}
+
+//! Returns the class with the given path in the current Program or raises an exception
+static const QoreClass* dbg_jni_find_class(const QoreStringNode* path, ExceptionSink* xsink) {
+    const QoreClass* cls = getProgram()->findClass(path->c_str(), xsink);
+    if (!cls && !*xsink) {
+        xsink->raiseException("DBG-JNI-HOOK-ERROR", "class '%s' not found", path->c_str());
+    }
+    return cls;
+}
+
+//! Returns the API hash of the class with the given path in the current Program, as a hex string (qore#7703)
+static QoreValue f_dbg_jni_get_class_hash(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    const QoreClass* cls = dbg_jni_find_class(get_param_value(args, 0).get<const QoreStringNode>(), xsink);
+    if (!cls) {
+        return QoreValue();
+    }
+    SimpleRefHolder<BinaryNode> b(cls->getBinaryHash());
+    SimpleRefHolder<QoreStringNode> rv(new QoreStringNode);
+    rv->concatHex(*b);
+    return rv.release();
+}
+
+//! Returns "constant" if the class with the given path in the current Program has a constant with the given name,
+//! otherwise "other" (qore#7703)
+static QoreValue f_dbg_jni_class_member_kind(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    const QoreClass* cls = dbg_jni_find_class(get_param_value(args, 0).get<const QoreStringNode>(), xsink);
+    if (!cls) {
+        return QoreValue();
+    }
+    const QoreStringNode* name = get_param_value(args, 1).get<const QoreStringNode>();
+    return new QoreStringNode(cls->findConstant(name->c_str()) ? "constant" : "other");
 }
 
 namespace {
@@ -1564,19 +1929,42 @@ void init_jni_debug_functions(QoreNamespace& ns) {
     ns.addBuiltinVariant("dbg_jni_arm_class_build_gate", f_dbg_jni_arm_class_build_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_wait_class_build_gate", f_dbg_jni_wait_class_build_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
-        nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+        boolTypeInfo, 2, stringTypeInfo, QoreValue(), "jpath", softBigIntTypeInfo, QoreValue((int64)-1),
+        "timeout_ms");
     ns.addBuiltinVariant("dbg_jni_release_class_build_gate", f_dbg_jni_release_class_build_gate, QCF_NO_FLAGS,
         QDOM_DEFAULT, nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_clear_class_build_gates", f_dbg_jni_clear_class_build_gates, QCF_NO_FLAGS,
         QDOM_DEFAULT, nothingTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_class_create_events", f_dbg_jni_class_create_events, QCF_NO_FLAGS, QDOM_DEFAULT,
+        hashTypeInfo, 2, softBigIntTypeInfo, QoreValue(), "count", softBigIntTypeInfo, QoreValue((int64)60000),
+        "timeout_ms");
+    ns.addBuiltinVariant("dbg_jni_class_create_poke", f_dbg_jni_class_create_poke, QCF_NO_FLAGS, QDOM_DEFAULT,
+        nothingTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_arm_class_publish_gate", f_dbg_jni_arm_class_publish_gate, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+    ns.addBuiltinVariant("dbg_jni_wait_class_publish_gate", f_dbg_jni_wait_class_publish_gate, QCF_NO_FLAGS,
+        QDOM_DEFAULT, boolTypeInfo, 2, stringTypeInfo, QoreValue(), "jpath", softBigIntTypeInfo,
+        QoreValue((int64)60000), "timeout_ms");
+    ns.addBuiltinVariant("dbg_jni_release_class_publish_gate", f_dbg_jni_release_class_publish_gate, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+    ns.addBuiltinVariant("dbg_jni_class_state", f_dbg_jni_class_state, QCF_NO_FLAGS, QDOM_DEFAULT, stringTypeInfo, 2,
+        stringTypeInfo, QoreValue(), "jpath", softBoolTypeInfo, QoreValue(false), "program");
+    ns.addBuiltinVariant("dbg_jni_pending_class_state", f_dbg_jni_pending_class_state, QCF_NO_FLAGS, QDOM_DEFAULT,
+        stringTypeInfo, 2, stringTypeInfo, QoreValue(), "jpath", softBoolTypeInfo, QoreValue(false), "program");
+    ns.addBuiltinVariant("dbg_jni_get_class_hash", f_dbg_jni_get_class_hash, QCF_NO_FLAGS, QDOM_DEFAULT,
+        stringTypeInfo, 1, stringTypeInfo, QoreValue(), "path");
+    ns.addBuiltinVariant("dbg_jni_class_member_kind", f_dbg_jni_class_member_kind, QCF_NO_FLAGS, QDOM_DEFAULT,
+        stringTypeInfo, 2, stringTypeInfo, QoreValue(), "path", stringTypeInfo, QoreValue(), "name");
     ns.addBuiltinVariant("dbg_jni_sync_class_map_lock", f_dbg_jni_sync_class_map_lock, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo);
     ns.addBuiltinVariant("dbg_jni_wait_class_create_waiter", f_dbg_jni_wait_class_create_waiter, QCF_NO_FLAGS,
-        QDOM_DEFAULT, bigIntTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+        QDOM_DEFAULT, bigIntTypeInfo, 2, stringTypeInfo, QoreValue(), "jpath", softBigIntTypeInfo,
+        QoreValue((int64)-1), "timeout_ms");
     ns.addBuiltinVariant("dbg_jni_arm_class_wake_gate", f_dbg_jni_arm_class_wake_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_wait_class_wake_gate", f_dbg_jni_wait_class_wake_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
-        nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
+        boolTypeInfo, 2, stringTypeInfo, QoreValue(), "jpath", softBigIntTypeInfo, QoreValue((int64)-1),
+        "timeout_ms");
     ns.addBuiltinVariant("dbg_jni_release_class_wake_gate", f_dbg_jni_release_class_wake_gate, QCF_NO_FLAGS,
         QDOM_DEFAULT, nothingTypeInfo, 1, stringTypeInfo, QoreValue(), "jpath");
     ns.addBuiltinVariant("dbg_jni_wait_save_object_gate", f_dbg_jni_wait_save_object_gate, QCF_NO_FLAGS, QDOM_DEFAULT,
@@ -1622,6 +2010,10 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_populated_after_publish", f_dbg_jni_populated_after_publish, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_type_name_names_unbound_pending", f_dbg_jni_type_name_names_unbound_pending,
+        QCF_NO_FLAGS, QDOM_DEFAULT, boolTypeInfo, 1, stringTypeInfo, QoreValue(), "name");
+    ns.addBuiltinVariant("dbg_jni_class_map_warning_counts", f_dbg_jni_class_map_warning_counts, QCF_NO_FLAGS,
+        QDOM_DEFAULT, hashTypeInfo);
     ns.addBuiltinVariant("dbg_jni_module_root_ns_cache_purge_count",
         f_dbg_jni_module_root_ns_cache_purge_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_fail_find_class", f_dbg_jni_fail_find_class, QCF_NO_FLAGS, QDOM_DEFAULT,
@@ -1630,7 +2022,21 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         nothingTypeInfo, 1, stringOrNothingTypeInfo, QoreValue(), "kind");
     ns.addBuiltinVariant("dbg_jni_fail_point", f_dbg_jni_fail_point, QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 2,
         stringOrNothingTypeInfo, QoreValue(), "point", softBigIntTypeInfo, QoreValue((int64)0), "skip");
+    ns.addBuiltinVariant("dbg_jni_fail_point_pending", f_dbg_jni_fail_point_pending, QCF_NO_FLAGS, QDOM_DEFAULT,
+        boolTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_fail_point_skip", f_dbg_jni_fail_point_skip, QCF_NO_FLAGS, QDOM_DEFAULT,
+        bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_program_data_sink", f_dbg_jni_program_data_sink, QCF_NO_FLAGS, QDOM_DEFAULT,
+        boolTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_package_access_live_checks", f_dbg_jni_package_access_live_checks, QCF_NO_FLAGS,
+        QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_canonical_loader_leaked_refs", f_dbg_jni_canonical_loader_leaked_refs, QCF_NO_FLAGS,
+        QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_live_count", f_dbg_jni_live_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo, 1,
+        stringTypeInfo, QoreValue(), "kind");
+    ns.addBuiltinVariant("dbg_jni_thread_context", f_dbg_jni_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
+        hashTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_clear_thread_context", f_dbg_jni_clear_thread_context, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_context_program_counts", f_dbg_jni_context_program_counts, QCF_NO_FLAGS,
         QDOM_DEFAULT, hashTypeInfo);
@@ -1640,6 +2046,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_java_program_ptr_hook", f_dbg_jni_set_java_program_ptr_hook, QCF_NO_FLAGS,
         QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
+    ns.addBuiltinVariant("dbg_jni_set_class_loader_attach_hook", f_dbg_jni_set_class_loader_attach_hook,
+        QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_context_program_wait_hook", f_dbg_jni_set_context_program_wait_hook,
         QCF_NO_FLAGS, QDOM_DEFAULT, nothingTypeInfo, 1, objectOrNothingTypeInfo, QoreValue(), "hook");
     ns.addBuiltinVariant("dbg_jni_set_shutdown_gate_closing_hook", f_dbg_jni_set_shutdown_gate_closing_hook,

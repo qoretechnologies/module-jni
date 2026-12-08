@@ -1,0 +1,285 @@
+#!/usr/bin/env qore
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%requires QUnit
+%requires Util
+%requires FsUtil
+
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+%module-cmd(jni) import org.qore.jni.compiler.CompilerOutput
+%module-cmd(jni) import java.lang.System
+
+%exec-class JniClassHandlerStaticInitTest
+
+/** Code that may not use uncontrolled APIs runs no Java code of a class that it names: the class handler refuses the
+    lookup before the class is loaded and initialized, so that no static initializer runs, in every way that code can
+    name a class through the class handler (a call, a declared type, a call reference); code that may use uncontrolled
+    APIs loads and initializes the class as before (qore#8238).  The static field cases are controls: a static field
+    of a class that the Program does not have is not looked up through the class handler
+*/
+class JniClassHandlerStaticInitTest inherits QUnit::Test {
+    private:internal {
+        const Pkg = "org.qore.test8238";
+
+        #! the classes: each sets its own system property in its static initializer
+        const Classes = ("Sandboxed", "NoUncontrolled", "Trusted", "TypeSandboxed", "TypeNoUncontrolled",
+            "RefSandboxed", "FieldSandboxed", "FieldNoUncontrolled", "CallerSandboxed", "CreatorSandboxed",
+            "CreatorTrusting", "TrustingSandbox", "LibUser");
+
+        #! the package of the class that the library module names
+        const LibPkg = "org.qore.test8238lib";
+        #! the system property that the static initializer of the class of the library module sets
+        const LibProperty = "qore.test8238lib.LibType";
+
+        TmpDir tmp("jni-class-handler-static-init");
+    }
+
+    constructor() : Test("jni class handler static initializers", "1.0") {
+        addTestCase("negative: code of an untrusting sandbox naming a class runs no Java code", \sandboxedTest());
+        addTestCase("negative: code without uncontrolled APIs naming a class runs no Java code",
+            \noUncontrolledTest());
+        addTestCase("negative: a declared type of code of an untrusting sandbox runs no Java code",
+            \typeSandboxedTest());
+        addTestCase("negative: a declared type of code without uncontrolled APIs runs no Java code",
+            \typeNoUncontrolledTest());
+        addTestCase("negative: a call reference of code of an untrusting sandbox runs no Java code",
+            \refSandboxedTest());
+        addTestCase("control: a static field read by code of an untrusting sandbox runs no Java code",
+            \fieldSandboxedTest());
+        addTestCase("control: a static field read by code without uncontrolled APIs runs no Java code",
+            \fieldNoUncontrolledTest());
+        addTestCase("negative: code that sandboxed code parses into a Program runs no Java code",
+            \callerSandboxedTest());
+        addTestCase("negative: code in a Program that sandboxed code created runs no Java code",
+            \creatorSandboxedTest());
+        addTestCase("positive: trusted code naming a class initializes it", \trustedTest());
+        addTestCase("positive: code of a sandbox that trusts it with uncontrolled APIs initializes the class",
+            \trustingSandboxTest());
+        addTestCase("positive: code in a Program that the code of a trusting sandbox created initializes the class",
+            \creatorTrustingTest());
+        addTestCase("positive: a library module that a Program without uncontrolled APIs loads first names classes",
+            \libraryModuleTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        QoreJavaCompiler compiler();
+        string dir = join_paths(tmp.path, "org", "qore", "test8238");
+        mkdir(dir, 0755, True);
+        foreach string cls in (Classes) {
+            string src = sprintf("package %s;\npublic class %s {\n    static {\n        "
+                "System.setProperty(\"%s\", \"ran\");\n    }\n    public static int X = 1;\n"
+                "    public static int f() { return 1; }\n}\n", Pkg, cls, property(cls));
+            CompilerOutput out = compiler.compile(Pkg + "." + cls, src);
+            binary b = out.file.openInputStream().readAllBytes();
+            File f();
+            f.open2(join_paths(dir, cls + ".class"), O_CREAT | O_WRONLY | O_TRUNC);
+            f.write(b);
+            f.close();
+        }
+        # the class of the library module, in a package of its own on a classpath of its own
+        string lib_dir = join_paths(tmp.path, "lib");
+        string lib_pkg_dir = join_paths(lib_dir, "org", "qore", "test8238lib");
+        mkdir(lib_pkg_dir, 0755, True);
+        {
+            string src = sprintf("package %s;\npublic class LibType {\n    static {\n        "
+                "System.setProperty(\"%s\", \"ran\");\n    }\n}\n", LibPkg, LibProperty);
+            CompilerOutput out = compiler.compile(LibPkg + ".LibType", src);
+            File f();
+            f.open2(join_paths(lib_pkg_dir, "LibType.class"), O_CREAT | O_WRONLY | O_TRUNC);
+            f.write(out.file.openInputStream().readAllBytes());
+            f.close();
+        }
+    }
+
+    sandboxedTest() {
+        Program p = sandboxed();
+        # the class is not found: the parse raises the error of an unknown name
+        *hash<ExceptionInfo> ex = parse(p, "Sandboxed");
+        assertNothing(System::getProperty(property("Sandboxed")), "static initializer ran for sandboxed code");
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    noUncontrolledTest() {
+        Program p = program(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+        *hash<ExceptionInfo> ex = parse(p, "NoUncontrolled");
+        assertNothing(System::getProperty(property("NoUncontrolled")),
+            "static initializer ran for code without uncontrolled APIs");
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    typeSandboxedTest() {
+        Program p = sandboxed();
+        *hash<ExceptionInfo> ex = parseCode(p, "sub t() { if (False) { *%s v; } }", "TypeSandboxed");
+        assertNothing(System::getProperty(property("TypeSandboxed")));
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    typeNoUncontrolledTest() {
+        Program p = program(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+        *hash<ExceptionInfo> ex = parseCode(p, "sub t(*%s v) {}", "TypeNoUncontrolled");
+        assertNothing(System::getProperty(property("TypeNoUncontrolled")));
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    refSandboxedTest() {
+        Program p = sandboxed();
+        *hash<ExceptionInfo> ex = parseCode(p, "sub t() { if (False) { code c = \\%s::f(); } }",
+            "RefSandboxed");
+        assertNothing(System::getProperty(property("RefSandboxed")));
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    fieldSandboxedTest() {
+        Program p = sandboxed();
+        *hash<ExceptionInfo> ex = parseCode(p, "sub t() { if (False) { auto v = %s::X; } }",
+            "FieldSandboxed");
+        assertNothing(System::getProperty(property("FieldSandboxed")));
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    fieldNoUncontrolledTest() {
+        Program p = program(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+        *hash<ExceptionInfo> ex = parseCode(p, "sub t() { if (False) { auto v = %s::X; } }",
+            "FieldNoUncontrolled");
+        assertNothing(System::getProperty(property("FieldNoUncontrolled")));
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    callerSandboxedTest() {
+        # the host gives a Program of its own, which has no sandbox, the package; sandboxed code parses code into it,
+        # whose sandbox is attached to the Program only when the code is committed
+        Program p = program(PO_NEW_STYLE);
+        Program tenant(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        tenant.setSandboxManager(new SandboxManager());
+        tenant.parse("*hash<ExceptionInfo> sub add(Program p, string code) { try { p.parse(code, 'tenant-code'); } "
+            "catch (hash<ExceptionInfo> ex) { return ex; } }", "tenant");
+        *hash<ExceptionInfo> ex = tenant.callFunction("add", p, "sub t() { if (False) { auto v = "
+            "Jni::org::qore::test8238::CallerSandboxed::f(); } }");
+        assertNothing(System::getProperty(property("CallerSandboxed")));
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    creatorSandboxedTest() {
+        # a Program that sandboxed code creates has no sandbox of its own, and inherits the Java namespaces of its
+        # creator, to which the host gave the package; the host parses code into it
+        Program p = createdBy(new SandboxManager());
+        *hash<ExceptionInfo> ex = parse(p, "CreatorSandboxed");
+        assertNothing(System::getProperty(property("CreatorSandboxed")));
+        assertEq("PARSE-EXCEPTION", ex.err);
+    }
+
+    creatorTrustingTest() {
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        Program p = createdBy(sm);
+        assertNothing(parse(p, "CreatorTrusting"));
+        assertEq("ran", System::getProperty(property("CreatorTrusting")));
+    }
+
+    #! returns a Program that the code of a Program with the sandbox given creates; the host gave its creator the
+    #! package
+    private Program createdBy(SandboxManager sm) {
+        Program tenant(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        setup(tenant);
+        tenant.setSandboxManager(sm);
+        tenant.parse("Program sub make() { return new Program(PO_NEW_STYLE); }", "tenant");
+        return tenant.callFunction("make");
+    }
+
+    trustingSandboxTest() {
+        Program p = program(PO_NEW_STYLE);
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        p.setSandboxManager(sm);
+        assertNothing(parse(p, "TrustingSandbox"));
+        assertEq("ran", System::getProperty(property("TrustingSandbox")));
+    }
+
+    libraryModuleTest() {
+        # library code comes only from a module directory that the process has from its start: a child process with
+        # the directory of the module (test/class-handler-lib/library-module-child.q)
+        string dir = normalize_dir(get_script_dir() + "/class-handler-lib");
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_MODULE_DIR=%s:\"${QORE_MODULE_DIR}\" QORE_JNI_TEST_CLASS_HANDLER_LIB=%s "
+            "%s -b --enable-debug %s %s %s 2>&1", shellQuote(dir), shellQuote(join_paths(tmp.path, "lib")),
+            shellQuote(QORE_ARGV[0]), shellQuote(dir + "/library-module-child.q"), shellQuote(tmp.path),
+            shellQuote(Pkg));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out);
+        # the module's Program inherits the parse options of the Program that loads it first, which do not restrict
+        # the module's own code: the classes that it names are found, as for any loader
+        assertEq("load: ok", getLine(out, "load: "), out);
+        assertEq("lib initializer: \"ran\"", getLine(out, "lib initializer: "), out);
+        # the code of the Program itself is still refused
+        assertEq("user initializer: null", getLine(out, "user initializer: "), out);
+        assertEq("user: PARSE-EXCEPTION", getLine(out, "user: "), out);
+    }
+
+    #! returns the first line of the output that starts with the prefix, or an empty string
+    private static string getLine(string out, string prefix) {
+        foreach string line in (out.split("\n")) {
+            if (line.equalPartial(prefix)) {
+                return line;
+            }
+        }
+        return "";
+    }
+
+    #! quotes a string for the shell
+    private static string shellQuote(string s) {
+        return "'" + replace(s, "'", "'\\''") + "'";
+    }
+
+    trustedTest() {
+        Program p = program(PO_NEW_STYLE);
+        *hash<ExceptionInfo> ex = parse(p, "Trusted");
+        assertNothing(ex);
+        assertEq("ran", System::getProperty(property("Trusted")));
+    }
+
+    #! a Program to which the host gave the package with a wildcard import
+    private Program program(int opts) {
+        Program p(opts);
+        setup(p);
+        return p;
+    }
+
+    #! a Program with the default sandbox, which does not trust its code with uncontrolled APIs
+    private Program sandboxed() {
+        Program p = program(PO_NEW_STYLE);
+        p.setSandboxManager(new SandboxManager());
+        return p;
+    }
+
+    #! the host gives the Program the package with a wildcard import
+    private setup(Program p) {
+        p.loadModule("jni");
+        p.issueModuleCmd("jni", "add-classpath " + tmp.path);
+        p.issueModuleCmd("jni", "import " + Pkg + ".*");
+    }
+
+    #! code that calls the class in a branch that never runs; returns the parse error, if any
+    private *hash<ExceptionInfo> parse(Program p, string cls) {
+        return parseCode(p, "sub t() { if (False) { auto v = %s::f(); } }", cls);
+    }
+
+    #! parses code made from \a fmt with the full name of the class; returns the parse error, if any
+    private *hash<ExceptionInfo> parseCode(Program p, string fmt, string cls) {
+        try {
+            p.parse(sprintf(fmt, "Jni::org::qore::test8238::" + cls), "jni-class-handler-static-init");
+        } catch (hash<ExceptionInfo> ex) {
+            return ex;
+        }
+    }
+
+    private static string property(string cls) {
+        return "qore.test8238." + cls;
+    }
+}

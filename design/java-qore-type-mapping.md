@@ -182,6 +182,69 @@ deepest class first, then by signature, so `m(String)` comes before
 `m(String[])` and `m(Object)`, as Java's most specific method does for a
 `null` argument where Java is not ambiguous.
 
+**Partial arguments.** Every reference parameter accepts `NOTHING`, so a call
+with fewer arguments than a method has parameters matches the method, the
+missing arguments passed as `null`. With a Qore library that has
+`QCF_NO_PARTIAL_ARGS` (`_QORE_HAS_QCF_NO_PARTIAL_ARGS`), a variant of a Java
+method or constructor that has more parameters without a default value than
+an overload takes arguments has that flag
+(`BaseMethod::getPartialArgsFlags()`), so a call giving some, but not all, of
+its parameters does not match it, and the overload with as many parameters as
+the call has arguments is called, as in Java: `LinkedList.add(1)` calls
+`add(E)`, not `add(int, E)` with a `null` element (qore#7990). A call that
+matches no other variant fails (`PARSE-TYPE-ERROR`, or
+`RUNTIME-OVERLOAD-ERROR` when the overloads have `auto` parameters, which
+defers the choice to run time), or, without `%strict-args`, may match a
+variant with fewer parameters, whose Java method refuses the extra arguments
+(`JNI-ERROR`, too many arguments).
+
+- The smallest number of arguments, from 1, that an overload takes is set on
+  each method (`BaseMethod::setMinOverloadArity()`). A varargs method takes
+  its fixed parameters, as its array has an empty array as its default value
+  (also in the variant taking Java objects), and at least one argument.
+- The overloads of a method are the methods with its name that are not
+  private of the class, its superclasses and its interfaces, found from the
+  Java classes (`JavaCollectionTypes.getMinOverloadArities()`,
+  `jni_set_method_min_overload_arities()`), so that they do not depend on the
+  order in which the Qore classes are created (a parent class that mentions
+  its subclass in a method is still being created when the subclass is; its
+  methods are then not found on the subclass, qore#8439). The static methods
+  of interfaces count as well, as a Qore call on the class can call them. For
+  a normal method the static methods with the same Qore name count too (not
+  for a method renamed in Qore, ex: `java_copy`), as Java calls a static
+  overload for a call on an object; a Qore call on an object does not
+  consider the static variants of a method that has normal ones, so such a
+  call fails instead of calling the normal method with `null`; call the
+  static method with the class name (`PartialArgs::st(1)`).
+- The overloads of a constructor are the constructors of the class that are
+  not private (`jni_set_constructor_min_overload_arities()`).
+- Each variant is checked against its own parameters: the variant taking the
+  variable arguments as separate arguments, the variant taking a `JavaArray`
+  and the variant of an inherited method with fixed parameters that takes
+  the place of the former (see `addInheritedFixedArityVariant()`).
+- A method without such an overload still takes a call that leaves out its
+  last parameters (ex: `QoreJavaCompiler.compile(Map)`, whose
+  `compile(Map, DiagnosticCollector)` has no shorter overload).
+- A call without arguments is not a call with partial arguments, so it still
+  matches a method with parameters, which are given `null` (ex:
+  `new ProcessBuilder()` matches `ProcessBuilder(List)`, not
+  `ProcessBuilder(String...)`, as before).
+- An abstract varargs method declares a soft list without a default value
+  and its variants never have the flag.
+- A Qore class that declares a method with the name of a Java method does not
+  get the flag on its own variant, so its variant still takes a call with
+  partial arguments, also through a reference typed as the Java class (ex: a
+  Qore override of `pick(int, Object)` is called for `pick(1)` instead of the
+  Java `pick(Object)`).
+- When a varargs method and a method taking a list or a collection have the
+  same Qore signature, the variant of the latter is kept (see
+  `jni_choose_variant()`), so a call that gives only the fixed parameters of
+  the varargs method does not call it (ex: `vl(String, Object...)` and
+  `vl(String, List)`: `vl("x")` fails, while before it called
+  `vl(String, List)` with `null`).
+
+`test/jni-partial-args.qtest` covers these cases.
+
 A Qore integer matches every Java integer class (`int`, `long`, `Integer`,
 `Long`, ...), so between `m(Integer)` and `m(Number)` an integer selects
 `m(Integer)`, while Java, with a `Long` argument, selects `m(Number)`. This is

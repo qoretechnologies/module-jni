@@ -272,11 +272,29 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     #! Returns the MQTT client for the classes of this module (qore#7866)
     /** The token is a class of the module that code outside it cannot name or create, so only the module's own
         classes can call it; a subclass that other code declares cannot
+
+        The caller does not hold a share of the client: if the provider's events are stopped meanwhile, which
+        releases the provider's share, the client can be disconnected and deleted while the caller uses it; the
+        module's own classes connect and publish with connectMqttClientIntern() and publishMqttIntern() instead, which
+        hold the share (qore#8306)
     */
     final private *MqttClient getMqttClientIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return client ? client.getClient() : NOTHING;
+        # the member is read once: a stop of the provider's events on another thread can clear it (qore#8306)
+        *Priv::MqttSharedClient c = client;
+        return c ? c.getClient() : NOTHING;
+    }
+
+    #! Returns @ref True if the provider has its MQTT client, for the classes of this module (qore#8306)
+    /** @param token a token of the module's code
+
+        @return @ref False if the provider released its client: it stopped its events
+    */
+    final private bool hasMqttClientIntern(Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        return exists client;
     }
 
     #! Returns the connection options of the MQTT client for the classes of this module (qore#7866)
@@ -285,7 +303,9 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private *MqttConnectionOptions getMqttOptionsIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return client ? client.getOptions() : NOTHING;
+        # the member is read once: a stop of the provider's events on another thread can clear it (qore#8306)
+        *Priv::MqttSharedClient c = client;
+        return c ? c.getOptions() : NOTHING;
     }
 
     #! Connects the MQTT client unless it is connected, for the classes of this module (qore#7967)
@@ -300,7 +320,58 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     final private bool connectMqttClientIntern(Priv::CreatorOptions token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        return getSharedClient().connect();
+        # the provider's share of the client is held until the connect is logged: the provider's events can be
+        # stopped meanwhile (ex: by an observer of the connected event, on the client's callback thread), which
+        # releases the provider's share; the client is disconnected when the share held here is released, if it is
+        # the last one (qore#8306)
+        *Priv::MqttSharedClient c = getSharedClient();
+        on_exit releaseSendShare(\c);
+        if (!c.connect()) {
+            return False;
+        }
+        debug("MQTT: Connected to server %y", c.getClient().getServerURI());
+        return True;
+    }
+
+    #! Publishes a message with the provider's MQTT client, for the classes of this module (qore#8306)
+    /** @param topic the topic
+        @param msg the message
+        @param token a token of the module's code
+
+        The provider's share of the client is held during the publish: if the provider's events are stopped
+        meanwhile, the publish is completed, and the client is disconnected when the publish is done, if no other
+        provider shares it; an error of that disconnect is logged, not raised
+
+        @throw MQTT-CLIENT-ERROR the provider has released its client: it stopped its events
+    */
+    final private publishMqttIntern(string topic, MqttMessage msg, Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        *Priv::MqttSharedClient c = getSharedClient();
+        on_exit releaseSendShare(\c);
+        c.getClient().publish(topic, msg);
+    }
+
+    #! Publishes a message with the provider's MQTT client, for the classes of this module (qore#8306)
+    /** @param topic the topic
+        @param payload the payload
+        @param qos the MQTT quality of service
+        @param retained if the broker retains the message
+        @param token a token of the module's code
+
+        The provider's share of the client is held during the publish: if the provider's events are stopped
+        meanwhile, the publish is completed, and the client is disconnected when the publish is done, if no other
+        provider shares it; an error of that disconnect is logged, not raised
+
+        @throw MQTT-CLIENT-ERROR the provider has released its client: it stopped its events
+    */
+    final private publishMqttIntern(string topic, binary payload, int qos, bool retained,
+            Priv::CreatorOptions token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        *Priv::MqttSharedClient c = getSharedClient();
+        on_exit releaseSendShare(\c);
+        c.getClient().publish(topic, payload, qos, retained);
     }
 
     #! Registers the provider's MQTT callback handler with the shared client, for the classes of this module
@@ -394,13 +465,28 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         }
     }
 
+    #! Releases the share of the client that a connect or a publish held (qore#8306)
+    /** If the provider's events were stopped meanwhile, the share is the last one, and the client is disconnected
+        here: an error of the disconnect is logged, not raised, as the connect or the publish was done
+    */
+    private:internal releaseSendShare(reference<*Priv::MqttSharedClient> c) {
+        try {
+            remove c;
+        } catch (hash<ExceptionInfo> ex) {
+            LoggerWrapper::error("MQTT: Error disconnecting the client, whose last share a send released after the "
+                "provider's events were stopped: %s: %s", ex.err, ex.desc);
+        }
+    }
+
     #! Returns the shared client, or throws an exception if the provider has released it
     private:internal Priv::MqttSharedClient getSharedClient() {
-        if (!client) {
+        # the member is read once: a stop of the provider's events on another thread can clear it (qore#8306)
+        *Priv::MqttSharedClient c = client;
+        if (!c) {
             throw "MQTT-CLIENT-ERROR", sprintf("the %y data provider has no MQTT client: it was released when the "
                 "provider stopped its events", getName());
         }
-        return client;
+        return c;
     }
 
     #! Sets the MQTT client and its connection options for the classes of this module (qore#7866)

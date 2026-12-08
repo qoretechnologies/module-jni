@@ -188,6 +188,7 @@ public:
     DLLLOCAL static jmethodID methodJavaCollectionTypesMayBeListOrMap;            // boolean mayBeListOrMap(Class)
     DLLLOCAL static jmethodID methodJavaCollectionTypesGetDepth;                  // int getDepth(Executable)
     DLLLOCAL static jmethodID methodJavaCollectionTypesGetAbstractImplementingDefaults; // Method[] getAbstractImplementingDefaults(Class)
+    DLLLOCAL static jmethodID methodJavaCollectionTypesGetMinOverloadArities;     // int[] getMinOverloadArities(Class, String[])
 
     DLLLOCAL static GlobalReference<jclass> classQoreExceptionWrapper;            // org.qore.jni.QoreExceptionWrapper
     DLLLOCAL static jmethodID ctorQoreExceptionWrapper;                           // QoreExceptionWrapper(long)
@@ -227,6 +228,22 @@ public:
 
     DLLLOCAL static GlobalReference<jclass> classClassLoader;                     // java.lang.ClassLoader
     DLLLOCAL static jmethodID methodClassLoaderLoadClass;                         // Class loadClass(String)
+    DLLLOCAL static jmethodID methodClassLoaderGetUnnamedModule;                  // Module ClassLoader.getUnnamedModule()
+
+    DLLLOCAL static GlobalReference<jclass> classModule;                          // java.lang.Module
+    DLLLOCAL static jmethodID methodClassGetModule;                               // Module Class.getModule()
+    DLLLOCAL static jmethodID methodClassGetPackageName;                          // String Class.getPackageName()
+    DLLLOCAL static jmethodID methodModuleIsOpen;                                 // boolean Module.isOpen(String, Module)
+    //! the unnamed module of a class loader of the module's own, which no code is given (qore#8285)
+    /** A package is open to it exactly when it is open to every unnamed module (unconditionally, or to
+        \c ALL-UNNAMED, as \c --add-opens opens it): so to the code of every %Program, which calls Java members through
+        the class \c QoreJavaDynamicApi of its own class loader, in the unnamed module of that loader; see
+        BaseMethod::initPackageAccess()
+    */
+    DLLLOCAL static GlobalReference<jobject> allUnnamedModule;
+    //! the platform class loader (\c ClassLoader.getPlatformClassLoader()); with the boot class loader, the class loaders
+    //! whose class names are unique in the JVM (see jni_find_jtmap_ancestor_type())
+    DLLLOCAL static GlobalReference<jobject> platformClassLoader;
 
     DLLLOCAL static GlobalReference<jclass> classQoreURLClassLoader;              // org.qore.jni.QoreURLClassLoader
     DLLLOCAL static jmethodID ctorQoreURLClassLoader;                             // QoreURLClassLoader(long)
@@ -240,7 +257,7 @@ public:
     DLLLOCAL static jmethodID methodResolvedClasspathGivenEntry;                  // String ResolvedClasspath.givenEntry(int)
     DLLLOCAL static jmethodID methodResolvedClasspathRefusal;                     // String ResolvedClasspath.refusal(int)
     DLLLOCAL static jmethodID methodResolvedClasspathBindPolicy;                  // void ResolvedClasspath.bindPolicy(long)
-    DLLLOCAL static jmethodID methodQoreURLClassLoaderAddParentPath;              // void QoreURLClassLoader.addParentPath(String)
+    DLLLOCAL static jmethodID methodQoreURLClassLoaderAddGlobalPath;              // void QoreURLClassLoader.addGlobalPathIntern(String)
     DLLLOCAL static jmethodID methodQoreURLClassLoaderLoadClass;                  // Class QoreURLClassLoader.loadClass(String)
     DLLLOCAL static jmethodID methodQoreURLClassLoaderLoadClassWithPtr;           // Class QoreURLClassLoader.loadClassWithPtr(String, long)
     DLLLOCAL static jmethodID methodQoreURLClassLoaderLoadResolveClass;           // Class QoreURLClassLoader.loadResolveClass(String)
@@ -827,6 +844,12 @@ public:
         in the static cache.
     */
     DLLLOCAL static void removeCanonicalLoaderCacheEntries(jobject loader);
+
+#ifdef DEBUG
+    //! Returns the number of global references made for the cache of canonical class loaders that are neither in
+    //! the cache nor deleted: references that are leaked (qore#8737)
+    DLLLOCAL static int64 dbgCanonicalLoaderLeakedRefs();
+#endif
 
 private:
     //! Stops the NativeCleanup thread; see stopNativeCleanupThread()

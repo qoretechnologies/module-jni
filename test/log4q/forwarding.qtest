@@ -1,0 +1,244 @@
+#!/usr/bin/env qore
+# Copyright 2026 Qore Technologies, s.r.o.
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../../build"
+%ifndef LOG4Q_TEST_AOT
+%prepend-module-path "${SCRIPT_DIR}/../../qlib"
+%endif
+%requires QUnit
+%requires Logger
+%requires Log4q
+%requires reflection
+%module-cmd(jni) import org.qore.log4q.test.Log4qFixture
+%module-cmd(jni) add-relative-classpath ../../build/qore-jni-compiler.jar
+%module-cmd(jni) import java.lang.Object
+%module-cmd(jni) import java.lang.Class
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+%exec-class Main
+
+# a Qore object that poses as a Java Log4qAppender.Registration: its getClass() returns the real class
+class FakeRegistration inherits Jni::java::lang::Object {
+    public {
+        int attached = 0;
+    }
+
+    *Jni::java::lang::Class getClass() {
+        return Jni::java::lang::Class::forName("org.qore.log4q.Log4qAppender$Registration");
+    }
+
+    attach(auto sink, auto cleanup) {
+        ++attached;
+    }
+
+    close() {
+    }
+}
+
+# the Qore parent of a Java class that poses as a Log4qAppender.Registration (see Main::spoofingJavaClass())
+class SpoofBase {
+    public {
+        int attached = 0;
+    }
+
+    *Jni::java::lang::Class getClass() {
+        return Jni::java::lang::Class::forName("org.qore.log4q.Log4qAppender$Registration");
+    }
+
+    attach(auto sink, auto cleanup) {
+        ++attached;
+    }
+
+    close() {
+    }
+}
+
+class RecordingLogger inherits Qore::Logger::Logger {
+    public {
+        list<Log4qEvent> events;
+        *code on_event;
+    }
+    constructor() : Qore::Logger::Logger("qore-sink", "TRACE") {}
+    logEvent(LoggerEvent ev) {
+        push events, cast<Log4qEvent>(ev);
+        if (on_event) {
+            on_event();
+        }
+    }
+}
+
+class WatchedLogger inherits RecordingLogger {
+    private { Counter destroyed; }
+    constructor(Counter counter) { destroyed = counter; }
+    destructor() { destroyed.inc(); }
+}
+
+class Main inherits Test {
+    constructor() : Test("Log4j 2 forwarding", "1.0", \ARGV) {
+        addTestCase("the Log4q module under test", \moduleSource());
+        addTestCase("real Java events, filtering, rendering and diagnostic context", \events());
+        addTestCase("independent registrations and callback lifetime", \lifetime());
+        addTestCase("self-close releases the logger while the closed registration is retained", \selfClose());
+        addTestCase("OFF and ALL are thresholds, not event levels", \thresholdLevels());
+        addTestCase("a Qore object cannot pose as a registration", \fakeRegistration());
+        addTestCase("a Java object cannot pose as a registration through a Qore parent", \spoofingJavaClass());
+        set_return_value(main());
+    }
+
+    # the log4q_forwarding ctest defines LOG4Q_TEST_AOT and tests the AOT-compiled module of the build
+    private moduleSource() {
+        string filename = get_module_hash().Log4q.filename;
+%ifdef LOG4Q_TEST_AOT
+        assertRegex("/qlib-qmod/Log4q/Log4q\\.qmod$", filename);
+%else
+        assertEq(realpath(get_script_dir() + "/../../qlib/Log4q/Log4q.qm"), realpath(filename));
+%endif
+    }
+
+    # getClass() is final only in Java: a Qore subclass of a Java class can override it
+    private fakeRegistration() {
+        FakeRegistration fake();
+        assertEq("org.qore.log4q.Log4qAppender$Registration", fake.getClass().getName());
+        RecordingLogger logger();
+        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Qore class FakeRegistration",
+            sub () { Log4qRegistration registration(logger, fake); });
+        assertEq(0, fake.attached);
+    }
+
+    # a Java class that extends a Qore class has a class of the jni module (language "Java"), but the getClass()
+    # of its Qore parent overrides Java's, and its Qore parent implements attach() and close(): a class with a Qore
+    # class in its hierarchy is refused
+    private spoofingJavaClass() {
+        QoreJavaCompiler compiler();
+        compiler::CompilerOutput out = compiler.compile("org.qore.log4q.test.SpoofRegistration",
+            "package org.qore.log4q.test;
+
+public class SpoofRegistration extends qore.SpoofBase {
+    public SpoofRegistration() throws Throwable {
+    }
+}
+");
+        object spoof = define_class("org/qore/log4q/test/SpoofRegistration",
+            out.file.openInputStream().readAllBytes()).newInstance();
+        assertEq("Java", Reflection::Class::getClass(spoof).getLanguage());
+        assertEq("org.qore.log4q.Log4qAppender$Registration", spoof.getClass().getName());
+        RecordingLogger logger();
+        assertThrows("LOG4Q-REGISTRATION-ERROR", "got an object of Java class "
+            "Jni::org::qore::log4q::test::SpoofRegistration, which inherits Qore class SpoofBase",
+            sub () { Log4qRegistration registration(logger, spoof); });
+        assertEq(0, spoof.attached);
+    }
+
+    private thresholdLevels() {
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        RecordingLogger logger();
+        # the Qore logger would take any event, so only the appender can drop these
+        logger.setLevel("ALL");
+        Log4qRegistration registration(logger, fixture.newAppender());
+        on_exit registration.close();
+        # Log4j passes an event logged at OFF (the most specific level) or ALL (with an ALL threshold) to appenders
+        foreach string level in (("OFF", "ALL")) {
+            fixture.emit(level);
+            assertEq(0, logger.events.size(), level);
+        }
+        fixture.emit("INFO");
+        assertEq(1, logger.events.size());
+        assertEq("INFO", logger.events[0].getLevel().getStr());
+    }
+
+    private events() {
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        RecordingLogger logger();
+        Log4qRegistration registration(logger, fixture.newAppender());
+        on_exit registration.close();
+        foreach string level in (("TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL")) {
+            fixture.emit(level);
+            assertEq(level, logger.events[-1].getLevel().getStr());
+        }
+        assertEq(6, logger.events.size());
+        Log4qEvent ev = logger.events[0];
+        assertEq("example.orders", ev.getCategoryName());
+        assertEq("Processed café at 100%: %s", ev.getMessage());
+        assertNothing(ev.getThrowableInfo());
+        fixture.emitCustom();
+        assertEq("WARN", logger.events[-1].getLevel().getStr());
+        logger.setLevel("ERROR");
+        fixture.emit("INFO");
+        assertEq(7, logger.events.size());
+        fixture.threshold("FATAL");
+        fixture.emit("ERROR");
+        assertEq(7, logger.events.size());
+        fixture.threshold("ALL");
+        date start = now_ms();
+        fixture.fromJavaThread();
+        assertEq(8, logger.events.size());
+        ev = logger.events[-1];
+        assertEq("Java failure 7", ev.getMessage());
+        assertTrue(ev.getTimeStamp() >= start && ev.getTimeStamp() <= now_ms());
+        assertTrue(ev.getThreadId() > 0);
+        assertEq("log4q-test-worker", ev.getJavaThreadName());
+        assertEq({"order": "123"}, ev.getJavaContext());
+        assertEq(("outer", "inner"), ev.getJavaContextStack());
+        hash<ExceptionInfo> ex = ev.getThrowableInfo();
+        assertEq("java.lang.IllegalArgumentException", ex.err);
+        assertEq("outer failure", ex.desc);
+        assertEq("Java", ex.lang);
+        assertTrue(ex.arg =~ /Caused by: java\.lang\.IllegalStateException: inner failure/);
+        fixture.emitProxyOnly();
+        ex = logger.events[-1].getThrowableInfo();
+        assertEq("java.lang.IllegalArgumentException", ex.err);
+        assertEq("saved", ex.desc);
+        assertTrue(ex.arg =~ /Caused by: java\.lang\.IllegalStateException: earlier/);
+    }
+
+    private selfClose() {
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        Counter destroyed();
+        *Log4qRegistration retained;
+        {
+            WatchedLogger logger(destroyed);
+            retained = new Log4qRegistration(logger, fixture.newAppender());
+            logger.on_event = sub () { retained.close(); };
+            fixture.emit("INFO");
+            assertEq(1, logger.events.size());
+            assertEq(0, fixture.count());
+        }
+        assertEq(1, destroyed.getCount());
+        assertTrue(exists retained);
+    }
+
+    private lifetime() {
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        RecordingLogger a();
+        RecordingLogger b();
+        Log4qRegistration first(a, fixture.newAppender());
+        {
+            Log4qRegistration second(b, fixture.newAppender());
+            assertEq(2, fixture.count());
+            fixture.emit("INFO");
+            assertEq(1, b.events.size());
+        }
+        assertEq(1, fixture.count());
+        # the nested event is dropped before Log4j's AppenderControl sees the recursion, which it would report as a
+        # status error ("Recursive call to appender")
+        a.on_event = sub () { fixture.emit("WARN"); };
+        assertEq("", fixture.emitAndCaptureError("INFO"));
+        assertEq(2, a.events.size());
+        assertEq("INFO", a.events[-1].getLevel().getStr());
+        a.on_event = sub () { throw "TEST-LOG4Q", "test logger failed"; };
+        string report = fixture.emitAndCaptureError();
+        assertTrue(report =~ /Could not deliver a Log4j event to Qore/);
+        assertTrue(report =~ /test logger failed/);
+        a.on_event = sub () { first.close(); };
+        fixture.emit("INFO");
+        a.on_event = NOTHING;
+        assertEq(0, fixture.count());
+        first.close();
+        fixture.emit("INFO");
+        assertEq(4, a.events.size());
+        assertEq(1, b.events.size());
+    }
+}

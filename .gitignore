@@ -8,6 +8,8 @@ build-debug/
 .vscode/
 
 test/qore-jni-test.jar
+test/jni-isolated-iface.jar
+test/jni-modfix.jar
 test/jni-classpath-manifest-jars/
 test/jni-provider-path-jars/
 test/jni-provider-credentials-jars/

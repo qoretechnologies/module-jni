@@ -659,7 +659,7 @@ class QoreTest {
     }
 }
 ", "qore");
-                hash<auto> cv = getClass(p, "QoreJavaCompiler").newObject(getJavaClassLoader(p)).compile(sources);
+                hash<auto> cv = getClass(p, "QoreJavaCompiler").newObject(getJavaClassLoader(p), NOTHING).compile(sources);
                 compiler::CompilerOutput newClassData = cv{"org.qore.test.JavaTest"};
                 binary fdata = newClassData.file.openInputStream().readAllBytes();
                 assertEq(True, fdata.size() > 0);
@@ -814,7 +814,7 @@ class PythonTest:
         return 1
 ");
                 p.issueModuleCmd("python", "export-class PythonTest");
-                hash<auto> cv = getClass(p, "QoreJavaCompiler").newObject(getJavaClassLoader(p)).compile(sources);
+                hash<auto> cv = getClass(p, "QoreJavaCompiler").newObject(getJavaClassLoader(p), NOTHING).compile(sources);
                 compiler::CompilerOutput newClassData = cv{"org.qore.test.JavaTest"};
                 binary fdata = newClassData.file.openInputStream().readAllBytes();
                 assertEq(True, fdata.size() > 0);
@@ -1273,7 +1273,7 @@ public class GenericIteratorProbe {
 
         # compile the superclass on its own and define it in the Program's loader, exactly as a
         # consumer that needs the class visible to the Program does
-        hash<auto> base_out = getClass(p, "QoreJavaCompiler").newObject(getJavaClassLoader(p)).compile({
+        hash<auto> base_out = getClass(p, "QoreJavaCompiler").newObject(getJavaClassLoader(p), NOTHING).compile({
             "InjectedSuperclassBase": "class InjectedSuperclassBase {\n"
                 "    protected String who() {\n"
                 "        return \"base\";\n"
@@ -1286,7 +1286,7 @@ public class GenericIteratorProbe {
 
         # now compile a subclass in a fresh compiler (a child loader) with the superclass injected;
         # before the loader precedence fix this threw IllegalAccessError
-        object compiler = getClass(p, "QoreJavaCompiler").newObject(getJavaClassLoader(p));
+        object compiler = getClass(p, "QoreJavaCompiler").newObject(getJavaClassLoader(p), NOTHING);
         compiler.injectClass("InjectedSuperclassBase", base_code);
         hash<auto> derived_out = compiler.compile({
             "InjectedSuperclassDerived": "class InjectedSuperclassDerived extends InjectedSuperclassBase {\n"
@@ -1357,7 +1357,7 @@ public class GenericIteratorProbe {
 
         # any other name: the loader's own byte code must win, even against a copy in the parent
         string ordinary_name = "JniCachedOrdinary";
-        hash<auto> out = getClass(p, "QoreJavaCompiler").newObject(child_loader).compile({
+        hash<auto> out = getClass(p, "QoreJavaCompiler").newObject(child_loader, NOTHING).compile({
             ordinary_name: "class " + ordinary_name + " {\n"
                 "    static String who() {\n"
                 "        return \"cached\";\n"

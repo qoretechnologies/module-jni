@@ -35,6 +35,10 @@
 #include "Class.h"
 #include "Globals.h"
 #include "Env.h"
+#include "ql_jni_debug.h"
+
+#include <atomic>
+#include <memory>
 
 #include <classfile_constants.h>
 
@@ -42,6 +46,72 @@ namespace jni {
 
 class QoreJniClassMap;
 class JniExternalProgramData;
+
+//! The access of a Java member with package access whose package was not open to its callers (qore#8285)
+/** Java allows reflective access to a constructor or method with package access only if the module of its class
+    opens its package to the module of the code that calls it: here the class \c QoreJavaDynamicApi of a %Program's
+    class loader, in that loader's unnamed module.
+
+    For a member of a class created for a %Program, the target is the unnamed module of the %Program's class loader:
+    the module of the member's class can open the package to it while the JVM runs (\c Module.addOpens()), so the
+    package is checked live, and a package opened stays open, so once it is open, it is not checked again.
+
+    For a member of a class of the shared class loader, the target is Globals::allUnnamedModule, the unnamed module of
+    a class loader that no code is given: the package must be open to every unnamed module.  This is decided once,
+    when its %Qore class is built, and not checked again: \c Module.addOpens() opens a package to one module, which
+    the caller must name, and no code can name that module, so while the JVM runs, only JDK-internal APIs or a Java
+    agent
+    (\c Instrumentation.redefineModule()) could open a package to every unnamed module; this keeps the variant search
+    of the many JDK names with a package-access overload (ex: \c StringBuilder.append(), \c String.getBytes()) from
+    calling the JVM at each call.
+*/
+class JavaPackageAccess {
+public:
+    //! Creates the state of a member of a class of the shared class loader whose package is not open to every
+    //! unnamed module: the member cannot be called, and its package is not checked again
+    DLLLOCAL JavaPackageAccess() : live(false) {
+    }
+
+    //! Creates the state of a member of a class created for a %Program whose package is not open to \a target yet
+    /** @param module the module of the member's class
+        @param package the name of the package of the member's class
+        @param target the module that the package must be open to: the unnamed module of the %Program's class loader;
+        the global reference keeps the class loader (and so its classes) alive as long as the member, which the copies
+        of its class in child Programs share with it
+    */
+    DLLLOCAL JavaPackageAccess(GlobalReference<jobject> module, GlobalReference<jstring> package,
+            GlobalReference<jobject> target) : module(std::move(module)), package(std::move(package)),
+            target(std::move(target)), live(true) {
+    }
+
+    //! Returns true if the package is open to the target module now
+    /** Called by the run-time variant search of any thread, without a %Qore lock held: it calls no %Qore code and
+        raises nothing; a member of a class of the shared class loader returns the result recorded when its class was
+        built; otherwise a package that is not open yet is checked with \c Module.isOpen() on the calling thread, which
+        is attached to the JVM if necessary (without a context: the next Env on the thread that sets the attach context
+        sets it; see Jvm::attachAndGetEnv()); a Java exception pending on the thread is set aside for the check and
+        raised again after it; if the check is not possible, or Java raises an exception, the member is not callable
+        (the variant search then calls it only if no other variant matches, and Java raises its own error)
+    */
+    DLLLOCAL bool isOpenNow() const noexcept;
+
+#ifdef DEBUG
+    //! the number of checks that called Module.isOpen() at a call (a test counter)
+    DLLLOCAL static std::atomic<int64> dbg_live_checks;
+#endif
+
+private:
+    //! the module of the member's class; nullptr if not live
+    GlobalReference<jobject> module;
+    //! the name of the package of the member's class; nullptr if not live
+    GlobalReference<jstring> package;
+    //! the module that the package must be open to; nullptr if not live
+    GlobalReference<jobject> target;
+    //! true if the package is checked when a call considers the member; false: it is never open (see above)
+    const bool live;
+    //! true once the package is open to the target module (a package opened stays open)
+    mutable std::atomic<bool> open{false};
+};
 
 /**
  * \brief Represents a Java method.
@@ -220,7 +290,85 @@ public:
         // NOTE: do not set or return QCF_USES_EXTRA_ARGS when varargs is set; this causes a trailing "softlist auto"
         // param to be created instead; only the variant taking the variable arguments as separate arguments uses
         // extra arguments (see jni_add_loose_varargs_variants() in QoreJniClassMap.cpp)
-        return QCF_NO_FLAGS;
+        return getVariantFlags(getFullArity());
+    }
+
+    //! Returns the code flags of a variant of the method with the given arity: getPartialArgsFlags() | getAccessFlags()
+    /** Every %Qore variant of the method has the flags of getAccessFlags(), also the variants taking Java objects for
+        list and map arguments and the variants taking the variable arguments as separate arguments
+
+        @param arity the number of parameters of the variant that have no default value
+    */
+    int64 getVariantFlags(unsigned arity) const {
+        return getPartialArgsFlags(arity) | getAccessFlags();
+    }
+
+    //! Returns \c QCF_CONDITIONAL_ACCESS if the method has package access and its package was not open to its callers
+    /** See initPackageAccess() (qore#8285)
+    */
+    int64 getAccessFlags() const {
+        return package_access ? QORE_JNI_CONDITIONAL_ACCESS_FLAG : QCF_NO_FLAGS;
+    }
+
+    //! Records whether a method or constructor with package access can be called by the code that calls it
+    /** A Java constructor or method with package access can be called through reflection only if the module of its
+        class opens its package to the module of the code that calls it (qore#8285).  The members of a class in an
+        unnamed module (ex: a class of a jar on the classpath) can always be called, as all its packages are open; a
+        class in a named module (ex: a JDK class in \c java.base, or a class of a module layer) has the packages that
+        the module opens.  If the package is not open to \a target, the method gets the state that
+        isCallableNow() checks, and its variants have \c QCF_CONDITIONAL_ACCESS (getAccessFlags()), so that the
+        run-time variant search takes another variant that matches the call while it cannot be called.
+
+        Called once, when the %Qore class of the method's class is built, before its variants are added.
+
+        @param env the JNI environment
+        @param target the module that calls the method: the unnamed module of the class loader of the %Program of
+        a class created for a %Program, and Globals::allUnnamedModule for a class of the shared class loader, whose
+        members the code of every %Program calls
+
+        @throw JavaException if the module or package of the method's class cannot be read
+    */
+    DLLLOCAL void initPackageAccess(Env& env, jobject target);
+
+    //! Returns true if the method can be called now by the code that calls it (see initPackageAccess())
+    /** Called by the run-time variant search for its variants with \c QCF_CONDITIONAL_ACCESS, from any thread, without
+        a %Qore lock held; see JavaPackageAccess::isOpenNow()
+    */
+    DLLLOCAL bool isCallableNow() const noexcept {
+        return !package_access || package_access->isOpenNow();
+    }
+
+    //! Returns the code flags that keep a call with partial arguments from matching a variant of the method
+    /** A variant has \c QCF_NO_PARTIAL_ARGS when an overload of the method takes fewer arguments than the variant
+        has parameters without a default value (qore#7990), so that a call giving some, but not all, of them calls
+        the overload instead of the variant with no value for the missing parameters.
+
+        @param arity the number of parameters of the variant that have no default value
+
+        @see setMinOverloadArity()
+    */
+    int64 getPartialArgsFlags(unsigned arity) const {
+        return (min_overload_arity && min_overload_arity < arity) ? QORE_JNI_VARIANT_FLAGS : QCF_NO_FLAGS;
+    }
+
+    //! Sets the smallest number of arguments, from 1, that an overload of the method takes (qore#7990)
+    /** @param arity the smallest number of arguments, from 1, that an overload of the method that a call can select
+        takes, including the method itself; 0 for none, which makes no variant of the method have
+        \c QCF_NO_PARTIAL_ARGS
+
+        @see getPartialArgsFlags(), jni_set_method_min_overload_arities() and
+        jni_set_constructor_min_overload_arities() in QoreJniClassMap.cpp
+    */
+    void setMinOverloadArity(unsigned arity) {
+        min_overload_arity = arity;
+    }
+
+    //! Returns the number of arguments that give every parameter that has no default value
+    /** The array of variable arguments of a varargs method that can be called has an empty array as its default value
+        (see jni_get_variant_default_args() in QoreJniClassMap.cpp), so it is not counted
+    */
+    unsigned getFullArity() const {
+        return paramTypes.size() - ((varargs && !isAbstract()) ? 1 : 0);
     }
 
     //! Returns true if the method or constructor takes variable arguments
@@ -297,8 +445,18 @@ protected:
     int mods;
     // varargs flag
     bool varargs;
+    //! the access of a method with package access whose package was not open to its callers (qore#8285)
+    /** nullptr for every other method; see initPackageAccess()
+    */
+    std::unique_ptr<JavaPackageAccess> package_access;
+    //! the smallest number of arguments, from 1, that an overload takes; 0 for none (qore#7990)
+    unsigned min_overload_arity = 0;
     // reflected executable type
     Kind kind = Kind::Method;
+#ifdef DEBUG
+    //! counts the live methods (qore#8737)
+    DbgJniLiveCount<BaseMethod> dbg_live;
+#endif
 };
 
 class Method : public BaseMethod {

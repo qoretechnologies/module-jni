@@ -19,6 +19,20 @@ To build:
     make
     sudo make install
 
+To build against a Qore build tree that is not installed, set QORE_GIT_ROOT in the
+environment of the first configure to the directory that holds the Qore checkout
+("qore"): $QORE_GIT_ROOT/qore/build/cmake/QoreConfig.cmake is used.  A relative
+QORE_GIT_ROOT is relative to the module-jni source directory (ex: QORE_GIT_ROOT=..
+for a checkout next to the qore one), whatever directory cmake runs in.
+
+- The choice is cached in Qore_DIR: later configures, also those that CMake runs by
+  itself without QORE_GIT_ROOT (as "sudo make install" does), keep it.
+- Another QORE_GIT_ROOT in a later configure selects its build tree; one without
+  qore/build/cmake/QoreConfig.cmake is a warning and changes nothing.
+- A Qore_DIR given with -DQore_DIR=... is never replaced by QORE_GIT_ROOT.
+- cmake -UQore_DIR clears the choice; without QORE_GIT_ROOT, the next configure then
+  uses the Qore that find_package() finds (the installed one).
+
 macOS
 -----
 
