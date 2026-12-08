@@ -2416,15 +2416,16 @@ void jni_log_dropped_error(const char* jpath) noexcept {
 }
 
 //! Adds the class \a qc of the new entry \a jpath to its namespace, then takes the class from \a qc_holder, if the
-//! holder still has it; if it cannot be added, the entry is removed (qore#8872)
+//! holder still has it, and sets \a published; if it cannot be added, the entry is removed (qore#8872)
 /** Called with m held, once the class map entry is added (see jni_add_new_class_entry()).  If the class cannot be
     added, the holder releases its reference to it, which deletes it once the classes built in the meantime that have
     a reference to it release theirs, unless the namespace took the class before the failure (it is then in the class
-    list of the namespace, which releases it), or a class can use it with no reference to it (it was then taken from
-    its holder before, by jni_release_unowned_hand_out(), and is leaked).
+    list of the namespace, which releases it, and the class is published: \a published is set before the error is
+    raised), or a class can use it with no reference to it (it was then taken from its holder before, by
+    jni_release_unowned_hand_out(), and is leaked).
 */
 void jni_add_class_to_namespace(QoreJniClassMapBase& map, QoreNamespace& ns, const std::string& jpath,
-        JniQoreClass* qc, QoreClassHolder& qc_holder) {
+        JniQoreClass* qc, QoreClassHolder& qc_holder, bool& published) {
     assert(!qc_holder || static_cast<QoreClass*>(qc_holder) == qc);
     try {
         // a test fail point: the class cannot be added to its namespace
@@ -2450,12 +2451,16 @@ void jni_add_class_to_namespace(QoreJniClassMapBase& map, QoreNamespace& ns, con
             // it was built: its later completion (qore_class_private::completeBuiltinData()) changes its methods in
             // place, as for a class that no other thread can reach, which a thread that took the class from the
             // namespace in the meantime could see half done; this needs an allocation failure in libqore after the
-            // class was added to the list, while a parent class of the class is still built (qore#8872)
+            // class was added to the list, while a parent class of the class is still built (qore#8872).  The class
+            // is published: a class given to other code while it was built is not marked unusable, which would make
+            // a lookup of its type in the class map fail although the class exists
             qc_holder.release();
+            published = true;
         }
         throw;
     }
     qc_holder.release();
+    published = true;
 }
 }
 
@@ -2620,8 +2625,7 @@ bool jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
 #endif
             jni_add_new_class_entry(map, jpath, qc, qc_holder);
             if (!bootstrap_unpublished) {
-                jni_add_class_to_namespace(map, *ns, fin.getJpath(), qc, qc_holder);
-                published = true;
+                jni_add_class_to_namespace(map, *ns, fin.getJpath(), qc, qc_holder, published);
                 committed = qc;
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
                 if (pending) {
@@ -3456,8 +3460,17 @@ void QoreJniClassMap::drainDeferredClasses(QoreProgram* pgm) {
             // the class is created when it is used
             ExceptionSink xsink;
             e.convert(&xsink);
+            // a class whose partial class could not be published is never created in its map (qore#8872)
+            bool unusable;
+            {
+                JniExternalProgramData* jpc = static_cast<JniExternalProgramData*>(pgm->getExternalData("jni"));
+                JniClassMapLocker al;
+                unusable = findUnusable(d.jpath) || (jpc && jpc->findUnusable(d.jpath));
+            }
             jni_report_pending_failure(d.jpath.c_str(), "the class could not be created after the class that named "
-                "it", "types that name the class do not accept its objects until it is created", &xsink);
+                "it", unusable
+                    ? "types that name the class never accept its objects: the class cannot be used"
+                    : "types that name the class do not accept its objects until it is created", &xsink);
             xsink.clear();
         }
     }
@@ -3846,8 +3859,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
 #endif
             jni_add_new_class_entry(map, jpath, qc, qc_holder);
             if (!bootstrap) {
-                jni_add_class_to_namespace(map, *ns, jpath_key, qc, qc_holder);
-                published = true;
+                jni_add_class_to_namespace(map, *ns, jpath_key, qc, qc_holder, published);
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
                 if (pending) {
                     bindPending(map, jpath, pending, qc);
@@ -9641,28 +9653,32 @@ JniExternalProgramData* JniExternalProgramData::getCreateJniProgramData(QoreProg
             jnins = qjcm.copyProgramJniNs();
             pgm->getRootNS()->addNamespace(jnins);
         }
-        jpc = new JniExternalProgramData(jnins, pgm);
-        try {
-            // a test fail point: the entry of the data in the Program cannot be allocated
-            DBG_JNI_ALLOC_FAIL_POINT(ProgramDataAttach);
-            pgm->setExternalData("jni", jpc);
-        } catch (...) {
-            // the data that the Program does not have is released, so that it is not leaked; the Program is alive, so
-            // its jdbc state is left, and the class loader is released as when the constructor fails, ignoring the
-            // errors of its Java calls (see markUnattached()); the other errors of the release are reported as
-            // unhandled exceptions, and the error of the attachment is raised (qore#8872)
-            jpc->markUnattached();
-#ifdef QORE_JNI_PROGRAM_DATA_SINK
-            ExceptionSink release_xsink;
-            jpc->doDeref(&release_xsink);
-#else
-            jpc->doDeref();
-#endif
-            throw;
-        }
+        jpc = attach(pgm, new JniExternalProgramData(jnins, pgm));
         pgm->addFeature(QORE_JNI_MODULE_NAME);
     }
 
+    return jpc;
+}
+
+JniExternalProgramData* JniExternalProgramData::attach(QoreProgram* pgm, JniExternalProgramData* jpc) {
+    try {
+        // a test fail point: the entry of the data in the Program cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(ProgramDataAttach);
+        pgm->setExternalData("jni", jpc);
+    } catch (...) {
+        // the data that the Program does not have is released, so that it is not leaked; the Program is alive, so its
+        // jdbc state is left, and the class loader is released as when the constructor fails, ignoring the errors of
+        // its Java calls (see markUnattached()); the other errors of the release are reported as unhandled
+        // exceptions, and the error of the attachment is raised (qore#8872)
+        jpc->markUnattached();
+#ifdef QORE_JNI_PROGRAM_DATA_SINK
+        ExceptionSink release_xsink;
+        jpc->doDeref(&release_xsink);
+#else
+        jpc->doDeref();
+#endif
+        throw;
+    }
     return jpc;
 }
 

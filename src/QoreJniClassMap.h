@@ -1134,6 +1134,13 @@ public:
         unattached = true;
     }
 
+    //! Attaches \a jpc to \a pgm, which is alive, as its jni data, and returns it
+    /** The caller gives its reference to \a jpc in any case: if the Program cannot take it (ex: its entry cannot be
+        allocated), the data is marked unattached and released, and the error of the attachment is raised; the errors
+        of the release are reported as unhandled exceptions (qore#8872)
+    */
+    DLLLOCAL static JniExternalProgramData* attach(QoreProgram* pgm, JniExternalProgramData* jpc);
+
 private:
     //! Releases the class loader of a root Program's jni data whose constructor failed
     DLLLOCAL void releaseFailedClassLoader(Env& env) noexcept;

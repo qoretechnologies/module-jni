@@ -997,6 +997,19 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
     init_done = true;
 }
 
+//! Raises the error of an allocation that failed in jni_module_ns_init(), which fails the load of the module
+/** Not ExceptionSink::outOfMemory(), which ends the process (qore#8872)
+*/
+static void jni_ns_init_out_of_memory(ExceptionSink& xsink) noexcept {
+    try {
+        xsink.raiseException("MEMORY-ALLOCATION-ERROR", "the jni module could not allocate the memory that it needed "
+            "to add its namespace and data to the Program");
+    } catch (...) {
+        // the error cannot be allocated either: the Program has no jni data, which is created when it uses the module
+        // (JniExternalProgramData::getCreateJniProgramData())
+    }
+}
+
 static void jni_module_ns_init(QoreNamespace* rns, QoreNamespace* qns, ExceptionSink& xsink) {
     QoreProgram* pgm = getProgram();
     // we can ignore the first program to be initialized when bootstrapping
@@ -1005,18 +1018,27 @@ static void jni_module_ns_init(QoreNamespace* rns, QoreNamespace* qns, Exception
         return;
     }
     assert(pgm->getRootNS() == rns);
-    if (!pgm->getExternalData("jni")) {
+    if (pgm->getExternalData("jni")) {
+        return;
+    }
+    // libqore calls this with no handler for C++ exceptions, which must not unwind into it: an error is raised in
+    // xsink, which fails the load of the module.  A Java exception raised while setting up the Program's class loader
+    // and dynamic API must be converted here, while it is still pending in the JVM; left to unwind into the module
+    // loader, it terminated the process; std::bad_alloc left the module loader's state inconsistent (qore#8872)
+    try {
         // the namespace as it is after the module's initialization, without the classes other Programs imported
         QoreNamespace* jnins = qjcm.copyProgramJniNs();
         rns->addNamespace(jnins);
-        // a Java exception raised while setting up the Program's class loader and dynamic API must be converted
-        // here, while it is still pending in the JVM; left to unwind into the module loader, it terminated the
-        // process instead of failing the module load
+        // the data is released if the Program cannot take it (qore#8872)
+        JniExternalProgramData::attach(pgm, new JniExternalProgramData(jnins, pgm));
+    } catch (jni::Exception& e) {
         try {
-            pgm->setExternalData("jni", new JniExternalProgramData(jnins, pgm));
-        } catch (jni::Exception& e) {
             e.convert(&xsink);
+        } catch (std::bad_alloc&) {
+            jni_ns_init_out_of_memory(xsink);
         }
+    } catch (std::bad_alloc&) {
+        jni_ns_init_out_of_memory(xsink);
     }
 }
 

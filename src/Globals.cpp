@@ -6190,7 +6190,8 @@ QoreProgram* Globals::createJavaContextProgram() {
             QoreNamespace* jnins = qjcm.copyProgramJniNs();
             RootQoreNamespace* rns = (*qph)->getRootNS();
             rns->addNamespace(jnins);
-            (*qph)->setExternalData("jni", new JniExternalProgramData(jnins, **qph));
+            // the data is released if the Program cannot take it (qore#8872)
+            JniExternalProgramData::attach(**qph, new JniExternalProgramData(jnins, **qph));
             (*qph)->setScriptPath("Qore jni module global Program context");
             context_pgm.store(**qph, std::memory_order_release);
 #ifdef DEBUG

@@ -42,6 +42,8 @@
 
 # the class whose copy is imported into another Program
 %module-cmd(jni) import java.util.zip.Adler32
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
 
 %exec-class JniPublishHandOutTest
 
@@ -103,6 +105,8 @@ string sub state(string jpath) {
             \classCopyImportTest());
         addTestCase("an entry of the module's info hash that cannot be allocated", \moduleInfoTest());
         addTestCase("the jni data of a Program that cannot be attached to it", \programDataAttachTest());
+        addTestCase("the jni data of the Programs of the module's load that cannot be attached to them",
+            \loadProgramDataAttachTest());
         addTestCase("a namespace of the module's initialization that cannot be added", \initNamespaceTest());
         addTestCase("the string of dbg_jni_wait_child_status() that cannot be formatted", \waitChildStatusTest());
         addTestCase("the byte code of a Qore class implementing a method that takes an unusable class",
@@ -110,6 +114,8 @@ string sub state(string jpath) {
         addTestCase("the error of a class marked unusable that cannot be allocated", \unusableErrorTest());
         addTestCase("the private data of a new Java object that cannot be given to its Qore object",
             \objectSetPrivateTest());
+        addTestCase("the private data of the Java object of a Java subclass of a Qore class that cannot be given to "
+            "its Qore object", \boundSetPrivateTest());
         addTestCase("the private data of a CreatorClasspath object that cannot be given to its object",
             \creatorClasspathSetPrivateTest());
         addTestCase("a class given out while it was built that cannot be added to its namespace",
@@ -376,6 +382,23 @@ string sub state(string jpath) {
         return out;
     }
 
+    #! the jni data cannot be attached to the module's global context Program, created by the module's initialization,
+    #! then to the Program that loads the module (jni_module_ns_init()): the load of the module fails with the error,
+    #! which jni_module_ns_init() raised instead of letting it unwind into the module loader, which then aborted; the
+    #! data is released (also run the child with valgrind)
+    loadProgramDataAttachTest() {
+        foreach string point in (("program-data-attach", "program-data-attach:1")) {
+            string out = runChild("jni-release-before-push-child.q", "QORE_TEARDOWN_REPORT=1 QORE_JNI_DBG_FAIL_POINT="
+                + point);
+            assertRegex("(^|\n)exception: MEMORY-ALLOCATION-ERROR: ", out, point);
+            assertNRegex("(^|\n)loaded\n", out, point);
+            assertNRegex("\\[TEARDOWN\\] namespace '[^']*Jni", out, point + ": no namespace of the module is left");
+        }
+        # the error of the Program that loads the module is the module's, not the generic error of a builtin call
+        string out = runChild("jni-release-before-push-child.q", "QORE_JNI_DBG_FAIL_POINT=program-data-attach:1");
+        assertRegex("(^|\n)exception: MEMORY-ALLOCATION-ERROR: the jni module could not allocate", out);
+    }
+
     initNamespaceTest() {
         # the namespaces of Jni::java, then of Jni::org: the module's initialization fails; the teardown report of a
         # debug Qore library names a namespace that is left (also run the child with valgrind)
@@ -465,6 +488,38 @@ list<string> sub use_params() {
         # the data that the object did not take is released
         assertEq(live, liveCount("private-data"));
         assertEq(2768625435, p.callFunction("crc"));
+    }
+
+    #! the Java object of a Java subclass of a Qore class that Qore code creates is bound to the Qore object while the
+    #! Java constructor runs (qore#8753), and its private data is given to the object then
+    boundSetPrivateTest() {
+        QoreJavaCompiler compiler();
+        on_exit compiler.close();
+        binary cls = compiler.compile({"HandOutBound": "public class HandOutBound extends qore.Qore.Thread.Counter {
+    public HandOutBound() throws Throwable {
+        super();
+    }
+}
+"}).HandOutBound.file.openInputStream().readAllBytes();
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.loadModule("jni");
+        p.issueModuleCmd("jni", "define-class HandOutBound " + cls.toBase64());
+        p.parse("%module-cmd(jni) import HandOutBound
+int sub make() {
+    object o = new HandOutBound();
+    o.inc();
+    return o.getCount();
+}", "bound");
+        assertEq(1, p.callFunction("make"));
+        int live = liveCount("private-data");
+        setFailPoint("object-set-private");
+        # the data is given to the object in the native call of the Java constructor of the Qore class, where the
+        # failure is raised to Java as an OutOfMemoryError, and from Java to the Qore code that created the object
+        assertThrows("JNI-ERROR", "java.lang.OutOfMemoryError", \p.callFunction(), "make");
+        assertReached();
+        # the data that the object did not take is released
+        assertEq(live, liveCount("private-data"));
+        assertEq(1, p.callFunction("make"));
     }
 
     creatorClasspathSetPrivateTest() {
