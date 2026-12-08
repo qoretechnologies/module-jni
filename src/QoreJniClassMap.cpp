@@ -783,14 +783,21 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
     // their namespaces
     InitFailureGuard init_guard(*this);
 
-    // create java.lang namespace with automatic class loader handler
-    QoreNamespace* javans = new QoreNamespace("Jni::java");
-    QoreNamespace* langns = new QoreNamespace("Jni::java::lang");
-    langns->setClassHandler(jni_class_handler);
-    javans->addInitialNamespace(langns);
+    // create java.lang namespace with automatic class loader handler; each namespace is owned until its parent takes
+    // it, so that it is not leaked if a call before can fail to allocate (qore#8872)
+    {
+        std::unique_ptr<QoreNamespace> javans(new QoreNamespace("Jni::java"));
+        {
+            std::unique_ptr<QoreNamespace> langns(new QoreNamespace("Jni::java::lang"));
+            langns->setClassHandler(jni_class_handler);
+            // a test fail point: the namespaces cannot be added
+            DBG_JNI_ALLOC_FAIL_POINT(InitNamespace);
+            javans->addInitialNamespace(langns.release());
+        }
 
-    // add "java" to "Jni" namespace
-    default_jns->addInitialNamespace(javans);
+        // add "java" to "Jni" namespace
+        default_jns->addInitialNamespace(javans.release());
+    }
 
     Env env;
 
@@ -920,9 +927,24 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
 
     // add low-level API classes
     {
-        QoreNamespace* org = new QoreNamespace("Jni::org");
-        QoreNamespace* qore = new QoreNamespace("Jni::org::qore");
-        QoreNamespace* jni = new QoreNamespace("Jni::org::qore::jni");
+        // the namespaces are attached to the namespaces of the class map before anything is added to them, and each
+        // one is owned until its parent takes it, so that none is leaked if a call can fail to allocate: the class map
+        // owns them then, and the rollback of a failed initialization releases them with their classes, as it does
+        // the classes of the Java classes (qore#8872)
+        {
+            std::unique_ptr<QoreNamespace> org(new QoreNamespace("Jni::org"));
+            {
+                std::unique_ptr<QoreNamespace> qore(new QoreNamespace("Jni::org::qore"));
+                qore->addInitialNamespace(new QoreNamespace("Jni::org::qore::jni"));
+                org->addInitialNamespace(qore.release());
+            }
+            default_jns->addInitialNamespace(org.release());
+        }
+        // found again: a namespace added where one of its name exists is merged into that one
+        QoreNamespace* jni = default_jns->findLocalNamespace("org");
+        jni = jni ? jni->findLocalNamespace("qore") : nullptr;
+        jni = jni ? jni->findLocalNamespace("jni") : nullptr;
+        assert(jni);
 
         jni->addSystemClass(initQoreInvocationHandlerClass(*jni));
         jni->addSystemClass(initJavaArrayClass(*jni));
@@ -934,11 +956,8 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
         // debug-build-only diagnostics for regression tests
         init_jni_debug_functions(*jni);
 #endif
-
-        org->addInitialNamespace(qore);
-        qore->addInitialNamespace(jni);
-
-        default_jns->addInitialNamespace(org);
+        // a test fail point: an allocation fails once the namespaces have their classes and functions
+        DBG_JNI_ALLOC_FAIL_POINT(InitNamespace);
     }
 
     // initialize Qore base type -> java class map
@@ -2082,13 +2101,45 @@ public:
         finish();
     }
 
+    //! Returns the internal name of the Java class
+    DLLLOCAL const std::string& getJpath() const {
+        return jpath;
+    }
+
     // called under m from the publish critical section on success
     DLLLOCAL void commit() {
         assert(marker);
         finish();
     }
 
+    //! Marks the Java class unusable in the map instead of removing the marker: the build gave its partial class to
+    //! other code, and the class could not be published (qore#8872)
+    /** Called with m held.  The marker's node is moved to QoreJniClassMapBase::jcmap_unusable, which allocates
+        nothing, so that the class is marked whatever happens next; its error is set in the marker that is returned
+        afterwards, with m held (an unusable class with no error raises an unknown error).  The waiters are woken: they
+        find the class unusable.  The marker no longer refers to the class or to its Java class, which the class owns.
+
+        @return the marker, which the map owns
+    */
+    DLLLOCAL QoreJniClassMapBase::ClassCreateInProgress* markUnusable() noexcept {
+        assert(marker);
+        marker_node_t node = map.jcmap_inprogress.extract(jpath);
+        assert(node && node.mapped() == marker);
+        assert(map.jcmap_unusable.find(jpath) == map.jcmap_unusable.end());
+        marker->partial = nullptr;
+        marker->jc = nullptr;
+        map.jcmap_unusable.insert(std::move(node));
+        // the waits for the creation end with it, before the waiting threads run again (qore#8135)
+        jni_class_create_ended(marker->serial);
+        QoreJniClassMap::class_create_cond.broadcast();
+        QoreJniClassMapBase::ClassCreateInProgress* rv = marker;
+        marker = nullptr;
+        return rv;
+    }
+
 private:
+    typedef QoreJniClassMapBase::in_progress_class_map_t::node_type marker_node_t;
+
     QoreJniClassMapBase& map;
     const std::string& jpath;
     QoreJniClassMapBase::ClassCreateInProgress* marker;
@@ -2106,9 +2157,320 @@ private:
 }
 
 namespace {
-//! Adds the class map entry of the new class \a qc, then takes the class from \a qc_holder, if the holder still has
-//! it (qore#8737)
-/** If the entry cannot be allocated, the holder releases its reference to the class, so that it is not leaked: a
+//! How jni_convert_current_exception() converted the exception being handled
+enum class JniCurrentError {
+    //! converted into the sink: the exception must not be raised again (ex: a Java exception, which is no longer
+    //! pending)
+    Converted,
+    //! std::bad_alloc, which was not converted, so that the Qore library reports it as for any builtin code
+    BadAlloc,
+    //! a C++ exception that is not converted, which can be raised again
+    Unknown,
+    //! the conversion failed (it could not allocate): the exception, which can have been changed, must not be raised
+    //! again
+    Failed,
+};
+
+//! Converts the exception being handled into \a xsink, unless it is std::bad_alloc or unknown (qore#8872)
+/** Must be called in a handler of the exception; the Java exception of a jni::JavaException must be pending
+*/
+JniCurrentError jni_convert_current_exception(ExceptionSink& xsink) noexcept {
+    try {
+        try {
+            throw;
+        } catch (std::bad_alloc&) {
+            return JniCurrentError::BadAlloc;
+        } catch (AbstractException& e) {
+            e.convert(&xsink);
+            return JniCurrentError::Converted;
+        } catch (...) {
+            return JniCurrentError::Unknown;
+        }
+    } catch (...) {
+        return JniCurrentError::Failed;
+    }
+}
+
+//! Copies the error code and the description of the first exception of \a xsink; nothing is copied if it cannot be
+//! allocated
+void jni_get_exception_text(ExceptionSink& xsink, std::string& err, std::string& desc) noexcept {
+    try {
+        QoreValue v = xsink.getExceptionErr();
+        if (v.getType() == NT_STRING) {
+            err = v.get<const QoreStringNode>()->c_str();
+        }
+        v = xsink.getExceptionDesc();
+        if (v.getType() == NT_STRING) {
+            desc = v.get<const QoreStringNode>()->c_str();
+        }
+    } catch (...) {
+        // the text could not be allocated: the error is described as unknown
+    }
+}
+
+//! Marks the Java class of a build unusable in its class map with the error being handled, which is raised to the
+//! caller (qore#8872)
+/** Called in a handler of the error of a build that gave its partial class to other code, when the class cannot be
+    published; the Java exception of a jni::JavaException must be pending.  A later creation of the class in the map
+    raises the error instead of building another Qore class (see QoreJniClassMapBase::jcmap_unusable).  The error is
+    converted to read its text: it is raised as converted, except std::bad_alloc and unknown errors, which are raised
+    as they are.
+*/
+[[noreturn]] void jni_raise_unusable(ClassCreateMarkerFinalizer& fin) {
+    JniCurrentError rc = JniCurrentError::Unknown;
+    // the error of the build, in its own sink, or nullptr if it cannot be allocated
+    std::unique_ptr<ExceptionSink> xsink;
+    // the text of the error of the class, which stays empty (an unknown error) if it cannot be allocated
+    std::string err, desc;
+    // true if the error of the class could not be allocated
+    bool failed = false;
+    try {
+        // a test fail point: the error cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(ClassUnusableError);
+        xsink.reset(new ExceptionSink);
+        rc = jni_convert_current_exception(*xsink);
+        switch (rc) {
+            case JniCurrentError::Converted:
+                jni_get_exception_text(*xsink, err, desc);
+                break;
+            case JniCurrentError::BadAlloc:
+            case JniCurrentError::Failed:
+                err = "MEMORY-ALLOCATION-ERROR";
+                desc = "memory could not be allocated";
+                break;
+            case JniCurrentError::Unknown:
+                break;
+        }
+    } catch (...) {
+        // the error of the class could not be allocated: it raises an unknown error
+        failed = true;
+        err.clear();
+        desc.clear();
+    }
+    // the class is marked and its error set in one critical section, which allocates nothing, so that the class is
+    // marked in every case, and other threads never see it without its error
+    {
+        JniClassMapLocker al;
+        QoreJniClassMapBase::ClassCreateInProgress* u = fin.markUnusable();
+        u->unusable_err.swap(err);
+        u->unusable_desc.swap(desc);
+    }
+    if (failed) {
+        // the error being handled is raised as std::bad_alloc, with no Java exception left pending, unless it was
+        // converted already
+        if (!xsink || !*xsink) {
+            Jvm::getEnv()->ExceptionClear();
+            xsink.reset();
+            throw std::bad_alloc();
+        }
+    }
+    switch (rc) {
+        case JniCurrentError::Converted:
+            throw XsinkException(*xsink);
+        case JniCurrentError::Failed:
+            // the original exception can have been changed by the failed conversion
+            xsink->clear();
+            throw std::bad_alloc();
+        case JniCurrentError::BadAlloc:
+        case JniCurrentError::Unknown:
+            break;
+    }
+    throw;
+}
+
+//! Raises the error being handled with the errors of \a after, which were raised after the class of the build was
+//! published (qore#8872)
+/** Called in a handler of the error of a build whose partial class was published as it is; the Java exception of a
+    jni::JavaException must be pending.  An unknown error is raised as it is, and the errors of \a after are then
+    reported as unhandled exceptions.
+*/
+[[noreturn]] void jni_rethrow_with(ExceptionSink& after) {
+    ExceptionSink xsink;
+    switch (jni_convert_current_exception(xsink)) {
+        case JniCurrentError::Converted:
+            break;
+        case JniCurrentError::BadAlloc:
+        case JniCurrentError::Failed:
+            xsink.clear();
+            xsink.raiseException("MEMORY-ALLOCATION-ERROR", "the build of a Qore class for a Java class could not "
+                "allocate the memory that it needed");
+            break;
+        case JniCurrentError::Unknown:
+            throw;
+    }
+    xsink.assimilate(after);
+    throw XsinkException(xsink);
+}
+
+//! Adds the error being handled to \a after_xsink, as raised once the partial class of a failed build was published
+//! (qore#8872)
+/** Called in a handler of an error raised once the class that the build gave to other code was published as it is,
+    to be raised with the error of the build (see jni_rethrow_with()); \a what describes the step that failed (ex:
+    "saved in the compilation cache of the Program"); the Java exception of a jni::JavaException must be pending.  A
+    std::bad_alloc or an error that cannot be converted is added as an error of its own; nothing is added if it cannot
+    be allocated.
+*/
+void jni_add_after_publish_error(ExceptionSink& after_xsink, const char* jpath, const char* what) noexcept {
+    try {
+        // converted in a sink of its own, so that a failed conversion does not change the errors added before
+        ExceptionSink xsink;
+        JniCurrentError rc = jni_convert_current_exception(xsink);
+        if (rc != JniCurrentError::Converted) {
+            try {
+                xsink.clear();
+                if (rc == JniCurrentError::Unknown) {
+                    xsink.raiseException("JNI-ERROR", "the Qore class of Java class '%s' could not be %s once it was "
+                        "published", jni_utf8_to_default(jpath).c_str(), what);
+                } else {
+                    xsink.raiseException("MEMORY-ALLOCATION-ERROR", "the Qore class of Java class '%s' could not be "
+                        "%s once it was published: memory could not be allocated", jni_utf8_to_default(jpath).c_str(),
+                        what);
+                }
+            } catch (...) {
+                // the error could not be allocated
+                xsink.clear();
+            }
+        }
+        after_xsink.assimilate(xsink);
+    } catch (...) {
+        // the sink could not be allocated: nothing is added; the Java exception of a jni::JavaException being handled
+        // is not left pending (the caller raises the Java exception of the build again)
+        Jvm::getEnv()->ExceptionClear();
+    }
+}
+
+//! Logs the error being handled, which is not raised, with printd(), and discards it (qore#8872)
+/** Called in a handler of an error that is dropped as the partial class of a failed build could not be published;
+    the error of the build is raised instead.  The error is handled the same way in every build: it is converted and
+    cleared, so that the Java exception of a jni::JavaException is not left pending, and the exceptions of a
+    jni::XsinkException are not reported as unhandled when it is destroyed; printd() logs nothing in a release build.
+    If the sink of the conversion cannot be allocated, the error is ignored (jni::Exception::ignore()) and not
+    logged.  No Java exception is left pending in any case.
+*/
+void jni_log_dropped_error(const char* jpath) noexcept {
+    // used only by printd(), which is empty in a release build
+    (void)jpath;
+    std::unique_ptr<ExceptionSink> xsink;
+    try {
+        // a test fail point: the sink cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(DroppedErrorSink);
+        xsink.reset(new ExceptionSink);
+    } catch (...) {
+        // handled below, once this handler has ended, so that the error that a rethrow raises is the caller's again
+    }
+    if (!xsink) {
+        // nothing is logged, and the error being handled by the caller, which is rethrown here, is discarded
+        try {
+            throw;
+        } catch (jni::Exception& e) {
+            e.ignore();
+        } catch (...) {
+        }
+    } else {
+        // the error is converted and cleared before it is logged, as printd() can fail to allocate in a debug build
+        switch (jni_convert_current_exception(*xsink)) {
+            case JniCurrentError::Converted: {
+                std::string err, desc;
+                jni_get_exception_text(*xsink, err, desc);
+                xsink->clear();
+                try {
+                    printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: %s: "
+                        "%s\n", jpath, err.c_str(), desc.c_str());
+                } catch (...) {
+                    // not logged
+                }
+                break;
+            }
+            case JniCurrentError::BadAlloc:
+            case JniCurrentError::Failed:
+                xsink->clear();
+                try {
+                    printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: "
+                        "memory could not be allocated\n", jpath);
+                } catch (...) {
+                    // not logged
+                }
+                break;
+            case JniCurrentError::Unknown:
+                try {
+                    printd(5, "jni_publish_incomplete_class() '%s': the partial class could not be published: "
+                        "unknown error\n", jpath);
+                } catch (...) {
+                    // not logged
+                }
+                break;
+        }
+    }
+    // a Java exception that the conversion did not take is not left pending (the caller raises the Java exception of
+    // the build again)
+    Jvm::getEnv()->ExceptionClear();
+}
+
+//! Raises the error of a Java class that cannot be used in a class map (see QoreJniClassMapBase::jcmap_unusable;
+//! qore#8872)
+[[noreturn]] void jni_throw_unusable(const QoreJniClassMapBase::ClassCreateInProgress& u, const char* jpath) {
+    throw QoreJniException(u.unusable_err.empty() ? std::string("JNI-ERROR") : u.unusable_err, "cannot use Java "
+        "class '%s': its Qore class was given to other code while it was built, and could not be published; no other "
+        "Qore class is built for it in this class map: %s",
+        jni_utf8_to_default(jpath).c_str(), u.unusable_desc.empty() ? "unknown error" : u.unusable_desc.c_str());
+}
+
+//! Adds the class \a qc of the new entry \a jpath to its namespace, then takes the class from \a qc_holder, if the
+//! holder still has it, and sets \a published; if it cannot be added, the entry is removed (qore#8872)
+/** Called with m held, once the class map entry is added (see jni_add_new_class_entry()).  If the class cannot be
+    added, the holder releases its reference to it, which deletes it once the classes built in the meantime that have
+    a reference to it release theirs, unless the namespace took the class before the failure (it is then in the class
+    list of the namespace, which releases it, and the class is published: \a published is set before the error is
+    raised), or a class can use it with no reference to it (it was then taken from its holder before, by
+    jni_release_unowned_hand_out(), and is leaked).
+*/
+void jni_add_class_to_namespace(QoreJniClassMapBase& map, QoreNamespace& ns, const std::string& jpath,
+        JniQoreClass* qc, QoreClassHolder& qc_holder, bool& published) {
+    assert(!qc_holder || static_cast<QoreClass*>(qc_holder) == qc);
+    try {
+        // a test fail point: the class cannot be added to its namespace
+        DBG_JNI_ALLOC_FAIL_POINT(ClassNamespaceAdd);
+        ns.addSystemClass(qc);
+    } catch (...) {
+        map.remove(jpath);
+        if (ns.findLocalClass(qc->getName()) == qc) {
+            // the namespace has the class: it releases it.  QoreNamespace::addSystemClass() failed after it added the
+            // class to the class list of the namespace (std::bad_alloc in the completion of the marking event, in
+            // qore_class_private::systemClassCommitted() or in the update of the class index of the root namespace),
+            // and libqore has no API to finish or undo the addition: the class stays in the namespace, and a later
+            // build of the Java class in this map takes it as its Qore class through the "already exists" path
+            // (findLocalClass() in createClassInNamespace() and jni_publish_incomplete_class()) instead of building
+            // another one.  That is safe for its memory: the namespace owns the class, which has its abstract methods
+            // resolved before it is added and is complete (populated) or, from jni_publish_incomplete_class(), the
+            // partial class of a failed build published as it is, as it would be had the addition succeeded; and the
+            // class map entry, added then, refers to the namespace's class.  The steps that did not run leave it in a
+            // conservative state: an incomplete marking event is completed by the next one
+            // (completePendingRuntimeMarking()); a class that is not marked reachable (systemClassCommitted()) has its
+            // members read through the accessor path as not final (runtimeHierarchyMembersFinal()); a class missing
+            // from the class index of the root namespace is found through its namespace.  The one exception is a class
+            // with a parent class that was a partial class when it was built: its later completion
+            // (qore_class_private::completeBuiltinData()) changes its methods in place, as for a class that no other thread can reach, which a thread that took the class from the
+            // namespace in the meantime could see half done; this needs an allocation failure in libqore after the
+            // class was added to the list, while a parent class of the class is still built (qore#8872).  The class
+            // is published: a class given to other code while it was built is not marked unusable, which would make
+            // a lookup of its type in the class map fail although the class exists
+            qc_holder.release();
+            published = true;
+        }
+        throw;
+    }
+    qc_holder.release();
+    published = true;
+}
+}
+
+namespace {
+//! Adds the class map entry of the new class \a qc, which stays in \a qc_holder, if the holder still has it, until
+//! it is published (qore#8737)
+/** The caller takes the class from its holder once it is published (see jni_add_class_to_namespace()), or, for a
+    class published at the end of initIntern(), right after the entry is added.
+
+    If the entry cannot be allocated, the holder releases its reference to the class, so that it is not leaked: a
     class built in the meantime that was given the partial class (ClassCreateInProgress::handed_out) has its own
     reference to it, which keeps it while that class uses it, if that class has it as its parent class
     (BCSMList::append() references the class), or as a type and that class was published in a namespace that a
@@ -2138,7 +2500,6 @@ void jni_add_new_class_entry(QoreJniClassMapBase& map, const char* jpath, JniQor
     assert(!qc_holder || static_cast<QoreClass*>(qc_holder) == qc);
     DBG_JNI_ALLOC_FAIL_POINT(ClassMapAdd);
     map.add(jpath, qc);
-    qc_holder.release();
 }
 
 //! Takes the new class of \a qc_holder, which is published in \a ns, from its holder if a class built in the meantime
@@ -2158,9 +2519,17 @@ void jni_release_unowned_hand_out(const QoreNamespace& ns, QoreClassHolder& qc_h
     }
 }
 
-//! Publishes the partial class of a build that failed after it was given to a class built in the meantime (qore#7985)
-/** Called while the exception of the build propagates; a pending Java exception is kept.  If the class cannot be
-    published, it is dropped as before.
+//! Publishes the partial class of a build that failed after it was given to other code (qore#7985)
+/** Called while the error of the build propagates; a pending Java exception is kept for the caller.
+
+    A class that can be used with no reference to it (\a handed_to_unowned, or a namespace that no Program owns) is
+    taken from its holder first, before anything here can throw, so that it is never deleted (qore#8872).  The class is
+    then completed (initialized, and its abstract methods resolved) and published as the Qore class of the Java class.
+    If a step before the publication fails, the class is not published, and false is returned: the caller marks the
+    Java class unusable in the map, so that no other Qore class is built for it (see
+    QoreJniClassMapBase::jcmap_unusable); the error of that step is not raised, as the error of the build is.  Once
+    the class is published, an error of the steps after (the entry of the class in the compilation cache) is raised
+    in \a after_xsink, which the caller raises with the error of the build.
 
     @param handed_to_unowned if the partial class was given to a class in a namespace that no Program owns, or to
     code that is not a class build (see jni_add_new_class_entry())
@@ -2170,17 +2539,25 @@ void jni_release_unowned_hand_out(const QoreNamespace& ns, QoreClassHolder& qc_h
     @param bootstrap_save when the class is built by QoreJniClassMap::initIntern(), the classes that are saved in the
     compilation cache once they are published, as the key of the cache is the signature hash of the class, which is
     set then (qore#8111); otherwise nullptr
+    @param after_xsink for the errors raised once the class is published
+
+    @return true if the class, or another class of its name, is in the namespace (or, in initIntern(), in the classes
+    that it publishes); false if the class could not be published
 */
-void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* jc, QoreClassHolder& qc_holder,
+bool jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* jc, QoreClassHolder& qc_holder,
         ClassCreateMarkerFinalizer& fin, QoreJniClassMapBase& map, JniExternalProgramData* jpc,
         bool initialized, bool handed_to_unowned,
         std::vector<std::pair<QoreNamespace*, JniQoreClass*>>* bootstrap_unpublished,
         std::vector<std::pair<JniExternalProgramData*, JniQoreClass*>>* bootstrap_save,
-        std::vector<std::tuple<QorePendingClassPtr, JniQoreClass*, std::string>>* bootstrap_bind) noexcept {
+        std::vector<std::tuple<QorePendingClassPtr, JniQoreClass*, std::string>>* bootstrap_bind,
+        ExceptionSink& after_xsink) noexcept {
     assert(!bootstrap_unpublished == !bootstrap_save);
     JniQoreClass* qc = static_cast<JniQoreClass*>(static_cast<QoreClass*>(qc_holder));
+    // a class that code can use with no reference to it is never deleted: taken from its holder before anything can
+    // throw (see jni_add_new_class_entry(); qore#8872)
+    jni_release_unowned_hand_out(*ns, qc_holder, true, handed_to_unowned);
     printd(LogLevel, "jni_publish_incomplete_class() '%s' qc: %p: the build failed after the partial class "
-        "was given to another class; publishing it as it is\n", jpath, qc);
+        "was given to other code; publishing it as it is\n", jpath, qc);
     // a Java exception raised by the failed build is pending: it is kept for the caller while the class is published
     JNIEnv* jenv = Jvm::getEnv();
     jthrowable raw_pending = jenv->ExceptionOccurred();
@@ -2193,7 +2570,14 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
     // the key of a binding at the end of initIntern(), made before the map changes
     std::string bind_key;
 #endif
+    // set once the class, or another class of its name, is in the namespace (or in the classes that initIntern()
+    // publishes)
+    bool published = false;
+    // the class published, once it is
+    JniQoreClass* committed = nullptr;
     try {
+        // a test fail point: a step before the publication fails, as the initialization of the class can
+        DBG_JNI_ALLOC_FAIL_POINT(ClassPublishIncomplete);
         // the class is closed as when it is built: its base classes are those added before the error
         if (!initialized) {
             qc->initializeBuiltin();
@@ -2202,8 +2586,7 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
             // serialized with the resolutions of other threads (qore#7993)
             jni_resolve_abstract_methods(*qc, jpath, false);
         } else {
-            // the entries are allocated before the class is taken from its holder, as in createClassInNamespace();
-            // an exception here drops the class as before
+            // the entries are allocated before the class is taken from its holder, as in createClassInNamespace()
             bootstrap_unpublished->reserve(bootstrap_unpublished->size() + 1);
             bootstrap_save->reserve(bootstrap_save->size() + 1);
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
@@ -2213,73 +2596,89 @@ void jni_publish_incomplete_class(QoreNamespace* ns, const char* jpath, Class* j
         }
 
         // published as in createClassInNamespace(), with the same locks
-        JniQoreClass* committed;
-        {
-            JniClassMapLocker al;
-            if (JniQoreClass* existing = static_cast<JniQoreClass*>(ns->findLocalClass(qc->getName()))) {
-                // abandoned, as in createClassInNamespace() (see there), before the entry is added
-                qc_holder.release();
-                if (map.findInternal(jpath)) {
-                    map.replace(jpath, existing);
-                } else {
-                    map.add(jpath, existing);
-                }
-                committed = existing;
+        JniClassMapLocker al;
+        if (JniQoreClass* existing = static_cast<JniQoreClass*>(ns->findLocalClass(qc->getName()))) {
+            // abandoned, as in createClassInNamespace() (see there), before the entry is added
+            qc_holder.release();
+            published = true;
+            if (map.findInternal(jpath)) {
+                map.replace(jpath, existing);
+            } else {
+                map.add(jpath, existing);
+            }
+            committed = existing;
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
-                // the pending class type of the Java class is bound as in createClassInNamespace() (qore#7703)
-                if (QorePendingClass* pending = qjcm.checkBindPending(map, jpath, committed)) {
-                    if (!bootstrap_bind) {
-                        qjcm.bindPending(map, jpath, pending, committed);
-                    } else {
-                        // allocated above: no exception
-                        bootstrap_bind->emplace_back(pending, committed, std::move(bind_key));
-                    }
+            // the pending class type of the Java class is bound as in createClassInNamespace() (qore#7703); an error
+            // is raised with the error of the build, and the class is saved
+            if (QorePendingClass* pending = qjcm.checkBindPending(map, jpath, committed)) {
+                if (!bootstrap_bind) {
+                    qjcm.bindPending(map, jpath, pending, committed);
+                } else {
+                    // allocated above: no exception
+                    bootstrap_bind->emplace_back(pending, committed, std::move(bind_key));
+                }
+            }
+#endif
+        } else {
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+            QorePendingClass* pending = qjcm.checkBindPending(map, jpath, qc);
+#endif
+            jni_add_new_class_entry(map, jpath, qc, qc_holder);
+            if (!bootstrap_unpublished) {
+                jni_add_class_to_namespace(map, *ns, fin.getJpath(), qc, qc_holder, published);
+                committed = qc;
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+                if (pending) {
+                    // an error is raised with the error of the build, and the class is saved
+                    qjcm.bindPending(map, jpath, pending, qc);
                 }
 #endif
             } else {
-                // the class was given to a class built in the meantime (see jni_add_new_class_entry())
-                jni_release_unowned_hand_out(*ns, qc_holder, true, handed_to_unowned);
-#ifdef _QORE_HAS_PENDING_CLASS_TYPE
-                QorePendingClass* pending = qjcm.checkBindPending(map, jpath, qc);
-#endif
-                jni_add_new_class_entry(map, jpath, qc, qc_holder);
-                if (!bootstrap_unpublished) {
-                    ns->addSystemClass(qc);
-#ifdef _QORE_HAS_PENDING_CLASS_TYPE
-                    if (pending) {
-                        qjcm.bindPending(map, jpath, pending, qc);
-                    }
-#endif
-                } else {
-                    // published with the other classes built by initIntern(), at its end (qore#7702); the entry was
-                    // allocated above: no exception
-                    bootstrap_unpublished->emplace_back(ns, qc);
-#ifdef _QORE_HAS_PENDING_CLASS_TYPE
-                    if (pending) {
-                        // the entry was allocated above: no exception
-                        bootstrap_bind->emplace_back(pending, qc, std::move(bind_key));
-                    }
-#endif
-                }
+                // published with the other classes built by initIntern(), at its end (qore#7702); the entry was
+                // allocated above: no exception
+                qc_holder.release();
+                bootstrap_unpublished->emplace_back(ns, qc);
+                published = true;
                 committed = qc;
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+                if (pending) {
+                    // the entry was allocated above: no exception
+                    bootstrap_bind->emplace_back(pending, qc, std::move(bind_key));
+                }
+#endif
             }
-            fin.commit();
         }
-        if (!bootstrap_save) {
-            jpc->saveClass(*committed, jc->getJavaObjectRef());
-        } else {
-            // saved once published (qore#8111); the entry was allocated above: no exception
-            bootstrap_save->emplace_back(jpc, committed);
-        }
-    } catch (jni::Exception& e) {
-        // the class is dropped as before
-        e.ignore();
+        fin.commit();
     } catch (...) {
-        // the class is dropped as before
+        if (published) {
+            // the class is published: the error is raised with the error of the build; with no committed class, the
+            // namespace took the class before its addition failed, and its class map entry was removed (see
+            // jni_add_class_to_namespace())
+            jni_add_after_publish_error(after_xsink, jpath, committed ? "entered in the class map"
+                : "completely added to its namespace");
+        } else {
+            // the class could not be published; the error of the build is raised (see above), and this error is
+            // logged only
+            jni_log_dropped_error(jpath);
+        }
+    }
+    if (committed) {
+        // the class is published: an error from here on is raised with the error of the build
+        try {
+            if (!bootstrap_save) {
+                jpc->saveClass(*committed, jc->getJavaObjectRef());
+            } else {
+                // saved once published (qore#8111); the entry was allocated above: no exception
+                bootstrap_save->emplace_back(jpc, committed);
+            }
+        } catch (...) {
+            jni_add_after_publish_error(after_xsink, jpath, "saved in the compilation cache of the Program");
+        }
     }
     if (pending) {
         jenv->Throw(pending);
     }
+    return published;
 }
 }
 
@@ -2312,6 +2711,10 @@ const char* QoreJniClassMap::dbgClassState(const char* jpath, QoreProgram* pgm) 
     JniClassMapLocker al;
     if (map->jcmap_inprogress.find(jpath) != map->jcmap_inprogress.end()) {
         return "in-progress";
+    }
+    if (map->findUnusable(jpath)) {
+        // the class could not be published after its partial class was given to other code (qore#8872)
+        return "unusable";
     }
     return map->findInternal(jpath) ? "created" : "none";
 }
@@ -2751,6 +3154,15 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
             if (!map) {
                 continue;
             }
+            // the class of a Java class that is unusable in the map is not created (qore#8872)
+            if (const ClassCreateInProgress* u = map->findUnusable(jname)) {
+                if (no_create) {
+                    // as for a class that is not created: no type of a Qore method can name it (see
+                    // JniTypeNoCreateScope); done, with no type
+                    return nullptr;
+                }
+                jni_throw_unusable(*u, jname);
+            }
             in_progress_class_map_t::iterator i = map->jcmap_inprogress.find(jname);
             if (i == map->jcmap_inprogress.end()) {
                 continue;
@@ -3051,8 +3463,17 @@ void QoreJniClassMap::drainDeferredClasses(QoreProgram* pgm) {
             // the class is created when it is used
             ExceptionSink xsink;
             e.convert(&xsink);
+            // a class whose partial class could not be published is never created in its map (qore#8872)
+            bool unusable;
+            {
+                JniExternalProgramData* jpc = static_cast<JniExternalProgramData*>(pgm->getExternalData("jni"));
+                JniClassMapLocker al;
+                unusable = findUnusable(d.jpath) || (jpc && jpc->findUnusable(d.jpath));
+            }
             jni_report_pending_failure(d.jpath.c_str(), "the class could not be created after the class that named "
-                "it", "types that name the class do not accept its objects until it is created", &xsink);
+                "it", unusable
+                    ? "types that name the class never accept its objects: the class cannot be used"
+                    : "types that name the class do not accept its objects until it is created", &xsink);
             xsink.clear();
         }
     }
@@ -3095,6 +3516,11 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             if (JniQoreClass* dup = static_cast<JniQoreClass*>(ns->findLocalClass(qc->getName()))) {
                 existing_rv = dup;
                 break;
+            }
+            // a class whose partial class was given to other code, and that could not be published, is not built
+            // again: another Qore class for it would not be the class that the code has (qore#8872)
+            if (const QoreJniClassMapBase::ClassCreateInProgress* u = map.findUnusable(jpath_key)) {
+                jni_throw_unusable(*u, jpath);
             }
             // while the module is initialized, a class is in the map before it is published (qore#7702); only the
             // thread that initializes the module creates and uses such classes (see checkUsable())
@@ -3258,6 +3684,10 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
     // the class is built, so before a class built in the meantime can keep its partial class (qore#7985)
     jni_check_java_names(jc);
 
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    // the key of a binding at the end of initIntern(), made before the class is published
+    std::string bind_key;
+#endif
     // the class is initialized once its parents are set up
     bool initialized = false;
     try {
@@ -3313,12 +3743,45 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
         // lock held (qore#7703)
         dbg_jni_run_class_publish_gate(jpath);
 #endif
+
+        // the steps before the publication are made here, so that an error, after the partial class was given to
+        // other code, is handled as an error of the build (qore#8872)
+
+        // issue #5056: resolve abstract methods at runtime for classes created dynamically
+        // this is needed for JNI classes imported through Python where abstract method resolution
+        // that normally happens at parse time doesn't get called; a class created by initIntern() is published at
+        // its end, once all the classes that it created have their members: its abstract methods are resolved then
+        // (qore#7702); the resolution is serialized with those of other threads (qore#7993)
+        if (!bootstrap) {
+            // a test fail point: the resolution fails (qore#8872)
+            DBG_JNI_ALLOC_FAIL_POINT(ClassResolveAbstract);
+            jni_resolve_abstract_methods(*qc, jpath, false);
+        } else {
+            // the entries are allocated before the class is taken from its holder, and after the classes built in the
+            // meantime have taken theirs
+            if (bootstrap_unpublished.size() == bootstrap_unpublished.capacity()) {
+                bootstrap_unpublished.reserve(bootstrap_unpublished.empty() ? 64 : bootstrap_unpublished.size() * 2);
+            }
+            if (bootstrap_save.size() == bootstrap_save.capacity()) {
+                bootstrap_save.reserve(bootstrap_save.empty() ? 64 : bootstrap_save.size() * 2);
+            }
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+            // the entry of a binding at the end of initIntern(), with its key, is allocated before the class is
+            // published
+            if (bootstrap_bind.size() == bootstrap_bind.capacity()) {
+                bootstrap_bind.reserve(bootstrap_bind.empty() ? 16 : bootstrap_bind.size() * 2);
+            }
+            bind_key = jpath_key;
+#endif
+        }
     } catch (...) {
         // a class built in the meantime that was given the partial class keeps it (ex: a subclass made for the type
-        // of a member): the partial class is then published as it is, as the Qore class of the Java class, so that a
-        // later build does not make another Qore class for it, which objects of the class built in the meantime would
-        // not be objects of (qore#7985); the class stays incomplete for the life of the process, and the original
-        // error is raised to the caller
+        // of a member), and so does other code that was given it (ex: an object made by a static initializer): the
+        // partial class is then published as it is, as the Qore class of the Java class, so that a later build does
+        // not make another Qore class for it, which objects of the class built in the meantime would not be objects
+        // of (qore#7985); the class stays incomplete for the life of the process, and the original error is raised to
+        // the caller; if it cannot be published, the Java class is marked unusable in the map with the original
+        // error, which a later build raises instead of making another Qore class (qore#8872)
         bool handed_out, handed_to_unowned;
         {
             JniClassMapLocker al;
@@ -3326,51 +3789,38 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             handed_to_unowned = marker->handed_to_unowned;
         }
         if (handed_out) {
-            jni_publish_incomplete_class(ns, jpath, jc, qc_holder, fin, map, jpc, initialized, handed_to_unowned,
-                bootstrap ? &bootstrap_unpublished : nullptr, bootstrap ? &bootstrap_save : nullptr,
+            ExceptionSink after_xsink;
+            if (!jni_publish_incomplete_class(ns, jpath, jc, qc_holder, fin, map, jpc, initialized,
+                    handed_to_unowned, bootstrap ? &bootstrap_unpublished : nullptr,
+                    bootstrap ? &bootstrap_save : nullptr,
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
-                bootstrap ? &bootstrap_bind : nullptr
+                    bootstrap ? &bootstrap_bind : nullptr,
 #else
-                nullptr
+                    nullptr,
 #endif
-                );
+                    after_xsink)) {
+                jni_raise_unusable(fin);
+            }
+            if (after_xsink) {
+                jni_rethrow_with(after_xsink);
+            }
         }
         throw;
-    }
-
-    // issue #5056: resolve abstract methods at runtime for classes created dynamically
-    // this is needed for JNI classes imported through Python where abstract method resolution
-    // that normally happens at parse time doesn't get called; a class created by initIntern() is published at its
-    // end, once all the classes that it created have their members: its abstract methods are resolved then
-    // (qore#7702); the resolution is serialized with those of other threads (qore#7993)
-    if (!bootstrap) {
-        jni_resolve_abstract_methods(*qc, jpath, false);
-    } else {
-        if (bootstrap_unpublished.size() == bootstrap_unpublished.capacity()) {
-            // the entry is allocated before the class is taken from its holder
-            bootstrap_unpublished.reserve(bootstrap_unpublished.empty() ? 64 : bootstrap_unpublished.size() * 2);
-        }
-        if (bootstrap_save.size() == bootstrap_save.capacity()) {
-            bootstrap_save.reserve(bootstrap_save.empty() ? 64 : bootstrap_save.size() * 2);
-        }
     }
 
     // Phase 2 (publish under m): commit the finished class into the map + namespace.
     // ns->addSystemClass() for a program-attached namespace is serialized by the caller's parse
     // lock; for the global default_jns it is serialized by m.
-#ifdef _QORE_HAS_PENDING_CLASS_TYPE
-    // the entry of a binding at the end of initIntern(), with its key, is allocated before the class is published
-    std::string bind_key;
-    if (bootstrap) {
-        if (bootstrap_bind.size() == bootstrap_bind.capacity()) {
-            bootstrap_bind.reserve(bootstrap_bind.empty() ? 16 : bootstrap_bind.size() * 2);
-        }
-        bind_key = jpath_key;
-    }
-#endif
-    JniQoreClass* committed;
-    {
+    JniQoreClass* committed = nullptr;
+    // if the partial class was given to other code, which keeps it; read with m held: the build has ended, so it is
+    // not given to other code anymore
+    bool handed_out = false;
+    // set once the class, or another class of its name, is in the namespace (or in the classes that initIntern()
+    // publishes)
+    bool published = false;
+    try {
         JniClassMapLocker al;
+        handed_out = marker->handed_out;
         // defensive re-check to handle the same Java class loaded from multiple JARs or inherited
         // from a loaded module's namespace: addSuperClasses()/populateQoreClass() may have triggered
         // recursive creation that added a class with this name under a different jpath
@@ -3382,6 +3832,7 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             // namespace that no Program owns (see jni_add_new_class_entry()); abandoned before the entry is added,
             // and leaked (qore#8737, qore#8872)
             qc_holder.release();
+            published = true;
             if (map.findInternal(jpath)) {
                 map.replace(jpath, existing);
             } else {
@@ -3400,17 +3851,18 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             }
 #endif
         } else {
-            // the entry is added before the class is taken from its holder, so that the class is not leaked if the
-            // entry cannot be allocated, unless a class built in the meantime can use it with no reference to it: it
-            // is then taken first, before anything here can throw (see jni_add_new_class_entry(); qore#8737)
-            jni_release_unowned_hand_out(*ns, qc_holder, marker->handed_out, marker->handed_to_unowned);
+            // the class is taken from its holder once it is published in its namespace, so that it is not leaked if
+            // the entry cannot be allocated or the class cannot be added to its namespace, unless a class built in the
+            // meantime can use it with no reference to it: it is then taken first, before anything here can throw
+            // (see jni_add_new_class_entry() and jni_add_class_to_namespace(); qore#8737, qore#8872)
+            jni_release_unowned_hand_out(*ns, qc_holder, handed_out, marker->handed_to_unowned);
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
             // validated before the class is published, so that the binding cannot fail once it is (qore#7703)
             QorePendingClass* pending = checkBindPending(map, jpath, qc);
 #endif
             jni_add_new_class_entry(map, jpath, qc, qc_holder);
             if (!bootstrap) {
-                ns->addSystemClass(qc);
+                jni_add_class_to_namespace(map, *ns, jpath_key, qc, qc_holder, published);
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
                 if (pending) {
                     bindPending(map, jpath, pending, qc);
@@ -3418,8 +3870,10 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
 #endif
             } else {
                 // the members of the class are added before it is published in its namespace, at the end of
-                // initIntern() (qore#7702)
+                // initIntern() (qore#7702); the entry was allocated above: no exception
+                qc_holder.release();
                 bootstrap_unpublished.emplace_back(ns, qc);
+                published = true;
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
                 if (pending) {
                     // bound once published; the entry was allocated above: no exception
@@ -3431,7 +3885,16 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
         }
         // remove the marker + wake waiters while still under m
         fin.commit();
+    } catch (...) {
+        // a class whose partial class was given to other code, which keeps it, and that is not published is not built
+        // again: the Java class is marked unusable in the map with the error, which a later build raises (qore#8872)
+        if (handed_out && !published) {
+            jni_raise_unusable(fin);
+        }
+        throw;
     }
+
+    // the class is published: an error from here on is raised to the caller, and the class stays published
 
     // save the Java reference OUTSIDE m (codeGenLock; see the existing_rv path above); a class created by
     // initIntern() is saved once it is published, as the key of the cache is its signature hash, which is set then
@@ -3589,9 +4052,9 @@ QoreObject* JniQoreConstructionFrame::bind(qore_classid_t cid, jobject java_obj)
 void JniQoreConstructionFrame::attach(QoreObject* self, qore_classid_t cid, jobject java_obj) {
     JniQoreConstructionFrame* frame = current;
     assert(frame && frame->bound && frame->self == self && frame->cid == cid && !frame->attached);
-    std::unique_ptr<QoreJniPrivateData> pd(new QoreJniPrivateData(java_obj));
-    self->setPrivate(cid, pd.get());
-    pd.release();
+    // the object takes the data, which is released if it cannot be given to it; a unique_ptr would release it a
+    // second time if the object stored it before failing (qore#8872)
+    jni_set_private_data(*self, cid, new QoreJniPrivateData(java_obj));
     frame->attached = true;
 }
 
@@ -5617,6 +6080,8 @@ void JniExternalProgramData::saveClass(const QoreClass& qc, LocalReference<jclas
     // the key of the cache is the signature hash of the class, which is set when the class is published: a class
     // created by initIntern() is saved once it is published (qore#8111)
     assert(qc.getNamespace());
+    // a test fail point: the entry cannot be allocated (qore#8872)
+    DBG_JNI_ALLOC_FAIL_POINT(ClassSave);
     CodeGenLocker al(*this);
 
     std::string cls_hash = get_class_hash(qc);
@@ -7480,7 +7945,8 @@ static void exec_java_constructor(const QoreMethod& qmeth, BaseMethod* m, QoreOb
                     throw QoreJniException("JNI-ERROR", "cannot create an object of Java class '%s': its Java object "
                         "was not bound to the Qore object created", qmeth.getClass()->getName());
                 }
-                self->setPrivate(qmeth.getClass()->getID(), new QoreJniPrivateData(jobj));
+                // the object takes the data, which is released if it cannot be given to it (qore#8872)
+                jni_set_private_data(*self, qmeth.getClass()->getID(), new QoreJniPrivateData(jobj));
             }
         }
         // an object that sandboxed code creates keeps it as its origin, also when the object belongs to another
@@ -8906,7 +9372,7 @@ JniExternalProgramData::~JniExternalProgramData() {
     try {
         qjcm.releaseProgramPending(*this);
     } catch (...) {
-        // nothing is allocated
+        // the list of the entries to release could not be allocated: the entries are left as they are
     }
 #endif
     // the state of the Program's jdbc connections is marked deleted, and the uses of other threads are waited for,
@@ -8916,7 +9382,9 @@ JniExternalProgramData::~JniExternalProgramData() {
     // during the wait cannot enter it, as its teardown refuses other threads now: it fails with
     // JavaProgramDeletedException when its Java pointer names the unregistered Program (JniJavaProgramRef), or else
     // it runs in the caller's context (jni_enter_call_program())
-    QoreJdbcProgramState::programDataDestroyed(pgm);
+    if (!unattached) {
+        QoreJdbcProgramState::programDataDestroyed(pgm);
+    }
     // NOTE: the module root namespace cache is NOT purged here.  It is keyed by the Program that
     // owns each class (qc.getProgram()), which for a module class is the module's own Program and
     // need not have a JniExternalProgramData at all, so this destructor cannot see every entry.
@@ -8953,7 +9421,13 @@ JniExternalProgramData::~JniExternalProgramData() {
         // clearing the pointer needs no Java context: it is not set, as setting it in a Program's teardown could look
         // up or create the global Java context Program (qore#8285)
         Env env(false);
-        env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderClearProgramPtr, nullptr);
+        if (unattached) {
+            // the data could not be attached to the Program, which is alive: the class loader is also cleared as
+            // the context class loader of the thread, which its constructor set (qore#8872)
+            releaseFailedClassLoader(env);
+        } else {
+            env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderClearProgramPtr, nullptr);
+        }
 #ifdef DEBUG
         // a test fail point: the release of the class loader raises an error (once the class loader's pointer to the
         // Program has been cleared, so that it does not stay set to the deleted Program)
@@ -9182,11 +9656,32 @@ JniExternalProgramData* JniExternalProgramData::getCreateJniProgramData(QoreProg
             jnins = qjcm.copyProgramJniNs();
             pgm->getRootNS()->addNamespace(jnins);
         }
-        jpc = new JniExternalProgramData(jnins, pgm);
-        pgm->setExternalData("jni", jpc);
+        jpc = attach(pgm, new JniExternalProgramData(jnins, pgm));
         pgm->addFeature(QORE_JNI_MODULE_NAME);
     }
 
+    return jpc;
+}
+
+JniExternalProgramData* JniExternalProgramData::attach(QoreProgram* pgm, JniExternalProgramData* jpc) {
+    try {
+        // a test fail point: the entry of the data in the Program cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(ProgramDataAttach);
+        pgm->setExternalData("jni", jpc);
+    } catch (...) {
+        // the data that the Program does not have is released, so that it is not leaked; the Program is alive, so its
+        // jdbc state is left, and the class loader is released as when the constructor fails, ignoring the errors of
+        // its Java calls (see markUnattached()); the other errors of the release are reported as unhandled
+        // exceptions, and the error of the attachment is raised (qore#8872)
+        jpc->markUnattached();
+#ifdef QORE_JNI_PROGRAM_DATA_SINK
+        ExceptionSink release_xsink;
+        jpc->doDeref(&release_xsink);
+#else
+        jpc->doDeref();
+#endif
+        throw;
+    }
     return jpc;
 }
 

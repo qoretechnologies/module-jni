@@ -3618,9 +3618,9 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
         assert(obj);
         QoreObject* qobj = obj->get<QoreObject>();
         if (jqc != qc) {
-            std::unique_ptr<QoreJniPrivateData> private_data(new QoreJniPrivateData(java_this));
-            qobj->setPrivate(jqc->getID(), private_data.get());
-            private_data.release();
+            // the object takes the data, which is released if it cannot be given to it, unless the object stored it
+            // before the failure (qore#8872)
+            jni_set_private_data(*qobj, jqc->getID(), new QoreJniPrivateData(java_this));
         }
         if (save_object(env, *obj, pgm, xsink)) {
             return 0;
@@ -6190,7 +6190,8 @@ QoreProgram* Globals::createJavaContextProgram() {
             QoreNamespace* jnins = qjcm.copyProgramJniNs();
             RootQoreNamespace* rns = (*qph)->getRootNS();
             rns->addNamespace(jnins);
-            (*qph)->setExternalData("jni", new JniExternalProgramData(jnins, **qph));
+            // the data is released if the Program cannot take it (qore#8872)
+            JniExternalProgramData::attach(**qph, new JniExternalProgramData(jnins, **qph));
             (*qph)->setScriptPath("Qore jni module global Program context");
             context_pgm.store(**qph, std::memory_order_release);
 #ifdef DEBUG

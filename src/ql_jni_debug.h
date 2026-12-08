@@ -275,6 +275,41 @@ enum class DbgJniFailPoint {
     //! QoreJniClassMap::checkBindPending() and then QoreJniClassMap::bindPending() (each reached once per binding;
     //! the skip count selects which); its warning is printed once the lock is released (qore#7703)
     PendingBind,
+    //! the abstract-method resolution of a class built outside the module's initialization fails once the class is
+    //! built, before it is published (std::bad_alloc; qore#8872)
+    ClassResolveAbstract,
+    //! the publication of the partial class of a build that failed after the class was given to other code fails
+    //! before the class is published, as when its initialization cannot allocate (std::bad_alloc; qore#8872)
+    ClassPublishIncomplete,
+    //! the entry of a published class in the compilation cache of the Program cannot be allocated
+    //! (JniExternalProgramData::saveClass(); std::bad_alloc; qore#8872)
+    ClassSave,
+    //! the version string of the JNI interface cannot be formatted (Functions::getVersion(); std::bad_alloc;
+    //! qore#8872)
+    VersionString,
+    //! the members of a copy of a class imported into another Program cannot be allocated
+    //! (JniQoreClass::copyImport(); std::bad_alloc; qore#8872)
+    ClassCopyImport,
+    //! an entry of the module's "info" hash cannot be allocated (jni_qore_module_desc(); std::bad_alloc; qore#8872)
+    ModuleInfo,
+    //! the status string of Jni::dbg_jni_wait_child_status() cannot be formatted (std::bad_alloc; qore#8872)
+    WaitChildStatus,
+    //! an allocation of the module's initialization fails while it creates its namespaces (std::bad_alloc; the skip
+    //! count selects the point: 0 before Jni::java::lang is added to its parent namespace, 1 once the namespaces of
+    //! Jni::org::qore::jni have their classes and functions; qore#8872)
+    InitNamespace,
+    //! the jni data of a Program cannot be attached to the Program (std::bad_alloc; qore#8872)
+    ProgramDataAttach,
+    //! the error of a class that is marked unusable cannot be allocated, once the class is marked (std::bad_alloc;
+    //! qore#8872)
+    ClassUnusableError,
+    //! the private data of a new Java object cannot be given to its Qore object (std::bad_alloc; qore#8872)
+    ObjectSetPrivate,
+    //! a new class cannot be added to its namespace, once its entry is in the class map (std::bad_alloc; qore#8872)
+    ClassNamespaceAdd,
+    //! the sink that converts the error dropped when the partial class of a failed build cannot be published cannot
+    //! be allocated (jni_log_dropped_error(); std::bad_alloc; qore#8872)
+    DroppedErrorSink,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -288,10 +323,12 @@ DLLLOCAL extern std::atomic<int> dbg_jni_classpath_jdk_feature;
 //! Sets the fail point named \a name for the calling thread, as Jni::dbg_jni_fail_point() does
 /** @param name the name of the fail point
     @param skip the number of times that the point is reached on the calling thread before it fails
+    @param then the name of a fail point that is set, to fail the first time that it is reached, once the point
+    \a name fails, or nullptr (qore#8872)
 
-    @return 0 if set, -1 if \a name is not the name of a fail point
+    @return 0 if set, -1 if \a name is not the name of a fail point, -2 if \a then is not
 */
-DLLLOCAL int dbg_jni_set_fail_point(const char* name, int64 skip = 0);
+DLLLOCAL int dbg_jni_set_fail_point(const char* name, int64 skip = 0, const char* then = nullptr);
 
 //! Sets the fail point named in the \c QORE_JNI_DBG_FAIL_POINT environment variable, if any, for the calling thread
 /** Called at the start of the module's initialization, so that a test can make the initialization fail at a point
@@ -398,6 +435,10 @@ public:
 private:
     static inline std::atomic<int64> count{0};
 };
+
+//! The kind of DbgJniLiveCount of the private data of Jni::org::qore::jni::CreatorClasspath objects, which is
+//! declared in QC_CreatorClasspath.qpp only (qore#8872)
+struct DbgJniCreatorClasspathData {};
 
 //! The number of lists of the columns of JDBC results in the column format that the array of the lists owns: added
 //! when a list is made, subtracted when the result hash takes a list or the array dereferences it; a negative value

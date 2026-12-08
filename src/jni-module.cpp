@@ -347,6 +347,28 @@ static void jni_release_signals() {
 }
 
 static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink);
+
+//! Raises the error of a C++ exception other than a jni exception in a callback of the module, which libqore calls
+//! with no handler for C++ exceptions: they must not unwind into it (qore#8872)
+/** Called in a catch block: std::bad_alloc raises MEMORY-ALLOCATION-ERROR (not ExceptionSink::outOfMemory(), which
+    ends the process), any other exception JNI-ERROR; \a what says what the module could not do.  If the error itself
+    cannot be allocated, none is raised
+*/
+static void jni_raise_callback_error(ExceptionSink& xsink, const char* what) noexcept {
+    try {
+        try {
+            throw;
+        } catch (std::bad_alloc&) {
+            xsink.raiseException("MEMORY-ALLOCATION-ERROR", "the jni module could not allocate the memory that it "
+                "needed to %s", what);
+        } catch (std::exception& e) {
+            xsink.raiseException("JNI-ERROR", "the jni module could not %s: %s", what, e.what());
+        } catch (...) {
+            xsink.raiseException("JNI-ERROR", "the jni module could not %s: unknown C++ exception", what);
+        }
+    } catch (...) {
+    }
+}
 #if defined(QORE_JNI_HAS_COMMAND_CONTEXT) && !defined(NDEBUG)
 static bool jni_command_rules_match_commands();
 #endif
@@ -378,75 +400,69 @@ void jni_qore_module_desc(QoreModuleInfo& mod_info) {
     mod_info.parse_cmd = jni_module_parse_cmd;
     mod_info.license = QL_MIT;
     mod_info.license_str = "MIT";
+    // the Qore library takes over the hash
+    mod_info.info = jni_make_module_info();
+}
+
+QoreHashNode* jni_make_module_info() {
     // the features of the module that depend on the Qore library it was built with, in the "info" key of the module
-    // hash (get_module_hash()); the Qore library takes over the hash
-    QoreHashNode* info = nullptr;
+    // hash (get_module_hash()); the hash is owned until it is returned, so that it is not leaked if an entry cannot be
+    // allocated (qore#8872)
+    ExceptionSink xsink;
+    ReferenceHolder<QoreHashNode> info(&xsink);
+    // adds a feature, as True; the hash is made with the first one
+    [[maybe_unused]] auto add = [&info] (const char* feature) {
+        if (!info) {
+            info = new QoreHashNode(autoTypeInfo);
+        }
+        // a test fail point: the entry cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(ModuleInfo);
+        info->setKeyValue(feature, true, nullptr);
+    };
 #ifdef _QORE_HAS_SANDBOX_UNCONTROLLED_API_POLICY
     // "uncontrolled_api_policy": code counts as restricted only if a governing sandbox refuses uncontrolled APIs
     // (qore#5741, jni_sandbox_restricts_caller()); without it, any governing sandbox restricts the code
-    info = new QoreHashNode(autoTypeInfo);
-    info->setKeyValue("uncontrolled_api_policy", true, nullptr);
+    add("uncontrolled_api_policy");
 #endif
 #if defined(_QORE_HAS_DATASOURCE_OPTION_RESTRICTIONS) && defined(QORE_JNI_HAS_COMMAND_CONTEXT)
     // "jdbc_option_setter": the jdbc driver judges its options by the code that set them (qore#5741), which it does
     // only when both are available (QoreJdbcConnection::setOption())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("jdbc_option_setter", true, nullptr);
+    add("jdbc_option_setter");
 #endif
 #ifdef _QORE_HAS_BUILTIN_CALL_SITE_PROGRAM
     // "builtin_call_site_program": the Program of the code that calls Java is the call site's of the builtin call,
     // also for code that another Program called directly (qore#7023, qore#7028; JniJavaCallerScope::callSite())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("builtin_call_site_program", true, nullptr);
+    add("builtin_call_site_program");
 #endif
 #ifdef _QORE_HAS_FUNCTION_OWN_CALL_PROGRAM_CONTEXT
     // "function_own_call_program_context": the body of every function, closure and method runs with its own Program
     // as the Program context of the calls that it makes, so library code that calls other library code names its own
     // Program, which the module resolves to the Program of the code that the library code serves (qore#7394;
     // jni_calling_code_program())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("function_own_call_program_context", true, nullptr);
+    add("function_own_call_program_context");
 #endif
 #ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
     // "program_creator_sandbox": a Program that code with a restricting sandbox created counts as sandboxed for the
     // attribution of the Java code on the stack (qore#7023, qore#7028)
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("program_creator_sandbox", true, nullptr);
+    add("program_creator_sandbox");
 #endif
 #ifdef _QORE_HAS_DATASOURCE_CONNECT_CHOOSERS
     // "jdbc_connect_choosers": the jdbc driver judges the code that chose a connection, also the code that set its
     // database name (qore#6142, QoreJdbcConnection::checkChoosers())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("jdbc_connect_choosers", true, nullptr);
+    add("jdbc_connect_choosers");
 #endif
 #ifdef _QORE_HAS_DATASOURCE_CHOOSER_CALLER_DOMAINS
     // "jdbc_chooser_caller_domains": the jdbc driver limits a connection that library code chose for restricted code
     // to the allow-listed drivers (qore#7910, QoreJdbcConnection::checkChoosers())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("jdbc_chooser_caller_domains", true, nullptr);
+    add("jdbc_chooser_caller_domains");
 #endif
 #ifdef _QORE_HAS_SANDBOX_RESTRICTS_API
     // "sandbox_restricts_api": uncontrolled code (the jdbc driver, check_class_option()) is refused unless the
     // governing sandbox trusts the code with uncontrolled APIs, as aggregated over compositions by
     // QoreSandboxManager::trustsUncontrolledApis() (jni_sandbox_refuses_uncontrolled_code())
-    if (!info) {
-        info = new QoreHashNode(autoTypeInfo);
-    }
-    info->setKeyValue("sandbox_restricts_api", true, nullptr);
+    add("sandbox_restricts_api");
 #endif
-    mod_info.info = info;
+    return info.release();
 }
 
 // global type compatibility option
@@ -879,7 +895,9 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
         sig_vec.push_back(sr_sig);
     }
 #endif
-    QoreStringNode* err = qore_reassign_signals(sig_vec, QORE_JNI_MODULE_NAME, true);
+    // the error is owned until the exception takes it, so that it is not leaked if a call before can fail to allocate
+    // (qore#8872)
+    SimpleRefHolder<QoreStringNode> err(qore_reassign_signals(sig_vec, QORE_JNI_MODULE_NAME, true));
     if (err) {
 #ifndef Q_WINDOWS
         if (sr_alone) {
@@ -888,7 +906,7 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
             sig_vec.pop_back();
         }
 #endif
-        xsink.raiseException("MODULE-INIT-ERROR", err);
+        xsink.raiseException("MODULE-INIT-ERROR", err.release());
         return;
     }
     signals_assigned = true;
@@ -938,7 +956,7 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
         }
         if (err) {
             err->prepend("Could not create the Java Virtual Machine: ");
-            xsink.raiseException("MODULE-INIT-ERROR", err);
+            xsink.raiseException("MODULE-INIT-ERROR", err.release());
             return;
         }
         vm_created = true;
@@ -967,6 +985,11 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
         SimpleRefHolder<QoreStringNode> err(jni_init_error_desc(e));
         err->prepend("JVM initialization failed: ");
         xsink.raiseException("MODULE-INIT-ERROR", err.release());
+        return;
+    } catch (std::bad_alloc&) {
+        // ex: the jni data of the global context Program cannot be attached to it; raised as the other errors of the
+        // initialization instead of unwinding into libqore's module loader (qore#8872)
+        jni_raise_callback_error(xsink, "initialize the module");
         return;
     }
 
@@ -1009,18 +1032,29 @@ static void jni_module_ns_init(QoreNamespace* rns, QoreNamespace* qns, Exception
         return;
     }
     assert(pgm->getRootNS() == rns);
-    if (!pgm->getExternalData("jni")) {
+    if (pgm->getExternalData("jni")) {
+        return;
+    }
+    // libqore calls this with no handler for C++ exceptions, which must not unwind into it: an error is raised in
+    // xsink, which fails the load of the module.  A Java exception raised while setting up the Program's class loader
+    // and dynamic API must be converted here, while it is still pending in the JVM; left to unwind into the module
+    // loader, it terminated the process; std::bad_alloc left the module loader's state inconsistent (qore#8872)
+    try {
         // the namespace as it is after the module's initialization, without the classes other Programs imported
         QoreNamespace* jnins = qjcm.copyProgramJniNs();
         rns->addNamespace(jnins);
-        // a Java exception raised while setting up the Program's class loader and dynamic API must be converted
-        // here, while it is still pending in the JVM; left to unwind into the module loader, it terminated the
-        // process instead of failing the module load
+        // the data is released if the Program cannot take it (qore#8872)
+        JniExternalProgramData::attach(pgm, new JniExternalProgramData(jnins, pgm));
+    } catch (jni::Exception& e) {
         try {
-            pgm->setExternalData("jni", new JniExternalProgramData(jnins, pgm));
-        } catch (jni::Exception& e) {
             e.convert(&xsink);
+        } catch (...) {
+            jni_raise_callback_error(xsink, "add its namespace and data to the Program");
         }
+    } catch (...) {
+        // if no error can be raised, the Program has no jni data, which is created when it uses the module
+        // (JniExternalProgramData::getCreateJniProgramData())
+        jni_raise_callback_error(xsink, "add its namespace and data to the Program");
     }
 }
 

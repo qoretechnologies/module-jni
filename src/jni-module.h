@@ -4,7 +4,7 @@
 
     Qore Programming Language JNI Module
 
-    Copyright (C) 2016 - 2025 Qore Technologies, s.r.o.
+    Copyright (C) 2016 - 2026 Qore Technologies, s.r.o.
 
     This library is free software; you can redistribute it and/or
     modify it under the terms of the GNU Lesser General Public
@@ -26,5 +26,11 @@
 #define _QORE_JNI_MODULE_H
 
 DLLEXPORT extern "C" void jni_qore_module_desc(QoreModuleInfo& mod_info);
+
+//! Returns the "info" hash of the module (the features of the module that depend on the Qore library it was built
+//! with), or nullptr if it has none; the caller owns the hash (qore#8872)
+/** @throw std::bad_alloc the hash cannot be allocated: nothing is leaked
+*/
+DLLLOCAL QoreHashNode* jni_make_module_info();
 
 #endif

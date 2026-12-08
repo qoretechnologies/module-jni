@@ -6,6 +6,12 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: a value made with \c new was leaked when the call after it failed to allocate (\c std::bad_alloc): the
+      string of \c get_version(), the copy of a class imported into another Program, the jni data of a Program that
+      could not be attached to it (also that of a Program given the module's namespace, and that of the module's
+      global context Program), the private data of a new Java object or of an invocation handler that could not be
+      given to its %Qore object, and the namespaces of the module's initialization
+      (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
     - Fixed: a value released from its holder before a call that can fail to allocate was leaked when the allocation
       failed (\c std::bad_alloc): an element of a \c java.util.List or an entry of a \c java.util.Map converted to a
       %Qore list or hash, the list of a column of a JDBC result in the column format (and the lists of the columns
