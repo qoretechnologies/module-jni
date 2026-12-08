@@ -19,6 +19,40 @@
       a class in such a namespace can use it with no reference to it
       (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
+    - @ref Jni::org::qore::jni::set_save_object_callback() "set_save_object_callback()" now returns the callback that
+      it replaces (atomically, also when several threads set callbacks at once), so that a callback can forward the
+      objects to the one set before and set it again when done; the callback replaced is released when the value
+      returned is released, at once when it is discarded; see @ref jni_qore_object_lifecycle_chaining
+      (qoretechnologies/qore#8753)
+    - Fixed: an object of a Java or Kotlin class extending a %Qore class that %Qore code created (with \c new or
+      \c Class::newObject()) was two %Qore objects: the one returned, on which the %Qore class's constructor never
+      ran, and one created by the Java constructor and saved in thread-local data (or passed to the save object
+      callback), which Java's \c this referred to; the member initializers of the %Qore class ran on both; and the
+      destructor of the %Qore class never ran, also for objects that Java code created.  An object of a Java class
+      that extends a %Qore class, directly or through other Java classes, is now one %Qore object, on which the %Qore
+      class's member initializers and constructor run once and its destructor when it is destroyed; when %Qore code
+      creates it, the %Qore references to it manage its lifetime, it is not saved, and a failure of the Java
+      constructor leaves no object; copying it raises a \c JNI-ERROR exception instead of returning a copy without
+      its Java object.
+      <b>Behavior change</b>: for an object that %Qore code creates, the %Qore class's constructor runs without
+      arguments before the Java constructor, so a %Qore class whose constructor requires arguments cannot be created
+      this way, and the Java constructor cannot pass arguments to it (\c JNI-ERROR; see qoretechnologies/qore#8874);
+      a Java constructor that calls the constructor of the generated class for an existing %Qore object (with a
+      \c org.qore.jni.QoreJavaObjectPtr argument) cannot construct an object that %Qore code creates (\c JNI-ERROR).
+      <b>Behavior change</b>: Java's \c this of an object that %Qore code creates is the object itself, which only the
+      %Qore references to it keep alive: Java code that keeps \c this (ex: in a field, a static collection or a
+      callback that it registers) and uses it after the %Qore code that created the object has released it gets an
+      \c OBJECT-ALREADY-DELETED exception, where before it used the duplicate object that the Java constructor had
+      created and saved.  This concerns, for example, Qorus interface classes written in Java (services, jobs,
+      workflow steps) that hand \c this to code that runs after the %Qore code that created the object has
+      released it; such code must keep a %Qore reference to the object as long as it uses it; see
+      @ref jni_qore_object_lifecycle_subclasses.
+      With a %Qore library that has \c QoreClass::setReleasePrivateDataAfterDestructors(), the destructor of the
+      %Qore class, which now runs, can call the methods that the Java class overrides; with an older library, such a
+      call raises \c OBJECT-ALREADY-DELETED; the new
+      @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"
+      function tells which
+      (qoretechnologies/qore#8753)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
       overload matched the call (ex: <tt>f(int)</tt> over <tt>f(Object)</tt> of a class of a named module that does

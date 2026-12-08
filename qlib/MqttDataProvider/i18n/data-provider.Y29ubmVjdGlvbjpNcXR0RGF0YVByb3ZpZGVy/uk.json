@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "Максимальний розмір MQTT-пакета у байтах"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "За QoS 1 повідомлення підтверджується лише після успішного завершення всіх відповідних активних обробників. Обробник відхиляє повідомлення, генеруючи виняток; відхилені повідомлення, повідомлення, що не пройшли перевірку, і повідомлення, яким не відповідає жоден активний обробник, не підтверджуються. Брокер повторно надсилає непідтверджені повідомлення, коли клієнт знову підключається зі сталим ідентифікатором клієнта, вимкненим чистим стартом і терміном дії сеансу, довшим за перерву у з’єднанні. До того часу кожне з них займає одне місце максимальної кількості отримуваних повідомлень (receive maximum), і коли всі місця зайняті, брокер припиняє надсилати повідомлення. Повідомлення QoS 2 підтверджуються після надходження, а повідомлення QoS 0 не підтверджуються."
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "Ручні підтвердження"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "Підтверджувати повідомлення QoS 1 після успішного завершення обробки"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "Без декодування; повертає тіла повідомлень у вигляді бінарних даних"

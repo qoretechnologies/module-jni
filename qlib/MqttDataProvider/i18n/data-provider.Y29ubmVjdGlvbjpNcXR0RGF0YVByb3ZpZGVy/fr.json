@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "Taille maximale du paquet MQTT en octets"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "Avec QoS 1, un message n’est acquitté qu’une fois que tous les gestionnaires actifs concernés ont terminé avec succès. Un gestionnaire refuse un message en levant une exception ; les messages refusés, ceux qui échouent à la validation et ceux qu’aucun gestionnaire actif ne concerne ne sont pas acquittés. Le broker renvoie les messages non acquittés lorsque le client se reconnecte avec un identifiant client stable, le démarrage à neuf désactivé et un délai d’expiration de session supérieur à la durée de déconnexion. D’ici là, chacun occupe une place du maximum de réception (receive maximum), et le broker cesse d’envoyer des messages lorsque toutes les places sont occupées. Les messages QoS 2 sont acquittés à leur arrivée et les messages QoS 0 ne sont pas acquittés."
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "Accusés de réception manuels"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "Accuser réception des messages QoS 1 après leur traitement réussi"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "Retourner les charges utiles en tant que données binaires"
