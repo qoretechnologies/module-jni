@@ -1712,7 +1712,8 @@ hash<auto> sub ctor_over_case(string how) {
         if (!Jni::org::qore::jni::base_destructor_java_calls_supported()) {
             # built with a Qore library that releases the Java object before the destructor of the Qore class runs
             hash<auto> rv = p.callFunction("dtor_case", "new");
-            assertRegex("^OBJECT-ALREADY-DELETED: ", rv.err, rv.err);
+            # OBJECT-ALREADY-DELETED, or OBJECT-INCOMPATIBLE with older Qore libraries (seen with qore 58a7f876)
+            assertRegex("^OBJECT-(ALREADY-DELETED|INCOMPATIBLE): ", rv.err, rv.err);
             testSkip("the jni module was built with a Qore library without "
                 "QoreClass::setReleasePrivateDataAfterDestructors()");
         }
