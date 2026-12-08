@@ -191,6 +191,11 @@ public:
         QorePendingClass* pending = nullptr;
         //! the Java class; a reference is held (for the byte code of a type that names the class while unbound)
         Class* jc = nullptr;
+        //! the placeholder class of the pending class type: its key in QoreJniClassMap::placeholders
+        /** Kept, as the class of the pending class's types is the class that it is bound to once it is bound; valid
+            while the pending class is held (a key that is compared, never dereferenced, once it is released)
+        */
+        const QoreClass* placeholder = nullptr;
         //! the Qore path of the class, reserved for it: the class is created with exactly this path
         std::string path;
         //! true once bound to the class
@@ -342,6 +347,74 @@ private:
 */
 DLLLOCAL bool jni_get_java_subclass_ctor_class(qore_classid_t cid, qore_classid_t& ctor_cid);
 
+//! The %Qore object whose Java object the constructor of its %Qore class is creating, on the current thread
+/** When %Qore code creates an object of a Java subclass of a %Qore class (ex: <tt>new JavaChild()</tt>, or
+    <tt>Class::newObject()</tt>), the %Qore object exists before its Java object: the Java constructor's call of the
+    constructor of \c org.qore.jni.QoreObjectBase (\c create0()) binds the Java object to this %Qore object instead of
+    creating another one, so that there is one %Qore object for the Java object, whose lifetime is the %Qore references
+    to it; Java holds a weak reference to it, as to any %Qore object (qoretechnologies/qore#8753).
+
+    A frame is current while the Java constructor runs; frames nest, as the Java constructor can run %Qore code that
+    creates other objects.  Only the first construction of an object of the frame's %Qore class binds to it.
+*/
+class JniQoreConstructionFrame {
+public:
+    //! Makes the frame for \a self, whose Java object the constructor of \a cls creates, current on this thread
+    DLLLOCAL JniQoreConstructionFrame(QoreObject* self, const QoreClass& cls) : self(self), cid(cls.getID()),
+            prev(current) {
+        current = this;
+    }
+
+    //! Restores the frame that was current before this one
+    DLLLOCAL ~JniQoreConstructionFrame() {
+        current = prev;
+    }
+
+    //! Returns the %Qore object to bind the Java object of the %Qore class \a cid to, or nullptr if there is none
+    /** Marks the frame as bound: the object is returned once
+    */
+    DLLLOCAL static QoreObject* bind(qore_classid_t cid, jobject java_obj);
+
+    //! Attaches the Java object bound to the frame's %Qore object to it as its private data
+    /** The Java object is attached when the Java constructor calls the constructor of its superclass, so that the code
+        of the Java constructor that follows can call the Java methods of the object through %Qore, as for an object
+        that Java code creates
+    */
+    DLLLOCAL static void attach(QoreObject* self, qore_classid_t cid, jobject java_obj);
+
+    //! Returns true if the Java object of the frame's %Qore object is \a java_obj
+    DLLLOCAL bool boundTo(Env& env, jobject java_obj) const {
+        return bound && env.isSameObject(bound_obj, java_obj);
+    }
+
+    //! Returns true if a Java object was bound to the frame's %Qore object
+    DLLLOCAL bool isBound() const {
+        return bound;
+    }
+
+private:
+    //! the %Qore object
+    QoreObject* self;
+    //! the ID of the %Qore class whose constructor creates the Java object
+    qore_classid_t cid;
+    //! the frame that was current before this one
+    JniQoreConstructionFrame* prev;
+    //! true once a Java object has been bound to the %Qore object
+    bool bound = false;
+    //! the Java object bound to the %Qore object
+    GlobalReference<jobject> bound_obj;
+    //! true once the Java object has been attached to the %Qore object; the object owns the private data, which is
+    //! freed if the object is deleted during its construction, so the frame does not keep it
+    bool attached = false;
+
+    //! the current frame of the thread
+    static thread_local JniQoreConstructionFrame* current;
+
+    // non-copyable
+    JniQoreConstructionFrame(const JniQoreConstructionFrame&) = delete;
+    JniQoreConstructionFrame& operator=(const JniQoreConstructionFrame&) = delete;
+};
+
 //! Records that the Program registered the Java class name as shared with the \c register-shared-class module command
 /** This native record, and not the class loader's registry, which Java code can reach, decides whether an object of
     one Program can receive a generated method of the same class of another Program
@@ -426,6 +499,10 @@ public:
     //! Returns the state of the pending class type of the class with the given internal name in the global class
     //! map, or in the class map of \a pgm if not null: "none", "unbound" or "bound" (a test hook; qore#7703)
     DLLLOCAL const char* dbgPendingClassState(const char* jpath, QoreProgram* pgm);
+
+    //! Returns the number of the placeholder classes of pending class types that the module keeps, in every class map
+    //! (a test hook)
+    DLLLOCAL int64 dbgPlaceholderCount();
 #endif
 
     DLLLOCAL void destroy(ExceptionSink& xsink);
@@ -624,8 +701,33 @@ protected:
         BaseMethod::initPackageAccess())
     */
     DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
+    //! How the methods given to doMethodsIntern() are related to the class
+    enum class MethodOrigin : unsigned char {
+        //! methods of the class
+        Own,
+        //! methods of a Java superclass in the package of the class (see doIntermediateMethods())
+        SuperSamePackage,
+        //! methods of a Java superclass in another package (see doIntermediateMethods())
+        SuperOtherPackage,
+    };
+
     DLLLOCAL void doMethodsIntern(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray, jobject access_target);
+        jobjectArray mArray, jobject access_target, MethodOrigin origin = MethodOrigin::Own);
+
+    //! Adds the variants of the methods of the Java superclasses between a Java class and the nearest generated class
+    //! that it extends through them (qore#8753)
+    /** The Qore class of the generated class is the first base class of the class, and is not virtual, so that Qore
+        runs its constructor and destructor (see QoreJniClassMap::addSuperClasses()); the Qore classes of the Java
+        superclasses are virtual base classes after it.  As Qore finds a method in the base classes in their order,
+        the methods of the Java superclasses (ex: an override of a method of the Qore class) are added to the class,
+        so that they take precedence over the methods of the Qore class, as in Java.  The variants that the class
+        already has are not added, so its own methods and the methods of a nearer superclass are used; the methods
+        that Java does not inherit (private methods, and methods with package access of a class of another package)
+        are not added.  The Java superclasses are found with reflection, as their %Qore classes can still be in
+        progress; the variants added are methods of the class, which call the Java method of the object
+    */
+    DLLLOCAL void doIntermediateMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
+        jobject access_target);
 
     //! Adds the variants of the default methods that a class inherits from its interfaces and that implement an
     //! abstract declaration of a supertype
@@ -686,6 +788,12 @@ protected:
 
     DLLLOCAL void addSuperClass(Env& env, JniQoreClass& qc, Class* parent, bool interface,
         QoreProgram* pgm = nullptr, JniExternalProgramData* jpc = nullptr);
+
+    //! Adds the Qore class of the nearest generated Java superclass of a class as its first base class, if the class
+    //! extends the generated class through other Java classes (qore#8753)
+    /** @param parent the Java superclass of the class
+    */
+    DLLLOCAL void addIndirectQoreBaseClass(Env& env, JniQoreClass& qc, jclass parent);
 
     DLLLOCAL JniQoreClass* createClassInNamespace(QoreNamespace* ns, QoreNamespace& jns, const char* jpath,
         Class* jc, JniQoreClass* qc, QoreJniClassMapBase& map, QoreProgram* pgm);
@@ -1064,37 +1172,36 @@ public:
     */
     DLLLOCAL static QoreThreadLock& saveObjectCallbackLock();
 
-    //! Sets the save object callback, releasing the old one
-    /** The old callback is released after the new one is set, as releasing it can run Qore code, for example the
-        destructor of an object that only the callback holds; an exception raised by that code is raised in \a xsink;
-        if the old callback is running (see getSaveObjectCallbackRef()), its last reference is released, and such an
-        exception is raised, by save_object() when it returns
+    //! Sets the save object callback, and returns the one that it replaces
+    /** The callbacks are swapped atomically under the lock (qore#6790), so that each call gets the callback that it
+        replaced, also when several threads set callbacks at once: a callback that forwards to the one returned (that
+        chains it) never loses one set by another thread (qoretechnologies/qore#8753).
+
+        @return the callback replaced, or nullptr if there was none; the caller owns the reference and must release it
+        with deref(), with no lock held, as releasing the last reference to the callback can run Qore code, for example
+        the destructor of an object that only the callback holds; if the old callback is running (see
+        getSaveObjectCallbackRef()), save_object() holds its own reference to it until it returns
     */
-    DLLLOCAL void setSaveObjectCallback(const ResolvedCallReferenceNode* save_object_callback, ExceptionSink* xsink) {
+    DLLLOCAL ResolvedCallReferenceNode* swapSaveObjectCallback(const ResolvedCallReferenceNode* save_object_callback) {
         ResolvedCallReferenceNode* new_callback = save_object_callback ? save_object_callback->refRefSelf()
             : nullptr;
-        ResolvedCallReferenceNode* old;
-        // the member is swapped under the lock (qore#6790); the old callback is released after the lock is released,
-        // as its release can run Qore code, which could set the callback again
-        {
-            AutoLocker al(saveObjectCallbackLock());
-            old = this->save_object_callback;
+        // the member is swapped under the lock (qore#6790); the old callback is released by the caller after the lock
+        // is released, as its release can run Qore code, which could set the callback again
+        AutoLocker al(saveObjectCallbackLock());
+        ResolvedCallReferenceNode* old = this->save_object_callback;
 #ifdef DEBUG
-            if (dbg_jni_save_object_gate_set.load(std::memory_order_acquire)) {
-                dbg_jni_run_save_object_gate();
-            }
+        if (dbg_jni_save_object_gate_set.load(std::memory_order_acquire)) {
+            dbg_jni_run_save_object_gate();
+        }
 #endif
-            this->save_object_callback = new_callback;
-        }
-        if (old) {
-            old->deref(xsink);
-        }
+        this->save_object_callback = new_callback;
+        return old;
     }
 
     //! Returns a new reference to the save object callback, or nullptr if there is none
     /** The caller owns the reference and must release it with deref(), with no lock held, as releasing the last
         reference to the callback can run Qore code; the reference keeps the callback valid while it runs, also if the
-        callback is replaced or removed meanwhile by setSaveObjectCallback(), by another thread or by the callback
+        callback is replaced or removed meanwhile by swapSaveObjectCallback(), by another thread or by the callback
         itself (qore#6790)
     */
     DLLLOCAL ResolvedCallReferenceNode* getSaveObjectCallbackRef() const {

@@ -1,0 +1,2031 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires Util
+%requires jni
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+
+%exec-class JniQoreSubclassLifecycleTest
+
+#! The lifecycle of an object of a Java (or Kotlin) subclass of a Qore class (qoretechnologies/qore#8753)
+/** An object of a Java class that extends a Qore class is one Qore object, whichever side creates it: the constructor
+    of the Qore class runs once on it, and its destructor runs when it is destroyed.  When Qore code creates it (with
+    \c new or with \c Class::newObject()), the Qore references to it manage its lifetime: it is not saved, and Java's
+    \c this is a weak reference to it, which converts back to the same object.  When Java code creates it, it is saved
+    as any Qore object that Java creates (in \c "_jni_save", or with the callback of \c set_save_object_callback()).
+
+    Before the fix, an object that Qore code created was two Qore objects: the one returned, on which the constructor of
+    the Qore class never ran, and one made by the Java constructor, kept alive by \c _jni_save; and the destructor of
+    the Qore class never ran, on either of them.
+*/
+class JniQoreSubclassLifecycleTest inherits QUnit::Test {
+    public {
+        #! the Java test classes
+        const JavaSources = {
+            "JavaChild": "public class JavaChild extends qore.Base {
+    public static java.util.List<Object> held = new java.util.ArrayList<>();
+    public static String ctorDescribe;
+    public JavaChild() throws Throwable {
+        super();
+        // a Qore method that calls a method that this class overrides
+        ctorDescribe = describe();
+    }
+    public String name() {
+        return \"java\";
+    }
+    public Object self() {
+        return this;
+    }
+    public void hold() {
+        held.add(this);
+    }
+    public static Object heldFirst() {
+        return held.get(0);
+    }
+    public static void releaseAll() {
+        held.clear();
+    }
+    public static Object create() throws Throwable {
+        return new JavaChild();
+    }
+}
+",
+            "JavaThrow": "public class JavaThrow extends qore.Base {
+    public JavaThrow() throws Throwable {
+        super();
+        throw new RuntimeException(\"JavaThrow failed after super()\");
+    }
+    public static Object create() throws Throwable {
+        return new JavaThrow();
+    }
+}
+",
+            "JavaSteal": "public class JavaSteal extends qore.VarBase {
+    static int depth = 0;
+    public JavaSteal() throws Throwable {
+        super(inner());
+    }
+    static Object[] inner() throws Throwable {
+        if (depth++ == 0) {
+            new JavaSteal();
+        }
+        return new Object[0];
+    }
+}
+",
+            "JavaSteal2": "public class JavaSteal2 extends qore.OverBase {
+    public JavaSteal2() throws Throwable {
+        super();
+    }
+    public JavaSteal2(String s) throws Throwable {
+        super(inner(s));
+    }
+    static String inner(String s) throws Throwable {
+        new JavaSteal2();
+        return s;
+    }
+}
+",
+            "JavaReq": "public class JavaReq extends qore.ReqBase {
+    public JavaReq() throws Throwable {
+        super(\"java\");
+    }
+    public static Object create() throws Throwable {
+        return new JavaReq();
+    }
+}
+",
+            "JavaSteal3": "public class JavaSteal3 extends qore.OverBase {
+    public JavaSteal3(int i) throws Throwable {
+        super(\"inner\");
+    }
+    public JavaSteal3(String s) throws Throwable {
+        super(inner(s));
+    }
+    static String inner(String s) {
+        try {
+            new JavaSteal3(0);
+        } catch (Throwable e) {
+            // the nested construction fails
+        }
+        return s;
+    }
+}
+",
+            "JavaDestroy": "public class JavaDestroy extends qore.Base {
+    public JavaDestroy() throws Throwable {
+        super();
+        destroy();
+    }
+    public static Object create() throws Throwable {
+        return new JavaDestroy();
+    }
+}
+",
+            "JavaC": "public class JavaC extends qore.Base {
+    public static String ctorDescribe;
+    public JavaC() throws Throwable {
+        super();
+        ctorDescribe = describe();
+    }
+    public String name() {
+        return \"javac\";
+    }
+    public String level() {
+        return \"javac\";
+    }
+    public String javacOnly() {
+        return \"javac only\";
+    }
+    public Object self() {
+        return this;
+    }
+    // not inherited: an overload of a method of the Qore class
+    private String hidden(int i) {
+        return \"javac hidden\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaC();
+    }
+}
+",
+            "JavaGC": "public class JavaGC extends JavaC {
+    public JavaGC() throws Throwable {
+        super();
+    }
+    public String level() {
+        return \"javagc\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaGC();
+    }
+}
+",
+            "RecA": "public class RecA extends qore.Base {
+    public RecA() throws Throwable {
+        super();
+    }
+    public String name() {
+        return \"reca\";
+    }
+    public String level() {
+        return \"reca\";
+    }
+    public Object self() {
+        return this;
+    }
+    // a method with the type of a subclass, whose Qore class is made while the Qore class of RecB is made
+    public RecC makeC() throws Throwable {
+        return new RecC();
+    }
+}
+",
+            "RecB": "public class RecB extends RecA {
+    public RecB() throws Throwable {
+        super();
+    }
+    public String level() {
+        return \"recb\";
+    }
+}
+",
+            "RecC": "public class RecC extends RecB {
+    public RecC() throws Throwable {
+        super();
+    }
+}
+",
+            # a Java superclass in a named package, with a method with package access, which only a subclass in its
+            # package inherits
+            "q8753a.PaMid": "package q8753a;
+public class PaMid extends qore.Base {
+    public PaMid() throws Throwable {
+        super();
+    }
+    String pkgOnly() {
+        return \"pkg\";
+    }
+    public String pubMid() {
+        return \"mid\";
+    }
+}
+",
+            "q8753a.PaChild": "package q8753a;
+public class PaChild extends PaMid {
+    public PaChild() throws Throwable {
+        super();
+    }
+}
+",
+            "q8753b.PbChild": "package q8753b;
+public class PbChild extends q8753a.PaMid {
+    public PbChild() throws Throwable {
+        super();
+    }
+}
+",
+            "JavaNest": "public class JavaNest extends qore.Base {
+    public static Object inner;
+    public JavaNest() throws Throwable {
+        super();
+    }
+    public JavaNest(int i) throws Throwable {
+        super();
+        // Qore code creates another object of the class from the Java constructor, after super()
+        inner = org.qore.jni.QoreJavaApi.callFunction(\"make_nest\");
+    }
+    public Object self() {
+        return this;
+    }
+}
+",
+            "JavaNestPre": "public class JavaNestPre extends qore.OverBase {
+    public static Object inner;
+    public JavaNestPre() throws Throwable {
+        super();
+    }
+    public JavaNestPre(String s) throws Throwable {
+        // Qore code creates another object of the class before super(), in an argument of this()
+        this(pre(s), 0);
+    }
+    public JavaNestPre(String s, int i) throws Throwable {
+        super();
+    }
+    static String pre(String s) throws Throwable {
+        inner = org.qore.jni.QoreJavaApi.callFunction(\"make_nest_pre\");
+        return s;
+    }
+    public Object self() {
+        return this;
+    }
+}
+",
+            # a generic Java superclass with a static method
+            "JavaGenMid": "public class JavaGenMid<T> extends qore.Base {
+    public JavaGenMid() throws Throwable {
+        super();
+    }
+    public String put(T t) {
+        return \"mid\";
+    }
+    public static String st() {
+        return \"static\";
+    }
+    public String name() {
+        return \"genmid\";
+    }
+    public Object self() {
+        return this;
+    }
+}
+",
+            "JavaGenLeaf": "public class JavaGenLeaf extends JavaGenMid<String> {
+    public JavaGenLeaf() throws Throwable {
+        super();
+    }
+}
+",
+            "JavaGenLeaf2": "public class JavaGenLeaf2 extends JavaGenMid<String> {
+    public JavaGenLeaf2() throws Throwable {
+        super();
+    }
+    @Override
+    public String put(String s) {
+        return \"leaf2\";
+    }
+}
+",
+            # a builtin Qore superclass
+            "JavaCounter": "public class JavaCounter extends qore.Qore.Thread.Counter {
+    public JavaCounter() throws Throwable {
+        super();
+    }
+    public JavaCounter(int n) throws Throwable {
+        super(n);
+    }
+    public Object self() {
+        return this;
+    }
+    public long javaCount() throws Throwable {
+        return getCount();
+    }
+    public static Object create() throws Throwable {
+        return new JavaCounter(3);
+    }
+}
+",
+            # forwards to the constructor of the generated class for a Qore object that already exists
+            "JavaPtr": "public class JavaPtr extends qore.Base {
+    public JavaPtr(org.qore.jni.QoreJavaObjectPtr p) throws Throwable {
+        super(p);
+    }
+    public JavaPtr() throws Throwable {
+        this(handle());
+    }
+    public JavaPtr(String s) throws Throwable {
+        this((org.qore.jni.QoreJavaObjectPtr)null);
+    }
+    // a handle object that only the module creates, made with reflection
+    static org.qore.jni.QoreJavaObjectPtr handle() throws Throwable {
+        java.lang.reflect.Constructor<org.qore.jni.QoreJavaObjectPtr> c =
+            org.qore.jni.QoreJavaObjectPtr.class.getDeclaredConstructor(long.class);
+        c.setAccessible(true);
+        return c.newInstance(0L);
+    }
+}
+",
+            "JavaArgChild": "public class JavaArgChild extends qore.ArgBase {
+    public JavaArgChild() throws Throwable {
+        super(\"java\");
+    }
+    public static Object create() throws Throwable {
+        return new JavaArgChild();
+    }
+}
+",
+            # overrides a method that the destructor of its Qore class calls
+            "JavaDtor": "public class JavaDtor extends qore.DBase {
+    public JavaDtor() throws Throwable {
+        super();
+    }
+    public String name() {
+        return \"javadtor\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaDtor();
+    }
+}
+",
+            "JavaDtorGC": "public class JavaDtorGC extends JavaDtor {
+    public JavaDtorGC() throws Throwable {
+        super();
+    }
+    public String name() {
+        return \"javadtorgc\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaDtorGC();
+    }
+}
+",
+            # its override calls the method of the Qore class that it overrides
+            "JavaDtorSuper": "public class JavaDtorSuper extends qore.DBase {
+    public JavaDtorSuper() throws Throwable {
+        super();
+    }
+    public String name() throws Throwable {
+        return \"super:\" + super.name();
+    }
+}
+",
+            # deletes the object in its constructor before it sets the field that its override returns
+            "JavaDtorEarly": "public class JavaDtorEarly extends qore.DBase {
+    private String state;
+    public JavaDtorEarly() throws Throwable {
+        super();
+        destroy();
+        state = \"set\";
+    }
+    public String name() {
+        return \"early:\" + state;
+    }
+    public static Object create() throws Throwable {
+        return new JavaDtorEarly();
+    }
+}
+",
+            # overrides a method that the constructor of its Qore class calls
+            "JavaCtorOver": "public class JavaCtorOver extends qore.CBase {
+    public JavaCtorOver() throws Throwable {
+        super();
+    }
+    public String name() {
+        return \"javactor\";
+    }
+    public static Object create() throws Throwable {
+        return new JavaCtorOver();
+    }
+}
+",
+        };
+
+        #! a Java class whose static initializer creates an object of the class
+        const SingletonSource = "public class JavaSingle extends qore.Qore.Thread.Counter {
+    public static JavaSingle instance;
+    public static int constructed;
+    static {
+        try {
+            instance = new JavaSingle();
+        } catch (Throwable e) {
+            throw new RuntimeException(e);
+        }
+    }
+    public JavaSingle() throws Throwable {
+        super();
+        ++constructed;
+    }
+    public Object self() {
+        return this;
+    }
+}
+";
+
+        #! the Kotlin test class
+        const KotlinSource = "class KChild : qore.Base() {
+    fun self(): Any = this
+}
+";
+
+        #! the code of the target Program that the classes are defined in, before the classes are defined
+        const BaseSource = "%modern
+%requires jni
+%requires reflection
+
+class Log {
+    public {
+        static list<string> events = ();
+        static list<object> keep = ();
+        # makes the destructor of DBase raise an exception after it has called the method
+        static bool throw_in_dtor = False;
+    }
+}
+
+class Sentinel {
+    private {
+        string name;
+    }
+    constructor(string n) {
+        name = n;
+    }
+    destructor() {
+        Log::events += \"sentinel \" + name;
+    }
+}
+
+class Init {
+    constructor() {
+        Log::events += \"member init\";
+    }
+}
+
+class Base {
+    private {
+        Sentinel s;
+        Init init = new Init();
+    }
+    constructor() {
+        s = new Sentinel(\"base\");
+        Log::events += \"Base constructor\";
+    }
+    destructor() {
+        Log::events += \"Base destructor\";
+    }
+    copy() {
+        Log::events += \"Base copy\";
+    }
+    bool hasSentinel() {
+        return exists s;
+    }
+    string describe() {
+        return \"describe \" + name();
+    }
+    string name() {
+        return \"base\";
+    }
+    string level() {
+        return \"base\";
+    }
+    string hidden() {
+        return \"base hidden\";
+    }
+}
+
+class OverBase {
+    constructor() {
+        Log::events += \"OverBase constructor\";
+    }
+    constructor(string n) {
+        Log::events += \"OverBase constructor \" + n;
+    }
+    destructor() {
+        Log::events += \"OverBase destructor\";
+    }
+}
+
+class ReqBase {
+    constructor(string n) {
+        Log::events += \"ReqBase constructor \" + n;
+    }
+    destructor() {
+        Log::events += \"ReqBase destructor\";
+    }
+}
+
+class VarBase {
+    constructor(...) {
+        Log::events += \"VarBase constructor\";
+    }
+    destructor() {
+        Log::events += \"VarBase destructor\";
+    }
+}
+
+class ArgBase {
+    constructor(*string n) {
+        Log::events += \"ArgBase constructor \" + (n ?? \"none\");
+    }
+    destructor() {
+        Log::events += \"ArgBase destructor\";
+    }
+}
+
+# its destructor calls a method that a Java subclass overrides
+class DBase {
+    private {
+        Sentinel s = new Sentinel(\"dbase\");
+    }
+    destructor() {
+        Log::events += \"DBase destructor \" + name();
+        if (Log::throw_in_dtor) {
+            throw \"DTOR-ERROR\", name();
+        }
+    }
+    string name() {
+        return \"dbase\";
+    }
+}
+
+# its constructor calls a method that a Java subclass overrides
+class CBase {
+    constructor() {
+        Log::events += \"CBase constructor\";
+        Log::events += \"CBase constructor \" + name();
+    }
+    destructor() {
+        Log::events += \"CBase destructor\";
+    }
+    string name() {
+        return \"cbase\";
+    }
+}
+";
+
+        #! the code of the target Program after the classes are defined
+        const ProbeSource = "%modern
+%module-cmd(jni) import JavaChild
+%module-cmd(jni) import JavaArgChild
+%module-cmd(jni) import JavaThrow
+%module-cmd(jni) import JavaSteal
+%module-cmd(jni) import JavaSteal2
+%module-cmd(jni) import JavaReq
+%module-cmd(jni) import JavaSteal3
+%module-cmd(jni) import JavaDestroy
+%module-cmd(jni) import JavaC
+%module-cmd(jni) import JavaGC
+# the Qore class of RecB is made first, while its superclass RecA makes the Qore class of RecC
+%module-cmd(jni) import RecB
+%module-cmd(jni) import RecC
+%module-cmd(jni) import q8753a.PaChild
+%module-cmd(jni) import q8753b.PbChild
+%module-cmd(jni) import JavaNest
+%module-cmd(jni) import JavaNestPre
+%module-cmd(jni) import JavaGenLeaf
+%module-cmd(jni) import JavaGenLeaf2
+%module-cmd(jni) import JavaCounter
+%module-cmd(jni) import JavaPtr
+%module-cmd(jni) import JavaDtor
+%module-cmd(jni) import JavaDtorGC
+%module-cmd(jni) import JavaDtorSuper
+%module-cmd(jni) import JavaDtorEarly
+%module-cmd(jni) import JavaCtorOver
+
+class QDtor inherits JavaDtor {
+    destructor() {
+        Log::events += \"QDtor destructor \" + name();
+    }
+}
+
+class QGC inherits JavaGC {
+    constructor() {
+        Log::events += \"QGC constructor\";
+    }
+    destructor() {
+        Log::events += \"QGC destructor\";
+    }
+    string name() {
+        return \"qgc\";
+    }
+}
+
+class QChild inherits JavaChild {
+    constructor() {
+        Log::events += \"QChild constructor\";
+    }
+    destructor() {
+        Log::events += \"QChild destructor\";
+    }
+}
+
+list<string> sub take_events() {
+    list<string> rv = Log::events;
+    Log::events = ();
+    return rv;
+}
+
+int sub saved_count() {
+    auto v = get_thread_data(\"_jni_save\");
+    return v.typeCode() == NT_LIST ? v.size() : 0;
+}
+
+sub clear_saved() {
+    remove_thread_data(\"_jni_save\");
+}
+
+object sub make(string how) {
+    switch (how) {
+        case \"new\": return new JavaChild();
+        case \"reflection\": return Reflection::Class::forName(\"JavaChild\").newObject();
+        case \"qchild\": return new QChild();
+        case \"java\": return JavaChild::create();
+        case \"kotlin\": return Reflection::Class::forName(\"KChild\").newObject();
+        case \"c-new\": return new JavaC();
+        case \"gc-new\": return new JavaGC();
+        case \"gc-reflection\": return Reflection::Class::forName(\"JavaGC\").newObject();
+        case \"gc-java\": return JavaGC::create();
+        case \"qgc\": return new QGC();
+        case \"rec-c\": return new RecC();
+    }
+    throw \"UNKNOWN\", how;
+}
+
+# creates an object and drops it at the end of a block
+hash<auto> sub create_drop(string how) {
+    take_events();
+    hash<auto> rv;
+    {
+        object o = make(how);
+        auto s = o.self();
+        rv.identity = (o == s);
+        rv.same_hash = (o.uniqueHash() == s.uniqueHash());
+        rv.has_sentinel = o.hasSentinel();
+        rv.class_name = o.className();
+        rv.after_create = take_events();
+        rv.saved = saved_count();
+    }
+    rv.after_scope = take_events();
+    rv.saved_after = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+list<string> sub delete_case(string how) {
+    object o = make(how);
+    take_events();
+    delete o;
+    list<string> rv = take_events();
+    clear_saved();
+    return rv;
+}
+
+hash<auto> sub last_ref() {
+    object a = make(\"new\");
+    object b = a;
+    take_events();
+    remove a;
+    hash<auto> rv = {\"after_first\": take_events()};
+    remove b;
+    rv.after_last = take_events();
+    return rv;
+}
+
+# Java holds 'this' in a static list
+hash<auto> sub weak_this() {
+    hash<auto> rv;
+    {
+        object o = make(\"new\");
+        o.hold();
+        rv.held_is_same = (JavaChild::heldFirst() == o);
+        take_events();
+    }
+    rv.after_scope = take_events();
+    try {
+        auto h = JavaChild::heldFirst();
+        h.hasSentinel();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = ex.err;
+    }
+    JavaChild::releaseAll();
+    rv.after_release = take_events();
+    return rv;
+}
+
+hash<auto> sub callback_case(string how) {
+    list<object> cache = ();
+    set_save_object_callback(sub (object obj) {
+        Log::events += \"saved \" + obj.className();
+        cache += obj;
+    });
+    on_exit set_save_object_callback();
+    take_events();
+    hash<auto> rv;
+    {
+        object o = make(how);
+        rv.after_create = take_events();
+    }
+    rv.after_scope = take_events();
+    rv.cache_size = cache.size();
+    rv.saved = saved_count();
+    cache = ();
+    rv.after_cache_clear = take_events();
+    return rv;
+}
+
+hash<auto> sub throw_case() {
+    take_events();
+    hash<auto> rv;
+    try {
+        new JavaThrow();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+hash<auto> sub steal_case() {
+    take_events();
+    hash<auto> rv;
+    try {
+        new JavaSteal();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+hash<auto> sub steal2_case() {
+    take_events();
+    hash<auto> rv;
+    try {
+        new JavaSteal2(\"outer\");
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+hash<auto> sub steal3_case() {
+    take_events();
+    hash<auto> rv;
+    try {
+        new JavaSteal3(\"outer\");
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+hash<auto> sub destroy_case(string how) {
+    take_events();
+    hash<auto> rv;
+    try {
+        object o = how == \"java\" ? JavaDestroy::create() : new JavaDestroy();
+        rv.err = \"no exception\";
+        rv.valid = o.isValid();
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+string sub describe(string how) {
+    object o = make(how);
+    on_exit clear_saved();
+    return o.describe();
+}
+
+string sub level(string how) {
+    object o = make(how);
+    on_exit clear_saved();
+    return o.level();
+}
+
+# returns the variants of the local method of a class with a name
+list<string> sub local_variants(string cls, string name) {
+    try {
+        return map $1.toString(), Reflection::Class::forName(cls).getMethod(name).getVariants();
+    } catch (hash<ExceptionInfo> ex) {
+        if (ex.err != \"UNKNOWN-METHOD\") {
+            rethrow;
+        }
+        return ();
+    }
+}
+
+hash<auto> sub copy_case(string how) {
+    hash<auto> rv;
+    {
+        object o = make(how);
+        take_events();
+        try {
+            object c = o.copy();
+            rv.err = \"no exception\";
+        } catch (hash<ExceptionInfo> ex) {
+            rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+        }
+        rv.after_copy = take_events();
+        rv.name = o.name();
+    }
+    rv.after_scope = take_events();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+# the methods of an object of a Java class that extends the Qore class through another Java class
+hash<auto> sub level_methods(string how) {
+    JavaC::ctorDescribe = NOTHING;
+    object o = make(how);
+    hash<auto> rv = {
+        \"name\": o.name(),
+        \"level\": o.level(),
+        \"describe\": o.describe(),
+        \"ctor\": JavaC::ctorDescribe,
+    };
+    if (how != \"c-new\") {
+        rv.only = o.javacOnly();
+        rv.hidden = o.hidden();
+    }
+    clear_saved();
+    return rv;
+}
+
+hash<auto> sub ctor_call(string how) {
+    JavaChild::ctorDescribe = NOTHING;
+    object o = make(how);
+    clear_saved();
+    return {\"ctor\": JavaChild::ctorDescribe, \"after\": o.describe()};
+}
+
+hash<auto> sub req_case(string how) {
+    take_events();
+    hash<auto> rv;
+    try {
+        object o = how == \"qore\" ? new JavaReq() : JavaReq::create();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = ex.err;
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+# creates an object of the class for the Java constructor of another one, and keeps it
+object sub make_nest() {
+    object o = new JavaNest();
+    Log::keep += o;
+    return o;
+}
+
+object sub make_nest_pre() {
+    object o = new JavaNestPre();
+    Log::keep += o;
+    return o;
+}
+
+hash<auto> sub nest_case(string how) {
+    take_events();
+    hash<auto> rv;
+    {
+        object o = how == \"after\" ? new JavaNest(1) : new JavaNestPre(\"outer\");
+        object i = how == \"after\" ? JavaNest::inner : JavaNestPre::inner;
+        rv.outer_same = (o == o.self());
+        rv.inner_same = (i == i.self());
+        rv.distinct = (i != o);
+        rv.inner_kept = (Log::keep[0] == i);
+        rv.inner_class = i.className();
+        JavaNest::inner = NOTHING;
+        JavaNestPre::inner = NOTHING;
+        rv.after_create = take_events();
+    }
+    rv.after_scope = take_events();
+    rv.saved = saved_count();
+    Log::keep = ();
+    rv.after_keep = take_events();
+    return rv;
+}
+
+# threads create objects of a direct and of an indirect subclass at once, with new and with Class::newObject()
+hash<auto> sub concurrent_case(int threads, int iters) {
+    take_events();
+    list<bool> same = ();
+    list<int> saved = ();
+    Counter done(threads);
+    # every thread waits until all of them have started, so that their constructions overlap
+    Counter start(threads);
+    int created = 0;
+    try {
+        for (int t = 0; t < threads; ++t) {
+            background sub () {
+                on_exit done.dec();
+                start.dec();
+                start.waitForZero();
+                for (int i = 0; i < iters; ++i) {
+                    object o;
+                    switch (i % 3) {
+                        case 0: o = new JavaChild(); break;
+                        case 1: o = Reflection::Class::forName(\"JavaChild\").newObject(); break;
+                        case 2: o = new JavaGC(); break;
+                    }
+                    same += (o == o.self());
+                }
+                saved += saved_count();
+            }();
+            ++created;
+        }
+    } catch (hash<ExceptionInfo> ex) {
+        # a thread that was not created never passes the start gate or finishes: both are released for it, so that
+        # the threads already started do not wait forever, and they are waited for before the error is raised
+        for (int t = created; t < threads; ++t) {
+            start.dec();
+            done.dec();
+        }
+        done.waitForZero();
+        rethrow;
+    }
+    done.waitForZero();
+    list<string> events = take_events();
+    hash<string, int> counts();
+    foreach string e in (events) {
+        ++counts{e};
+    }
+    return {
+        \"objects\": same.size(),
+        \"not_same\": (select same, !$1).size(),
+        \"saved\": (select saved, $1).size(),
+        \"counts\": counts,
+    };
+}
+
+hash<auto> sub generic_case() {
+    object o = new JavaGenLeaf();
+    object o2 = new JavaGenLeaf2();
+    return {
+        \"same\": (o == o.self()),
+        \"put\": o.put(\"a\"),
+        \"put2\": o2.put(\"a\"),
+        \"static\": JavaGenLeaf::st(),
+        \"static2\": JavaGenLeaf2::st(),
+        \"name\": o.name(),
+        \"describe\": o.describe(),
+        \"saved\": saved_count(),
+    };
+}
+
+# a Qore subclass of the Java class in a child Program
+hash<auto> sub child_program_case() {
+    Program c(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+    # the child's copy of the class has its own static members
+    c.importClass(\"Log\");
+    c.parse(\"class ChildQ inherits JavaChild {
+    constructor() {
+        Log::events += \\\"ChildQ constructor\\\";
+    }
+    destructor() {
+        Log::events += \\\"ChildQ destructor\\\";
+    }
+    string name() {
+        return \\\"childq\\\";
+    }
+}
+list<string> sub take_events() {
+    list<string> rv = Log::events;
+    Log::events = ();
+    return rv;
+}
+hash<auto> sub t() {
+    hash<auto> rv;
+    {
+        object o = new ChildQ();
+        auto s = o.self();
+        rv.same = (o == s);
+        rv.class_name = o.className();
+        rv.describe = o.describe();
+        rv.has_sentinel = o.hasSentinel();
+    }
+    return rv;
+}
+\", \"child\");
+    take_events();
+    hash<auto> rv = c.callFunction(\"t\");
+    rv.child_events = c.callFunction(\"take_events\");
+    rv.events = take_events();
+    rv.saved = saved_count();
+    return rv;
+}
+
+hash<auto> sub counter_case() {
+    hash<auto> rv;
+    {
+        object o = new JavaCounter();
+        o.inc();
+        o.inc();
+        rv.same = (o == o.self());
+        rv.count = o.getCount();
+        rv.java_count = o.javaCount();
+        try {
+            object c = o.copy();
+            rv.copy_err = \"no exception\";
+        } catch (hash<ExceptionInfo> ex) {
+            rv.copy_err = sprintf(\"%s: %s\", ex.err, ex.desc);
+        }
+        rv.count_after_copy = o.getCount();
+        rv.saved = saved_count();
+    }
+    try {
+        new JavaCounter(5);
+        rv.arg_err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.arg_err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    {
+        object j = JavaCounter::create();
+        rv.java_same = (j == j.self());
+        rv.java_created_count = j.javaCount();
+        rv.java_saved = saved_count();
+    }
+    clear_saved();
+    return rv;
+}
+
+hash<auto> sub ptr_case(*string arg) {
+    take_events();
+    hash<auto> rv;
+    try {
+        object o = arg ? new JavaPtr(arg) : new JavaPtr();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+string sub arg_child_qore() {
+    try {
+        new JavaArgChild();
+        return \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        return sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+}
+
+hash<auto> sub arg_child_java() {
+    take_events();
+    hash<auto> rv;
+    {
+        object o = JavaArgChild::create();
+        rv.after_create = take_events();
+    }
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+
+# creates an object whose Qore class's destructor calls a method that the Java class overrides, and destroys it
+hash<auto> sub dtor_case(string how) {
+    take_events();
+    hash<auto> rv;
+    on_exit Log::throw_in_dtor = False;
+    try {
+        {
+            object o;
+            switch (how) {
+                case \"new\":
+                case \"delete\": o = new JavaDtor(); break;
+                case \"reflection\": o = Reflection::Class::forName(\"JavaDtor\").newObject(); break;
+                case \"java\": o = JavaDtor::create(); break;
+                case \"gc-new\": o = new JavaDtorGC(); break;
+                case \"gc-java\": o = JavaDtorGC::create(); break;
+                case \"qore\": o = new QDtor(); break;
+                case \"super\": o = new JavaDtorSuper(); break;
+                case \"early\": o = new JavaDtorEarly(); break;
+                case \"early-java\": o = JavaDtorEarly::create(); break;
+                case \"throw\": Log::throw_in_dtor = True; o = new JavaDtor(); break;
+                default: throw \"UNKNOWN\", how;
+            }
+            rv.name = o.name();
+            rv.after_create = take_events();
+            if (how == \"delete\") {
+                delete o;
+                rv.after_delete = take_events();
+            }
+        }
+        rv.after_scope = take_events();
+        clear_saved();
+        rv.after_clear = take_events();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+        rv.events = take_events();
+        rv.saved = saved_count();
+        clear_saved();
+    }
+    return rv;
+}
+
+# a child Program creates an object whose Qore class's destructor calls a method that the Java class overrides
+hash<auto> sub dtor_child_case() {
+    Program c(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+    c.parse(\"string sub t() {
+    string rv;
+    {
+        object o = new JavaDtor();
+        rv = o.name();
+    }
+    return rv;
+}
+\", \"child-dtor\");
+    take_events();
+    hash<auto> rv;
+    try {
+        rv.name = c.callFunction(\"t\");
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    return rv;
+}
+
+# creates an object whose Qore class's constructor calls a method that the Java class overrides
+hash<auto> sub ctor_over_case(string how) {
+    take_events();
+    hash<auto> rv;
+    try {
+        object o = how == \"java\" ? JavaCtorOver::create() : new JavaCtorOver();
+        rv.err = \"no exception\";
+    } catch (hash<ExceptionInfo> ex) {
+        rv.err = sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+    rv.events = take_events();
+    rv.saved = saved_count();
+    clear_saved();
+    rv.after_clear = take_events();
+    return rv;
+}
+";
+    }
+
+    private {
+        #! the byte code of the test classes
+        hash<string, binary> byte_code;
+
+        #! the Kotlin jars, if available
+        *list<string> kotlin_jars;
+    }
+
+    constructor() : QUnit::Test("jni Java subclass of a Qore class: one object, constructor and destructor",
+            "1.0") {
+        addTestCase("Qore creates with new: one object, constructor and destructor once", \qoreNewTest());
+        addTestCase("Qore creates with Class::newObject()", \reflectionTest());
+        addTestCase("delete runs the destructor", \deleteTest());
+        addTestCase("the last reference runs the destructor", \lastRefTest());
+        addTestCase("Java's this is a weak reference", \weakThisTest());
+        addTestCase("Qore subclass of the Java class", \qoreSubclassTest());
+        addTestCase("Java creates: saved, destructor runs on release", \javaCreatesTest());
+        addTestCase("save object callback", \callbackTest());
+        addTestCase("negative: superclass constructor arguments for an object that Qore creates", \argsTest());
+        addTestCase("negative: the Java constructor throws after super()", \throwTest());
+        addTestCase("negative: an object of the class is constructed in the arguments of super()", \stealTest());
+        addTestCase("the Java constructor calls the object's methods after super()", \ctorCallTest());
+        addTestCase("negative: a Qore superclass constructor that requires arguments", \requiredArgsTest());
+        addTestCase("the Java constructor deletes the object after super()", \destroyTest());
+        addTestCase("the Java constructor deletes the object after super() in a sandbox", \destroySandboxTest());
+        addTestCase("Java class extending the Qore class through another Java class", \grandchildTest());
+        addTestCase("grandchild: overrides at each level", \grandchildMethodsTest());
+        addTestCase("grandchild: Qore subclass", \grandchildQoreSubclassTest());
+        addTestCase("grandchild: Java creates", \grandchildJavaCreatesTest());
+        addTestCase("grandchild: a Java superclass in progress", \grandchildInProgressTest());
+        addTestCase("grandchild: methods with package access", \grandchildPackageAccessTest());
+        addTestCase("negative: copy", \copyTest());
+        addTestCase("nested construction on one thread", \nestTest());
+        addTestCase("concurrent construction", \concurrentTest());
+        addTestCase("a generic Java superclass with a static method", \genericTest());
+        addTestCase("Qore subclass of the Java class in a child Program", \childProgramTest());
+        addTestCase("a builtin Qore superclass", \counterTest());
+        addTestCase("negative: the constructor for a Qore object that exists", \ptrTest());
+        addTestCase("the Qore class's destructor calls a method that the Java class overrides", \dtorOverrideTest());
+        addTestCase("negative: the Qore class's constructor calls a method that the Java class overrides",
+            \ctorOverrideTest());
+        addTestCase("a static initializer creates an object of the class", \singletonTest());
+        addTestCase("a static initializer creates an object of the class imported from the classpath",
+            \singletonImportTest());
+        addTestCase("Kotlin subclass", \kotlinTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        QoreJavaCompiler compiler();
+        on_exit compiler.close();
+        hash<auto> out = compiler.compile(JavaSources);
+        foreach string cls in (keys JavaSources) {
+            byte_code{cls} = out{cls}.file.openInputStream().readAllBytes();
+        }
+        kotlin_jars = getKotlinJars();
+    }
+
+    qoreNewTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("create_drop", "new");
+        checkQoreCreated(rv, "JavaChild");
+    }
+
+    reflectionTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("create_drop", "reflection");
+        checkQoreCreated(rv, "JavaChild");
+    }
+
+    deleteTest() {
+        Program p = getTarget();
+        assertEq(("Base destructor", "sentinel base"), p.callFunction("delete_case", "new"));
+        assertEq(("Base destructor", "sentinel base"), p.callFunction("delete_case", "reflection"));
+    }
+
+    lastRefTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("last_ref");
+        assertEq((), rv.after_first);
+        assertEq(("Base destructor", "sentinel base"), rv.after_last);
+    }
+
+    weakThisTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("weak_this");
+        # the Java object's this converts back to the object that Qore created
+        assertTrue(rv.held_is_same);
+        # Java's reference does not keep the object alive
+        assertEq(("Base destructor", "sentinel base"), rv.after_scope);
+        assertEq("OBJECT-ALREADY-DELETED", rv.err);
+        assertEq((), rv.after_release);
+    }
+
+    qoreSubclassTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("create_drop", "qchild");
+        assertTrue(rv.identity);
+        assertTrue(rv.same_hash);
+        assertTrue(rv.has_sentinel);
+        assertEq("QChild", rv.class_name);
+        assertEq(("member init", "Base constructor", "QChild constructor"), rv.after_create);
+        assertEq(0, rv.saved);
+        assertEq(("QChild destructor", "Base destructor", "sentinel base"), rv.after_scope);
+        assertEq((), rv.after_clear);
+    }
+
+    javaCreatesTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("create_drop", "java");
+        assertTrue(rv.identity);
+        assertTrue(rv.same_hash);
+        assertTrue(rv.has_sentinel);
+        assertEq(("member init", "Base constructor"), rv.after_create);
+        # the object is saved, as any Qore object that Java creates
+        assertEq(1, rv.saved);
+        assertEq((), rv.after_scope);
+        assertEq(1, rv.saved_after);
+        # the destructor of the Qore class runs when the saved reference is released
+        assertEq(("Base destructor", "sentinel base"), rv.after_clear);
+    }
+
+    callbackTest() {
+        Program p = getTarget();
+        # an object that Qore creates is not passed to the callback
+        hash<auto> rv = p.callFunction("callback_case", "new");
+        assertEq(("member init", "Base constructor"), rv.after_create);
+        assertEq(("Base destructor", "sentinel base"), rv.after_scope);
+        assertEq(0, rv.cache_size);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_cache_clear);
+
+        # an object that Java creates is
+        rv = p.callFunction("callback_case", "java");
+        assertEq(("member init", "Base constructor", "saved JavaChild"), rv.after_create);
+        assertEq((), rv.after_scope);
+        assertEq(1, rv.cache_size);
+        assertEq(0, rv.saved);
+        assertEq(("Base destructor", "sentinel base"), rv.after_cache_clear);
+    }
+
+    argsTest() {
+        Program p = getTarget();
+        # the constructor of the Qore class has run without arguments when the Java constructor passes its own
+        string err = p.callFunction("arg_child_qore");
+        assertRegex("^JNI-ERROR: .*cannot pass arguments to the constructor of Qore class 'ArgBase'", err, err);
+        # no object is left behind; the constructor ran without arguments
+        assertEq(("ArgBase constructor none",), p.callFunction("take_events"));
+        assertEq(0, p.callFunction("saved_count"));
+
+        # Java code that creates the object passes the arguments
+        hash<auto> rv = p.callFunction("arg_child_java");
+        assertEq(("ArgBase constructor java",), rv.after_create);
+        assertEq(("ArgBase destructor",), rv.after_clear);
+    }
+
+    throwTest() {
+        Program p = getTarget();
+        # Qore creates the object: the failed construction leaves no object behind; the destructor does not run for
+        # an object whose construction failed, and its members are destroyed
+        hash<auto> rv = p.callFunction("throw_case");
+        assertRegex("JavaThrow failed after super\\(\\)", rv.err, rv.err);
+        assertEq(("member init", "Base constructor", "sentinel base"), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+    }
+
+    stealTest() {
+        Program p = getTarget();
+        # the object constructed in the argument of super() would be bound to the object that Qore creates, but its
+        # own call of super() passes the arguments, which is refused: the construction fails, and leaves no object
+        hash<auto> rv = p.callFunction("steal_case");
+        assertRegex("^JNI-ERROR: cannot pass arguments to the constructor of Qore class 'VarBase'", rv.err, rv.err);
+        # the constructor of the Qore class ran once, for the object that Qore created
+        assertEq(("VarBase constructor",), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+
+        # the object constructed in the argument of super() calls super() without arguments: it is bound to the
+        # object that Qore creates, and the outer Java object then has another Qore object, which Java creates, so it
+        # is saved; the construction fails instead of returning an object whose Java object is not its own
+        rv = p.callFunction("steal2_case");
+        assertRegex("^JNI-ERROR: .*another object of the class was constructed before the constructor of its Qore "
+            "superclass was called", rv.err, rv.err);
+        assertEq(("OverBase constructor", "OverBase constructor outer"), rv.events);
+        assertEq(1, rv.saved);
+        assertEq(("OverBase destructor",), rv.after_clear);
+
+        # the same when the nested construction fails and Java catches its exception: the nested object was bound to
+        # the object that Qore creates when its constructor called super(), before its arguments were refused
+        rv = p.callFunction("steal3_case");
+        assertRegex("^JNI-ERROR: .*another object of the class was constructed before the constructor of its Qore "
+            "superclass was called", rv.err, rv.err);
+        assertEq(("OverBase constructor", "OverBase constructor outer"), rv.events);
+        assertEq(1, rv.saved);
+        assertEq(("OverBase destructor",), rv.after_clear);
+    }
+
+    destroyTest() {
+        Program p = getTarget();
+        checkDestroy(p);
+    }
+
+    destroySandboxTest() {
+        Program p = getTarget();
+        # code that a sandbox governs records the origin of the objects that it creates
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(False);
+        sm.setNetworkDefaultPolicy(False);
+        p.setSandboxManager(sm);
+        checkDestroy(p);
+    }
+
+    private checkDestroy(Program p) {
+        # Qore creates the object, and the Java constructor deletes it after super(): the object is returned deleted,
+        # as when a Qore constructor deletes self, and its destructor has run once
+        for (int i = 0; i < 2; ++i) {
+            hash<auto> rv = p.callFunction("destroy_case", "qore");
+            assertRegex("^RUNTIME-TYPE-ERROR: .*deleted object of class 'JavaDestroy'", rv.err, rv.err);
+            assertEq(("member init", "Base constructor", "Base destructor", "sentinel base"), rv.events);
+            assertEq(0, rv.saved);
+            assertEq((), rv.after_clear);
+        }
+        # Java code creates the object: destroy() releases the Qore object of the Java object, so the Java object
+        # cannot be returned to Qore, as for any Java object whose Qore object was released; the destructor has run
+        # once, and the reference saved is to the deleted object
+        hash<auto> rv = p.callFunction("destroy_case", "java");
+        assertRegex("^JNI-ERROR: .*the Qore object has been released", rv.err, rv.err);
+        assertEq(("member init", "Base constructor", "Base destructor", "sentinel base"), rv.events);
+        assertEq(1, rv.saved);
+        assertEq((), rv.after_clear);
+    }
+
+    grandchildInProgressTest() {
+        Program p = getTarget();
+        # the Qore class of RecC is made while the Qore classes of its Java superclasses are in progress
+        hash<auto> rv = p.callFunction("create_drop", "rec-c");
+        checkQoreCreated(rv, "RecC");
+        # the override of its Java superclass takes precedence over the method of the Qore class
+        assertEq("describe reca", p.callFunction("describe", "rec-c"));
+        # the override of the nearest Java superclass takes precedence over the one of a farther Java superclass
+        assertEq("recb", p.callFunction("level", "rec-c"));
+    }
+
+    grandchildPackageAccessTest() {
+        Program p = getTarget();
+        # a public method of the Java superclass is a method of the subclass in either package
+        assertEq(1, p.callFunction("local_variants", "Jni::q8753a::PaChild", "pubMid").size());
+        assertEq(1, p.callFunction("local_variants", "Jni::q8753b::PbChild", "pubMid").size());
+        # a method with package access is a method of the subclass in the package of the Java superclass
+        assertEq(1, p.callFunction("local_variants", "Jni::q8753a::PaChild", "pkgOnly").size());
+        # Java does not inherit it in a subclass in another package
+        assertEq((), p.callFunction("local_variants", "Jni::q8753b::PbChild", "pkgOnly"));
+    }
+
+    copyTest() {
+        Program p = getTarget();
+        # the Java object cannot be copied: Qore runs the copy method of the Qore class first, as for any base class,
+        # then the copy fails and is destroyed, as any object whose copy fails; the original object is not affected
+        foreach hash<auto> h in ({"how": "new", "class": "JavaChild"}, {"how": "c-new", "class": "JavaC"},
+                {"how": "gc-new", "class": "JavaGC"}) {
+            hash<auto> rv = p.callFunction("copy_case", h.how);
+            assertRegex("^JNI-ERROR: cannot copy an object of Java class '" + h."class" + "'", rv.err, h.how);
+            assertEq(("Base copy", "Base destructor"), rv.after_copy, h.how);
+            # the original object is not affected
+            assertEq(h.how == "new" ? "java" : "javac", rv.name, h.how);
+            assertEq(("Base destructor", "sentinel base"), rv.after_scope, h.how);
+            assertEq((), rv.after_clear, h.how);
+        }
+        # an object that Java creates is saved: it is destroyed when it is released
+        hash<auto> rv = p.callFunction("copy_case", "java");
+        assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaChild'", rv.err, rv.err);
+        assertEq(("Base copy", "Base destructor"), rv.after_copy);
+        assertEq("java", rv.name);
+        assertEq((), rv.after_scope);
+        assertEq(("Base destructor", "sentinel base"), rv.after_clear);
+        # a Qore subclass of the grandchild
+        rv = p.callFunction("copy_case", "qgc");
+        assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaGC'", rv.err, rv.err);
+        assertEq(("Base copy", "QGC destructor", "Base destructor"), rv.after_copy);
+        assertEq("qgc", rv.name);
+        assertEq(("QGC destructor", "Base destructor", "sentinel base"), rv.after_scope);
+    }
+
+    grandchildTest() {
+        Program p = getTarget();
+        checkQoreCreated(p.callFunction("create_drop", "gc-new"), "JavaGC");
+        checkQoreCreated(p.callFunction("create_drop", "gc-reflection"), "JavaGC");
+        assertEq(("Base destructor", "sentinel base"), p.callFunction("delete_case", "gc-new"));
+    }
+
+    grandchildMethodsTest() {
+        Program p = getTarget();
+        # the direct subclass overrides name() and level()
+        hash<auto> rv = p.callFunction("level_methods", "c-new");
+        assertEq("javac", rv.name);
+        assertEq("javac", rv.level);
+        assertEq("describe javac", rv.describe);
+        assertEq("describe javac", rv.ctor);
+        # the grandchild overrides level() and inherits the overrides of its Java superclass, which take precedence
+        # over the methods of the Qore class
+        foreach string how in ("gc-new", "gc-reflection", "gc-java") {
+            rv = p.callFunction("level_methods", how);
+            assertEq("javac", rv.name, how);
+            assertEq("javagc", rv.level, how);
+            assertEq("describe javac", rv.describe, how);
+            assertEq("describe javac", rv.ctor, how);
+            assertEq("javac only", rv.only, how);
+            assertEq("base hidden", rv.hidden, how);
+        }
+        # the methods of the Java superclass are methods of the grandchild, except a private method, which Java does not
+        # inherit
+        assertEq(1, p.callFunction("local_variants", "JavaGC", "name").size());
+        assertEq(1, p.callFunction("local_variants", "JavaGC", "javacOnly").size());
+        assertEq((), p.callFunction("local_variants", "JavaGC", "hidden"));
+        assertEq(1, p.callFunction("local_variants", "JavaC", "hidden").size());
+        # a Qore subclass of the grandchild overrides name()
+        rv = p.callFunction("level_methods", "qgc");
+        assertEq("qgc", rv.name);
+        assertEq("javagc", rv.level);
+        assertEq("describe qgc", rv.describe);
+        assertEq("describe qgc", rv.ctor);
+        assertEq("javac only", rv.only);
+    }
+
+    grandchildQoreSubclassTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("create_drop", "qgc");
+        assertTrue(rv.identity);
+        assertTrue(rv.same_hash);
+        assertTrue(rv.has_sentinel);
+        assertEq("QGC", rv.class_name);
+        assertEq(("member init", "Base constructor", "QGC constructor"), rv.after_create);
+        assertEq(0, rv.saved);
+        assertEq(("QGC destructor", "Base destructor", "sentinel base"), rv.after_scope);
+        assertEq((), rv.after_clear);
+    }
+
+    grandchildJavaCreatesTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("create_drop", "gc-java");
+        assertTrue(rv.identity);
+        assertTrue(rv.same_hash);
+        assertTrue(rv.has_sentinel);
+        assertEq("JavaGC", rv.class_name);
+        assertEq(("member init", "Base constructor"), rv.after_create);
+        assertEq(1, rv.saved);
+        assertEq((), rv.after_scope);
+        assertEq(("Base destructor", "sentinel base"), rv.after_clear);
+    }
+
+    ctorCallTest() {
+        Program p = getTarget();
+        # the Java object is attached to the Qore object when the Java constructor calls super(), so that the rest of
+        # the Java constructor can call a Qore method that calls a method that the Java class overrides
+        foreach string how in ("new", "reflection", "java") {
+            hash<auto> rv = p.callFunction("ctor_call", how);
+            assertEq("describe java", rv.ctor, how);
+            assertEq("describe java", rv.after, how);
+        }
+    }
+
+    requiredArgsTest() {
+        Program p = getTarget();
+        # Qore runs the constructor of the Qore superclass without arguments for an object that Qore code creates,
+        # before the Java constructor: a constructor that requires arguments cannot be called; no object is left
+        hash<auto> rv = p.callFunction("req_case", "qore");
+        assertEq("RUNTIME-OVERLOAD-ERROR", rv.err);
+        assertEq((), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+        # Java code that creates the object passes the arguments
+        rv = p.callFunction("req_case", "java");
+        assertEq("no exception", rv.err);
+        assertEq(("ReqBase constructor java",), rv.events);
+        assertEq(1, rv.saved);
+        assertEq(("ReqBase destructor",), rv.after_clear);
+    }
+
+    nestTest() {
+        Program p = getTarget();
+        # Qore code creates another object of the class from the Java constructor, after super() and before super():
+        # each is bound to its own Qore object
+        foreach string how in ("after", "before") {
+            hash<auto> rv = p.callFunction("nest_case", how);
+            assertTrue(rv.outer_same, how);
+            assertTrue(rv.inner_same, how);
+            assertTrue(rv.distinct, how);
+            assertTrue(rv.inner_kept, how);
+            assertEq(0, rv.saved, how);
+            if (how == "after") {
+                assertEq("JavaNest", rv.inner_class);
+                # the outer object's constructor of the Qore class runs first
+                assertEq(("member init", "Base constructor", "member init", "Base constructor"), rv.after_create);
+                # the outer object is destroyed at the end of its scope; the inner one is kept
+                assertEq(("Base destructor", "sentinel base"), rv.after_scope);
+                assertEq(("Base destructor", "sentinel base"), rv.after_keep);
+            } else {
+                assertEq("JavaNestPre", rv.inner_class);
+                assertEq(("OverBase constructor", "OverBase constructor"), rv.after_create);
+                assertEq(("OverBase destructor",), rv.after_scope);
+                assertEq(("OverBase destructor",), rv.after_keep);
+            }
+        }
+    }
+
+    concurrentTest() {
+        Program p = getTarget();
+        const int Threads = 8;
+        const int Iters = 30;
+        hash<auto> rv = p.callFunction("concurrent_case", Threads, Iters);
+        int n = Threads * Iters;
+        assertEq(n, rv.objects);
+        # each object is Java's this
+        assertEq(0, rv.not_same);
+        # none is saved
+        assertEq(0, rv.saved);
+        # the constructor and the destructor of the Qore class ran once for each object
+        assertEq({
+            "member init": n,
+            "Base constructor": n,
+            "Base destructor": n,
+            "sentinel base": n,
+        }, rv.counts);
+    }
+
+    genericTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("generic_case");
+        assertTrue(rv.same);
+        assertEq("mid", rv.put);
+        assertEq("leaf2", rv.put2);
+        # the static method of the generic Java superclass is a method of its subclasses
+        assertEq("static", rv."static");
+        assertEq("static", rv.static2);
+        assertEq("genmid", rv.name);
+        assertEq("describe genmid", rv.describe);
+        assertEq(0, rv.saved);
+    }
+
+    childProgramTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("child_program_case");
+        assertTrue(rv.same);
+        assertEq("ChildQ", rv.class_name);
+        assertEq("describe childq", rv.describe);
+        assertTrue(rv.has_sentinel);
+        # the child's class logs in the child's copy of the class Log
+        assertEq(("ChildQ constructor", "ChildQ destructor"), rv.child_events);
+        assertEq(("member init", "Base constructor", "Base destructor", "sentinel base"), rv.events);
+        assertEq(0, rv.saved);
+    }
+
+    counterTest() {
+        Program p = getTarget();
+        hash<auto> rv = p.callFunction("counter_case");
+        # the state of the builtin superclass is kept in the one object
+        assertTrue(rv.same);
+        assertEq(2, rv.count);
+        assertEq(2, rv.java_count);
+        assertEq(0, rv.saved);
+        assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaCounter'", rv.copy_err, rv.copy_err);
+        assertEq(2, rv.count_after_copy);
+        # the constructor of the builtin class has run without arguments for an object that Qore code creates
+        assertRegex("^JNI-ERROR: cannot pass arguments to the constructor of Qore class 'Counter' from the "
+            "constructor of Java class 'JavaCounter'", rv.arg_err, rv.arg_err);
+        # Java code that creates the object passes the arguments
+        assertTrue(rv.java_same);
+        assertEq(3, rv.java_created_count);
+        assertEq(1, rv.java_saved);
+    }
+
+    ptrTest() {
+        Program p = getTarget();
+        # a constructor that forwards to the constructor of the generated class for a Qore object that exists does not
+        # call the constructor that binds the Java object to the Qore object that Qore code creates: refused, and no
+        # object is left; the destructor does not run for an object whose construction failed
+        hash<auto> rv = p.callFunction("ptr_case");
+        assertRegex("^JNI-ERROR: cannot create an object of Java class 'JavaPtr': its Java object was not bound to "
+            "the Qore object created", rv.err, rv.err);
+        assertEq(("member init", "Base constructor", "sentinel base"), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+        # with no handle, the Java constructor fails
+        rv = p.callFunction("ptr_case", "null");
+        assertRegex("^JNI-ERROR: java.lang.NullPointerException", rv.err, rv.err);
+        assertEq(("member init", "Base constructor", "sentinel base"), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+    }
+
+    dtorOverrideTest() {
+        Program p = getTarget();
+        if (!Jni::org::qore::jni::base_destructor_java_calls_supported()) {
+            # built with a Qore library that releases the Java object before the destructor of the Qore class runs
+            hash<auto> rv = p.callFunction("dtor_case", "new");
+            assertRegex("^OBJECT-ALREADY-DELETED: ", rv.err, rv.err);
+            testSkip("the jni module was built with a Qore library without "
+                "QoreClass::setReleasePrivateDataAfterDestructors()");
+        }
+        # the destructor of the Qore class runs after the Java object's class has been destroyed, as the destructor of
+        # a base class runs after the destructor of its subclass, and calls the method that the Java class overrides
+        list<string> dtor = ("DBase destructor javadtor", "sentinel dbase");
+        foreach string how in ("new", "reflection", "qore", "delete") {
+            hash<auto> rv = p.callFunction("dtor_case", how);
+            assertEq("no exception", rv.err, how);
+            assertEq("javadtor", rv.name, how);
+            assertEq((), rv.after_create, how);
+            if (how == "delete") {
+                assertEq(dtor, rv.after_delete, how);
+                assertEq((), rv.after_scope, how);
+            } else if (how == "qore") {
+                assertEq(("QDtor destructor javadtor",) + dtor, rv.after_scope, how);
+            } else {
+                assertEq(dtor, rv.after_scope, how);
+            }
+            assertEq((), rv.after_clear, how);
+        }
+        # an object that Java code creates: destroyed when the saved reference is released
+        hash<auto> rv = p.callFunction("dtor_case", "java");
+        assertEq("no exception", rv.err);
+        assertEq("javadtor", rv.name);
+        assertEq((), rv.after_scope);
+        assertEq(dtor, rv.after_clear);
+
+        # a Java class that extends the Qore class through another Java class
+        list<string> gc_dtor = ("DBase destructor javadtorgc", "sentinel dbase");
+        rv = p.callFunction("dtor_case", "gc-new");
+        assertEq("no exception", rv.err);
+        assertEq("javadtorgc", rv.name);
+        assertEq(gc_dtor, rv.after_scope);
+        rv = p.callFunction("dtor_case", "gc-java");
+        assertEq("no exception", rv.err);
+        assertEq("javadtorgc", rv.name);
+        assertEq((), rv.after_scope);
+        assertEq(gc_dtor, rv.after_clear);
+
+        # the override calls the method of the Qore class that it overrides while the destructor runs
+        rv = p.callFunction("dtor_case", "super");
+        assertEq("no exception", rv.err, rv.err);
+        assertEq("super:dbase", rv.name);
+        assertEq(("DBase destructor super:dbase", "sentinel dbase"), rv.after_scope);
+
+        # the destructor raises an exception after it has called the override: the exception reaches the code that
+        # releases the object, and the members of the Qore class are destroyed
+        rv = p.callFunction("dtor_case", "throw");
+        assertEq("DTOR-ERROR: javadtor", rv.err);
+        assertEq(dtor, rv.events);
+        assertEq(0, rv.saved);
+
+        # the Java constructor deletes the object: the destructor runs while the Java constructor runs, and the override
+        # sees the Java object as the constructor has left it (the field is set after destroy())
+        rv = p.callFunction("dtor_case", "early");
+        assertRegex("^RUNTIME-TYPE-ERROR: .*deleted object of class 'JavaDtorEarly'", rv.err, rv.err);
+        assertEq(("DBase destructor early:null", "sentinel dbase"), rv.events);
+        assertEq(0, rv.saved);
+        # the same when Java code creates the object: the Java object has no Qore object anymore and cannot be returned
+        rv = p.callFunction("dtor_case", "early-java");
+        assertRegex("^JNI-ERROR: .*the Qore object has been released", rv.err, rv.err);
+        assertEq(("DBase destructor early:null", "sentinel dbase"), rv.events);
+        # as for any object that Java code creates, the reference saved is to the deleted object
+        assertEq(1, rv.saved);
+
+        # a child Program, which shares the class: the destructor of the Qore class, which logs in this Program's
+        # class Log, calls the override
+        rv = p.callFunction("dtor_child_case");
+        assertEq("no exception", rv.err, rv.err);
+        assertEq("javadtor", rv.name);
+        assertEq(dtor, rv.events);
+        assertEq(0, rv.saved);
+        assertEq(0, p.callFunction("saved_count"));
+    }
+
+    ctorOverrideTest() {
+        Program p = getTarget();
+        # the constructor of the Qore class runs before the Java object is attached to the Qore object: a method that
+        # the Java class overrides cannot be called from it
+        hash<auto> rv = p.callFunction("ctor_over_case", "new");
+        assertRegex("^OBJECT-INCOMPATIBLE: ", rv.err, rv.err);
+        assertEq(("CBase constructor",), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+
+        rv = p.callFunction("ctor_over_case", "java");
+        assertRegex("^OBJECT-INCOMPATIBLE: ", rv.err, rv.err);
+        assertEq(("CBase constructor",), rv.events);
+        assertEq(0, rv.saved);
+        assertEq((), rv.after_clear);
+    }
+
+    singletonTest() {
+        QoreJavaCompiler compiler();
+        on_exit compiler.close();
+        binary single = compiler.compile({"JavaSingle": SingletonSource}).JavaSingle.file.openInputStream()
+            .readAllBytes();
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.loadModule("jni");
+        # the static initializer runs when the class is defined, before Qore code can create an object of the class:
+        # the object that it creates is one that Java creates, which is saved; it is checked before any static member
+        # of the class is used, as using one would run the static initializer if it had not run yet
+        p.issueModuleCmd("jni", "define-class JavaSingle " + single.toBase64());
+        checkSingletonSaved(p, "JavaSingle");
+        checkSingleton(p, "JavaSingle");
+    }
+
+    singletonImportTest() {
+        # a class of its own, so that it is not the class that another test case defines
+        string cls = "JavaSingleImport";
+        QoreJavaCompiler compiler();
+        on_exit compiler.close();
+        binary single = compiler.compile({cls: replace(SingletonSource, "JavaSingle", cls)}){cls}.file
+            .openInputStream().readAllBytes();
+        string dir = sprintf("%s%sjni-qore-subclass-import-%d-%s", tmp_location(), DirSep, getpid(),
+            get_random_string(8));
+        mkdir(dir, 0700);
+        string file = dir + DirSep + cls + ".class";
+        on_exit {
+            if (is_file(file)) {
+                unlink(file);
+            }
+            rmdir(dir);
+        }
+        {
+            File f();
+            f.open2(file, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+            f.write(single);
+        }
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.loadModule("jni");
+        # the object that the static initializer saves is released also if a check fails
+        on_exit p.callFunction("remove_thread_data", "_jni_save");
+        p.issueModuleCmd("jni", "add-classpath " + dir);
+        # the class is only on the classpath: its static initializer has not run
+        assertEq(NOTHING, p.callFunction("get_thread_data", "_jni_save"));
+        # the static initializer runs when the class is imported, before Qore code can create an object of the class
+        p.issueModuleCmd("jni", "import " + cls);
+        checkSingletonSaved(p, cls);
+        checkSingleton(p, cls);
+    }
+
+    #! checks that the static initializer has run and created one object, which Java created and saved
+    private checkSingletonSaved(Program p, string cls) {
+        *list<auto> saved = p.callFunction("get_thread_data", "_jni_save");
+        assertEq(1, saved.size(), cls);
+        assertEq(cls, saved[0].className(), cls);
+    }
+
+    #! checks the object that the static initializer has created, and an object that Qore code creates
+    private checkSingleton(Program p, string cls) {
+        p.parse(replace("%modern
+%module-cmd(jni) import JavaSingle
+hash<auto> sub t() {
+    # first, before any static member of the class is used
+    hash<auto> rv = {};
+    rv.saved_before = get_thread_data(\"_jni_save\").size();
+    rv.initialized = JavaSingle::constructed;
+    rv.instance_same = (JavaSingle::instance == JavaSingle::instance.self());
+    rv.instance_saved = (JavaSingle::instance == get_thread_data(\"_jni_save\")[0]);
+    {
+        object o = new JavaSingle();
+        rv.same = (o == o.self());
+        rv.distinct = (o != JavaSingle::instance);
+        rv.constructed = JavaSingle::constructed;
+        rv.saved = get_thread_data(\"_jni_save\").size();
+    }
+    remove_thread_data(\"_jni_save\");
+    return rv;
+}
+", "JavaSingle", cls), "singleton");
+        hash<auto> rv = p.callFunction("t");
+        assertEq(1, rv.saved_before, cls);
+        assertEq(1, rv.initialized, cls);
+        assertTrue(rv.instance_same, cls);
+        assertTrue(rv.instance_saved, cls);
+        # an object that Qore code creates is its own object
+        assertTrue(rv.same, cls);
+        assertTrue(rv.distinct, cls);
+        assertEq(2, rv.constructed, cls);
+        assertEq(1, rv.saved, cls);
+    }
+
+    kotlinTest() {
+        if (!kotlin_jars) {
+            if (ENV.CI) {
+                throw "KOTLIN-MISSING", "the Kotlin compiler JAR is required in CI for this test";
+            }
+            testSkip("Kotlin compiler JAR not available");
+        }
+        # the Kotlin jars are on the classpath that every Program shares
+        map Program::issueModuleCmd("jni", "global-add-classpath " + $1), kotlin_jars;
+        Program c(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        c.loadModule("jni");
+        c.issueModuleCmd("jni", "add-classpath " + get_script_dir() + "/../build/qore-jni-compiler.jar");
+        c.parse(BaseSource + "%module-cmd(jni) import org.qore.jni.compiler.QoreKotlinCompiler
+hash<auto> sub kotlin_compile(string src) {
+    QoreKotlinCompiler compiler(get_class_loader(), NOTHING);
+    on_exit compiler.close();
+    compiler.addBaseClass(\"qore.Base\");
+    return compiler.compile({\"KChild\": src});
+}
+", "kotlin-compile");
+        byte_code.KChild = c.callFunction("kotlin_compile", KotlinSource).KChild;
+
+        Program p = getTarget(True);
+        hash<auto> rv = p.callFunction("create_drop", "kotlin");
+        checkQoreCreated(rv, "KChild");
+    }
+
+    private checkQoreCreated(hash<auto> rv, string class_name) {
+        # one object: Java's this is the object that Qore created
+        assertTrue(rv.identity);
+        assertTrue(rv.same_hash);
+        assertEq(class_name, rv.class_name);
+        # the member initializers and the constructor of the Qore class ran once, on that object
+        assertTrue(rv.has_sentinel);
+        assertEq(("member init", "Base constructor"), rv.after_create);
+        # it is not saved: Qore's references manage its lifetime
+        assertEq(0, rv.saved);
+        # its destructor runs when the last reference is released, then its members are destroyed
+        assertEq(("Base destructor", "sentinel base"), rv.after_scope);
+        assertEq(0, rv.saved_after);
+        assertEq((), rv.after_clear);
+    }
+
+    #! returns the Program that the classes are defined in
+    private Program getTarget(*bool kotlin) {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.loadModule("jni");
+        p.loadModule("reflection");
+        p.parsePending(BaseSource, "base");
+        foreach string cls in (keys JavaSources) {
+            # the Rec* classes refer to each other: they are defined when they are loaded
+            string cmd = cls =~ /^Rec/ ? "define-pending-class" : "define-class";
+            p.issueModuleCmd("jni", cmd + " " + cls + " " + byte_code{cls}.toBase64());
+        }
+        if (kotlin) {
+            p.issueModuleCmd("jni", "define-class KChild " + byte_code.KChild.toBase64());
+            p.parsePending("%module-cmd(jni) import KChild\n", "kotlin");
+        }
+        p.parsePending(ProbeSource, "probe");
+        p.parseCommit();
+        return p;
+    }
+
+    #! returns the Kotlin compiler and standard library JARs, if available
+    private static *list<string> getKotlinJars() {
+        list<string> homes = ();
+        if (ENV.KOTLIN_HOME) {
+            push homes, ENV.KOTLIN_HOME;
+        }
+        # the locations that kotlin.qtest searches
+        homes += ("/usr/share/qore/java/kotlin", "/opt/kotlin", "/opt/kotlinc", "/snap/kotlin/current",
+            "/usr/share/kotlin", "/usr/lib/kotlin", "/usr/local/kotlin", "/opt/local/share/java/kotlin");
+        if (ENV.HOME) {
+            push homes, ENV.HOME + "/.sdkman/candidates/kotlin/current";
+        }
+        homes += map dirname(dirname($1)), glob("/snap/kotlin/*/lib/kotlin-compiler.jar") ?? ();
+        foreach string home in (homes) {
+            string compiler = home + "/lib/kotlin-compiler.jar";
+            string stdlib = home + "/lib/kotlin-stdlib.jar";
+            if (is_file(compiler) && is_file(stdlib)) {
+                return (compiler, stdlib);
+            }
+        }
+    }
+}
+
+# the Qore classes that the test classes are compiled against
+class Base {
+    constructor() {}
+    string describe() {
+        return "describe " + name();
+    }
+    string name() {
+        return "base";
+    }
+    string level() {
+        return "base";
+    }
+    string hidden() {
+        return "base hidden";
+    }
+}
+
+class OverBase {
+    constructor() {}
+    constructor(string n) {}
+}
+
+class ReqBase {
+    constructor(string n) {}
+}
+
+class ArgBase {
+    constructor(*string n) {}
+}
+
+class VarBase {
+    constructor(...) {}
+}
+
+class DBase {
+    string name() {
+        return "dbase";
+    }
+}
+
+class CBase {
+    constructor() {}
+    string name() {
+        return "cbase";
+    }
+}
