@@ -1558,6 +1558,12 @@ static QoreValue f_dbg_jni_pending_class_state(const QoreListNode* args, Runtime
     return new QoreStringNode(jni::qjcm.dbgPendingClassState(jpath->c_str(), program ? getProgram() : nullptr));
 }
 
+//! Returns the number of the placeholder classes of pending class types that the module keeps, in every class map
+static QoreValue f_dbg_jni_pending_placeholder_count(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::qjcm.dbgPlaceholderCount();
+}
+
 //! Returns the class with the given path in the current Program or raises an exception
 static const QoreClass* dbg_jni_find_class(const QoreStringNode* path, ExceptionSink* xsink) {
     const QoreClass* cls = getProgram()->findClass(path->c_str(), xsink);
@@ -1951,6 +1957,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         stringTypeInfo, QoreValue(), "jpath", softBoolTypeInfo, QoreValue(false), "program");
     ns.addBuiltinVariant("dbg_jni_pending_class_state", f_dbg_jni_pending_class_state, QCF_NO_FLAGS, QDOM_DEFAULT,
         stringTypeInfo, 2, stringTypeInfo, QoreValue(), "jpath", softBoolTypeInfo, QoreValue(false), "program");
+    ns.addBuiltinVariant("dbg_jni_pending_placeholder_count", f_dbg_jni_pending_placeholder_count, QCF_NO_FLAGS,
+        QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_get_class_hash", f_dbg_jni_get_class_hash, QCF_NO_FLAGS, QDOM_DEFAULT,
         stringTypeInfo, 1, stringTypeInfo, QoreValue(), "path");
     ns.addBuiltinVariant("dbg_jni_class_member_kind", f_dbg_jni_class_member_kind, QCF_NO_FLAGS, QDOM_DEFAULT,
