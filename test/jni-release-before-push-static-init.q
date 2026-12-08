@@ -14,7 +14,8 @@
 #   of HandOutParent as its parent class; the entry of HandOutChild is added (skipped), then the entry of
 #   HandOutParent cannot be allocated
 # the object, which has its own reference to its class, and whose class has its own reference to its parent class, can
-# still be used; the class whose entry could not be allocated is deleted with the Program and the object
+# still be used; the class whose entry could not be allocated is deleted with the Program and the object; it is
+# unusable in the Program's class map, so that no other Qore class is built for it (qore#8872)
 #
 # usage: jni-release-before-push-static-init.q self|parent; prints:
 # - "kept: <n>": the number of classes that a Program that imports the class with no error keeps once it is deleted

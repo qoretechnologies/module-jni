@@ -311,9 +311,10 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         assertEq(0, rc, out);
         assertRegex("(^|\n)import error: MEMORY-ALLOCATION-ERROR\n", out);
         assertRegex("(^|\n)pending: False\n", out, "the fail point was reached");
-        # the entry that failed is the class's own
+        # the entry that failed is the class's own: the class, whose partial class the object has, is unusable in the
+        # Program's class map, so that no other Qore class is built for it (qore#8872)
         foreach string jpath in (failed) {
-            assertRegex(sprintf("(^|\n)state: %s none\n", jpath), out, jpath);
+            assertRegex(sprintf("(^|\n)state: %s unusable\n", jpath), out, jpath);
         }
         if (created) {
             assertRegex(sprintf("(^|\n)state: %s created\n", created), out, created);
