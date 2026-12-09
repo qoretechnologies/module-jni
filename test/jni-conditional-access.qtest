@@ -54,7 +54,7 @@ public class ConditionalAccessTest inherits QUnit::Test {
         addTestCase("a subclass in a child Program takes the members with package access open to the child only",
             \subclassOpenToChildTest());
         addTestCase("the objects that a child Program creates of the class that it has from its parent are checked "
-            "against the child's class loader", \copiedClassChildTest());
+            "against the class loader of the parent that created the class, not the child's", \copiedClassChildTest());
         addTestCase("a thread attached by the check gets its Java context later", \attachContextTest());
         addTestCase("a thread attached by a Program's teardown gets its Java context later",
             \teardownAttachContextTest());
