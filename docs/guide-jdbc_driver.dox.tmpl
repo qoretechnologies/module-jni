@@ -617,4 +617,13 @@ foreach hash<auto> column in (result.schemaV2()) {
     without it, such a datasource is judged by the sandbox only.  Without a %Qore
     library that records the code that chose a connection, the connection is judged by the setter of the \c url
     option, and otherwise by the code that opens it.
+
+    @subsection jdbc_sandbox_reconnect Reconnecting a Lost Connection
+
+    When the JDBC driver reconnects a lost connection internally (during statement execution or when starting a new
+    transaction), in a %Qore version that provides \c qore_dbi_check_reconnect() (\c QORE_HAS_DBI_CHECK_RECONNECT) the
+    driver checks the reconnect against the datasource's sandbox policies before opening a new JDBC connection.  If the
+    policy in force at reconnect time refuses the connection (for example, after a sandbox tightens its network or raw
+    datasource policy), the driver raises the denial exception without attempting a reconnect and aborts the
+    datasource.
 */

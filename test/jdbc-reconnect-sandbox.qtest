@@ -39,6 +39,8 @@ class JdbcReconnectSandboxTest inherits QUnit::Test {
             \testBeginTxReconnectNetworkTightened());
         addTestCase("pooled connection reconnect refused when raw datasource policy is revoked (qore#8669)",
             \testPoolReconnectRawPolicyRevoked());
+        addTestCase("active transaction reconnect refused preserves JDBC-TRANSACTION-ERROR and aborts (qore#8669)",
+            \testExecReconnectInActiveTransactionDenied());
         set_return_value(main());
     }
 
@@ -153,6 +155,10 @@ class JdbcReconnectSandboxTest inherits QUnit::Test {
             sprintf("DATASOURCE-ACCESS-DENIED present in exception chain: %y", errorChain(got_ex)));
         assertEq(1, JdbcTransactionDriver::count("connect"), "no new JDBC connection was attempted");
         assertFalse(ds.inTransaction(), "datasource aborted after refused transaction-start reconnect");
+
+        # Subsequent open goes through Datasource::open() and is also refused (proves connectionAborted() ran)
+        assertThrows("DATASOURCE-ACCESS-DENIED", \ds.open());
+        assertEq(1, JdbcTransactionDriver::count("connect"), "reopen still refused with no new connection");
     }
 
     private testExecReconnectNetworkTightened() {
@@ -201,6 +207,10 @@ class JdbcReconnectSandboxTest inherits QUnit::Test {
             sprintf("NETWORK-ACCESS-DENIED present in exception chain: %y", errorChain(got_ex)));
         assertEq(1, JdbcTransactionDriver::count("connect"), "no new JDBC connection was attempted");
         assertFalse(ds.inTransaction(), "datasource aborted after refused transaction-start reconnect");
+
+        # Subsequent open goes through Datasource::open() and is also refused (proves connectionAborted() ran)
+        assertThrows("NETWORK-ACCESS-DENIED", \ds.open());
+        assertEq(1, JdbcTransactionDriver::count("connect"), "reopen still refused with no new connection");
     }
 
     private testPoolReconnectRawPolicyRevoked() {
@@ -225,5 +235,43 @@ class JdbcReconnectSandboxTest inherits QUnit::Test {
         assertTrue(exists got_ex, "pool exec() raised exception on refused reconnect");
         assertEq("DATASOURCE-ACCESS-DENIED", got_ex.err, "exact denial code on pooled reconnect");
         assertEq(1, JdbcTransactionDriver::count("connect"), "pool did not reconnect after refusal");
+    }
+
+    private testExecReconnectInActiveTransactionDenied() {
+        JdbcTransactionDriver::reset();
+        SandboxManager sm = allowing();
+        hash<auto> h = openSandboxed(sm);
+        Datasource ds = h.ds;
+        on_exit try { ds.close(); } catch () {}
+        assertEq(1, JdbcTransactionDriver::count("connect"), "initial open made one connection");
+
+        # Start an active transaction before revoking policy
+        ds.exec("write");
+        assertTrue(ds.inTransaction(), "datasource is in an active transaction");
+
+        if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
+            call_object_method(sm, "setUncontrolledApiPolicy", False);
+        }
+        sm.setRawDatasourcePolicy(False);
+        JdbcTransactionDriver::loseConnectionAt("execute:write:false", False);
+
+        *hash<ExceptionInfo> got_ex;
+        try {
+            ds.exec("write");
+        } catch (hash<ExceptionInfo> ex) {
+            got_ex = ex;
+        }
+        assertTrue(exists got_ex, "exec() in active transaction raised exception on refused reconnect");
+        list<string> chain = errorChain(got_ex);
+        assertEq("JDBC-TRANSACTION-ERROR", got_ex.err,
+            sprintf("top error is JDBC-TRANSACTION-ERROR (chain: %y)", chain));
+        assertTrue(inlist("DATASOURCE-ACCESS-DENIED", chain),
+            sprintf("DATASOURCE-ACCESS-DENIED present in exception chain: %y", chain));
+        assertEq(1, JdbcTransactionDriver::count("connect"), "no new JDBC connection was attempted");
+        assertFalse(ds.inTransaction(), "datasource aborted after refused active-transaction reconnect");
+
+        # Subsequent open goes through Datasource::open() and is also refused
+        assertThrows("DATASOURCE-ACCESS-DENIED", \ds.open());
+        assertEq(1, JdbcTransactionDriver::count("connect"), "reopen still refused with no new connection");
     }
 }
