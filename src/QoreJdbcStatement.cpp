@@ -576,20 +576,24 @@ bool QoreJdbcStatement::execIntern(Env& env, const QoreString& qstr, ExceptionSi
             LocalReference<jthrowable> throwable = e.save();
             assert(throwable);
             ExceptionSink check_xsink;
-            if (conn->isConnectionLost(env, throwable, &check_xsink) && !reconnectLostConnection(env, xsink)
-                && replay_safe) {
-                assert(!*xsink);
-                // execute the statement again on the new connection
-                if (raw) {
-                    createStatement(env);
-                } else {
-                    prepareAndBindStatement(env, xsink, qstr);
+            if (conn->isConnectionLost(env, throwable, &check_xsink)) {
+                if (!reconnectLostConnection(env, xsink) && replay_safe) {
+                    assert(!*xsink);
+                    // execute the statement again on the new connection
+                    if (raw) {
+                        createStatement(env);
+                    } else {
+                        prepareAndBindStatement(env, xsink, qstr);
+                    }
+                    if (*xsink) {
+                        return false;
+                    }
+                    replayed = true;
+                    continue;
                 }
                 if (*xsink) {
                     return false;
                 }
-                replayed = true;
-                continue;
             }
             if (check_xsink) {
                 // the validity check failed: the original error, then the error of the check
