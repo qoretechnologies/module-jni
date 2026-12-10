@@ -6,6 +6,11 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: the \c jdbc driver's own reconnect of a lost connection now calls \c qore_dbi_check_reconnect() when
+      available (\c QORE_HAS_DBI_CHECK_RECONNECT), so the reconnect is decided with the sandbox policies in force at
+      that time (including raw datasource and destination policies) and a refused reconnect raises the denial and
+      aborts the datasource
+      (<a href="https://github.com/qoretechnologies/qore/issues/8669">qore#8669</a>)
     - Fixed: a value made with \c new was leaked when the call after it failed to allocate (\c std::bad_alloc): the
       string of \c get_version(), the copy of a class imported into another Program, the jni data of a Program that
       could not be attached to it (also that of a Program given the module's namespace, and that of the module's

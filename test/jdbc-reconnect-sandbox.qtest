@@ -1,0 +1,277 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+# test-platform: macos - sandbox policy check on JDBC driver internal reconnects (qore#8669)
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires jni
+%requires QUnit
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-jni.jar
+%module-cmd(jni) import org.qore.jni.test.JdbcTransactionDriver
+%exec-class JdbcReconnectSandboxTest
+
+#! Verifies that JDBC internal reconnects call qore_dbi_check_reconnect() (qore#8669)
+/** Exercises both QoreJdbcConnection::reconnect() (statement execution after connection loss) and
+    QoreJdbcConnection::reconnectInTransaction() (transaction start after connection loss) using the in-process
+    JdbcTransactionDriver.
+*/
+class JdbcReconnectSandboxTest inherits QUnit::Test {
+    public {
+        const ConnHash = {
+            "type": "jdbc",
+            "db": "qore-transaction-test:fixture",
+        };
+    }
+
+    constructor() : QUnit::Test("JdbcReconnectSandboxTest", "1.0", \ARGV) {
+        addTestCase("allowed reconnect succeeds under allow-all sandbox (qore#8669)", \testAllowedReconnect());
+        addTestCase("statement reconnect refused when raw datasource policy is revoked (qore#8669)",
+            \testExecReconnectRawPolicyRevoked());
+        addTestCase("transaction-start reconnect refused when raw datasource policy is revoked (qore#8669)",
+            \testBeginTxReconnectRawPolicyRevoked());
+        addTestCase("statement reconnect refused when network policy is tightened (qore#8669)",
+            \testExecReconnectNetworkTightened());
+        addTestCase("transaction-start reconnect refused when network policy is tightened (qore#8669)",
+            \testBeginTxReconnectNetworkTightened());
+        addTestCase("pooled connection reconnect refused when raw datasource policy is revoked (qore#8669)",
+            \testPoolReconnectRawPolicyRevoked());
+        addTestCase("active transaction reconnect refused preserves JDBC-TRANSACTION-ERROR and aborts (qore#8669)",
+            \testExecReconnectInActiveTransactionDenied());
+        set_return_value(main());
+    }
+
+    #! Creates an allow-all SandboxManager that trusts uncontrolled APIs and allows raw datasources
+    private static SandboxManager allowing() {
+        SandboxManager sm();
+        sm.setRawDatasourcePolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        sm.setFilesystemDefaultPolicy(True);
+        if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
+            call_object_method(sm, "setUncontrolledApiPolicy", True);
+        }
+        return sm;
+    }
+
+    #! Opens a JDBC Datasource from code governed by the given SandboxManager, keeping the Program alive
+    private static hash<auto> openSandboxed(SandboxManager sm) {
+        Program p(PO_NEW_STYLE);
+        p.setSandboxManager(sm);
+        p.parse("Datasource sub open_ds(hash<auto> h) { Datasource ds(h); ds.open(); return ds; }", "sandboxed");
+        return {"pgm": p, "ds": p.callFunction("open_ds", ConnHash)};
+    }
+
+    #! Opens a JDBC DatasourcePool from code governed by the given SandboxManager, keeping the Program alive
+    private static hash<auto> openSandboxedPool(SandboxManager sm) {
+        Program p(PO_NEW_STYLE);
+        p.setSandboxManager(sm);
+        p.parse("DatasourcePool sub open_dsp(hash<auto> h) { return new DatasourcePool(h); }", "sandboxed");
+        return {"pgm": p, "dsp": p.callFunction("open_dsp", ConnHash + {"options": {"min": 1, "max": 1}})};
+    }
+
+    #! Collects all error codes in a chained ExceptionInfo
+    private static list<string> errorChain(hash<ExceptionInfo> ex) {
+        list<string> errs = ();
+        *hash<ExceptionInfo> cur = ex;
+        while (cur) {
+            push errs, cur.err;
+            cur = cur.next;
+        }
+        return errs;
+    }
+
+    private testAllowedReconnect() {
+        JdbcTransactionDriver::reset();
+        SandboxManager sm = allowing();
+        hash<auto> h = openSandboxed(sm);
+        Datasource ds = h.ds;
+        on_exit try { ds.close(); } catch () {}
+        assertEq(1, JdbcTransactionDriver::count("connect"), "initial open made one connection");
+
+        JdbcTransactionDriver::loseConnectionAt("execute:write:false", False);
+        assertEq(1, ds.exec("write"), "allowed reconnect replayed first statement of transaction");
+        ds.commit();
+        assertEq(2, JdbcTransactionDriver::count("connect"), "allowed reconnect established second connection");
+        assertEq(1, JdbcTransactionDriver::durable(), "write committed after allowed reconnect");
+    }
+
+    private testExecReconnectRawPolicyRevoked() {
+        JdbcTransactionDriver::reset();
+        SandboxManager sm = allowing();
+        hash<auto> h = openSandboxed(sm);
+        Datasource ds = h.ds;
+        on_exit try { ds.close(); } catch () {}
+        assertEq(1, JdbcTransactionDriver::count("connect"), "initial open made one connection");
+
+        # Tighten policy in place while connection is open (revoke uncontrolled API trust + raw datasource policy)
+        if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
+            call_object_method(sm, "setUncontrolledApiPolicy", False);
+        }
+        sm.setRawDatasourcePolicy(False);
+        JdbcTransactionDriver::loseConnectionAt("execute:write:false", False);
+
+        *hash<ExceptionInfo> got_ex;
+        try {
+            ds.exec("write");
+        } catch (hash<ExceptionInfo> ex) {
+            got_ex = ex;
+        }
+        assertTrue(exists got_ex, "exec() raised exception on refused reconnect");
+        assertEq("DATASOURCE-ACCESS-DENIED", got_ex.err, "exact denial code on refused statement reconnect");
+        assertEq(1, JdbcTransactionDriver::count("connect"), "no new JDBC connection was attempted");
+        assertEq(0, JdbcTransactionDriver::durable(), "statement did not commit");
+        assertFalse(ds.inTransaction(), "datasource aborted after refused reconnect");
+
+        # Subsequent open goes through Datasource::open() and is also refused
+        assertThrows("DATASOURCE-ACCESS-DENIED", \ds.open());
+        assertEq(1, JdbcTransactionDriver::count("connect"), "reopen still refused with no new connection");
+    }
+
+    private testBeginTxReconnectRawPolicyRevoked() {
+        JdbcTransactionDriver::reset();
+        SandboxManager sm = allowing();
+        hash<auto> h = openSandboxed(sm);
+        Datasource ds = h.ds;
+        on_exit try { ds.close(); } catch () {}
+        assertEq(1, JdbcTransactionDriver::count("connect"), "initial open made one connection");
+
+        if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
+            call_object_method(sm, "setUncontrolledApiPolicy", False);
+        }
+        sm.setRawDatasourcePolicy(False);
+        JdbcTransactionDriver::loseConnectionAt("auto:false", False);
+
+        *hash<ExceptionInfo> got_ex;
+        try {
+            ds.exec("write");
+        } catch (hash<ExceptionInfo> ex) {
+            got_ex = ex;
+        }
+        assertTrue(exists got_ex, "exec() raised exception when beginTransaction reconnect was refused");
+        assertTrue(inlist("DATASOURCE-ACCESS-DENIED", errorChain(got_ex)),
+            sprintf("DATASOURCE-ACCESS-DENIED present in exception chain: %y", errorChain(got_ex)));
+        assertEq(1, JdbcTransactionDriver::count("connect"), "no new JDBC connection was attempted");
+        assertFalse(ds.inTransaction(), "datasource aborted after refused transaction-start reconnect");
+
+        # Subsequent open goes through Datasource::open() and is also refused (proves connectionAborted() ran)
+        assertThrows("DATASOURCE-ACCESS-DENIED", \ds.open());
+        assertEq(1, JdbcTransactionDriver::count("connect"), "reopen still refused with no new connection");
+    }
+
+    private testExecReconnectNetworkTightened() {
+        JdbcTransactionDriver::reset();
+        SandboxManager sm = allowing();
+        hash<auto> h = openSandboxed(sm);
+        Datasource ds = h.ds;
+        on_exit try { ds.close(); } catch () {}
+        assertEq(1, JdbcTransactionDriver::count("connect"), "initial open made one connection");
+
+        # Add a network restriction while connection is open (opened unchecked -> reconnect refused)
+        sm.addNetworkDeniedIPRange("203.0.113.0/24");
+        JdbcTransactionDriver::loseConnectionAt("execute:write:false", False);
+
+        *hash<ExceptionInfo> got_ex;
+        try {
+            ds.exec("write");
+        } catch (hash<ExceptionInfo> ex) {
+            got_ex = ex;
+        }
+        assertTrue(exists got_ex, "exec() raised exception when network policy was tightened");
+        assertEq("NETWORK-ACCESS-DENIED", got_ex.err, "exact NETWORK-ACCESS-DENIED on refused statement reconnect");
+        assertEq(1, JdbcTransactionDriver::count("connect"), "no new JDBC connection was attempted");
+        assertFalse(ds.inTransaction(), "datasource aborted after refused reconnect");
+    }
+
+    private testBeginTxReconnectNetworkTightened() {
+        JdbcTransactionDriver::reset();
+        SandboxManager sm = allowing();
+        hash<auto> h = openSandboxed(sm);
+        Datasource ds = h.ds;
+        on_exit try { ds.close(); } catch () {}
+        assertEq(1, JdbcTransactionDriver::count("connect"), "initial open made one connection");
+
+        sm.addNetworkDeniedIPRange("203.0.113.0/24");
+        JdbcTransactionDriver::loseConnectionAt("auto:false", False);
+
+        *hash<ExceptionInfo> got_ex;
+        try {
+            ds.exec("write");
+        } catch (hash<ExceptionInfo> ex) {
+            got_ex = ex;
+        }
+        assertTrue(exists got_ex, "exec() raised exception when beginTransaction reconnect was refused");
+        assertTrue(inlist("NETWORK-ACCESS-DENIED", errorChain(got_ex)),
+            sprintf("NETWORK-ACCESS-DENIED present in exception chain: %y", errorChain(got_ex)));
+        assertEq(1, JdbcTransactionDriver::count("connect"), "no new JDBC connection was attempted");
+        assertFalse(ds.inTransaction(), "datasource aborted after refused transaction-start reconnect");
+
+        # Subsequent open goes through Datasource::open() and is also refused (proves connectionAborted() ran)
+        assertThrows("NETWORK-ACCESS-DENIED", \ds.open());
+        assertEq(1, JdbcTransactionDriver::count("connect"), "reopen still refused with no new connection");
+    }
+
+    private testPoolReconnectRawPolicyRevoked() {
+        JdbcTransactionDriver::reset();
+        SandboxManager sm = allowing();
+        hash<auto> h = openSandboxedPool(sm);
+        DatasourcePool dsp = h.dsp;
+        assertEq(1, JdbcTransactionDriver::count("connect"), "pool initial open made one connection");
+
+        if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
+            call_object_method(sm, "setUncontrolledApiPolicy", False);
+        }
+        sm.setRawDatasourcePolicy(False);
+        JdbcTransactionDriver::loseConnectionAt("execute:write:false", False);
+
+        *hash<ExceptionInfo> got_ex;
+        try {
+            dsp.exec("write");
+        } catch (hash<ExceptionInfo> ex) {
+            got_ex = ex;
+        }
+        assertTrue(exists got_ex, "pool exec() raised exception on refused reconnect");
+        assertEq("DATASOURCE-ACCESS-DENIED", got_ex.err, "exact denial code on pooled reconnect");
+        assertEq(1, JdbcTransactionDriver::count("connect"), "pool did not reconnect after refusal");
+    }
+
+    private testExecReconnectInActiveTransactionDenied() {
+        JdbcTransactionDriver::reset();
+        SandboxManager sm = allowing();
+        hash<auto> h = openSandboxed(sm);
+        Datasource ds = h.ds;
+        on_exit try { ds.close(); } catch () {}
+        assertEq(1, JdbcTransactionDriver::count("connect"), "initial open made one connection");
+
+        # Start an active transaction before revoking policy
+        ds.exec("write");
+        assertTrue(ds.inTransaction(), "datasource is in an active transaction");
+
+        if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
+            call_object_method(sm, "setUncontrolledApiPolicy", False);
+        }
+        sm.setRawDatasourcePolicy(False);
+        JdbcTransactionDriver::loseConnectionAt("execute:write:false", False);
+
+        *hash<ExceptionInfo> got_ex;
+        try {
+            ds.exec("write");
+        } catch (hash<ExceptionInfo> ex) {
+            got_ex = ex;
+        }
+        assertTrue(exists got_ex, "exec() in active transaction raised exception on refused reconnect");
+        list<string> chain = errorChain(got_ex);
+        assertEq("JDBC-TRANSACTION-ERROR", got_ex.err,
+            sprintf("top error is JDBC-TRANSACTION-ERROR (chain: %y)", chain));
+        assertTrue(inlist("DATASOURCE-ACCESS-DENIED", chain),
+            sprintf("DATASOURCE-ACCESS-DENIED present in exception chain: %y", chain));
+        assertEq(1, JdbcTransactionDriver::count("connect"), "no new JDBC connection was attempted");
+        assertFalse(ds.inTransaction(), "datasource aborted after refused active-transaction reconnect");
+
+        # Subsequent open goes through Datasource::open() and is also refused
+        assertThrows("DATASOURCE-ACCESS-DENIED", \ds.open());
+        assertEq(1, JdbcTransactionDriver::count("connect"), "reopen still refused with no new connection");
+    }
+}
