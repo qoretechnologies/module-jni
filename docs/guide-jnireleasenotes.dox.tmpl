@@ -147,7 +147,12 @@
       (\c Logger module), with the rendered message, the Java category, the thread, the event time, the context data
       and the exception with its causes; its Java appender, \c qore-log4q.jar, is built only when a Log4j 2 Core jar
       is given at build time (\c LOG4Q_LOG4J_CORE_JAR), and no Log4j binaries are distributed with the module
-      (qore#4090)
+      (qore#4090); code that \c PO_NO_UNCONTROLLED_APIS or a sandbox that refuses uncontrolled APIs restricts can
+      attach its logger to a registration that the host hands it, as the module makes its fixed jni calls in
+      capabilities that it registers when it is loaded (qore#8888); if they cannot be registered, the module fails
+      to load: code under a sandbox that refuses uncontrolled APIs that loads it from outside the module path gets
+      \c INVALID-FUNCTION-ACCESS for \c SandboxManager::createSystemPolicyCall(); the module is new in this
+      version, so no behaviour of a 2.x release changes
     - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
       or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
       root Programs, such as the %Program of a library module that the child %Program loaded first, could not find

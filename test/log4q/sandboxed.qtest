@@ -4,17 +4,20 @@
 %prepend-module-path "${SCRIPT_DIR}/../../build"
 %prepend-module-path "${SCRIPT_DIR}/../../qlib"
 %requires QUnit
+%requires FsUtil
+%requires reflection
 %requires Logger
 %requires Log4q
 %requires jni
 %module-cmd(jni) import org.qore.log4q.test.Log4qFixture
 %exec-class Main
 
-#! Log4q registrations in sandboxed Programs (qore#4090)
-/** Code that a sandbox governs can construct a Log4qRegistration if the sandbox allows uncontrolled APIs.  For a
-    sandbox that refuses them, the host constructs the registration with the sandboxed Program's logger (full support
-    is qore#8888).  A Program with PO_NO_UNCONTROLLED_APIS constructs a Log4qRegistration with a registration that the
-    host hands it.
+#! Log4q registrations in sandboxed Programs (qore#4090, qore#8888)
+/** Code that a sandbox governs constructs a Log4qRegistration with a registration that the host hands it, also when
+    the sandbox refuses uncontrolled APIs: the bridge's fixed jni calls run in capabilities that the module registers
+    when it loads (qore#8888), while the code of the sandboxed Program, its logger included, stays under its sandbox.
+    If the sandbox allows uncontrolled APIs, the sandboxed Program can also create the registration itself.  A Program
+    with PO_NO_UNCONTROLLED_APIS constructs a Log4qRegistration with a registration that the host hands it.
 */
 class Main inherits QUnit::Test {
     public {
@@ -63,7 +66,50 @@ sub unregister() {
 list<string> sub messages() {
     return get_logger().messages;
 }
+
 ";
+
+        #! the code of a sandboxed Program whose logger tries an uncontrolled API of the jni module while it handles an
+        #! event (it parses only where uncontrolled APIs are refused at run time, under a sandbox)
+        const ProbingSource = "class ProbingLogger inherits Qore::Logger::Logger {
+    public {
+        list<string> results = ();
+    }
+
+    constructor() : Qore::Logger::Logger(\"probing\", \"TRACE\") {
+    }
+
+    logEvent(LoggerEvent ev) {
+        try {
+            load_class(\"java/lang/Runtime\");
+            push results, \"load_class: allowed\";
+        } catch (hash<ExceptionInfo> ex) {
+            push results, ex.err + \": \" + ex.desc;
+        }
+    }
+}
+
+our *ProbingLogger probing_logger;
+our *Log4qRegistration probing_registration;
+
+string sub register_probing(object obj) {
+    try {
+        probing_logger = new ProbingLogger();
+        probing_registration = new Log4qRegistration(probing_logger, obj);
+        return \"ACCEPTED\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
+list<string> sub probe_results() {
+    probing_registration.close();
+    return probing_logger.results;
+}
+";
+
+        #! the header of the sources that try to reach the bridge's internals
+        const BridgeHeader = "%requires Logger\n%requires Log4q\n";
 
         #! the code of a sandboxed Program that creates its own registration
         const OwnSource = "%module-cmd(jni) import org.qore.log4q.test.Log4qFixture
@@ -88,8 +134,24 @@ list<string> sub own() {
     constructor() : QUnit::Test("Log4q in sandboxed Programs", "1.0", \ARGV) {
         addTestCase("a sandbox that allows uncontrolled APIs: a registration from the host", \allowingHost());
         addTestCase("a sandbox that allows uncontrolled APIs: a registration that it creates", \allowingOwn());
+        addTestCase("a sandbox that refuses uncontrolled APIs: a registration from the host", \refusingHost());
         addTestCase("a sandbox that refuses uncontrolled APIs: the host constructs the registration",
-            \refusingHost());
+            \refusingHostConstructs());
+        addTestCase("a sandbox that refuses uncontrolled APIs: its logger stays under its sandbox",
+            \refusingLoggerSandboxed());
+        addTestCase("a sandbox that refuses uncontrolled APIs: only a registration, attached once",
+            \refusingOnlyRegistration());
+        addTestCase("a sandbox that refuses uncontrolled APIs: the bridge cannot be reached otherwise",
+            \refusingNoBridgeAccess());
+        addTestCase("a sandbox that refuses uncontrolled APIs: the capabilities cannot be reached by reflection, "
+            "copied or serialized", \refusingNoReflectionAccess());
+        addTestCase("a sandbox that refuses uncontrolled APIs: a subclass that overrides close() is detached when "
+            "released", \refusingOverriddenClose());
+        addTestCase("a sandbox that refuses uncontrolled APIs: the module fails to load if its initialization runs "
+            "under the sandbox", \refusingInitFails());
+        addTestCase("sandboxes that refuse uncontrolled APIs: each gets the events of its own registration",
+            \refusingTwoPrograms());
+        addTestCase("a sandbox that refuses uncontrolled APIs loads Log4q first", \refusingLoadsFirst());
         addTestCase("PO_NO_UNCONTROLLED_APIS: a registration from the host", \noUncontrolledHost());
         set_return_value(main());
     }
@@ -113,12 +175,26 @@ list<string> sub own() {
         assertEq((Message,), p.callFunction("own"));
     }
 
-    # the sandboxed Program cannot attach the registration, so the host attaches the Program's logger
+    # the host hands its registration to a sandboxed Program whose sandbox refuses uncontrolled APIs; the bridge's
+    # fixed jni calls run in the module's capabilities, so the Program attaches its own logger (qore#8888)
     private refusingHost() {
         Program p = getSandboxed(False);
         Log4qFixture fixture();
         on_exit fixture.close();
-        assertRegex("^INVALID-FUNCTION-ACCESS: .*uncontrolled API", p.callFunction("register", fixture.newAppender()));
+        assertEq("ACCEPTED", p.callFunction("register", fixture.newAppender()));
+        assertEq(1, fixture.count());
+        fixture.emit("INFO");
+        p.callFunction("unregister");
+        assertEq(0, fixture.count());
+        fixture.emit("INFO");
+        assertEq((Message,), p.callFunction("messages"));
+    }
+
+    # the host can still construct the registration with the sandboxed Program's logger
+    private refusingHostConstructs() {
+        Program p = getSandboxed(False);
+        Log4qFixture fixture();
+        on_exit fixture.close();
         {
             Log4qRegistration registration(p.callFunction("get_logger"), fixture.newAppender());
             on_exit registration.close();
@@ -126,6 +202,230 @@ list<string> sub own() {
         }
         assertEq(0, fixture.count());
         assertEq((Message,), p.callFunction("messages"));
+    }
+
+    # the bridge calls the sandboxed Program's logger under the Program's sandbox: the logger cannot use an
+    # uncontrolled API while it handles an event
+    private refusingLoggerSandboxed() {
+        Program p = getSandboxed(False, ProbingSource);
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        assertEq("ACCEPTED", p.callFunction("register_probing", fixture.newAppender()));
+        fixture.emit("INFO");
+        list<string> results = p.callFunction("probe_results");
+        assertEq(1, results.size());
+        assertRegex("^INVALID-FUNCTION-ACCESS: .*uncontrolled API", results[0]);
+        assertEq(0, fixture.count());
+    }
+
+    # the capabilities attach only a genuine registration, and a registration only once
+    private refusingOnlyRegistration() {
+        Program p = getSandboxed(False);
+        assertRegex("^LOG4Q-REGISTRATION-ERROR: .*got an object of Java class java\\.lang\\.Object$",
+            p.callFunction("register", new Jni::java::lang::Object()));
+        assertRegex("^LOG4Q-REGISTRATION-ERROR: .*got an object of Qore class ",
+            p.callFunction("register", new Mutex()));
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        object appender = fixture.newAppender();
+        assertEq("ACCEPTED", p.callFunction("register", appender));
+        assertRegex("already been attached or closed", p.callFunction("register", appender));
+        assertEq(1, fixture.count());
+        p.callFunction("unregister");
+        assertEq(0, fixture.count());
+    }
+
+    # code that the sandbox governs cannot reach the attachment or the capabilities: the class that holds them is not
+    # exported, and a subclass of Log4qRegistration cannot reach its attachment
+    private refusingNoBridgeAccess() {
+        # each source is refused for its own reason: the bridge is not reachable from outside the module
+        hash<string, list<string>> sources = {
+            "capabilities": ("sub f() { Log4q::Log4qAttachment::initCapabilities(); }",
+                "^cannot resolve call 'Log4q::Log4qAttachment::initCapabilities\\(\\)'"),
+            "attachment class": ("sub f(object o) { Log4qAttachment a = o; }",
+                "^reference to undefined type 'Log4qAttachment'"),
+            "attachment member": ("class R inherits Log4qRegistration { constructor(LoggerInterface l, object o) "
+                ": Log4qRegistration(l, o) {} auto get() { return attachment; } }",
+                "^cannot resolve bareword 'attachment'"),
+        };
+        foreach hash<auto> i in (sources.pairIterator()) {
+            Program p = newSandboxed(False);
+            assertThrows("PARSE-EXCEPTION", i.value[1], \p.parse(), (BridgeHeader + i.value[0], i.key), i.key);
+        }
+        # the control: the same Program setup parses a subclass that uses only the public API
+        Program p = newSandboxed(False);
+        p.parse(BridgeHeader + "class R inherits Log4qRegistration { constructor(LoggerInterface l, object o) "
+            ": Log4qRegistration(l, o) {} } string sub g() { return \"parsed\"; }", "control");
+        assertEq("parsed", p.callFunction("g"));
+    }
+
+    # the reflection API does not reach the bridge's internals either, through the registration's class, a subclass
+    # or its parent class (qore#9208), and the registration can be neither copied nor serialized; the host, which
+    # reaches the capabilities by reflection, cannot serialize them, and they are not code of a restricted Program
+    private refusingNoReflectionAccess() {
+        string reg = "Log4qRegistration r(new Logger(), a);";
+        string sub_reg = "Sub r(new Logger(), a);";
+        # each source is refused for its own reason
+        hash<string, list<string>> sources = {
+            "attachment class by name": ("return Class::forName(\"Log4q::Log4qAttachment\");", "UNKNOWN-CLASS",
+                "^Cannot resolve class 'Log4q::Log4qAttachment'"),
+            "registration member": (reg + " return Class::forName(\"Log4qRegistration\")"
+                ".getMember(\"attachment\").getValue(r);", "REFLECTION-ACCESS-ERROR",
+                "^member 'Log4qRegistration::attachment' is private:internal"),
+            "members of the registration's class": (reg + " return map $1.getValue(r), "
+                "Class::getClass(r).getMembers();", "REFLECTION-ACCESS-ERROR",
+                "^member 'Log4qRegistration::attachment' is private:internal"),
+            "member of a subclass": (sub_reg + " return Class::getClass(r).getMember(\"attachment\").getValue(r);",
+                "REFLECTION-ACCESS-ERROR", "^member 'Sub::attachment' is inaccessible"),
+            "member of the parent class of a subclass": (sub_reg + " return Class::getClass(r).getParentClasses()[0]"
+                ".cls.getMember(\"attachment\").getValue(r);", "REFLECTION-ACCESS-ERROR",
+                "^member 'Log4qRegistration::attachment' is private:internal"),
+            # the module's namespace and a search of all classes do not list the unexported class
+            "classes of the module's namespace": (reg + " on_exit r.close(); list<string> l = map $1.getPathName(), "
+                "Class::getClass(r).getNamespace().getClasses(), $1.getPathName() =~ /Attachment/; "
+                "throw \"FOUND\", l ? l.join(\",\") : \"none\";", "FOUND", "^none$"),
+            "classes of the namespace by name": ("list<string> l = map $1.getPathName(), "
+                "Namespace::forName(\"Log4q\").getClasses(), $1.getPathName() =~ /Attachment/; "
+                "throw \"FOUND\", l ? l.join(\",\") : \"none\";", "FOUND", "^none$"),
+            "search of all classes": ("list<string> l = map $1.getPathName(), Class::findAllRegex(\"Attach\"); "
+                "throw \"FOUND\", l ? l.join(\",\") : \"none\";", "FOUND", "^none$"),
+            "copy": (reg + " return r.copy();", "LOG4Q-COPY-ERROR", "^a Log4q registration has a single owner"),
+            "serialization": (reg + " return Serializable::serialize(r);", "SERIALIZATION-ERROR",
+                "^Cannot serialize class 'Log4qRegistration'"),
+        };
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        foreach hash<auto> i in (sources.pairIterator()) {
+            Program p = newSandboxed(False);
+            p.parse(BridgeHeader + "%requires reflection\nclass Sub inherits Log4qRegistration { "
+                "constructor(LoggerInterface l, object o) : Log4qRegistration(l, o) {} }\n"
+                "auto sub f(object a) { " + i.value[0] + " }", i.key);
+            assertThrows(i.value[1], i.value[2], \p.callFunction(), ("f", fixture.newAppender()), i.key);
+        }
+        # the control: the host reaches the attachment and its capabilities by reflection
+        Log4qRegistration registration(new Logger(), fixture.newAppender());
+        on_exit registration.close();
+        object attachment = cast<NormalMember>(Class::forName("Log4qRegistration").getMember("attachment"))
+            .getValue(registration);
+        Class attachment_class = Class::getClass(attachment);
+        assertEq("Log4q::Log4qAttachment", attachment_class.getPathName());
+        foreach string name in ("attach_cap", "close_cap") {
+            auto cap = attachment_class.getStaticMember(name).getValue();
+            assertEq("call reference", cap.type(), name);
+            # the module registered the capabilities as trusted code
+            assertFalse(SandboxManager::isCodeFromRestrictedProgram(cap), name);
+            # they cannot be serialized out, alone or in a container
+            assertThrows("SERIALIZATION-ERROR", "Cannot serialize type 'call reference'",
+                \Serializable::serialize(), (cap,), name);
+            assertThrows("SERIALIZATION-ERROR", "Cannot serialize type 'call reference'",
+                \Serializable::serialize(), ({"cap": cap},), name + " in a hash");
+        }
+    }
+
+    # a sandboxed subclass that overrides close() with a method that does nothing still detaches the host's
+    # registration when it releases the object: the destructor does not call close()
+    private refusingOverriddenClose() {
+        Program p = getSandboxed(False, "class NoClose inherits Log4qRegistration {
+    constructor(LoggerInterface l, object o) : Log4qRegistration(l, o) {}
+    close() {}
+}
+
+sub drop_no_close(object obj) {
+    NoClose r(get_logger(), obj);
+    r.close();
+}
+");
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        p.callFunction("drop_no_close", fixture.newAppender());
+        assertEq(0, fixture.count());
+    }
+
+    # a sandboxed Program that loads the module from outside the module path runs its initialization under its
+    # sandbox, which refuses the registration of the capabilities: the load fails (fails closed); the control: the
+    # same sandbox loads the module from the module path and attaches its logger
+    private refusingInitFails() {
+        TmpDir dir("log4q-init-");
+        # a copy of the module under another name, so that it is not the module that this test has loaded
+        string src = ReadOnlyFile::readTextFile(get_script_dir() + "/../../qlib/Log4q/Log4q.qm");
+        src = regex_subst(src, "\\bLog4q\\b", "Log4qCopy", RE_Global);
+        assertRegex("init = \\\\Log4qCopy::Log4qAttachment::initCapabilities\\(\\);", src);
+        string path = dir.path + "/Log4qCopy.qm";
+        File f();
+        f.open2(path, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(src);
+        f.close();
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(False);
+        sm.setUncontrolledApiPolicy(False);
+        p.setSandboxManager(sm);
+        p.loadModule("jni");
+        assertThrows("INVALID-FUNCTION-ACCESS", "createSystemPolicyCall", \p.parse(),
+            ("%requires Logger\n%requires " + path + "\n", "copy"));
+        # the control
+        Program c = getSandboxed(False);
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        assertEq("ACCEPTED", c.callFunction("register", fixture.newAppender()));
+        c.callFunction("unregister");
+        assertEq(0, fixture.count());
+    }
+
+    # two sandboxed Programs attach their own loggers to registrations that the host hands them: closing one stops
+    # only its own deliveries
+    private refusingTwoPrograms() {
+        Program p1 = getSandboxed(False);
+        Program p2 = getSandboxed(False);
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        assertEq("ACCEPTED", p1.callFunction("register", fixture.newAppender()));
+        assertEq("ACCEPTED", p2.callFunction("register", fixture.newAppender()));
+        assertEq(2, fixture.count());
+        fixture.emit("INFO");
+        p1.callFunction("unregister");
+        assertEq(1, fixture.count());
+        fixture.emit("INFO");
+        p2.callFunction("unregister");
+        assertEq(0, fixture.count());
+        assertEq((Message,), p1.callFunction("messages"));
+        assertEq((Message, Message), p2.callFunction("messages"));
+    }
+
+    # the capabilities are registered also when the sandboxed Program is the first to load the module (in a child
+    # process, as this test has loaded it), as trusted code that the Program does not own
+    private refusingLoadsFirst() {
+        list<string> args = map $1, QORE_ARGV[1..], $1 =~ /^--exec-mode=/;
+        # A sandbox does not let code load a module from outside the module path under the name of a module in it
+        # (an installed Log4q), so this repository's Log4q must be in the child's module path, not only prepended
+        string module_dir = realpath(get_script_dir() + "/../../qlib");
+        if (*string env_dir = ENV.QORE_MODULE_DIR) {
+            module_dir += ":" + env_dir;
+        }
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_MODULE_DIR=%s %s -b --enable-debug %s %s 2>&1", shellQuote(module_dir), shellQuote(QORE_ARGV[0]),
+            (map shellQuote($1), args).join(" "), shellQuote(get_script_dir() + "/sandboxed-load-child.q"));
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("rc %d\n%s\n", rc, out);
+        }
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)loaded first: True\n", out, out);
+        assertRegex("(^|\n)result: ACCEPTED\n", out, out);
+        assertRegex("(^|\n)messages: 1\n", out, out);
+        # the capabilities have no restricted owner: they are trusted code, and they work after the sandboxed Program
+        # that loaded the module is deleted
+        assertRegex("(^|\n)attach_cap: call reference, restricted: False\n", out, out);
+        assertRegex("(^|\n)close_cap: call reference, restricted: False\n", out, out);
+        assertRegex("(^|\n)after the first Program: ACCEPTED\n", out, out);
+        assertRegex("(^|\n)messages after the first Program: 1\n", out, out);
+        assertRegex("(^|\n)end\n", out, out);
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
     }
 
     # a Program with PO_NO_UNCONTROLLED_APIS cannot call the jni module's uncontrolled APIs itself, but it can attach
@@ -148,6 +448,13 @@ list<string> sub own() {
     #! returns a Program with a sandbox that refuses filesystem and network access, and allows or refuses
     #! uncontrolled APIs
     private static Program getSandboxed(bool uncontrolled, string code = "") {
+        Program p = newSandboxed(uncontrolled);
+        p.parse(SandboxedSource + code, "sandboxed");
+        return p;
+    }
+
+    #! returns a Program with a sandbox like getSandboxed(), with the jni module loaded and no code
+    private static Program newSandboxed(bool uncontrolled) {
         Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         SandboxManager sm();
         sm.setFilesystemDefaultPolicy(False);
@@ -155,7 +462,6 @@ list<string> sub own() {
         sm.setUncontrolledApiPolicy(uncontrolled);
         p.setSandboxManager(sm);
         p.loadModule("jni");
-        p.parse(SandboxedSource + code, "sandboxed");
         return p;
     }
 }
