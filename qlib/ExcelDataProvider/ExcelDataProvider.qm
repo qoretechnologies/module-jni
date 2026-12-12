@@ -57,7 +57,7 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
-    version = "1.1";
+    version = "1.2";
     desc = "user module providing a data provider API for reading and writing Excel spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -373,6 +373,8 @@ module ExcelDataProvider {
       merged cell gives its value to several header cells raises \c EXCEL-READ-OPTION-ERROR, as the values of the
       columns would replace each other in the records
     - \c error_field: the name of an extra field of every record holding the errors of the record's cells
+    - \c source_row: if \c True, include an integer \c source_row field holding the 1-based physical row number in the
+      worksheet in each record; see @ref ExcelDataProvider_reading_source_row
 
     @subsection ExcelDataProvider_reading_types Typed Columns
 
@@ -408,6 +410,26 @@ module ExcelDataProvider {
     ExcelReadDataProvider dp("rates.xlsx", {"header_names": True, "error_field": "_errors"});
     # {"Item": "a", "Ratio": NOTHING, "_errors": {"Ratio": "#DIV/0!"}}
     @endcode
+
+    @subsection ExcelDataProvider_reading_source_row Source Row Numbers
+
+    The opt-in \c source_row read option (\c False by default) adds an integer \c source_row field to every returned
+    record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row
+    number in the worksheet — counting title rows, header rows, and skipped or preserved blank rows, with numbering
+    restarting per worksheet in multi-sheet workbooks:
+
+    @code{.py}
+    ExcelReadDataProvider dp("report.xlsx", {
+        "header_cells": "a3:b3",
+        "ignore_empty": True,
+        "source_row": True,
+    });
+    # {"Item": "Widget", "Qty": 10, "source_row": 4}
+    @endcode
+
+    If the input already has a column named \c source_row (including after \c tolwr), or if \c headers,
+    \c formula_field, or \c error_field uses the name \c source_row, the provider raises \c EXCEL-READ-OPTION-ERROR
+    rather than overwriting or silently renaming the column.
 
     @subsection ExcelDataProvider_reading_multisheet Multi-Sheet Access
 
@@ -694,7 +716,8 @@ module ExcelDataProvider {
     @section ExcelDataProvider_errors Error Handling
 
     Common exceptions:
-    - \c EXCEL-READ-OPTION-ERROR: Invalid read options or option conflicts
+    - \c EXCEL-READ-OPTION-ERROR: Invalid read options or option conflicts (including \c source_row colliding with an
+      existing worksheet column, \c headers, \c formula_field, or \c error_field)
     - \c EXCEL-WRITE-OPTION-ERROR: Invalid write options or option conflicts
     - \c EXCEL-WRITE-ROUTE-ERROR: With the \c sheets write option, a record matches no worksheet, or the condition
       of a worksheet cannot be evaluated for a record; it is raised as \c CREATE-RECORD-ERROR, whose description
@@ -708,6 +731,12 @@ module ExcelDataProvider {
 */
 
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
+
+    @section ExcelDataProvider_v1_2 ExcelDataProvider v1.2
+    - added the opt-in \c source_row read option (default \c False) to include each record's physical 1-based
+      worksheet row number in an integer \c source_row field (and record type when headers are present), raising
+      \c EXCEL-READ-OPTION-ERROR if \c source_row collides with an existing column or extra field name
+      (<a href="https://github.com/qoretechnologies/qore/issues/9348">issue 9348</a>)
 
     @section ExcelDataProvider_v1_1 ExcelDataProvider v1.1
     - added the <tt>inspect-template</tt> and <tt>fill-template</tt> actions for

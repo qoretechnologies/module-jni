@@ -330,6 +330,10 @@ public class ExcelDataProviderTest inherits QUnit::Test {
         addTestCase("write: the column options of each worksheet", \testWriteSheetsColumnOptions());
         addTestCase("write: negative - invalid worksheets", \testWriteSheetsNegative());
         addTestCase("write: the write actions offer the worksheet options", \testWriteSheetsActionOptions());
+        addTestCase("read: opt-in source_row physical 1-based row numbers", \testSourceRow());
+        addTestCase("read: source_row on multi-sheet workbooks and headerless sheets", \testSourceRowMultiSheetAndHeaderless());
+        addTestCase("negative: source_row column and option collisions", \testSourceRowCollisionNegative());
+        addTestCase("read: source_row action catalog option", \testSourceRowActionOption());
         set_return_value(main());
     }
 
@@ -3230,5 +3234,230 @@ printf(\"RESULT:%%s\\n\", make_json({\"count\": count, \"mismatches\": mismatche
         assertThrows("OPTION-VALUE-ERROR", "merged_cells", sub () {
             ExcelReadDataProvider bad(path, {"header_names": True, "merged_cells": "down"});
         });
+    }
+
+    #! Opt-in source_row reports physical 1-based row numbers across title rows, headers, and blank rows (qore#9348)
+    testSourceRow() {
+        foreach string fmt in (("xlsx", "xls")) {
+            # Row 1: title row; Row 2: blank; Row 3: headers; Row 4: data; Rows 5-6: blank; Row 7: data; Row 8: blank
+            ExcelWriteDataProvider wdp({"format": fmt, "headers": ("c1", "c2"), "write_headers": False});
+            wdp.createRecord({"c1": "Quarterly Report", "c2": NOTHING});
+            wdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+            wdp.createRecord({"c1": "Item", "c2": "Qty"});
+            wdp.createRecord({"c1": "Widget", "c2": 10});
+            wdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+            wdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+            wdp.createRecord({"c1": "Gadget", "c2": 25});
+            wdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+            binary data = wdp.getData();
+
+            # Default (option omitted) and explicit source_row: False leave records and record type unchanged
+            foreach hash<auto> off_opts in (({}, {"source_row": False})) {
+                ExcelReadDataProvider dp({"data": data, "header_cells": "a3:b3", "ignore_empty": True} + off_opts);
+                list<hash<auto>> recs = map $1, dp.searchRecords();
+                assertEq(2, recs.size(), fmt + ": default count");
+                assertEq(("Item", "Qty"), keys recs[0], fmt + ": default record keys unchanged");
+                assertFalse(recs[0].hasKey("source_row"), fmt + ": no source_row by default");
+                assertEq(("Item", "Qty"), keys dp.getRecordType(), fmt + ": default record type unchanged");
+            }
+
+            # Opt-in source_row: True counts title, blank, header, and skipped blank rows
+            ExcelReadDataProvider dp({
+                "data": data,
+                "header_cells": "a3:b3",
+                "ignore_empty": True,
+                "source_row": True,
+            });
+            hash<string, AbstractDataField> rec_type = dp.getRecordType();
+            assertEq(("Item", "Qty", "source_row"), keys rec_type, fmt + ": record type includes source_row");
+            assertEq("int", rec_type.source_row.getType().getName(), fmt + ": source_row field is non-null int");
+
+            list<hash<auto>> recs = map $1, dp.searchRecords();
+            assertEq(2, recs.size(), fmt + ": ignore_empty count");
+            assertEq(({"Item": "Widget", "Qty": 10, "source_row": 4},
+                {"Item": "Gadget", "Qty": 25, "source_row": 7}), recs, fmt + ": physical 1-based rows");
+            assertEq(NT_INT, recs[0].source_row.typeCode(), fmt + ": source_row typeCode is NT_INT");
+            assertEq(NT_INT, recs[1].source_row.typeCode(), fmt + ": source_row typeCode is NT_INT");
+            # Record type accepts every emitted record
+            foreach hash<auto> rec in (recs) {
+                map rec_type{$1.key}.getType().acceptsValue($1.value), rec.pairIterator();
+            }
+            # Repeated search and where_cond filtering on source_row
+            assertEq(({"Item": "Gadget", "Qty": 25, "source_row": 7},),
+                (map $1, dp.searchRecords({"source_row": 7})), fmt + ": where_cond on source_row");
+
+            # preserve_empty_rows: True includes source_row on every preserved blank row (and trailing blank row)
+            dp = new ExcelReadDataProvider({
+                "data": data,
+                "header_cells": "a3:b3",
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            recs = map $1, dp.searchRecords();
+            assertEq((4, 5, 6, 7, 8), (map $1.source_row, recs), fmt + ": preserve_empty_rows physical rows");
+            assertEq(NOTHING, recs[1].Item, fmt + ": preserved blank row 5");
+            assertEq(NOTHING, recs[4].Item, fmt + ": preserved trailing blank row 8");
+
+            # Sparse gap rows before first stored row (row == null in POI/XlsxSheetSource) with preserve_empty_rows
+            ExcelWriteDataProvider sparse_wdp({"format": fmt, "headers": ("Sku", "Qty"), "header_row": 3});
+            sparse_wdp.createRecord({"Sku": "A-1", "Qty": 5});
+            dp = new ExcelReadDataProvider({
+                "data": sparse_wdp.getData(),
+                "headers": ("Sku", "Qty"),
+                "data_cells": "a1:b4",
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            recs = map $1, dp.searchRecords();
+            assertEq((1, 2, 3, 4), (map $1.source_row, recs), fmt + ": sparse gap rows get source_row");
+            assertEq(NOTHING, recs[0].Sku, fmt + ": sparse gap row 1");
+            assertEq("A-1", recs[3].Sku, fmt + ": data row 4");
+
+            # Combined with formula_field and error_field on formula-rows fixture
+            string fpath = test_data_dir + "/formula-rows." + fmt;
+            dp = new ExcelReadDataProvider({
+                "path": fpath,
+                "header_names": True,
+                "formula_field": "_formulas",
+                "source_row": True,
+            });
+            assertEq(("Item", "Qty", "Price", "Line", "_formulas", "source_row"), keys dp.getRecordType(),
+                fmt + ": formula_field + source_row record type");
+            recs = map $1, dp.searchRecords();
+            assertEq((2, 3, 4, 5, 6), (map $1.source_row, recs), fmt + ": formula_field + source_row values");
+        }
+    }
+
+    #! Multi-sheet workbooks restart source_row per sheet; headerless sheets include source_row with open record type
+    testSourceRowMultiSheetAndHeaderless() {
+        foreach string fmt in (("xlsx", "xls")) {
+            # Multi-sheet workbook: SheetA has header at row 3 (rows 1-2 blank), SheetB has header at row 1
+            ExcelWriteDataProvider wdp({"format": fmt, "sheets": (
+                {"worksheet": "SheetA", "columns": ("Name", "Val"), "header_row": 3,
+                    "when": "@sheet == \"A\""},
+                {"worksheet": "SheetB", "columns": ("Name", "Val"), "header_row": 1,
+                    "when": "@sheet == \"B\""},
+            )});
+            wdp.createRecord({"sheet": "A", "Name": "a1", "Val": 1});
+            wdp.createRecord({"sheet": "A", "Name": NOTHING, "Val": NOTHING});
+            wdp.createRecord({"sheet": "A", "Name": "a2", "Val": 2});
+            wdp.createRecord({"sheet": "B", "Name": "b1", "Val": 10});
+            wdp.createRecord({"sheet": "B", "Name": "b2", "Val": 20});
+            binary data = wdp.getData();
+
+            # Via worksheet option: numbering restarts per sheet
+            ExcelReadDataProvider dpa({"data": data, "worksheet": "SheetA", "header_cells": "a3:b3",
+                "ignore_empty": True, "source_row": True});
+            assertEq((4, 6), (map $1.source_row, dpa.searchRecords()), fmt + ": SheetA via worksheet");
+
+            ExcelReadDataProvider dpb({"data": data, "worksheet": "SheetB", "header_names": True,
+                "source_row": True});
+            assertEq((2, 3), (map $1.source_row, dpb.searchRecords()), fmt + ": SheetB via worksheet");
+
+            # Via child worksheet providers on a shared parent provider
+            ExcelReadDataProvider parent({"data": data, "header_names": True, "source_row": True});
+            AbstractDataProvider child_b = parent.getChildProviderEx("SheetB");
+            assertEq("int", child_b.getRecordType().source_row.getType().getName(), fmt + ": child_b record type");
+            assertEq((2, 3), (map $1.source_row, child_b.searchRecords()), fmt + ": child_b physical rows");
+
+            # Also verify on pre-built multi-sheet.xlsx
+            if (fmt == "xlsx") {
+                ExcelReadDataProvider ms(test_data_dir + "/multi-sheet.xlsx", {"header_names": True, "source_row": True});
+                assertEq((2, 3), (map $1.source_row, ms.getChildProviderEx("Users").searchRecords()),
+                    "multi-sheet Users");
+                assertEq((2,), (map $1.source_row, ms.getChildProviderEx("Products").searchRecords()),
+                    "multi-sheet Products");
+                assertEq((2,), (map $1.source_row, ms.getChildProviderEx("Orders").searchRecords()),
+                    "multi-sheet Orders");
+            }
+
+            # Headerless sheet: record type stays {} (open), records still carry physical source_row
+            ExcelWriteDataProvider hwdp({"format": fmt, "headers": ("c1", "c2"), "write_headers": False});
+            hwdp.createRecord({"c1": "r1", "c2": 1});
+            hwdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+            hwdp.createRecord({"c1": "r3", "c2": 3});
+            binary hdata = hwdp.getData();
+
+            ExcelReadDataProvider hdp({"data": hdata, "ignore_empty": True, "source_row": True});
+            assertEq({}, hdp.getRecordType(), fmt + ": headerless record type stays open");
+            list<hash<auto>> hrecs = map $1, hdp.searchRecords();
+            assertEq(({"A1": "r1", "B1": 1.0, "source_row": 1}, {"A3": "r3", "B3": 3.0, "source_row": 3}),
+                hrecs, fmt + ": headerless source_row");
+
+            # Headerless open data range with preserve_empty_rows: True
+            hdp = new ExcelReadDataProvider({"data": hdata, "data_cells": "a1", "preserve_empty_rows": True,
+                "source_row": True});
+            hrecs = map $1, hdp.searchRecords();
+            assertEq((1, 2, 3), (map $1.source_row, hrecs), fmt + ": headerless preserve_empty_rows");
+        }
+    }
+
+    #! Collisions with an existing source_row column or extra field name fail clearly (qore#9348)
+    testSourceRowCollisionNegative() {
+        foreach string fmt in (("xlsx", "xls")) {
+            # Sheet whose header row already has a column named "source_row"
+            ExcelWriteDataProvider wdp({"format": fmt, "headers": ("Name", "source_row")});
+            wdp.createRecord({"Name": "Alice", "source_row": 99});
+            binary col_data = wdp.getData();
+
+            # Control premise: without source_row option, reading the sheet's own "source_row" column works
+            ExcelReadDataProvider ctrl({"data": col_data, "header_names": True});
+            assertEq(({"Name": "Alice", "source_row": 99},), (map $1, ctrl.searchRecords()),
+                fmt + ": control without source_row option");
+
+            # With source_row: True, getRecordType(), searchRecords(), and child worksheet provider all fail clearly
+            ExcelReadDataProvider dp({"data": col_data, "header_names": True, "source_row": True});
+            assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", \dp.getRecordType(), (),
+                fmt + ": getRecordType collision");
+            dp = new ExcelReadDataProvider({"data": col_data, "header_names": True, "source_row": True});
+            assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () { map $1, dp.searchRecords(); }, (),
+                fmt + ": searchRecords collision");
+            assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () {
+                dp.getChildProviderEx("Sheet1");
+            }, (), fmt + ": child worksheet provider creation collision");
+
+            # Upper-case "SOURCE_ROW" column: collides with tolwr: True, coexists when tolwr: False
+            ExcelWriteDataProvider uwdp({"format": fmt, "headers": ("Name", "SOURCE_ROW")});
+            uwdp.createRecord({"Name": "Bob", "SOURCE_ROW": "orig"});
+            binary udata = uwdp.getData();
+
+            ExcelReadDataProvider ok_case({"data": udata, "header_names": True, "source_row": True});
+            assertEq(({"Name": "Bob", "SOURCE_ROW": "orig", "source_row": 2},),
+                (map $1, ok_case.searchRecords()), fmt + ": case-distinct SOURCE_ROW coexists");
+
+            ExcelReadDataProvider bad_lwr({"data": udata, "header_names": True, "tolwr": True, "source_row": True});
+            assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", \bad_lwr.getRecordType(), (),
+                fmt + ": tolwr SOURCE_ROW collision");
+
+            # Explicit headers option containing "source_row" fails immediately at provider creation
+            assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () {
+                new ExcelReadDataProvider({"data": col_data, "headers": ("Name", "source_row"), "source_row": True});
+            }, (), fmt + ": explicit headers collision at construction");
+            assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () {
+                new ExcelReadDataProvider({"data": col_data, "headers": ("Name", "SOURCE_ROW"), "tolwr": True,
+                    "source_row": True});
+            }, (), fmt + ": explicit headers + tolwr collision at construction");
+
+            # formula_field / error_field named "source_row" with source_row: True fails immediately at construction
+            assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () {
+                new ExcelReadDataProvider({"data": col_data, "header_names": True, "source_row": True,
+                    "formula_field": "source_row"});
+            }, (), fmt + ": formula_field == source_row collision");
+            assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () {
+                new ExcelReadDataProvider({"data": col_data, "header_names": True, "source_row": True,
+                    "error_field": "source_row"});
+            }, (), fmt + ": error_field == source_row collision");
+        }
+    }
+
+    #! Both read and read-data actions expose source_row with default False
+    testSourceRowActionOption() {
+        foreach string action in (("read", "read-data")) {
+            hash<DataProviderActionInfo> info = DataProviderActionCatalog::getAppActionEx("Excel", action);
+            assertTrue(info.options.hasKey("source_row"), action + ": source_row option registered");
+            assertEq(False, info.options.source_row.default_value, action + ": default False");
+            assertRegex("EXCEL-READ-OPTION-ERROR", info.options.source_row.desc,
+                action + ": collision error documented in option desc");
+        }
     }
 }

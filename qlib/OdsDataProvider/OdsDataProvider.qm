@@ -68,7 +68,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ods.OdsWriter
 
 module OdsDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for reading and writing ODS spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -391,6 +391,13 @@ module OdsDataProvider {
     of the columns would replace each other in the records: read such a header row as data, or give the column
     names with \c headers.
 
+    The opt-in \c source_row read option (default \c False) adds an integer \c source_row field to each returned
+    record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number
+    in the sheet, counting title rows, header rows, and blank rows, with numbering restarting per sheet in multi-sheet
+    documents.  If the input already has a column named \c source_row (including after \c tolwr), or if \c headers,
+    \c formula_field, or \c error_field uses the name \c source_row, the provider raises \c ODS-READ-OPTION-ERROR
+    rather than overwriting or silently renaming the column.
+
     The write provider writes numbers as float cells, booleans as boolean cells, dates as date cells with their date
     and clock time (with no time zone, as read above), no value as an empty cell, and other values as text.  Its
     \c column_formats option gives columns a display format code, as LibreOffice and Excel write them, which is
@@ -529,6 +536,12 @@ module OdsDataProvider {
 */
 
 /** @page odsdataproviderreleasenotes OdsDataProvider Release Notes
+
+    @section OdsDataProvider_v1_1 OdsDataProvider Module Version 1.1
+    - added the opt-in \c source_row read option (default \c False) to include each record's physical 1-based sheet
+      row number in an integer \c source_row field (and record type when headers are present), raising
+      \c ODS-READ-OPTION-ERROR if \c source_row collides with an existing column or extra field name
+      (<a href="https://github.com/qoretechnologies/qore/issues/9348">issue 9348</a>)
 
     @section OdsDataProvider_v1_0 OdsDataProvider Module Version 1.0
     - initial release

@@ -6,6 +6,14 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Added the opt-in \c source_row read option (default \c False) to @ref ExcelDataProvider::ExcelReadDataProvider
+      "ExcelReadDataProvider" / @ref ExcelDataProvider::ExcelWorksheetReadDataProvider
+      "ExcelWorksheetReadDataProvider" (\c ExcelDataProvider 1.2) and @ref OdsDataProvider::OdsReadDataProvider
+      "OdsReadDataProvider" / @ref OdsDataProvider::OdsWorksheetReadDataProvider "OdsWorksheetReadDataProvider"
+      (\c OdsDataProvider 1.1) to include each record's physical 1-based sheet row number in an integer
+      \c source_row field and record type, refusing collisions with an existing \c source_row column or extra field
+      with \c EXCEL-READ-OPTION-ERROR / \c ODS-READ-OPTION-ERROR
+      (<a href="https://github.com/qoretechnologies/qore/issues/9348">qore#9348</a>)
     - Fixed: the \c jdbc driver's own reconnect of a lost connection now calls \c qore_dbi_check_reconnect() when
       available (\c QORE_HAS_DBI_CHECK_RECONNECT), so the reconnect is decided with the sandbox policies in force at
       that time (including raw datasource and destination policies) and a refused reconnect raises the denial and

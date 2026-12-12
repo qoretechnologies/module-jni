@@ -89,6 +89,10 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
     private String error_cells = "fail";
     // the name of the field holding the errors of each record's cells; null if errors are not returned
     private String error_field = null;
+    // the name of the opt-in field holding the physical 1-based worksheet row number
+    private static final String SOURCE_ROW_FIELD = "source_row";
+    // whether to include the physical 1-based worksheet row number in each record
+    private boolean source_row = false;
     // the type of each column with a type; null if values are returned as read
     private HashMap<String, String> column_types = null;
     // the columns whose types were given (not inferred)
@@ -191,9 +195,10 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
         if (name == null || name.isEmpty()) {
             throw new QoreException("EXCEL-FORMULA-FIELD-ERROR", "the formula field name must not be empty");
         }
-        if (headers.contains(name)) {
+        if (headers.contains(name) || (source_row && SOURCE_ROW_FIELD.equals(name))) {
             throw new QoreException("EXCEL-FORMULA-FIELD-ERROR", String.format("the formula field name '%s' is "
-                + "the name of a column of the worksheet; choose a name that is not a header: %s", name, headers));
+                + "the name of a column of the worksheet or conflicts with \"source_row\"; choose a name that is not "
+                + "a header: %s", name, headers));
         }
         getSource().enableFormulas();
         formula_field = name;
@@ -392,7 +397,43 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
                 + "the name of a column of the worksheet or of the formula field; choose another name; columns: %s",
                 name, headers));
         }
+        if (source_row && SOURCE_ROW_FIELD.equals(name)) {
+            throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"error_field\" option \"%s\" "
+                + "conflicts with the \"source_row\" option; choose another name", name));
+        }
         error_field = name;
+    }
+
+    /**
+     * Enables or disables adding the physical 1-based worksheet row number in the {@code source_row} field of each
+     * record.
+     *
+     * Call this after headers, {@code formula_field}, and {@code error_field} are set; if any of them already uses
+     * the name {@code source_row}, raises {@code EXCEL-READ-OPTION-ERROR}.
+     *
+     * @param enabled whether to include the {@code source_row} field in each record
+     *
+     * @throws QoreException EXCEL-READ-OPTION-ERROR if {@code source_row} collides with a column or extra field name
+     */
+    public void setSourceRow(boolean enabled) throws QoreException {
+        if (enabled) {
+            if (headers.contains(SOURCE_ROW_FIELD)) {
+                throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"source_row\" option cannot "
+                    + "be enabled because the worksheet already has a column named \"%s\"; rename the column or "
+                    + "disable \"source_row\"; columns: %s", SOURCE_ROW_FIELD, headers));
+            }
+            if (SOURCE_ROW_FIELD.equals(formula_field)) {
+                throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"source_row\" option "
+                    + "conflicts with \"formula_field\" set to \"%s\"; choose another name for \"formula_field\"",
+                    SOURCE_ROW_FIELD));
+            }
+            if (SOURCE_ROW_FIELD.equals(error_field)) {
+                throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"source_row\" option "
+                    + "conflicts with \"error_field\" set to \"%s\"; choose another name for \"error_field\"",
+                    SOURCE_ROW_FIELD));
+            }
+        }
+        source_row = enabled;
     }
 
     /**
@@ -593,6 +634,14 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
             for (String header : headers) {
                 empty.put(header, null);
             }
+            if (source_row && !sampling) {
+                if (empty.containsKey(SOURCE_ROW_FIELD)) {
+                    throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"source_row\" option "
+                        + "cannot be enabled because row %d already has a field named \"%s\"; rename the column or "
+                        + "disable \"source_row\"", rownum, SOURCE_ROW_FIELD));
+                }
+                empty.put(SOURCE_ROW_FIELD, rownum);
+            }
             return empty;
         }
 
@@ -612,7 +661,14 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
             // a data range without an end column and without headers ends at the last cell with a value in the row
             end_cell = getLastValueColumn(row, cell_no);
             if (end_cell == -1) {
-                return preserve_empty_rows ? new Hash() : null;
+                if (!preserve_empty_rows) {
+                    return null;
+                }
+                Hash empty = new Hash();
+                if (source_row && !sampling) {
+                    empty.put(SOURCE_ROW_FIELD, rownum);
+                }
+                return empty;
             }
         }
         int col_no = 0;
@@ -730,6 +786,14 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
                     rownum));
             }
             row_data.put(error_field, errors);
+        }
+        if (source_row && !sampling) {
+            if (row_data.containsKey(SOURCE_ROW_FIELD)) {
+                throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"source_row\" option cannot "
+                    + "be enabled because row %d already has a field named \"%s\"; rename the column or disable "
+                    + "\"source_row\"", rownum, SOURCE_ROW_FIELD));
+            }
+            row_data.put(SOURCE_ROW_FIELD, rownum);
         }
         return row_data;
     }
