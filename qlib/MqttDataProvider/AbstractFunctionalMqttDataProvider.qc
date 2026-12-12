@@ -538,6 +538,15 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         init(src.orig_opts - "disable_automatic_pings" + {"url": src.real_url} + options, True);
     }
 
+    #! Returns a URL for a debug message, with its credentials masked
+    /** @param url the URL
+
+        @return \a url with its credentials masked, or @ref nothing if \a url is @ref nothing (qore#9331)
+    */
+    private static *string getMaskedDebugUrl(*string url) {
+        return exists url ? Priv::ConnectionUrlMasker::maskUrl(url) : NOTHING;
+    }
+
     #! Creates the object from the options
     /** @param options the options of the calling code, or of a connection's creator
         @param creator_options if the options are those of a connection's creator
@@ -546,8 +555,9 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
         @debug {
+            # the credentials of the URL are masked (qore#9331)
             LoggerWrapper::debug("AbstractFunctionalMqttDataProvider::constructor() url: %y client_id: %y",
-                options.url, options.client_id);
+                AbstractFunctionalMqttDataProvider::getMaskedDebugUrl(options.url), options.client_id);
         }
         # not a virtual call: the options can be those of a connection's creator, with its passwords, which an
         # override of checkOptions() in a subclass would receive (qore#7866)
@@ -860,7 +870,8 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
     #! Handles the connectComplete callback
     private:internal handleConnectComplete(*list<auto> args) {
         bool reconnect = args[0] ?? False;
-        string server_uri = args[1] ?? "";
+        # the credentials of the URI are masked (qore#9331)
+        string server_uri = Priv::ConnectionUrlMasker::maskUrl(args[1] ?? "");
         hash<auto> event_data = {
             "reconnect": reconnect,
             "server_uri": server_uri,

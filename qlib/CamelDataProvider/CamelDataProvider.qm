@@ -225,6 +225,14 @@ module CamelDataProvider {
       refuses an endpoint other than a plain endpoint name of an in-memory component, as a component can access local
       files; a lent CamelConnection refuses the data provider options of such code (its data provider uses none)
       (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
+    - <b>Behavior change</b>: the errors of the requests of a producer are raised with the credentials of the
+      endpoint masked (Camel's errors give the endpoint, and an endpoint option that a component does not know with
+      its value), with a hash of the details of the Java exception (\c class) as their argument in place of the Java
+      exception (an error that is not a Java exception has no argument, and the chained exceptions of an error are
+      not kept; the messages of the causes of a Java exception are in its description); the endpoints of the routes
+      that the \c routes child gives, and that
+      \c QoreCamelContext.getRoutes() returns, have their credentials masked
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 */
 
 #! Contains all public definitions in the CamelDataProvider module

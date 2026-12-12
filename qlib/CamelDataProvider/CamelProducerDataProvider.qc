@@ -140,7 +140,13 @@ public class CamelProducerDataProvider inherits DataProvider::AbstractDataProvid
             }
             Jni::org::qore::jni::check_class_option("camel", "endpoint", what);
         }
-        return ctx.sendBodyAndHeaders(req.endpoint, req.body, req.headers);
+        # Camel's errors can give the endpoint with its credentials (as in the options of an endpoint that a component
+        # does not know), so they are raised with the credentials of the endpoint masked, and with the details of the
+        # Java exception in place of it, whose message can give them too (qore#9331)
+        string endpoint = req.endpoint;
+        return Priv::ConnectionUrlMasker::call(auto sub () {
+            return ctx.sendBodyAndHeaders(endpoint, req.body, req.headers);
+        }, endpoint);
     }
 
     #! Returns the description of a successful request message, if any

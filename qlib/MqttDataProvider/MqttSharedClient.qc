@@ -501,7 +501,8 @@ class MqttSharedClient {
                     # the client is left connected: its threads run until the process ends
                     if (l) {
                         l.error("MQTT: Error disconnecting from %y: the client cannot be disconnected on its callback "
-                            "thread, and no thread could be started to disconnect it: %s: %s", client.getServerURI(),
+                            "thread, and no thread could be started to disconnect it: %s: %s",
+                            Priv::ConnectionUrlMasker::maskUrl(client.getServerURI()),
                             ex1.err, ex1.desc);
                     }
                 }
@@ -544,7 +545,7 @@ class MqttSharedClient {
             on_exit delete c;
             *string uri;
             try {
-                uri = c.getServerURI();
+                uri = Priv::ConnectionUrlMasker::maskUrl(c.getServerURI());
                 c.disconnect();
             } catch (hash<ExceptionInfo> ex) {
                 if (l) {
@@ -557,7 +558,7 @@ class MqttSharedClient {
             }
             return;
         }
-        string uri = c.getServerURI();
+        string uri = Priv::ConnectionUrlMasker::maskUrl(c.getServerURI());
         c.disconnect();
         if (l) {
             l.debug("MQTT: Disconnected from %y", uri);

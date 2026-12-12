@@ -91,6 +91,7 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("fake broker: events stopped during a pending subscribe", \fakeBrokerStopDuringSubscribeTest());
         addTestCase("fake broker: a publish after the release raises an error", \fakeBrokerPublishAfterReleaseTest());
         addTestCase("fake broker: events stopped on the connected event", \fakeBrokerStopOnConnectedTest());
+        addTestCase("fake broker: the credentials of the URL are masked", \fakeBrokerMaskedUrlTest());
         addTestCase("fake broker: events stopped while a send publishes", \fakeBrokerStopDuringPublishTest());
         addTestCase("fake broker: events stopped while a send connects", \fakeBrokerStopDuringConnectTest());
         addTestCase("fake broker: a send that releases the client logs a disconnect error",
@@ -1849,6 +1850,42 @@ public class MqttDataProviderTest inherits QUnit::Test {
         stop in that window raised PSEUDO-METHOD-DOES-NOT-EXIST, in some of the runs: qore#7967, and again qore#8306,
         which fakeBrokerStopDuringPublishTest() and fakeBrokerStopDuringConnectTest() test deterministically)
     */
+    #! the credentials of the URL are masked in the messages that the provider logs (qore#9331)
+    fakeBrokerMaskedUrlTest() {
+        MqttFakeBroker broker(1);
+        # dummy credentials in the user info of the URL
+        string host_port = broker.url.substr(6);
+        string url = "tcp://u9331:Dmy9331brk@" + host_port;
+        string disconnected = sprintf("MQTT: Disconnected from %y", "tcp://u9331:<masked>@" + host_port);
+        # receives each message, so the test can wait for the message of the disconnect
+        Queue messages();
+        MqttTestLogAppender log(messages);
+        Logger logger("mqtt-9331", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+        Queue connected();
+        {
+            MqttDataProvider dp({"url": url, "client_id": "QoreTest9331Masked",
+                "subscription_topic": "qore/test/9331"});
+            dp.setLogger(logger);
+            dp.registerObserver(new MqttConnectedDataObserver(connected));
+            dp.observersReady();
+            hash<auto> data = connected.get(30s);
+            # Paho gives the URI of the connected server without the user info
+            assertEq(broker.url, data.server_uri, "the connected event gives the URI without its credentials");
+            assertEq(1, log.count(sprintf("MQTT: Connected (reconnect: False, server: %y)", broker.url)));
+            assertRegex("^SUBSCRIBE", broker.waitFor("SUBSCRIBE"));
+            dp.stopEvents();
+        }
+        broker.waitFor("DISCONNECT");
+        assertEq(0, broker.waitDone(), "the connection is done");
+        # the URI of the client is the URL with its user info: the disconnect is logged with it masked
+        while (messages.get(30s) != disconnected) {
+        }
+        list<string> msgs = log.getMessages();
+        assertEq(1, (select msgs, $1 == disconnected).size(), "the disconnect is logged");
+        assertEq((), (select msgs, $1.find("Dmy9331brk") >= 0), "no message gives the password");
+    }
+
     fakeBrokerStopOnConnectedTest() {
         MqttFakeBroker broker(3);
         {
@@ -2805,11 +2842,35 @@ class MqttTestLogAppender inherits LoggerAppenderWithLayout {
         }
     }
 
+    #! Returns the messages
+    list<string> getMessages() {
+        lck.lock();
+        on_exit lck.unlock();
+        return messages;
+    }
+
     #! Returns the number of messages that start with the given text
     int count(string prefix) {
         lck.lock();
         on_exit lck.unlock();
         return (select messages, $1.equalPartial(prefix)).size();
+    }
+}
+
+#! Receives the data of the connected events
+class MqttConnectedDataObserver inherits Observer {
+    private {
+        Queue connected;
+    }
+
+    constructor(Queue connected) {
+        self.connected = connected;
+    }
+
+    update(string event_id, hash<auto> data) {
+        if (event_id == MqttDataProvider::EVENT_MQTT_CONNECTED) {
+            connected.push(data);
+        }
     }
 }
 

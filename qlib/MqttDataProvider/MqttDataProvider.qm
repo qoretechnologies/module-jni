@@ -407,6 +407,12 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
     - added AsyncAPI 3.0 validation support for outgoing and incoming MQTT payloads via the \c asyncapi,
       \c validator, and \c asyncapi_channel options; \c validator accepts AsyncAPI schema file data or a schema
       location
+    - the debug messages of a connection and its client (logged by a module parsed with debugging enabled) give the
+      runtime options and the URL with the values of sensitive options and the credentials of the URL masked; the
+      messages that a data provider logs when its client connects or disconnects, and the \c server_uri of its
+      connected event, give the URI of the server with its credentials masked, as do the errors of a client that
+      refuses the URL or a server URI (the Java exception is replaced by its details)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section MqttDataProvider_v2_0 MqttDataProvider v2.0
     - added support for the data provider action catalog API

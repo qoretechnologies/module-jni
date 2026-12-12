@@ -214,7 +214,9 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         *hash<auto> ctx = DataProviderDataContextHelper::getHash(){keys ConstructorOptions};
         KafkaDataProviderBase::checkAsyncApiLocations(creator_options ? ctx : ctx + options);
         @debug {
-            LoggerWrapper::debug("KafkaProducerDataProvider::constructor() options: %y", options);
+            # the values of sensitive options and the credentials of URLs are masked (qore#9331)
+            LoggerWrapper::debug("KafkaProducerDataProvider::constructor() options: %y",
+                KafkaConnection::maskDebugOptions(options, ConstructorOptions));
         }
         KafkaConnection src = getConnectionIntern(Priv::Token);
         # the connection's client options, read once: its members that select code must be the ones that its creator
@@ -233,7 +235,10 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         # add default values automatically
         map copts{$1.key} = $1.value.default_value, ConstructorOptions.pairIterator(),
             exists $1.value.default_value && !copts.hasKey($1.key);
-        prod = new QoreKafkaProducer(copts ?? {});
+        # the client's errors can give the servers with their credentials, also in the Java exception (qore#9331)
+        prod = Priv::ConnectionUrlMasker::call(QoreKafkaProducer sub () {
+            return new QoreKafkaProducer(copts ?? {});
+        }, NOTHING);
     }
 
     string getName() {

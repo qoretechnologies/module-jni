@@ -205,7 +205,8 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
         const PartLength = 6;
 
         #! the modules with a copy of the masker
-        const MaskerModules = ("JdbcDataProvider", "FlywayDataProvider", "JakartaJmsDataProvider");
+        const MaskerModules = ("JdbcDataProvider", "FlywayDataProvider", "JakartaJmsDataProvider", "MqttDataProvider",
+            "OpcUaDataProvider", "KafkaDataProvider", "CamelDataProvider");
 
         #! the URL forms of a JDBC and Flyway connection with credentials
         const JdbcCases = (
@@ -631,6 +632,8 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
         addTestCase("masker: URLs", \maskerUrls());
         addTestCase("masker: messages", \maskerMessages());
         addTestCase("masker: exceptions", \maskerExceptions());
+        addTestCase("masker: Camel raw values", \maskerRawValues());
+        addTestCase("masker: option hashes", \maskerOptions());
         addTestCase("JDBC: safe URL, information and URL hash", \jdbcInfo());
         addTestCase("Flyway: safe URL, information and URL hash", \flywayInfo());
         addTestCase("JMS: safe URL, information and URL hash", \jmsInfo());
@@ -663,6 +666,7 @@ string sub t_mask(string t) { return Priv::ConnectionUrlMasker::mask(t); }
 string sub t_url(string u) { return Priv::ConnectionUrlMasker::maskUrl(u); }
 hash<auto> sub t_parse(string u) { return Priv::ConnectionUrlMasker::parseUrl(u); }
 string sub t_msg(auto t, *string u) { return Priv::ConnectionUrlMasker::maskMessage(t, u); }
+*hash<auto> sub t_opts(*hash<auto> o, *hash<auto> i) { return Priv::ConnectionUrlMasker::maskOptions(o, i); }
 hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
     try {
         Priv::ConnectionUrlMasker::call(sub () { throw err, desc, arg; }, u);
@@ -880,6 +884,91 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             "error_code": 17, "url": url}, url);
         assertEq({"err": "ERR", "desc": "error", "arg": {"class": "java.sql.SQLException", "sql_state": "08001",
             "error_code": 17}}, ex);
+    }
+
+    #! a Camel raw value (RAW(...) or RAW{...}) can have any character: it is masked to its end, also as Camel gives it
+    maskerRawValues() {
+        Program p = getMasker();
+        # in a URL, up to the closing parenthesis or brace that ends the value
+        assertEq("seda:x?password=<masked>&bogus=1", p.callFunction("t_url", "seda:x?password=RAW(a&b)c#d)&bogus=1"));
+        assertEq("seda:x?password=<masked>&bogus=1", p.callFunction("t_url", "seda:x?password=raw{a&b}c}&bogus=1"));
+        assertEq("seda:x?password=<masked>", p.callFunction("t_url", "seda:x?password=RAW(a&b"));
+        assertEq("seda:x?user=RAW(a&b)&bogus=1", p.callFunction("t_url", "seda:x?user=RAW(a&b)&bogus=1"));
+        # in a text
+        assertEq("bad password=<masked> here", p.callFunction("t_mask", "bad password=RAW(a b&c) here"));
+        # as Camel ends it: only "&", the end or, in a text, a space or a quote after the parenthesis ends it
+        assertEq("seda:x?password=<masked>&bogus=1", p.callFunction("t_mask", "seda:x?password=RAW(ab)#cd)&bogus=1"));
+        assertEq("seda:x?password=<masked>", p.callFunction("t_mask", "seda:x?password=RAW(ab),c)d"));
+        assertEq("seda:x?password=<masked>&bogus=1", p.callFunction("t_url", "seda:x?password=RAW(ab)#cd)&bogus=1"));
+        assertEq("seda:x?password=<masked>", p.callFunction("t_url", "seda:x?password=RAW(ab);c)"));
+        # the value ends at the parenthesis that the quote follows (in a text, the quote is masked with the value, as a
+        # driver can take a quote literally)
+        assertEq("\"seda:x?password=<masked> failed",
+            p.callFunction("t_mask", "\"seda:x?password=RAW(a)b)\" failed"));
+        # Camel gives the value without RAW( and ): each of its pieces is replaced when the URL is known
+        string url = "seda:x?password=RAW(Sekr3t&Wh0le)&bogus=1";
+        string msg = p.callFunction("t_msg", "Unknown parameters=[{bogus=1, password=Sekr3t&Wh0le}]", url);
+        assertFalse(msg =~ /Sekr3t|Wh0le/, msg);
+        assertRegex("bogus=1", msg);
+        msg = p.callFunction("t_msg", "Failed to resolve endpoint: " + url, url);
+        assertFalse(msg =~ /Sekr3t|Wh0le/, msg);
+        # also where the value is not after its name
+        msg = p.callFunction("t_msg", "cannot convert value Sekr3t&Wh0le to the type of the option", url);
+        assertFalse(msg =~ /Sekr3t|Wh0le/, msg);
+        assertRegex("cannot convert value <masked>", msg);
+    }
+
+    #! the values of sensitive options, of keys with sensitive names and the credentials of URLs are masked
+    maskerOptions() {
+        Program p = getMasker();
+        hash<auto> info = {
+            # names that are not sensitive themselves: only the flag masks their values
+            "flagged_opt": {"sensitive": True},
+            "flagged_unset": {"sensitive": True},
+            "plain": {"sensitive": False},
+        };
+        hash<auto> opts = {
+            "flagged_opt": "Sekr3tF",
+            "plain": "visible",
+            "password": "Sekr3tP",
+            "ssl.keystore.password": "Sekr3tK",
+            "sasl.jaas.config": "x required username=\"u\" password=\"Sekr3tJ\";",
+            "url": "tcp://u:Sekr3tU@h:1883/p?client=c&token=Sekr3tT",
+            "servers": ("ssl://u:Sekr3tL@h1:1", "h2:2"),
+            "nested": {"user": "u", "apiKey": "Sekr3tN", "deep": {"pwd": "Sekr3tD", "n": 1}},
+            "text": "connect with password=Sekr3tX now",
+            "count": 2,
+            "flag": True,
+            "unset": NOTHING,
+            "flagged_unset": NOTHING,
+            "bin": <0102>,
+            "obj": new Mutex(),
+        };
+        hash<auto> masked = p.callFunction("t_opts", opts, info);
+        assertEq({
+            "flagged_opt": "<masked>",
+            "plain": "visible",
+            "password": "<masked>",
+            "ssl.keystore.password": "<masked>",
+            "sasl.jaas.config": "<masked>",
+            "url": "tcp://u:<masked>@h:1883/p?client=c&token=<masked>",
+            "servers": ("ssl://u:<masked>@h1:1", "h2:2"),
+            "nested": {"user": "u", "apiKey": "<masked>", "deep": {"pwd": "<masked>", "n": 1}},
+            "text": "connect with password=<masked> now",
+            "count": 2,
+            "flag": True,
+            "unset": NOTHING,
+            "flagged_unset": NOTHING,
+            "bin": "<binary: 2 bytes>",
+            "obj": "<Mutex object>",
+        }, masked);
+        # an option that is not flagged and has no sensitive name keeps its value
+        assertEq({"plain": "visible"}, p.callFunction("t_opts", {"plain": "visible"}));
+        assertEq({"flagged_opt": "visible"}, p.callFunction("t_opts", {"flagged_opt": "visible"}));
+        assertEq(NOTHING, p.callFunction("t_opts", NOTHING, info));
+        assertEq({}, p.callFunction("t_opts", {}, info));
+        # the input is not changed
+        assertEq("Sekr3tP", opts.password);
     }
 
     jdbcInfo() {

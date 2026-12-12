@@ -155,7 +155,9 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
         # checked for the creator (qore#8326)
         KafkaDataProviderBase::checkClassOptions(self.opts ?? {}, True);
         @debug {
-            LoggerWrapper::debug("KafkaDataProvider::constructor() opts: %y", self.opts);
+            # the values of sensitive options and the credentials of URLs are masked (qore#9331)
+            LoggerWrapper::debug("KafkaDataProvider::constructor() opts: %y",
+                KafkaConnection::maskDebugOptions(self.opts, KafkaConnection::ConnectionScheme.options));
         }
     }
 

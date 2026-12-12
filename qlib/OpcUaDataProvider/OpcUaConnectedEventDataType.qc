@@ -38,7 +38,7 @@ public class OpcUaConnectedEventDataType inherits HashDataType {
             "endpoint_url": {
                 "display_name": "Endpoint URL",
                 "type": StringType,
-                "desc": "The OPC UA endpoint URL that was connected to",
+                "desc": "The OPC UA endpoint URL that was connected to, with its credentials masked",
             },
             "security_policy": {
                 "display_name": "Security Policy",

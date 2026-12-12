@@ -1,5 +1,6 @@
 # -*- mode: qore; indent-tabs-mode: nil -*-
-#! Masking of the credentials of connection URLs for the JDBC, Flyway and JMS data provider modules
+#! Masking of the credentials of connection URLs and options for the JDBC, Flyway, JMS, MQTT, OPC UA, Kafka and Camel
+#! data provider modules
 
 /** ConnectionUrlMasker.qc Copyright 2026 Qore Technologies, s.r.o.
 
@@ -22,9 +23,10 @@
     DEALINGS IN THE SOFTWARE.
 */
 
-# INVARIANT: the JdbcDataProvider, FlywayDataProvider and JakartaJmsDataProvider modules each have an identical copy
-# of this file, in the private namespace of each module (one rule for the three modules, which do not depend on each
-# other); test/ConnectionUrlMasking.qtest checks that the copies are the same
+# INVARIANT: the JdbcDataProvider, FlywayDataProvider, JakartaJmsDataProvider, MqttDataProvider, OpcUaDataProvider,
+# KafkaDataProvider and CamelDataProvider modules each have an identical copy of this file, in the private namespace of
+# each module (one rule for the modules, which do not depend on each other); test/ConnectionUrlMasking.qtest checks
+# that the copies are the same
 namespace Priv {
 #! Masks the credentials in the URL of a connection, and in text that can hold that URL, for display (qore#9296)
 /** A JDBC URL and the URL of a JMS broker can hold credentials in forms that the URL rules of the connection classes
@@ -39,6 +41,11 @@ namespace Priv {
     drivers that read \c ;k=v properties after the host and port, as SQL Server, Spark, Hive, Impala, Athena,
     Databricks, AS400 and Apache Ignite, where an \c "@" in a property is not the end of user information (and a
     \c ";" starts the properties, so that a digit-led password with a \c ";" is not user information there).
+
+    The MQTT, OPC UA and Kafka modules use it for the URLs and options that they give in debug messages
+    (maskOptions()), and the Camel module for the endpoints that it gives in errors and route information, where a
+    value can also be a Camel raw value (<tt>RAW(...)</tt> or <tt>RAW{...}</tt>), which can have any character
+    (qore#9331).
 
     The value of a property is masked if its name is sensitive (isSensitiveName()); a value in braces, as SQL Server
     allows, is masked up to its closing brace (\c "}}" is a brace in the value), and a value in quotes, as in a JAAS
@@ -128,6 +135,9 @@ class ConnectionUrlMasker {
 
         #! White space characters
         const WhiteSpace = " \t\r\n\f\v";
+
+        #! The characters after the closing parenthesis or brace of a raw value of a Camel endpoint that end it
+        const RawValueStops = "&\"'" + WhiteSpace;
 
         #! White space characters, each in a string
         const WhiteSpaceChars = (" ", "\t", "\r", "\n", "\f", "\v");
@@ -246,6 +256,31 @@ class ConnectionUrlMasker {
     static string maskUrl(string url) {
         list<string> secrets;
         return ConnectionUrlMasker::maskIntern(url, True, \secrets);
+    }
+
+    #! Returns a copy of an option hash for display, as in a debug message, with its credentials masked
+    /** The value of an option that \a option_info marks sensitive, or whose name is sensitive (isSensitiveName()), is
+        replaced by Mask, as is the value of a key with a sensitive name in a hash at any depth; in a string, the
+        credentials that maskUrl() (for a string with \c "://") or mask() finds are masked; an object is given as its
+        class name and a binary value as its size, as they can hold credentials that cannot be found, and a value that
+        cannot be masked is replaced by Mask (qore#9331)
+
+        @param opts the options
+        @param option_info the descriptions of the options, in which a \c sensitive key with a true value marks a
+        sensitive option, as in \c DataProvider::DataProviderOptionInfo and \c ConnectionProvider::ConnectionOptionInfo
+        @return a copy of \a opts with its credentials masked; @ref nothing if \a opts is @ref nothing
+    */
+    static *hash<auto> maskOptions(*hash<auto> opts, *hash<auto> option_info) {
+        if (!exists opts) {
+            return;
+        }
+        hash<auto> rv = {};
+        foreach hash<auto> i in (opts.pairIterator()) {
+            rv{i.key} = (option_info{i.key}.sensitive && exists i.value)
+                ? Mask
+                : ConnectionUrlMasker::maskOptionValue(i.key, i.value);
+        }
+        return rv;
     }
 
     #! Returns the hash of the URL of a connection, made from the URL with its credentials masked
@@ -418,6 +453,39 @@ class ConnectionUrlMasker {
         }
     }
 
+    #! Returns an option value for display with its credentials masked (see maskOptions())
+    private:internal static auto maskOptionValue(string name, auto value) {
+        if (!exists value) {
+            return value;
+        }
+        try {
+            if (ConnectionUrlMasker::isSensitiveName(name)) {
+                return Mask;
+            }
+            switch (value.typeCode()) {
+                case NT_STRING:
+                    return value =~ /:\/\// ? ConnectionUrlMasker::maskUrl(value) : ConnectionUrlMasker::mask(value);
+                case NT_HASH: {
+                    hash<auto> rv = {};
+                    foreach hash<auto> i in (value.pairIterator()) {
+                        rv{i.key} = ConnectionUrlMasker::maskOptionValue(i.key, i.value);
+                    }
+                    return rv;
+                }
+                case NT_LIST:
+                    return map ConnectionUrlMasker::maskOptionValue(name, $1), value;
+                case NT_OBJECT:
+                    return sprintf("<%s object>", value.className());
+                case NT_BINARY:
+                    return sprintf("<binary: %d bytes>", value.size());
+            }
+            return value;
+        } catch () {
+            # a value that cannot be masked is not given
+            return Mask;
+        }
+    }
+
     #! Replaces the URL, its redacted forms and its masked values and their pieces in a text, comparing bytes
     private:internal static string replaceUrl(string text, string url) {
         string enc = text.encoding();
@@ -498,6 +566,13 @@ class ConnectionUrlMasker {
                 if (unescaped != inner) {
                     forms += unescaped;
                 }
+            }
+            if (ConnectionUrlMasker::isRawValue(secret, 0)) {
+                # Camel gives a raw value without "RAW(" and ")" (or "RAW{" and "}") in its messages (qore#9331)
+                string close = secret[3] == "(" ? ")" : "}";
+                forms += secret[secret.length() - 1] == close && secret.length() > 4
+                    ? secret.substr(4, secret.length() - 5)
+                    : secret.substr(4);
             }
             try {
                 string decoded = decode_url(secret);
@@ -991,6 +1066,20 @@ class ConnectionUrlMasker {
     #! Returns the offset after the value that starts at the given offset
     private:internal static int getValueEnd(string text, int v, string stops) {
         int len = text.length();
+        if (ConnectionUrlMasker::isRawValue(text, v)) {
+            # a raw value of a Camel endpoint (RAW(...) or RAW{...}), which can have any character, also the other
+            # characters that end a value, ends as Camel ends it: at the closing parenthesis or brace that the end of
+            # the text or "&" follows (or, in a text, a space or a quote); unclosed, at the end (qore#9331)
+            string close = text[v + 3] == "(" ? ")" : "}";
+            int e = v + 4;
+            while (e < len) {
+                if (text[e] == close && (e + 1 == len || RawValueStops.contains(text[e + 1]))) {
+                    return e + 1;
+                }
+                ++e;
+            }
+            return len;
+        }
         if (v < len && text[v] == "{") {
             # a value in braces ends at its closing brace; "}}" is a brace in the value; unclosed, at the end
             int e = v + 1;
@@ -1034,6 +1123,13 @@ class ConnectionUrlMasker {
             ++e;
         }
         return e;
+    }
+
+    #! Returns @ref True if a raw value of a Camel endpoint (\c "RAW(" or \c "RAW{", without regard to case) starts
+    #! at the given offset
+    private:internal static bool isRawValue(string text, int v) {
+        string start = text.substr(v, 4).upr();
+        return start == "RAW(" || start == "RAW{";
     }
 
     #! Returns @ref True if a name can start after the given character

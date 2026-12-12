@@ -138,8 +138,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
                 # bound the disconnect so a dead server cannot hang object teardown (e.g. monitor
                 # thread stop or connection replacement); errors are ignored below
                 awaitFutureWithDeadline(client.disconnectAsync(), copts.connect_timeout ?? 10000,
-                    sprintf("OPC UA disconnect from %y", url));
-                debug("OPC UA: Disconnected from %y", url);
+                    sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
+                debug("OPC UA: Disconnected from %y", Priv::ConnectionUrlMasker::maskUrl(url));
             } catch (hash<ExceptionInfo> ex) {
                 # ignore disconnect errors in destructor
             }
@@ -203,7 +203,9 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger) {
         @debug {
             if (logger) {
-                logger.debug("AbstractOpcUaDataProvider::getClient() url: %y", copts.url);
+                # the credentials of the URL are masked (qore#9331)
+                logger.debug("AbstractOpcUaDataProvider::getClient() url: %y",
+                    exists copts.url ? Priv::ConnectionUrlMasker::maskUrl(copts.url) : NOTHING);
             }
         }
 
@@ -273,13 +275,16 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             load_class("java/util/function/Consumer")
         );
 
-        # Milo 1.1.x create(): endpoint url, endpoint selector, transport config consumer, config consumer
-        OpcUaClient opcua_client = OpcUaClient::create(
-            copts.url,
-            endpoint_selector,
-            transport_config,
-            config_builder
-        );
+        # Milo 1.1.x create(): endpoint url, endpoint selector, transport config consumer, config consumer; its
+        # errors give the URL with its credentials, so they are masked (qore#9331)
+        OpcUaClient opcua_client = Priv::ConnectionUrlMasker::call(OpcUaClient sub () {
+            return OpcUaClient::create(
+                copts.url,
+                endpoint_selector,
+                transport_config,
+                config_builder
+            );
+        }, copts.url);
 
         return opcua_client;
     }

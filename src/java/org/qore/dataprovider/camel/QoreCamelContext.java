@@ -27,6 +27,7 @@ import org.apache.camel.ProducerTemplate;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.camel.Route;
+import org.apache.camel.util.URISupport;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -141,14 +142,17 @@ public class QoreCamelContext implements Closeable {
     /**
      * Returns a list of all routes with their id, endpoint URI, and status.
      *
-     * @return a list of Hash entries with "id", "endpoint_uri", and "status"
+     * <p>The endpoint URI is sanitized as Camel sanitizes the URIs in its logs, so that the password of its user
+     * information and the values of its options with credential names are not given (qore#9331).</p>
+     *
+     * @return a list of Hash entries with "id", "endpoint_uri" (sanitized), and "status"
      */
     public ArrayList<Hash> getRoutes() {
         ArrayList<Hash> list = new ArrayList<>();
         for (Route route : context.getRoutes()) {
             Hash h = new Hash();
             h.put("id", route.getId());
-            h.put("endpoint_uri", route.getEndpoint().getEndpointUri());
+            h.put("endpoint_uri", URISupport.sanitizeUri(route.getEndpoint().getEndpointUri()));
             h.put("status", context.getRouteController().getRouteStatus(route.getId()).toString());
             list.add(h);
         }

@@ -278,6 +278,11 @@ module KafkaDataProvider {
       (\c sasl.jaas.config normally holds the password of the client) are declared \c sensitive, so they are masked
       in user interfaces and logs like the other password options of the connection
       (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
+    - the debug messages of the data providers and the connection (logged by a module parsed with debugging enabled)
+      give the options with the values of sensitive options and the credentials of URLs and servers masked, and the
+      errors of creating a producer or consumer client give no credentials of its servers (the Java exception, whose
+      cause can give them, is replaced by its details)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section kafkadataprovider_v1_0 KafkaDataProvider v1.0
     - initial release

@@ -201,6 +201,16 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
         children_can_support_messages = True;
     }
 
+    #! Returns options for a debug message, with the values of sensitive options and the credentials of URLs masked
+    /** @param opts the options
+        @param option_info the descriptions of the options, whose \c sensitive flags mark sensitive options
+
+        @return a copy of \a opts for a debug message, with its credentials masked (qore#9331)
+    */
+    private static *hash<auto> getMaskedDebugOptions(*hash<auto> opts, *hash<auto> option_info) {
+        return Priv::ConnectionUrlMasker::maskOptions(opts, option_info);
+    }
+
     #! this method must return the connection object corresponding to the object's configuration
     /** @param connect if @ref True "True" then the connection should be returned connected (and if possible a
         round-trip "ping" of the server should be made)
@@ -210,7 +220,9 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
     */
     private MqttConnectionWrapper getImpl(bool connect = True, *hash<auto> rtopts) {
         @debug {
-            LoggerWrapper::debug("MqttConnection::getImpl() connect: %y rtopts: %y", connect, rtopts);
+            # the values of sensitive options and the credentials of URLs are masked (qore#9331)
+            LoggerWrapper::debug("MqttConnection::getImpl() connect: %y rtopts: %y", connect,
+                MqttConnection::getMaskedDebugOptions(rtopts, ConnectionScheme.options));
         }
         # ConnectionProvider confines the members and runtime options for code that the host lent the connection to
         # the members of the creator and only runtime options that cannot change the target for code that the host

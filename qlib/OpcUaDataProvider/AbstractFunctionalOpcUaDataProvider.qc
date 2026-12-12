@@ -607,8 +607,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
         @debug {
+            # the credentials of the URL are masked (qore#9331)
             LoggerWrapper::debug("AbstractFunctionalOpcUaDataProvider::constructor() url: %y",
-                options.url);
+                exists options.url ? Priv::ConnectionUrlMasker::maskUrl(options.url) : NOTHING);
         }
         hash<auto> checked_opts = checkOptions("CONSTRUCTOR-ERROR", ConstructorOptions, options);
         setOpcUaOptionsIntern(checked_opts, Priv::Token);
@@ -653,8 +654,8 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             try {
                 # bounded so a dead server cannot hang stop()/teardown
                 awaitFutureWithDeadline(opcClient().disconnectAsync(), opcOpts().connect_timeout ?? 10000,
-                    sprintf("OPC UA disconnect from %y", url));
-                debug("OPC UA: Disconnected from %y", url);
+                    sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
+                debug("OPC UA: Disconnected from %y", Priv::ConnectionUrlMasker::maskUrl(url));
             } catch () {
                 # ignore all disconnect errors during stop/destructor
             }
@@ -669,13 +670,15 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     private start() {
         try {
             setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
-            awaitFuture(opcClient().connectAsync(), "connect");
-            debug("OPC UA: Connected to %y", url);
+            # the errors of the connection can give the URL with its credentials (qore#9331)
+            Priv::ConnectionUrlMasker::call(sub () { awaitFuture(opcClient().connectAsync(), "connect"); }, url);
+            debug("OPC UA: Connected to %y", Priv::ConnectionUrlMasker::maskUrl(url));
 
             # notify connected event
             notifyObservers(EVENT_OPCUA_CONNECTED, {
                 "reconnect": False,
-                "endpoint_url": url,
+                # the credentials of the URL are masked (qore#9331)
+                "endpoint_url": Priv::ConnectionUrlMasker::maskUrl(url),
                 "security_policy": opcOpts().security_policy ?? "None",
                 "security_mode": opcOpts().message_security_mode ?? "None",
             });
@@ -1773,8 +1776,10 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     #! Discovers available endpoints on the OPC UA server
     private hash<auto> doDiscoverEndpoints(auto request) {
         string discover_url = request.node_id ?? url;
-        auto endpoints = awaitFuture(
-            DiscoveryClient::getEndpoints(discover_url), "discover endpoints");
+        # the client's errors give the URL with its credentials (as when it refuses the URL) (qore#9331)
+        auto endpoints = Priv::ConnectionUrlMasker::call(auto sub () {
+            return awaitFuture(DiscoveryClient::getEndpoints(discover_url), "discover endpoints");
+        }, discover_url);
 
         list<hash<auto>> endpoint_list = ();
         foreach auto ep in (endpoints) {
@@ -1868,8 +1873,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         }
         if (!opcClient()) {
             setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
-            awaitFuture(opcClient().connectAsync(), "connect");
-            debug("OPC UA: Connected to %y", url);
+            # the errors of the connection can give the URL with its credentials (qore#9331)
+            Priv::ConnectionUrlMasker::call(sub () { awaitFuture(opcClient().connectAsync(), "connect"); }, url);
+            debug("OPC UA: Connected to %y", Priv::ConnectionUrlMasker::maskUrl(url));
         }
     }
 
@@ -1878,20 +1884,21 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         with a connection-related error.
     */
     private reconnect() {
-        debug("OPC UA: Connection lost, reconnecting to %y", url);
+        debug("OPC UA: Connection lost, reconnecting to %y", Priv::ConnectionUrlMasker::maskUrl(url));
         # the session is being recreated; cached node metadata may be stale, so invalidate it
         clearSchemaCache();
         try {
             # bounded so a dead server cannot hang the reconnect path
             awaitFutureWithDeadline(opcClient().disconnectAsync(), opcOpts().connect_timeout ?? 10000,
-                sprintf("OPC UA disconnect from %y", url));
+                sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
         } catch () {
             # ignore disconnect errors
         }
         clearOpcUaClientIntern(Priv::Token);
         setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
-        awaitFuture(opcClient().connectAsync(), "reconnect");
-        debug("OPC UA: Reconnected to %y", url);
+        # the errors of the connection can give the URL with its credentials (qore#9331)
+        Priv::ConnectionUrlMasker::call(sub () { awaitFuture(opcClient().connectAsync(), "reconnect"); }, url);
+        debug("OPC UA: Reconnected to %y", Priv::ConnectionUrlMasker::maskUrl(url));
     }
 }
 }

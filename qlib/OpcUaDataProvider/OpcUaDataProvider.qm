@@ -587,6 +587,13 @@ module OpcUaDataProvider {
     - importNodeSet2() refuses a location of the file system to code restricted from the \c FILESYSTEM functional
       domain that the host lent the data provider to, also a location with options in the location string
       (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
+    - the debug messages of a connection and its client (logged by a module parsed with debugging enabled) give the
+      runtime options and the URL with the values of sensitive options and the credentials of the URL masked; the
+      messages that a data provider logs when it connects, reconnects or disconnects, the \c endpoint_url of its
+      connected event and the error of a connect or disconnect that times out give the URL with its credentials
+      masked, as do the errors of a client that refuses the URL or fails to connect and of an endpoint discovery
+      (which the client gives with the URL)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 */
 
 #! contains all public definitions in the OpcUaDataProvider module

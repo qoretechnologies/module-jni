@@ -345,7 +345,9 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         *hash<auto> ctx = DataProviderDataContextHelper::getHash(){keys ConstructorOptions};
         KafkaDataProviderBase::checkAsyncApiLocations(creator_options ? ctx : ctx + options);
         @debug {
-            LoggerWrapper::debug("KafkaConsumerDataProvider::constructor() options: %y", options);
+            # the values of sensitive options and the credentials of URLs are masked (qore#9331)
+            LoggerWrapper::debug("KafkaConsumerDataProvider::constructor() options: %y",
+                KafkaConnection::maskDebugOptions(options, ConstructorOptions));
         }
         KafkaConnection src = getConnectionIntern(Priv::Token);
         # the connection's client options, read once: its members that select code must be the ones that its creator
@@ -373,7 +375,10 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
                 "ignored: the provider commits the offset of each record after its delivery");
         }
         copts."enable.auto.commit" = False;
-        cons = new QoreKafkaConsumer(copts ?? {}, EVENT_KAFKA_MESSAGE);
+        # the client's errors can give the servers with their credentials, also in the Java exception (qore#9331)
+        cons = Priv::ConnectionUrlMasker::call(QoreKafkaConsumer sub () {
+            return new QoreKafkaConsumer(copts ?? {}, EVENT_KAFKA_MESSAGE);
+        }, NOTHING);
     }
 
     destructor() {
