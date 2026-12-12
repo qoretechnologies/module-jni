@@ -135,6 +135,10 @@ module BusyLightDataProvider {
       callers (\c APP-SANDBOX-ACCESS-DENIED); the module requires \c DataProvider 3.12 or later
     - added source-owned connection option catalogs in all twelve standard locales; unchanged inherited
       presentation keeps its original producer identity, including HTTP/REST options and allowed values
+    - the debug messages of a connection and its data provider (logged by a module parsed with debugging enabled)
+      give the data provider options and the URL with the values of sensitive options and the credentials of the URL
+      masked
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section BusyLightDataProvider_v1_0 BusyLightDataProvider v1.0
     - initial release

@@ -1,0 +1,327 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+/*  DebugOptionMasking.qtest Copyright 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+*/
+
+# the debug messages of the MQTT, BusyLight and OPC UA connections give their options and URLs with the credentials
+# masked (qore#9331); the messages are only logged by modules parsed with debugging enabled (qore --enable-debug)
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires QUnit
+%requires Logger
+%requires ConnectionProvider
+%requires DataProvider
+%requires jni
+%requires MqttDataProvider
+%requires BusyLightDataProvider
+%requires OpcUaDataProvider
+%requires KafkaDataProvider
+
+%exec-class DebugOptionMaskingTest
+
+#! Records the messages of a logger
+class DebugTestLogAppender inherits LoggerAppenderWithLayout {
+    private {
+        list<string> messages = ();
+        Mutex lck();
+    }
+
+    constructor() : LoggerAppenderWithLayout("debug-masking-test", new LoggerLayoutPattern("%m")) {
+        open();
+    }
+
+    processEventImpl(int type, auto params) {
+        if (type == EVENT_LOG) {
+            lck.lock();
+            on_exit lck.unlock();
+            messages += params;
+        }
+    }
+
+    #! Returns the messages
+    list<string> getMessages() {
+        lck.lock();
+        on_exit lck.unlock();
+        return messages;
+    }
+}
+
+public class DebugOptionMaskingTest inherits QUnit::Test {
+    public {
+        #! dummy credentials, which no debug message may give
+        const Secrets = ("Dmy9331url", "Dmy9331opt", "Dmy9331rt", "Dmy9331qp", "Dmy9331ctor", "Dmy9331ks");
+
+        #! a port that nothing listens on: no connection is made
+        const NoServer = "127.0.0.1:1";
+    }
+
+    private {
+        #! if the modules are parsed with debugging enabled, so that they log their debug messages
+        bool debug_enabled;
+    }
+
+    constructor() : QUnit::Test("DebugOptionMasking", "1.0") {
+        @debug {
+            debug_enabled = True;
+        }
+        addTestCase("MQTT connection", \mqttConnection());
+        addTestCase("BusyLight connection", \busyLightConnection());
+        addTestCase("OPC UA connection", \opcUaConnection());
+        addTestCase("Kafka connection and data providers", \kafkaConnection());
+        addTestCase("MQTT client errors", \mqttClientErrors());
+        addTestCase("Kafka client errors", \kafkaClientErrors());
+        set_return_value(main());
+    }
+
+    #! the runtime options and the URL of an MQTT connection are given masked
+    mqttConnection() {
+        if (!debug_enabled) {
+            testSkip("the modules are not parsed with debugging enabled");
+        }
+        list<string> msgs = getMessages(sub (Logger logger) {
+            MqttConnection c({
+                "name": "mqtt-9331",
+                "url": "tcp://u9331:Dmy9331url@" + NoServer + "?token=Dmy9331qp",
+                "opts": {"password": "Dmy9331opt"},
+                "logger": logger,
+            });
+            c.get(False, {
+                "password": "Dmy9331rt",
+                "ssl.keystore.password": "Dmy9331ks",
+            });
+        });
+        checkMessages(msgs, (
+            "MqttConnection::getImpl() connect: False rtopts: ",
+            "AbstractMqttDataProvider::getClient() url: \"tcp://u9331:<masked>@" + NoServer + "?token=<masked>\"",
+        ));
+    }
+
+    #! the data provider options of a BusyLight connection are given masked
+    busyLightConnection() {
+        if (!debug_enabled) {
+            testSkip("the modules are not parsed with debugging enabled");
+        }
+        list<string> msgs = getMessages(sub (Logger logger) {
+            BusyLightConnection c({
+                "name": "busylight-9331",
+                "url": "bltcp://" + NoServer,
+                "logger": logger,
+            });
+            c.getDataProvider({
+                "password": "Dmy9331ctor",
+                "url": "tcp://u9331:Dmy9331url@" + NoServer,
+            });
+        });
+        checkMessages(msgs, (
+            "BusyLightConnection::getDataProvider() constructor_options: ",
+        ));
+    }
+
+    #! the runtime options and the URL of an OPC UA connection are given masked
+    opcUaConnection() {
+        if (!debug_enabled) {
+            testSkip("the modules are not parsed with debugging enabled");
+        }
+        list<string> msgs = getMessages(sub (Logger logger) {
+            OpcUaConnection c({
+                "name": "opcua-9331",
+                "url": "opc.tcp://u9331:Dmy9331url@" + NoServer,
+                "opts": {"password": "Dmy9331opt"},
+                "logger": logger,
+            });
+            c.get(False, {
+                "password": "Dmy9331rt",
+            });
+        });
+        checkMessages(msgs, (
+            "OpcUaConnection::getImpl() connect: False rtopts: ",
+            "AbstractOpcUaDataProvider::getClient() url: \"opc.tcp://u9331:<masked>@" + NoServer + "\"",
+        ));
+    }
+
+    #! the servers of a Kafka connection and the options that its data providers log are given masked; servers have no
+    #! scheme, so their credentials are masked as the user information of a URL
+    kafkaConnection() {
+        if (!debug_enabled) {
+            testSkip("the modules are not parsed with debugging enabled");
+        }
+        list<string> msgs = getMessages(sub (Logger logger) {
+            KafkaConnection c({
+                "name": "kafka-9331",
+                "url": "kafka://u9331:Dmy9331url@" + NoServer,
+                "logger": logger,
+            });
+            c.getKafkaOptions();
+        });
+        checkMessages(msgs, (
+            "KafkaConnection::getKafkaOptions() bootstrap.servers: \"u9331:<masked>@" + NoServer + "\"",
+        ));
+
+        # the options that the data providers log
+        *hash<auto> opts = KafkaConnection::maskDebugOptions({
+            "bootstrap.servers": "u9331:Dmy9331ctor@" + NoServer + ",h2:9092",
+            "bootstrap_servers": ("u9331:Dmy9331opt@" + NoServer, "h2:9092"),
+            "ssl.keystore.password": "Dmy9331ks",
+            "acks": "all",
+        }, KafkaConnection::ConnectionScheme.options);
+        assertEq("u9331:<masked>@" + NoServer + ",h2:9092", opts."bootstrap.servers");
+        assertEq(("u9331:<masked>@" + NoServer, "h2:9092"), opts.bootstrap_servers);
+        assertEq("all", opts.acks, "other options are kept");
+        # the user information of a client option holds a user and a password (as a schema registry's credentials)
+        opts = KafkaConnection::maskDebugOptions({
+            "basic.auth.user.info": "u9331:Dmy9331opt",
+            "schema.registry.basic.auth.user.info": "u9331:Dmy9331ks",
+        }, KafkaConnection::ConnectionScheme.options);
+        assertEq({"basic.auth.user.info": "<masked>", "schema.registry.basic.auth.user.info": "<masked>"}, opts);
+
+        # white space around the servers is kept; a server with a scheme is masked as a URL
+        assertEq("h1:9092, u9331:<masked>@h2:9092", KafkaConnection::maskServers("h1:9092, u9331:Dmy9331url@h2:9092"));
+        assertEq("SASL_SSL://u9331:<masked>@h:9093",
+            KafkaConnection::maskServers("SASL_SSL://u9331:Dmy9331url@h:9093"));
+        assertEq("u9331:<masked>@[::1]:9092", KafkaConnection::maskServers("u9331:Dmy9331url@[::1]:9092"));
+        assertEq("h:9092", KafkaConnection::maskServers("h:9092"), "a server without credentials is kept");
+        # values of other types are given as maskOptions() gives them
+        opts = KafkaConnection::maskDebugOptions({
+            "bootstrap.servers": ("u9331:Dmy9331ctor@h:1", {"password": "Dmy9331opt"}),
+        }, NOTHING);
+        assertFalse(sprintf("%y", opts).find("Dmy9331") >= 0, "no value of the list is given");
+        string text = sprintf("%y", opts);
+        foreach string secret in (Secrets) {
+            assertFalse(text.find(secret) >= 0, sprintf("%y is not given", secret));
+        }
+    }
+
+    #! the errors of an MQTT client that refuses the URL give it with its credentials masked, also in the argument,
+    #! which is not the Java exception
+    mqttClientErrors() {
+        # the client refuses a URL with a path, and gives it in its error
+        string url = "tcp://u9331:Dmy9331url@" + NoServer + "/";
+        MqttConnection c({"name": "mqtt-9331", "url": url});
+        checkError(sub () { c.get(); }, "the client of the connection");
+        checkError(sub () { c.ping(True); }, "the ping of the connection");
+        hash<PingInfo> ping = c.ping();
+        assertFalse(ping.ok, "the ping fails");
+        assertFalse(sprintf("%y", ping).find("Dmy9331url") >= 0, "the ping result does not give the password");
+
+        # a URL without a scheme, which the client refuses as a URI with an unknown scheme and gives in its error, also
+        # with a ":" in its password
+        c = new MqttConnection({"name": "mqtt-9331", "url": "tcp://" + NoServer});
+        foreach string schemeless in (("u9331:Dmy9331url@" + NoServer, "u9331:Dmy:9331url@" + NoServer,
+                "u9331:Zq@" + NoServer)) {
+            checkError(sub () { c.get(False, {"url": schemeless}); }, "the client of a URL without a scheme",
+                "u9331:<masked>@");
+            checkError(sub () { MqttDataProvider p({"url": schemeless}); }, "a provider with a URL without a scheme",
+                "u9331:<masked>@");
+        }
+
+        # the failover server URIs, which the client refuses (a path, a URI without a scheme, also with a ":" or a
+        # "/" in its password) and gives in its error
+        foreach string uri in (("tcp://u9331:Dmy9331opt@" + NoServer + "/", "u9331:Dmy9331opt@" + NoServer,
+                "u9331:Dmy:9331opt@" + NoServer, "u9331:Dmy/9331opt@" + NoServer, "u9331:Zq@" + NoServer)) {
+            c = new MqttConnection({
+                "name": "mqtt-9331",
+                "url": "tcp://" + NoServer,
+                "opts": {"server_uris": ("tcp://" + NoServer, uri)},
+            });
+            checkError(sub () { c.get(False); }, sprintf("the client of the server URIs with %y",
+                replace(uri, "9331opt", "<dummy>")), "u9331:<masked>@");
+        }
+
+        # a server URI that is not a string is refused by the client's method, not by the masking of its error
+        c = new MqttConnection({
+            "name": "mqtt-9331",
+            "url": "tcp://" + NoServer,
+            "opts": {"server_uris": ("u9331:Dmy9331opt@" + NoServer, 5)},
+        });
+        *hash<ExceptionInfo> err;
+        try {
+            c.get(False);
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        assertTrue(exists err, "a list with a server URI that is not a string is refused");
+        assertRegex("setServerURIs", err.desc ?? "", "the error is the client's, not one of the masking");
+        assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opt"), "no password is given");
+    }
+
+    #! the errors of a Kafka client that refuses its servers do not give their credentials, also in the argument,
+    #! which is not the Java exception
+    kafkaClientErrors() {
+        KafkaConnection c({"name": "kafka-9331", "url": "kafka://u9331:Dmy9331url@" + NoServer});
+        checkError(sub () { KafkaProducerDataProvider p(c, NOTHING); }, "the producer");
+        checkError(sub () { KafkaConsumerDataProvider p(c, {"topics": "t9331"}); }, "the consumer");
+    }
+
+    #! Checks that the code raises an error that gives no credential, and whose argument is not a Java exception
+    /** @param c the code
+        @param what what raises the error
+        @param masked if given, the text that the error gives in place of a credential
+    */
+    private checkError(code c, string what, *string masked) {
+        *hash<ExceptionInfo> err;
+        try {
+            c();
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        assertTrue(exists err, sprintf("%s raises an error", what));
+        assertFalse(err.arg instanceof object, sprintf("the argument of the error of %s is not an object", what));
+        string text = sprintf("%s: %s: %y", err.err, err.desc, err.arg);
+        foreach string secret in (Secrets) {
+            assertFalse(text.find(secret) >= 0, sprintf("the error of %s does not give %y", what, secret));
+        }
+        if (masked) {
+            assertTrue(text.find(masked) >= 0, sprintf("the error of %s gives the URI masked: %s", what, text));
+        }
+    }
+
+    #! Returns the messages that the code logs with the logger that it is given; the code's error is ignored, as the
+    #! messages are logged before it connects
+    private list<string> getMessages(code c) {
+        DebugTestLogAppender appender();
+        Logger logger();
+        logger.setLevel("DEBUG");
+        logger.addAppender(appender);
+        try {
+            c(logger);
+        } catch (hash<ExceptionInfo> ex) {
+            # the text of the error is checked too
+            return appender.getMessages() + sprintf("%s: %s", ex.err, ex.desc);
+        }
+        return appender.getMessages();
+    }
+
+    #! Checks that the messages with the given prefixes are logged and masked, and that no message gives a credential
+    private checkMessages(list<string> msgs, list<string> prefixes) {
+        foreach string prefix in (prefixes) {
+            *string msg = (select msgs, $1.equalPartial(prefix))[0];
+            assertTrue(exists msg, sprintf("%y is logged", prefix));
+            assertRegex("<masked>", msg ?? "", sprintf("%y is masked", prefix));
+        }
+        string text = msgs.join("\n");
+        foreach string secret in (Secrets) {
+            assertFalse(text.find(secret) >= 0, sprintf("%y is not given", secret));
+        }
+    }
+}

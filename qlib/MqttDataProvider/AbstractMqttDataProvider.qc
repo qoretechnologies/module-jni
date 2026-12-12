@@ -329,7 +329,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         if (!c.connect()) {
             return False;
         }
-        debug("MQTT: Connected to server %y", c.getClient().getServerURI());
+        debug("MQTT: Connected to server %y", Priv::ConnectionUrlMasker::maskUrl(c.getClient().getServerURI()));
         return True;
     }
 
@@ -566,13 +566,18 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         # (qore#7811)
         @debug {
             if (logger) {
-                logger.debug("AbstractMqttDataProvider::getClient() url: %y client_id: %y", copts.url,
-                    copts.client_id);
+                # the credentials of the URL are masked (qore#9331)
+                logger.debug("AbstractMqttDataProvider::getClient() url: %y client_id: %y",
+                    exists copts.url ? Priv::ConnectionUrlMasker::maskUrl(copts.url) : NOTHING, copts.client_id);
             }
         }
         # create the client object
         MemoryPersistence persistence();
-        MqttClient client = new MqttClient(copts.url, copts.client_id, persistence);
+        # the client's errors give the URL with its credentials (as when it refuses the URL, also one without a scheme)
+        # (qore#9331)
+        MqttClient client = Priv::ConnectionUrlMasker::call(MqttClient sub () {
+            return new MqttClient(copts.url, copts.client_id, persistence);
+        }, Priv::ConnectionUrlMasker::getServerUriForms(copts.url));
 
         # set connection options
         MqttConnectionOptions opts();
@@ -606,7 +611,10 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             opts.setTopicAliasMaximum(int(copts.topic_alias_maximum));
         }
         if (exists copts.server_uris) {
-            opts.setServerURIs(copts.server_uris);
+            # the client's errors give the URI that it refuses with its credentials, so the URIs are masked in them
+            # (qore#9331)
+            Priv::ConnectionUrlMasker::call(sub () { opts.setServerURIs(copts.server_uris); },
+                Priv::ConnectionUrlMasker::getServerUriForms(copts.server_uris));
         }
         if (exists copts.request_response_info) {
             opts.setRequestResponseInfo(boolean(copts.request_response_info));

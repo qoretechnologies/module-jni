@@ -119,6 +119,8 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         addTestCase("OPC UA integration test", \opcuaIntegrationTest());
         addTestCase("the child providers and copies of a connected provider leave its client and subscription",
             \childKeepsParentClientTest());
+        addTestCase("the errors of a refused URL and the messages logged for them mask its credentials",
+            \connectionErrorMaskingTest());
 
         # Absent optional fixtures skip; configured setup failures must fail the suite.
         setupConnection();
@@ -2602,6 +2604,102 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertEq(5, imported.endpoints.size(), "exported NodeSet2 endpoint count");
     }
 
+    #! The errors of a provider and a connection whose URL the client refuses, and the messages that they log,
+    #! give the URL with its credentials masked (qore#9331)
+    /** The client gives the URL that it refuses in its error (as \c Bad_TcpEndpointUrlInvalid)
+    */
+    connectionErrorMaskingTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:9331"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        string endpoint = runtime.getEndpointUrl();
+        assertRegex("^opc\\.tcp://", endpoint);
+        # a dummy password in a query parameter of the URL, which the client refuses
+        string url = endpoint + "?password=Dmy9331opc";
+
+        OpcUaTestLogAppender log();
+        Logger logger("opcua-9331", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+
+        # a provider that connects when its observers are ready
+        {
+            OpcUaDataProvider provider({"url": url, "auto_reconnect": False});
+            provider.setLogger(logger);
+            *hash<ExceptionInfo> err;
+            try {
+                provider.observersReady();
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex;
+            }
+            assertTrue(exists err, "the client refuses the URL");
+            assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
+                "the error of the provider does not give the password");
+            assertRegex("password=<masked>", err.desc, "the error gives the URL with its password masked");
+            assertEq(1, log.count("OPC UA: Error connecting: "), "the error is logged");
+        }
+
+        # a connection, as when it is pinged
+        {
+            OpcUaConnection c({"name": "opcua-9331", "url": url});
+            *hash<ExceptionInfo> err;
+            try {
+                c.get(True);
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex;
+            }
+            assertTrue(exists err, "the client refuses the URL of the connection");
+            assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
+                "the error of the connection does not give the password");
+        }
+
+        # a discovery request with a URL that the client refuses
+        {
+            OpcUaDataProvider provider({"url": endpoint, "auto_reconnect": False});
+            provider.setLogger(logger);
+            *hash<ExceptionInfo> err;
+            try {
+                provider.doRequest({"action": "discover-endpoints", "node_id": url});
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex;
+            }
+            assertTrue(exists err, "the client refuses the discovery URL");
+            assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
+                "the error of the discovery does not give the password");
+        }
+
+        # the client refuses each form of a URL with a credential, so that a URL with one is never connected to, and
+        # the connected event, the connect timeout and the connected log message cannot give one; if the client
+        # accepts one of these forms, those messages must be tested with it
+        {
+            *list<string> m = (endpoint =~ x/^opc\.tcp:\/\/([^\/]+)(.*)$/);
+            assertEq(2, m.size(), "the endpoint is split");
+            list<string> urls = (
+                "opc.tcp://u9331:Dmy9331opc@" + m[0] + m[1],
+                endpoint + ";password=Dmy9331opc",
+                endpoint + "#token=Dmy9331opc",
+                endpoint + "/x;password=Dmy9331opc",
+            );
+            foreach string u in (urls) {
+                OpcUaConnection c({"name": "opcua-9331", "url": u});
+                *hash<ExceptionInfo> err;
+                try {
+                    c.get(True);
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex;
+                }
+                assertTrue(exists err, sprintf("the client refuses a URL with a credential: %y",
+                    replace(u, "Dmy9331opc", "<dummy>")));
+                assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
+                    "the error does not give the password");
+            }
+        }
+
+        assertEq((), (select log.getMessages(), $1.find("Dmy9331opc") >= 0), "no message gives the password");
+    }
+
     #! The child providers and the copies of a connected provider make their own clients when they connect, and
     #! leave the provider's client and subscription to it (qore#7978)
     /** Before the fix, the \c devices child and a copy of a provider took the provider's client, and a copy its
@@ -3035,6 +3133,13 @@ class OpcUaTestLogAppender inherits LoggerAppenderWithLayout {
             on_exit lck.unlock();
             messages += params;
         }
+    }
+
+    #! Returns the messages
+    list<string> getMessages() {
+        lck.lock();
+        on_exit lck.unlock();
+        return messages;
     }
 
     #! Returns the number of messages that start with the given text

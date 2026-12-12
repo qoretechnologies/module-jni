@@ -38,7 +38,7 @@ public class MqttConnectedEventDataType inherits HashDataType {
             "server_uri": {
                 "display_name": "Server URI",
                 "type": StringType,
-                "desc": "The URI of the server to which the client connected",
+                "desc": "The URI of the server to which the client connected, with its credentials masked",
             },
         };
     }

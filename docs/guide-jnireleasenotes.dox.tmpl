@@ -1619,6 +1619,32 @@
       not; JDBC URLs can be used again with a Qore whose \c parse_url() refuses a scheme with a \c ":";
       the test \c test/ConnectionUrlMasking.qtest checks each URL form on each path
       (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>).
+    - Fixed @ref jdbcdataproviderintro "JdbcDataProvider" and @ref flywaydataproviderintro "FlywayDataProvider"
+      connections with a \c url option (as \c jdbc-dp{url=jdbc:...} and \c flyway{url=jdbc:...}, as documented)
+      never connecting: the driver or Flyway was given the URL of the connection (\c jdbc-dp://... or
+      \c flyway://...), which no driver accepts; they are given the \c url option, and, without it, the URL of the
+      connection, which is then a JDBC URL (a behavior change for a connection whose JDBC URL differs from its
+      \c url option: the \c url option is used); a \c url option that the connection's creator set is a member of the
+      creator, as its URL is; the test \c test/JdbcFlywayConnectionUrl.qtest checks that a driver accepts the URL
+      (<a href="https://github.com/qoretechnologies/qore/issues/9330">issue 9330</a>).
+    - The debug messages of @ref mqttdataproviderintro "MqttDataProvider",
+      @ref busylightdataproviderintro "BusyLightDataProvider", @ref opcuadataproviderintro "OpcUaDataProvider" and
+      @ref kafkadataproviderintro "KafkaDataProvider" connections and data providers (logged by modules parsed with
+      debugging enabled) give their options and URLs with the values of sensitive options and the credentials of URLs
+      masked, as do the messages that MQTT and OPC UA data providers log when they connect or disconnect, their
+      connected events and OPC UA timeout errors, the errors of MQTT and OPC UA clients that refuse the URL or fail
+      to connect, of OPC UA endpoint discovery and of creating Kafka clients, and the errors of
+      @ref cameldataproviderintro "CamelDataProvider" producer requests and the endpoints
+      of its routes are given with the credentials of the endpoint masked, also of a Camel raw value
+      (<tt>RAW(...)</tt>), with the rule of the JDBC, Flyway and JMS modules, of which these modules now have a copy;
+      in all of these modules, the value of an option or parameter named for user information, which holds a user
+      and a password (as \c basicAuthUserInfo of Camel and \c basic.auth.user.info of Kafka clients), is masked, the
+      URL and the server URIs of an MQTT client are masked in its errors also without a scheme
+      (<tt>user:pass\@host:port</tt>), and a masked error keeps the call stack of the code that raised it; the
+      tests \c test/DebugOptionMasking.qtest, \c test/MqttDataProvider.qtest,
+      \c test/OpcUaDataProvider.qtest, \c test/CamelDataProvider.qtest and \c test/ConnectionUrlMasking.qtest
+      check them
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
 
     @par Build and documentation
 

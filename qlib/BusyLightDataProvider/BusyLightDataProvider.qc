@@ -66,8 +66,9 @@ public class BusyLightDataProvider inherits MqttDataProvider::AbstractFunctional
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(BusyLightDataProvider::AppName);
         @debug {
+            # the credentials of the URL are masked (qore#9331)
             LoggerWrapper::debug("BusyLightDataProvider::constructor() url: %y client_id: %y",
-                options.url, options.client_id);
+                AbstractFunctionalMqttDataProvider::getMaskedDebugUrl(options.url), options.client_id);
         }
     }
 

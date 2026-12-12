@@ -621,6 +621,57 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return rv;
     }
 
+    #! Returns Kafka servers for a debug message with their credentials masked
+    /** @param servers a comma-separated list of servers (\c host:port), as in the \c bootstrap.servers option
+
+        @return \a servers with the credentials of each server masked (qore#9331); a server without a scheme is
+        masked as the user information and host of a URL; the white space around each server is kept
+    */
+    static string maskServers(string servers) {
+        return (map KafkaConnection::maskServer($1), servers.split(",")).join(",");
+    }
+
+    #! Returns a Kafka server for a debug message with its credentials masked
+    private static string maskServer(string server) {
+        *list<*string> m = server =~ x/^(\s*)(.*?)(\s*)$/s;
+        string body = m[1] ?? "";
+        if (!body.val()) {
+            return server;
+        }
+        string masked = body =~ /:\/\//
+            ? Priv::ConnectionUrlMasker::maskUrl(body)
+            : Priv::ConnectionUrlMasker::maskUrl("kafka://" + body).substr(8);
+        return (m[0] ?? "") + masked + (m[2] ?? "");
+    }
+
+    #! Returns options for a debug message with the values of sensitive options and the credentials of URLs and servers
+    #! masked
+    /** @param opts the options
+        @param option_info the option descriptions, which give the options marked sensitive
+
+        @return \a opts as Priv::ConnectionUrlMasker::maskOptions() gives them, with the credentials of the servers of
+        the \c bootstrap.servers, \c bootstrap_servers and \c bootstrap.controllers options masked as well (qore#9331)
+    */
+    static *hash<auto> maskDebugOptions(*hash<auto> opts, *hash<auto> option_info) {
+        *hash<auto> rv = Priv::ConnectionUrlMasker::maskOptions(opts, option_info);
+        foreach string key in ("bootstrap.servers", "bootstrap_servers", "bootstrap.controllers") {
+            auto v = opts{key};
+            if (v.typeCode() == NT_STRING) {
+                rv{key} = KafkaConnection::maskServers(v);
+            } else if (v.typeCode() == NT_LIST && rv{key}.typeCode() == NT_LIST) {
+                # other values are kept as maskOptions() gave them (as is a list that it masked whole)
+                list<auto> masked = rv{key};
+                for (int i = 0; i < v.size(); ++i) {
+                    if (v[i].typeCode() == NT_STRING) {
+                        masked[i] = KafkaConnection::maskServers(v[i]);
+                    }
+                }
+                rv{key} = masked;
+            }
+        }
+        return rv;
+    }
+
     #! Returns options that can be used to create Kafka data providers
     /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
@@ -633,8 +684,9 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             opts."bootstrap.servers" += "," + self.opts.bootstrap_servers.join(",");
         }
         @debug {
+            # the credentials of the URLs are masked (qore#9331)
             LoggerWrapper::debug("KafkaConnection::getKafkaOptions() bootstrap.servers: %y",
-                opts."bootstrap.servers");
+                KafkaConnection::maskServers(opts."bootstrap.servers"));
         }
         return opts;
     }

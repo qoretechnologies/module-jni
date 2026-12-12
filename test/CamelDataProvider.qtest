@@ -33,9 +33,17 @@
 %requires jni
 %requires CamelDataProvider
 
+# the Java context of the module, to add routes to
+%module-cmd(jni) import org.qore.dataprovider.camel.QoreCamelContext
+
 %exec-class CamelDataProviderTest
 
 public class CamelDataProviderTest inherits QUnit::Test {
+    public {
+        #! dummy credentials in endpoints, which errors and route information must not give
+        const Secrets = ("Dmy9331pwA", "Dmy9331raw", "Dmy9331rawB", "Dmy9331tok", "Dmy9331ui");
+    }
+
     constructor() : Test("CamelDataProviderTest", "1.0", \ARGV) {
         addTestCase("factory test", \testFactory());
         addTestCase("action registration", \testActionRegistration());
@@ -43,6 +51,8 @@ public class CamelDataProviderTest inherits QUnit::Test {
         addTestCase("context lifecycle", \testContextLifecycle());
         addTestCase("send via direct", \testSendViaDirect());
         addTestCase("routes list", \testRoutesList());
+        addTestCase("endpoint credentials masked in errors", \testErrorsMasked());
+        addTestCase("endpoint credentials masked in routes", \testRoutesMasked());
 
         set_return_value(main());
     }
@@ -101,5 +111,73 @@ public class CamelDataProviderTest inherits QUnit::Test {
         list<hash<auto>> routeList = map $1, routes.searchRecords();
         # Initially there should be no routes (we haven't added any)
         assertEq(0, routeList.size());
+    }
+
+    #! Camel's errors give the endpoint, also an option that it does not know with its value: they are masked
+    private testErrorsMasked() {
+        CamelDataProvider dp();
+        on_exit delete dp;
+        AbstractDataProvider producer = dp.getChildProvider("producer");
+
+        # each endpoint fails in Camel, which names it or its options in the error
+        hash<string, string> cases = {
+            # an option that the component does not know, which Camel gives with its value
+            "direct:a9331?password=Dmy9331pwA&bogus=1": "ResolveEndpointFailedException",
+            # a raw value, which can have any character, and which Camel gives without RAW( and )
+            "seda:a9331?password=RAW(Dmy9331raw&Dmy9331rawB)&bogus=1": "ResolveEndpointFailedException",
+            # a credential option that Camel does not sanitize itself
+            "seda:a9331?apiToken=Dmy9331tok&bogus=1": "ResolveEndpointFailedException",
+            # user information, which holds a user and a password, in an option that the component does not know
+            "direct:a9331?basicAuthUserInfo=u9331:Dmy9331ui&bogus=1": "ResolveEndpointFailedException",
+            "direct:b9331?userInfo=u9331:Dmy9331ui&bogus=1": "ResolveEndpointFailedException",
+            # the password of user information of an endpoint whose component is not available
+            "ftp://u9331:Dmy9331ui@h.invalid/dir": "NoSuchEndpointException",
+        };
+        foreach hash<auto> i in (cases.pairIterator()) {
+            try {
+                producer.doRequest({"endpoint": i.key, "body": "b"});
+                fail(sprintf("%y: no error", i.key));
+            } catch (hash<ExceptionInfo> ex) {
+                # the error is Camel's
+                assertRegex(i.value, ex.desc, i.key + ": Camel's error");
+                string text = sprintf("%s: %s: %y", ex.err, ex.desc, ex.arg);
+                assertRegex("<masked>", text, i.key + ": masked");
+                foreach string secret in (Secrets) {
+                    assertFalse(text.find(secret) >= 0, sprintf("%y: %y is not given", i.key, secret));
+                }
+                # the details of the Java exception are given in place of it
+                assertEq(NT_HASH, ex.arg.typeCode(), i.key + ": argument");
+            }
+        }
+
+        # an endpoint without credentials is not changed
+        hash<auto> result = producer.doRequest({"endpoint": "seda:b9331", "body": "b"});
+        assertEq(NT_HASH, result.typeCode());
+    }
+
+    #! the endpoints of routes are given with their credentials masked, by the Java context and by the provider
+    private testRoutesMasked() {
+        QoreCamelContext ctx();
+        on_exit {
+            ctx.stop();
+            ctx.close();
+        }
+        ctx.addRoute("stub:http://u9331:Dmy9331ui@h.invalid/x?accessToken=Dmy9331tok", "log:r9331a");
+        ctx.addRoute("stub:r9331b?password=RAW(Dmy9331raw&Dmy9331rawB)", "log:r9331b");
+
+        list<hash<auto>> java_routes = map $1, ctx.getRoutes();
+        CamelRoutesDataProvider routes(ctx);
+        list<hash<auto>> records = map $1, routes.searchRecords();
+        foreach hash<auto> i in ({"Java": java_routes, "provider": records}.pairIterator()) {
+            assertEq(2, i.value.size(), i.key + ": routes");
+            string text = sprintf("%y", i.value);
+            # the routes are given
+            assertRegex("r9331b", text, i.key + ": the routes are given");
+            foreach string secret in (Secrets) {
+                assertFalse(text.find(secret) >= 0, sprintf("%s: %y is not given", i.key, secret));
+            }
+        }
+        # the provider masks with the rule of the module
+        assertRegex("<masked>", sprintf("%y", records), "provider: masked");
     }
 }
