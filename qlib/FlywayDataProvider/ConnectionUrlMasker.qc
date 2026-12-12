@@ -698,7 +698,8 @@ class ConnectionUrlMasker {
     private:internal static *list<int> getPassword(string text, int k, list<int> seps, list<int> ends,
             list<int> chained) {
         int n = seps.size();
-        # the user: the text up to the first ":", without "/", "?", "#", "@", "[" (an IPv6 address) or white space;
+        # the user: the text up to the first ":", without "/", "?", "#", "[" (an IPv6 address) or white space; it can
+        # have an "@", as drivers end user information at the last "@" of the authority (as in admin\@server:pw\@host);
         # the ":" can be the first one of the next "://", when the password starts with "//"
         int start = seps[k] + 3;
         int stop = (k + 1 < n && ends[k] == seps[k + 1]) ? ends[k] + 1 : ends[k];
@@ -709,7 +710,7 @@ class ConnectionUrlMasker {
                 colon = i;
                 break;
             }
-            if ("/?#@[".contains(c) || WhiteSpace.contains(c)) {
+            if ("/?#[".contains(c) || WhiteSpace.contains(c)) {
                 return;
             }
         }
@@ -737,13 +738,19 @@ class ConnectionUrlMasker {
             at = ConnectionUrlMasker::getUserInfoEnd(text, pw, q, False);
             if (at < 0 && q < end) {
                 # the text is still the authority of the URL after a ";" with no path before it, as drivers and
-                # Qore::parse_url() read it (as in u:12;pw\@host), unless the driver reads ;k=v properties there
+                # Qore::parse_url() read it (as in u:12;pw\@host), unless the driver reads ;k=v properties there;
+                # after a "?", it is taken for the authority if no "=" is before the next "@" (as in u:12?pw\@host,
+                # where a password that starts with digits and then a "?" would otherwise be shown as a port and a
+                # query)
                 *string authority_ends;
-                if (text[q] == ";" && !text.substr(pw, q - pw).regex("[/#]")
-                    && !ConnectionUrlMasker::hasSemicolonProperties(text, seps[k])) {
+                int next_at = text.find("@", q);
+                if (!text.substr(pw, q - pw).regex("[/#]")
+                    && ((text[q] == ";" && !ConnectionUrlMasker::hasSemicolonProperties(text, seps[k]))
+                        || (text[q] == "?" && next_at > q && next_at < end
+                            && !text.substr(q, next_at - q).regex("=")))) {
                     authority_ends = AuthorityEnds;
                 }
-                at = ConnectionUrlMasker::getUserInfoEnd(text, q, end, True, authority_ends);
+                at = ConnectionUrlMasker::getUserInfoEnd(text, q + 1, end, True, authority_ends);
             }
         } else {
             at = ConnectionUrlMasker::getUserInfoEnd(text, pw, end, False);

@@ -303,6 +303,25 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
                 "url_hash": {"username": "u", "host": "h"},
             },
             <UrlCase>{
+                "label": "a user with an @ (drivers end user information at the last @ of the authority)",
+                "url": "jdbc:mysql://admin@server:{S}@host:3306/db",
+                "safe": "jdbc:mysql://admin@server:<masked>@host:3306/db",
+                "protocol": "jdbc:mysql",
+                "url_hash": {"username": "admin@server", "host": "host", "port": 3306, "path": "/db"},
+            },
+            <UrlCase>{
+                "label": "a password of digits and a semicolon before a host and a port",
+                "url": "jdbc:mysql://u:1234;{S}@h:3306",
+                "safe": "jdbc:mysql://u:<masked>@h:3306",
+                "protocol": "jdbc:mysql",
+            },
+            <UrlCase>{
+                "label": "a password of digits and a ? before a host",
+                "url": "jdbc:mysql://u:1234?{S}@h",
+                "safe": "jdbc:mysql://u:<masked>@h",
+                "protocol": "jdbc:mysql",
+            },
+            <UrlCase>{
                 "label": "a password of digits and a semicolon before a host and a query",
                 "url": "jdbc:mysql://u:12;{S}@h?ssl=true",
                 "safe": "jdbc:mysql://u:<masked>@h?ssl=true",
@@ -747,6 +766,12 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             ("jdbc:x://h:1/db;a@b", "jdbc:x://h:1/db;a@b"),
             ("jdbc:x://h:1;db/a@b", "jdbc:x://h:1;db/a@b"),
             ("jdbc:x://h:1;k?a@b", "jdbc:x://h:1;k?a@b"),
+            # a query after digits with no "=" before an "@" is taken for user information (no leak, over-masked)
+            ("jdbc:x://h:1?a@b", "jdbc:x://h:<masked>@b"),
+            ("jdbc:x://h:1?k=a@b", "jdbc:x://h:1?k=a@b"),
+            # a user with an "@" and no password is not user information with a password
+            ("jdbc:mysql://u@h:3306/db", "jdbc:mysql://u@h:3306/db"),
+            ("tcp://u@h1:1,tcp://v:Sekr3tV1@h2:2", "tcp://u@h1:1,tcp://v:<masked>@h2:2"),
         );
         foreach list<string> c in (cases) {
             string masked = p.callFunction("t_url", c[0]);
