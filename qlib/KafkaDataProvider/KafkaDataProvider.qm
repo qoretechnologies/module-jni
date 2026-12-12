@@ -274,6 +274,10 @@ module KafkaDataProvider {
     - added AsyncAPI 3.0 validation support for producer request values and consumer event values via the
       \c asyncapi, \c validator, and \c asyncapi_channel options; \c validator accepts AsyncAPI schema file data or
       a schema location
+    - <b>Behavior change</b>: the \c ssl.keystore.password and \c sasl.jaas.config options of a KafkaConnection
+      (\c sasl.jaas.config normally holds the password of the client) are declared \c sensitive, so they are masked
+      in user interfaces and logs like the other password options of the connection
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
 
     @section kafkadataprovider_v1_0 KafkaDataProvider v1.0
     - initial release

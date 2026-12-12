@@ -53,6 +53,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
                     "type": "string",
                     "desc": "The JDBC connection URL for the database (e.g. "
                         "`jdbc:postgresql://localhost:5432/mydb`)",
+                    "sensitive": True,
                     "required": True,
                 },
                 "user": <ConnectionOptionInfo>{
@@ -329,6 +330,24 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         };
     }
 
+    #! Returns the hash of the connection's URL, made from the URL with its credentials masked (qore#9296)
+    /** The URL is not parsed with \c Qore::parse_url(), which refuses a URL whose scheme has a \c ":" (as
+        \c jdbc:postgresql); the hash, which is given as the \c url_hash of the connection's information, has no
+        credential (see \c Priv::ConnectionUrlMasker::parseUrl())
+    */
+    private hash<auto> parseUrl(string url) {
+        return Priv::ConnectionUrlMasker::parseUrl(url);
+    }
+
+    #! Returns the URL of the connection with its credentials masked (qore#9296)
+    /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
+        password of any user information and the values of the URL properties with a sensitive name masked (see
+        \c Priv::ConnectionUrlMasker)
+    */
+    private string getSafeUrl(hash<auto> urlh) {
+        return Priv::ConnectionUrlMasker::maskUrl(url);
+    }
+
     #! Returns the ConnectionSchemeInfo hash for this object
     private hash<ConnectionSchemeInfo> getConnectionSchemeInfoImpl() {
         return ConnectionScheme;
@@ -360,7 +379,10 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742), and
         # the creator's classpath entries are added under the creator's sandbox policy (qore#7350)
         Priv::prepareJdbcDriver(copts, self, creator_classpath);
-        return DriverManager::getConnection(copts.url, copts.user, copts.password);
+        # the driver's error can name the URL: it is given with its credentials masked (qore#9296)
+        return Priv::ConnectionUrlMasker::call(auto sub () {
+            return DriverManager::getConnection(copts.url, copts.user, copts.password);
+        }, copts.url);
     }
 }
 }

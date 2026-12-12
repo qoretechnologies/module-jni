@@ -272,20 +272,21 @@ public class JmsDataProviderBase inherits DataProvider::AbstractDataProvider {
         @throw JMS-CONNECTION-ERROR if the connection factory returns no connection
     */
     static Connection createJmsConnection(ConnectionFactory factory, hash<auto> copts) {
-        *Connection conn;
-        if (copts.username.val()) {
-            conn = factory.createConnection(copts.username, copts.password);
-        } else {
-            conn = factory.createConnection();
-        }
-        if (!conn) {
-            throw "JMS-CONNECTION-ERROR",
-                "the JMS connection factory returned no connection";
-        }
-        if (copts.client_id.val()) {
-            conn.setClientID(copts.client_id);
-        }
-        return conn;
+        # the broker client's error can name the URL: it is given with its credentials masked (qore#9296); a client
+        # can connect when the client ID is set
+        return Priv::ConnectionUrlMasker::call(auto sub () {
+            *Connection conn = copts.username.val()
+                ? factory.createConnection(copts.username, copts.password)
+                : factory.createConnection();
+            if (!conn) {
+                throw "JMS-CONNECTION-ERROR",
+                    "the JMS connection factory returned no connection";
+            }
+            if (copts.client_id.val()) {
+                conn.setClientID(copts.client_id);
+            }
+            return conn;
+        }, copts.url);
     }
 
     #! Parses a destination string into a Destination object

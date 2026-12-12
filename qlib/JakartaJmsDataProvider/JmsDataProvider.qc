@@ -59,6 +59,7 @@ public class JmsDataProvider inherits JmsDataProviderBase {
                 "short_desc": "The URL to the JMS broker",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "The URL to the JMS broker (e.g. `tcp://localhost:61616`)",
+                "sensitive": True,
                 "required": True,
             },
             "connection_factory_class": <DataProviderOptionInfo>{
@@ -262,10 +263,11 @@ public class JmsDataProvider inherits JmsDataProviderBase {
 
         # create session pool
         int ack_mode = JmsDataProviderBase::getSessionMode(copts.session_mode ?? "AUTO_ACKNOWLEDGE");
-        session_pool = new JmsSessionPool(jms_conn, ack_mode, copts.max_sessions ?? 4);
+        session_pool = new JmsSessionPool(jms_conn, ack_mode, copts.max_sessions ?? 4, copts.url);
 
-        # start the connection to allow message delivery
-        jms_conn.start();
+        # start the connection to allow message delivery; a client can connect then: its error is given with the URL
+        # masked (qore#9296)
+        Priv::ConnectionUrlMasker::call(sub () { jms_conn.start(); }, copts.url);
     }
 
     destructor() {

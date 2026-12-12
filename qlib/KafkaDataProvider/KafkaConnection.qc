@@ -111,6 +111,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "type": "string",
                     "desc": "The store password for the key store file. This is optional for client and only needed "
                         "if `ssl.keystore.location` is configured.",
+                    "sensitive": True,
                 },
                 "ssl.keystore.type": <ConnectionOptionInfo>{
                     "display_name": "SSL keystore type",
@@ -261,6 +262,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "the config must be prefixed with listener prefix and SASL mechanism name in lower-case.\n\n"
                         "`listener.name.sasl_ssl.scram-sha-256.sasl.jaas.config=com.example.ScramLoginModule "
                         "required;`",
+                    "sensitive": True,
                 },
                 "sasl.kerberos.service.name": <ConnectionOptionInfo>{
                     "display_name": "SASL Kerberos service name",

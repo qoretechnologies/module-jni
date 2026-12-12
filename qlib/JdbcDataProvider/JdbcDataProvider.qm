@@ -263,6 +263,20 @@ module JdbcDataProvider {
       (before, their serialization failed on it); the members that hold the creator's credentials or live connection
       state are \c transient as well
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - the \c url option of a JdbcConnection and of the data provider is declared \c sensitive, as a JDBC URL can hold
+      the user and password as URL properties, so it is masked in user interfaces and logs like the \c password option
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
+    - <b>Behavior change</b>: the credentials in the URL of a JdbcConnection (the password of user information,
+      including the Oracle thin \c user/password\@ form, also after the subprotocols of a driver that wraps the
+      Oracle driver (as \c jdbc:p6spy:oracle:thin:), and the values of URL properties with credential names in the
+      \c ?, \c &, \c ; and \c : forms, case-insensitively) are masked in its safe URL, its information (\c url and
+      \c url_hash), its information as data, its ping results and the errors of the driver when it connects, which
+      can name the URL and which are raised with a hash of the details of the Java exception (\c class,
+      \c sql_state, \c error_code) as their argument in place of the Java exception; errors of statements on an
+      established connection are not masked;
+      a JDBC URL (as \c jdbc:postgresql://host/db) can also be used again with a Qore whose \c parse_url() refuses
+      a scheme with a \c ":"; the configuration of the connection keeps the URL
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
 */
 
 #! Contains all public definitions in the JdbcDataProvider module
