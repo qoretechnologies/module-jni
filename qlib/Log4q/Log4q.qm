@@ -12,6 +12,7 @@ module Log4q {
     author = "Qore Technologies, s.r.o.";
     url = "https://github.com/qoretechnologies/module-jni";
     license = "MIT";
+    init = \Log4q::Log4qAttachment::initCapabilities();
 }
 
 /** @page log4qintro Forwarding Log4j 2 events to Qore
@@ -80,18 +81,31 @@ module Log4q {
     uncontrolled APIs can do this: code that \c PO_NO_UNCONTROLLED_APIS or a sandbox that refuses uncontrolled APIs
     restricts can do none of it.
 
-    Code that a sandbox governs can construct a Log4qRegistration only if the sandbox allows uncontrolled APIs: the
-    attachment calls the jni module's uncontrolled APIs for its caller. A Program that only
-    \c PO_NO_UNCONTROLLED_APIS restricts (no sandbox governs it) can construct one with a registration that the host
-    hands it. For a Program whose sandbox refuses uncontrolled APIs, trusted host code constructs the registration
-    with the sandboxed Program's logger, and the events are delivered to that logger:
+    Code that \c PO_NO_UNCONTROLLED_APIS or a sandbox that refuses uncontrolled APIs restricts can construct a
+    Log4qRegistration with a registration that the host hands it, and its logger receives the events until it closes
+    the registration
+    (<a href="https://github.com/qoretechnologies/qore/issues/8888">qore#8888</a>). The attachment's fixed jni calls
+    run in capabilities that the module registers with Qore::SandboxManager::createSystemPolicyCall() when it is
+    loaded, so they do not need the caller's uncontrolled APIs; such code still cannot call the jni module's
+    uncontrolled APIs itself, and the methods of its logger, which receive the events, run under its own restrictions.
+    The capabilities attach only a registration that passes the check above, and give the caller nothing that they
+    create. Handing such code a registration lets it receive the events of the host's Log4j configuration, which can
+    carry host information (messages, thread names, context data and exceptions); hand it one only for events that it
+    may see:
+    @code{.py}
+# host code, which no sandbox governs: the sandboxed Program constructs its own Log4qRegistration with its logger
+sandboxed_program.callFunction("attach_logging", application.newLogRegistration());
+    @endcode
+    If the capabilities cannot be registered, the module cannot be loaded: when its initialization runs under a
+    sandbox that refuses uncontrolled APIs (code under such a sandbox loads it from outside the module path), the
+    load raises \c INVALID-FUNCTION-ACCESS for Qore::SandboxManager::createSystemPolicyCall().  A host that loads
+    it, and code under such a sandbox that loads it from the module path first, can use it.  Trusted host code can
+    also construct the registration with the sandboxed code's logger, and the events are delivered to the logger:
     @code{.py}
 # host code, which no sandbox governs
 Log4qRegistration registration(sandboxed_program.callFunction("get_logger"), application.newLogRegistration());
 on_exit registration.close();
     @endcode
-    Constructing the registration in such a Program is planned in
-    <a href="https://github.com/qoretechnologies/qore/issues/8888">qore#8888</a>.
 */
 
 public namespace Log4q {
@@ -129,24 +143,71 @@ public namespace Log4q {
             *object handler;
         }
 
+        private:internal {
+            # The capabilities that make the bridge's fixed jni calls (qore#8888), registered by the module's
+            # initialization (see initCapabilities())
+            static *code attach_cap;
+            static *code close_cap;
+        }
+
         constructor(LoggerInterface logger, object java_appender) {
-            checkRegistration(java_appender);
-            # JVM-primary AOT modules resolve the bridge classes in their receiving Program.
-            Reflection::Class handler_class("Jni::org::qore::jni::QoreInvocationHandler");
-            handler = handler_class.newObject(makeCallback(logger));
-            on_error release();
-            auto sink = implement_interface(handler, load_class("java/util/function/Consumer"));
-            # The release proxy has a separate dispatcher, so it can destroy the event handler once
-            # every call has left it. Java discards this proxy after invoking it once.
-            object finalizer = handler_class.newObject(\releaseCallback());
-            on_error finalizer.destroy();
-            auto cleanup = implement_interface(finalizer, load_class("java/lang/Runnable"));
-            appender = java_appender;
-            java_appender.attach(sink, cleanup);
+            call_function(attach_cap, self, logger, java_appender);
         }
 
         close() {
-            *object current = appender;
+            call_function(close_cap, self);
+        }
+
+        #! Registers the capabilities of the bridge's fixed jni calls; called by the module's initialization
+        /** The bridge's jni calls (the event handler, the proxies of the fixed interfaces, attach() and close() of
+            the checked registration) are uncontrolled APIs, and module code runs under the sandbox of the code that
+            it serves, so a sandbox that refuses uncontrolled APIs would refuse them.  They run in capabilities that
+            the module's initialization registers with Qore::SandboxManager::createSystemPolicyCall(), as trusted
+            code, before any caller's code runs (qore#8888).  What a caller can make them do is fixed:
+            - the capabilities are held in private static members of this class, which the module does not export,
+              and only the constructor and close() of this class call them
+            - attach() calls only the fixed jni APIs and, once checkRegistration() has accepted it, attach() of the
+              registration that the caller passes; close() calls only close() of that checked registration
+            - the code that the bridge calls for the caller, the methods of the caller's logger, runs under the
+              logger's own sandbox, as does the code that evaluates the arguments
+            - the caller gets nothing that the capabilities create: the proxies stay in the attachment
+
+            If the capabilities cannot be registered (the initialization runs under a sandbox that refuses
+            uncontrolled APIs: Qore::SandboxManager::createSystemPolicyCall() is an uncontrolled API), the exception
+            (\c INVALID-FUNCTION-ACCESS) is raised and the module cannot be loaded (fails closed).  The capabilities
+            are only ever set, both together, and never cleared or replaced, and nothing outside the module can call
+            this method.
+        */
+        static initCapabilities() {
+            if (attach_cap) {
+                return;
+            }
+            code attach = SandboxManager::createSystemPolicyCall(\Log4qAttachment::attach());
+            code close = SandboxManager::createSystemPolicyCall(\Log4qAttachment::closeAppender());
+            close_cap = close;
+            attach_cap = attach;
+        }
+
+        # Attaches the checked registration of the attachment; called through attach_cap
+        private:internal static attach(Log4qAttachment a, LoggerInterface logger, object java_appender) {
+            checkRegistration(java_appender);
+            # JVM-primary AOT modules resolve the bridge classes in their receiving Program.
+            Reflection::Class handler_class("Jni::org::qore::jni::QoreInvocationHandler");
+            a.handler = handler_class.newObject(makeCallback(logger));
+            on_error a.release();
+            auto sink = implement_interface(a.handler, load_class("java/util/function/Consumer"));
+            # The release proxy has a separate dispatcher, so it can destroy the event handler once
+            # every call has left it. Java discards this proxy after invoking it once.
+            object finalizer = handler_class.newObject(\a.releaseCallback());
+            on_error finalizer.destroy();
+            auto cleanup = implement_interface(finalizer, load_class("java/lang/Runnable"));
+            a.appender = java_appender;
+            java_appender.attach(sink, cleanup);
+        }
+
+        # Closes the checked registration of the attachment, if it is still attached; called through close_cap
+        private:internal static closeAppender(Log4qAttachment a) {
+            *object current = a.appender;
             if (current) {
                 current.close();
             }
@@ -233,7 +294,7 @@ public namespace Log4q {
 
     #! Owns the attachment of one Java appender to the named configuration supplied by its application
     public class Log4qRegistration {
-        private {
+        private:internal {
             *Log4qAttachment attachment;
         }
 
@@ -262,8 +323,11 @@ public namespace Log4q {
         }
 
         #! Closes the registration; see close() for the wait for admitted deliveries
+        /** A subclass that overrides close() does not keep the registration attached: the destructor closes it
+            without calling close()
+        */
         destructor() {
-            close();
+            closeAttachment();
         }
 
         /** Detaches the appender and waits for admitted deliveries, except when called from the delivery itself
@@ -273,6 +337,12 @@ public namespace Log4q {
             a delivery waiting for that lock would never finish, and close() would never return.
         */
         close() {
+            closeAttachment();
+        }
+
+        # Closes the attachment, if any; the destructor calls it directly, so that an override of close() cannot
+        # keep the registration attached
+        private:internal closeAttachment() {
             if (attachment) {
                 attachment.close();
             }

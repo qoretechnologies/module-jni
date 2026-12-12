@@ -1902,6 +1902,11 @@ if(TARGET qore-log4q)
         ${_log4q_module_env} ${QORE_EXECUTABLE} -DLOG4Q_TEST_AOT
         ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/forwarding.qtest)
     set_tests_properties(log4q_forwarding PROPERTIES TIMEOUT 60)
+    # the sandbox cases with the AOT-compiled module (qore#8888)
+    add_test(NAME log4q_sandboxed COMMAND ${CMAKE_COMMAND} -E env "QORE_JNI_CLASSPATH=${_log4q_cp}"
+        ${_log4q_module_env} ${QORE_EXECUTABLE} --enable-debug -DLOG4Q_TEST_AOT
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/sandboxed.qtest)
+    set_tests_properties(log4q_sandboxed PROPERTIES TIMEOUT 120)
 endif()
 add_test(NAME java_public_method_access COMMAND ${Java_JAVA_EXECUTABLE}
     -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
