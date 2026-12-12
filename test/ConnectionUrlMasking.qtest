@@ -276,6 +276,44 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
                 "safe": "jdbc:oracle:thin:u/<masked>@h:1521/svc",
                 "protocol": "jdbc:oracle:thin",
             },
+            # drivers that wrap the Oracle driver have their own subprotocols before its prefix
+            <UrlCase>{
+                "label": "u/p@ user information (Oracle thin wrapped by P6Spy)",
+                "url": "jdbc:p6spy:oracle:thin:u/{S}@h:1521:orcl",
+                "safe": "jdbc:p6spy:oracle:thin:u/<masked>@h:1521:orcl",
+                "protocol": "jdbc:p6spy:oracle:thin",
+            },
+            <UrlCase>{
+                "label": "u/p@ user information (Oracle thin wrapped by log4jdbc)",
+                "url": "jdbc:log4jdbc:oracle:thin:u/{S}@h:1521/svc",
+                "safe": "jdbc:log4jdbc:oracle:thin:u/<masked>@h:1521/svc",
+                "protocol": "jdbc:log4jdbc:oracle:thin",
+            },
+            <UrlCase>{
+                "label": "u/p@ user information (Oracle thin wrapped by OpenTelemetry)",
+                "url": "jdbc:otel:oracle:thin:u/{S}@h:1521/svc",
+                "safe": "jdbc:otel:oracle:thin:u/<masked>@h:1521/svc",
+                "protocol": "jdbc:otel:oracle:thin",
+            },
+            <UrlCase>{
+                "label": "a password of digits and a semicolon before a host without a port or a path",
+                "url": "jdbc:mysql://u:12;{S}@h",
+                "safe": "jdbc:mysql://u:<masked>@h",
+                "protocol": "jdbc:mysql",
+                "url_hash": {"username": "u", "host": "h"},
+            },
+            <UrlCase>{
+                "label": "a password of digits and a semicolon before a host and a query",
+                "url": "jdbc:mysql://u:12;{S}@h?ssl=true",
+                "safe": "jdbc:mysql://u:<masked>@h?ssl=true",
+                "protocol": "jdbc:mysql",
+            },
+            <UrlCase>{
+                "label": "the protocol of a driver prefix with a host and a port (Sybase)",
+                "url": "jdbc:sybase:Tds:h:5000/db?password={S}",
+                "safe": "jdbc:sybase:Tds:h:5000/db?password=<masked>",
+                "protocol": "jdbc:sybase:Tds",
+            },
         );
 
         #! the URL forms of a JDBC and Flyway connection with characters in a credential that end a value elsewhere
@@ -528,14 +566,14 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
                 "label": "failover list with a sensitive name with = in a password of user information",
                 "url": "failover:(tcp://u:{S};password=x@h1:61616,tcp://h2:61616)",
                 "safe": "failover:(tcp://u:<masked>",
-                "protocol": "failover:(tcp",
+                "protocol": "failover",
             },
             <UrlCase>{
                 "label": "failover list with user information and a trust store password",
                 "url": "failover:(tcp://u:{S}@h1:61616,tcp://h2:61616)?trustStorePassword={S}&randomize=false",
                 "safe": "failover:(tcp://u:<masked>@h1:61616,tcp://h2:61616)?trustStorePassword=<masked>"
                     "&randomize=false",
-                "protocol": "failover:(tcp",
+                "protocol": "failover",
             },
             <UrlCase>{
                 "label": "quoted JAAS configuration",
@@ -622,6 +660,8 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             # the character that Java's String.toUpperCase() makes "SS" of
             "PAßWORD",
             "pass_word", "user_pw", "pw_hash", "LOGDATA",
+            # an OAuth client assertion is a signed JWT that authenticates the client
+            "client_assertion", "client-assertion", "clientAssertion", "assertion",
         );
         foreach string name in (sensitive) {
             assertTrue(p.callFunction("t_name", name), sprintf("%y is sensitive", name));
@@ -634,6 +674,7 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
         list<string> look_alikes = (
             "user", "userName", "keyStoreType", "authentication", "authenticationScheme", "applicationName",
             "sslmode", "databaseName", "AccountName", "host", "powerLevel", "pwrMode", "logMech",
+            "client_assertion_type",
         );
         foreach string name in (look_alikes) {
             assertFalse(p.callFunction("t_name", name), sprintf("%y is not sensitive", name));
@@ -667,6 +708,45 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             ("jdbc:oracle:oci:\"scott/Sekr3tO@tns", "jdbc:oracle:oci:\"scott/<masked>@tns"),
             # a password of user information that starts with "//"
             ("jdbc:mysql://u://Sekr3tK@h/db", "jdbc:mysql://u:<masked>@h/db"),
+            # a password of digits, a ";" and more, as drivers read it, before a host that ends the URL or that a
+            # host list, a ";", a ")", a query or a fragment follows
+            ("jdbc:mysql://u:12;a=Sekr3tR1@h", "jdbc:mysql://u:<masked>@h"),
+            ("jdbc:mysql://u:12;a=Sekr3tR2@h?x=1", "jdbc:mysql://u:<masked>@h?x=1"),
+            ("jdbc:mysql://u:12;a=Sekr3tR3@h#f", "jdbc:mysql://u:<masked>@h#f"),
+            ("jdbc:mysql://u:12;Sekr3tR4@h1,h2/db", "jdbc:mysql://u:<masked>@h1,h2/db"),
+            ("jdbc:mysql://u:12;Sekr3tR5@h,h2", "jdbc:mysql://u:<masked>@h,h2"),
+            ("jdbc:foo://u:12;Sekr3tR6@h;k=v", "jdbc:foo://u:<masked>@h;k=v"),
+            ("failover:(tcp://u:12;Sekr3tR7@h)?x=1", "failover:(tcp://u:<masked>@h)?x=1"),
+            # an "@" in a property after a port is not user information with a driver that reads ;k=v properties
+            # there, also after the subprotocols of a driver that wraps it
+            ("jdbc:p6spy:sqlserver://h:1433;databaseName=d;user=a@b.example",
+                "jdbc:p6spy:sqlserver://h:1433;databaseName=d;user=a@b.example"),
+            ("jdbc:db2://h:50000/db:user=u;", "jdbc:db2://h:50000/db:user=u;"),
+            ("jdbc:spark://h:443;AuthMech=3;UID=a@b.example;PWD=Sekr3tS1",
+                "jdbc:spark://h:443;AuthMech=3;UID=a@b.example;PWD=<masked>"),
+            ("jdbc:impala://h:21050;UID=a@b.example", "jdbc:impala://h:21050;UID=a@b.example"),
+            ("jdbc:awsathena://h:443;User=a@b.example", "jdbc:awsathena://h:443;User=a@b.example"),
+            ("jdbc:ignite:thin://h:10800;user=a@b.example;password=Sekr3tS2",
+                "jdbc:ignite:thin://h:10800;user=a@b.example;password=<masked>"),
+            ("jdbc:as400://h:8471;user=a@b.example", "jdbc:as400://h:8471;user=a@b.example"),
+            # with such a driver, a ";" after digits starts the properties, also with a host and nothing after it
+            ("jdbc:hive2://u:12;a@h", "jdbc:hive2://u:12;a@h"),
+            # a "thin" driver that is not Apache Ignite reads user information there
+            ("jdbc:x:thin://u:12;Sekr3tU1@h", "jdbc:x:thin://u:<masked>@h"),
+            # a quote or an angle bracket after the host ends the authority, so that a stray one does not hide a
+            # password; a quoted value with an "@" after a ";" and a port is then masked as user information (no
+            # driver that reads such properties there reads user information there)
+            ("jdbc:mysql://u:12;Sekr3tU3@host'", "jdbc:mysql://u:<masked>@host'"),
+            ("jdbc:mysql://u:12;Sekr3tU4@host<", "jdbc:mysql://u:<masked>@host<"),
+            ("jdbc:mysql://h:3306;x='a@b'", "jdbc:mysql://h:<masked>@b'"),
+            ("jdbc:mysql://h:1;x=\"a@b\";y=1", "jdbc:mysql://h:<masked>@b\";y=1"),
+            # an "@" in a quoted Oracle password that no "@" follows
+            ("jdbc:oracle:thin:u/\"Se@kr3tU5 a\"x", "jdbc:oracle:thin:u/<masked>"),
+            # an "@" in a query or after a path is not user information
+            ("https://h:443/path?alice@example.com", "https://h:443/path?alice@example.com"),
+            ("jdbc:x://h:1/db;a@b", "jdbc:x://h:1/db;a@b"),
+            ("jdbc:x://h:1;db/a@b", "jdbc:x://h:1;db/a@b"),
+            ("jdbc:x://h:1;k?a@b", "jdbc:x://h:1;k?a@b"),
         );
         foreach list<string> c in (cases) {
             string masked = p.callFunction("t_url", c[0]);
@@ -680,6 +760,32 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             p.callFunction("t_mask", "cannot log in with password=Sekr3tG user=u"));
         assertEq({"protocol": "jdbc:postgresql", "username": "u", "host": "h", "port": 5432, "path": "/db"},
             p.callFunction("t_parse", "jdbc:postgresql://u:Sekr3tE@h:5432/db"));
+        # a URL in a text that a "," follows, or in quotes or angle brackets
+        assertEq("cannot connect to jdbc:mysql://u:<masked>@h, retrying",
+            p.callFunction("t_mask", "cannot connect to jdbc:mysql://u:12;Sekr3tR8@h, retrying"));
+        assertEq("url 'jdbc:mysql://u:<masked>@h' failed",
+            p.callFunction("t_mask", "url 'jdbc:mysql://u:12;Sekr3tT1@h' failed"));
+        assertEq("url \"jdbc:mysql://u:<masked>@h\" failed",
+            p.callFunction("t_mask", "url \"jdbc:mysql://u:12;Sekr3tT2@h\" failed"));
+        assertEq("url <jdbc:mysql://u:<masked>@h> failed",
+            p.callFunction("t_mask", "url <jdbc:mysql://u:12;Sekr3tT3@h> failed"));
+        # a quoted Oracle password, or a quoted Oracle user, with white space in a text
+        assertEq("cannot connect to jdbc:oracle:thin:u/<masked>@h:1521:x now",
+            p.callFunction("t_mask", "cannot connect to jdbc:oracle:thin:u/\"Sekr3tT4 a\"@h:1521:x now"));
+        assertEq("cannot connect to jdbc:p6spy:oracle:thin:\"s t\"/<masked>@h:1521:x now",
+            p.callFunction("t_mask", "cannot connect to jdbc:p6spy:oracle:thin:\"s t\"/Sekr3tT5@h:1521:x now"));
+        assertEq("err jdbc:oracle:thin:scott/<masked> failed",
+            p.callFunction("t_mask", "err jdbc:oracle:thin:scott/\"Sekr3tU2 a\" failed"));
+        assertEq("e jdbc:oracle:thin:u/<masked> end",
+            p.callFunction("t_mask", "e jdbc:oracle:thin:u/\"Se@kr3tU6 a\"x end"));
+        assertEq("e jdbc:oracle:thin:u/<masked> end",
+            p.callFunction("t_mask", "e jdbc:oracle:thin:u/\"Se kr@3tU7\"x end"));
+        # a subprotocol with an "_"
+        assertEq({"protocol": "jdbc:my_db", "username": "u", "host": "h", "port": 1, "path": "/db"},
+            p.callFunction("t_parse", "jdbc:my_db://u:Sekr3tT6@h:1/db"));
+        # the protocol of a driver prefix before a host that starts with a digit, or a user that does
+        assertEq("jdbc:sybase:Tds", p.callFunction("t_parse", "jdbc:sybase:Tds:10.0.0.1:5000/db").protocol);
+        assertEq("jdbc:oracle:thin", p.callFunction("t_parse", "jdbc:oracle:thin:1u/Sekr3tR9@h:1521:orcl").protocol);
     }
 
     #! messages that name a URL in other forms

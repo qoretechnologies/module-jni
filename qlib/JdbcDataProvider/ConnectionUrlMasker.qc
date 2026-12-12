@@ -32,7 +32,13 @@ namespace Priv {
     SQL Server, Derby and DB2, \c :k=v after the database name as with DB2 and Informix, \c (k=v) as in an Oracle
     descriptor, and in the parameter lists of broker URLs such as <tt>failover:(...)?k=v</tt>), as the password of
     user information after any \c "://" (including each URL of a broker list), and as the password of an Oracle
-    driver URL (<tt>jdbc:oracle:thin:user/password\@host</tt>), also in a text that names such a URL.
+    driver URL (<tt>jdbc:oracle:thin:user/password\@host</tt>, also behind the subprotocols of a driver that wraps
+    the Oracle driver, as in <tt>jdbc:p6spy:oracle:thin:</tt>), also in a text that names such a URL.
+    After a \c ";" before the \c "@" of user information (as in <tt>u:12;password\@host</tt>), the text is user
+    information as long as it is in the authority of the URL (before any \c "/", \c "?" or \c "#"), except with the
+    drivers that read \c ;k=v properties after the host and port, as SQL Server, Spark, Hive, Impala, Athena,
+    Databricks, AS400 and Apache Ignite, where an \c "@" in a property is not the end of user information (and a
+    \c ";" starts the properties, so that a digit-led password with a \c ";" is not user information there).
 
     The value of a property is masked if its name is sensitive (isSensitiveName()); a value in braces, as SQL Server
     allows, is masked up to its closing brace (\c "}}" is a brace in the value), and a value in quotes, as in a JAAS
@@ -51,7 +57,8 @@ namespace Priv {
     User information starts after a \c "://" with a user (text without \c "/", \c "?", \c "#", \c "@", \c "[" or
     white space) and a \c ":", and its password is masked from the \c ":" up to the last \c "@" of the URL (up to
     the next \c "://", and in a text up to white space) that a host follows (a host name or address and an optional
-    port, and then the end of the URL or \c "/", \c "?", \c "#", \c ";", \c "," or \c ")"), or else up to the last
+    port, and then the end of the URL or \c "/", \c "?", \c "#", \c ";", \c "," or \c ")", and after a \c ";" in
+    the authority also a quote, \c "<" or \c ">"), or else up to the last
     \c "@" of the URL, as a password can have any character, also an \c "@", \c "/", \c "?", \c "#", \c "=" or a raw
     \c "://" (with no \c "@" before the next \c "://", up to such an \c "@" of the next URL).  If digits that can be a
     port follow the \c ":", as in \c host:port/path, the text is user information only if such an \c "@" is before
@@ -59,7 +66,8 @@ namespace Priv {
     (as an \c "@" in the value of a parameter or property, such as <tt>?user=name\@domain</tt>, seldom has).  The
     password of an Oracle driver URL is masked from the \c "/" after the user (which can be quoted) up to the last
     \c "@" of the URL (or after the closing quote of a quoted password that an \c "@" follows), or up to the end of
-    the URL if it has no \c "@".  The values of properties and the passwords of user information are found in
+    the URL if it has no \c "@"; in a text, the URL ends at white space, but not in a quoted user or password.  The
+    values of properties and the passwords of user information are found in
     separate scans of the text, and a byte that either scan masks is masked.  In a message, a value of the URL that
     is shorter than 3 characters is not replaced where it is not in a form of the URL, as it would mask the text
     around it.
@@ -86,7 +94,7 @@ class ConnectionUrlMasker {
             "api_key": True, "apikey": True, "key": True, "sig": True, "signature": True, "x_amz_signature": True,
             "x_amz_credential": True, "x_amz_security_token": True, "x_goog_signature": True,
             "awsaccesskeyid": True, "session": True, "jwt": True, "auth": True, "qorus_token": True,
-            "passwd": True, "pw": True, "logdata": True,
+            "passwd": True, "pw": True, "logdata": True, "client_assertion": True,
         };
     }
 
@@ -130,6 +138,19 @@ class ConnectionUrlMasker {
 
         #! The characters that can end an authority after a host and its port
         const PortEnds = "/?#;,)";
+
+        #! The characters that end the authority of a URL after a host in user information after a ";": also a quote
+        #! or an angle bracket, as a URL is quoted in a text (and so that a stray one after the host does not hide a
+        #! password, also in a URL)
+        const AuthorityEnds = PortEnds + "'\"<>";
+
+        #! The last subprotocols of the URLs whose drivers read \c ;k=v properties after the host and port, as
+        #! \c jdbc:sqlserver://host:port;user=a\@b, where an "@" in a property is not the end of user information (a
+        #! key with a ":" is the last two subprotocols, as \c ignite:thin of Apache Ignite)
+        const SemicolonPropertySchemes = {
+            "sqlserver": True, "sybase": True, "db2": True, "derby": True, "informix-sqli": True, "as400": True,
+            "spark": True, "hive2": True, "impala": True, "awsathena": True, "databricks": True, "ignite:thin": True,
+        };
 
         #! The characters that end a value in a URL, for the character before the name of the value
         const UrlValueStops = {
@@ -199,7 +220,7 @@ class ConnectionUrlMasker {
         return SensitiveNames{cmp}
             || cmp =~ /token|secret|passw|pwd|signature|credential|jaas|sasl|api_?key|priv(?:ate)?_?key|pvt_?key/
             || cmp =~ /access_?key|passcode|pass_word|(?:^|_)pw(?:_|$)/
-            || cmp =~ /(?:pass(?:phrase)?|authorization|cookie|bearer|jwt|auth|sensitive(?:_data)?|key)$/;
+            || cmp =~ /(?:pass(?:phrase)?|authorization|cookie|bearer|jwt|auth|sensitive(?:_data)?|key|assertion)$/;
     }
 
     #! Returns a copy of a text that can name a URL, such as the message of an error, with its credentials masked
@@ -240,7 +261,7 @@ class ConnectionUrlMasker {
     static hash<auto> parseUrl(string url) {
         string masked = ConnectionUrlMasker::maskUrl(url);
         hash<auto> rv = {};
-        *list<*string> m = masked =~ x/^([^\/?#@\s]+?):\/\/(.*)$/s;
+        *list<*string> m = masked =~ x/^([a-z][a-z0-9_+.\-]*(?::[a-z][a-z0-9_+.\-]*)*):\/\/(.*)$/is;
         if (m) {
             rv.protocol = m[0];
             try {
@@ -249,7 +270,10 @@ class ConnectionUrlMasker {
             } catch () {
                 # only the protocol is given
             }
-        } else if ((*list<*string> p = masked =~ x/^([a-z][a-z0-9+.\-]*(?::[a-z][a-z0-9+.\-]*)*):/i)) {
+        } else if ((*list<*string> p
+                = masked =~ x/^([a-z][a-z0-9_+.\-]*(?::[a-z][a-z0-9_+.\-]*)*):(?![0-9]+(?:[\/;?#,]|$))/i)) {
+            # a segment that a port follows is a host, as in jdbc:sybase:Tds:host:port, but a segment that a host
+            # starting with a digit follows is not (jdbc:sybase:Tds:10.0.0.1:port)
             rv.protocol = p[0];
         }
         # the parts are of the masked URL: no part has a credential, and a password is never given
@@ -598,12 +622,14 @@ class ConnectionUrlMasker {
         list<int> oracle = ();
         string lc = text.lwr();
         int pos = 0;
-        while ((pos = lc.find("jdbc:oracle:", pos)) >= 0) {
-            *list<*string> m = lc.substr(pos + 12, 64) =~ x/^([a-z0-9]+:)/;
+        while ((pos = lc.find("jdbc:", pos)) >= 0) {
+            # the driver prefix, also after the subprotocols of a driver that wraps the Oracle driver, as in
+            # jdbc:p6spy:oracle:thin:, jdbc:log4jdbc:oracle:thin: and jdbc:otel:oracle:thin:
+            *list<*string> m = lc.substr(pos + 5, 256) =~ x/^((?:[a-z0-9_.+\-]+:)*?oracle:[a-z0-9]+:)/;
             if (m && (!pos || lc[pos - 1] !~ /[a-z0-9_]/)) {
-                oracle += pos + 12 + m[0].length();
+                oracle += pos + 5 + m[0].length();
             }
-            pos += 12;
+            pos += 5;
         }
         list<list<int>> ranges = ();
         for (int i = 0; i < oracle.size(); ++i) {
@@ -703,14 +729,21 @@ class ConnectionUrlMasker {
         if (p == end || PortEnds.contains(text[p])) {
             # the text is user information only if an "@" that a host follows is before the query or the properties
             # (the first "?" or ";"), or is after it and a port or a path follows its host (as an "@" in the value of
-            # a parameter or property seldom is)
+            # a parameter or property seldom is), or it is still in the authority of the URL
             int q = pw;
             while (q < end && text[q] != "?" && text[q] != ";") {
                 ++q;
             }
             at = ConnectionUrlMasker::getUserInfoEnd(text, pw, q, False);
             if (at < 0 && q < end) {
-                at = ConnectionUrlMasker::getUserInfoEnd(text, q, end, True);
+                # the text is still the authority of the URL after a ";" with no path before it, as drivers and
+                # Qore::parse_url() read it (as in u:12;pw\@host), unless the driver reads ;k=v properties there
+                *string authority_ends;
+                if (text[q] == ";" && !text.substr(pw, q - pw).regex("[/#]")
+                    && !ConnectionUrlMasker::hasSemicolonProperties(text, seps[k])) {
+                    authority_ends = AuthorityEnds;
+                }
+                at = ConnectionUrlMasker::getUserInfoEnd(text, q, end, True, authority_ends);
             }
         } else {
             at = ConnectionUrlMasker::getUserInfoEnd(text, pw, end, False);
@@ -725,17 +758,43 @@ class ConnectionUrlMasker {
         return (pw, at);
     }
 
+    #! Returns @ref True if the driver of the URL whose "://" is at the given offset reads \c ;k=v properties after
+    #! the host and port (its last subprotocol is one of SemicolonPropertySchemes, also after the subprotocols of a
+    #! driver that wraps it)
+    private:internal static bool hasSemicolonProperties(string text, int sep) {
+        int start = sep;
+        while (start > 0 && text[start - 1] =~ /^[a-zA-Z0-9+.:\-]$/) {
+            --start;
+        }
+        list<string> parts = text.substr(start, sep - start).lwr().split(":");
+        if (!parts) {
+            return False;
+        }
+        int n = parts.size();
+        return (SemicolonPropertySchemes{parts[n - 1]} ?? False)
+            || (n > 1 && (SemicolonPropertySchemes{parts[n - 2] + ":" + parts[n - 1]} ?? False));
+    }
+
     #! Returns the offset of the "@" that ends user information in the given range, or -1 if it has no "@"
     /** The last "@" that a host follows (a host name or address, an optional port, and then the end of the range or
         a character that ends an authority), or else, unless \a host_and_more, the last "@"
 
-        @param host_and_more if @ref True, only an "@" that a host and then a port or a path follow
+        @param host_and_more if @ref True, only an "@" that a host and then a port or a path follow, or, with
+        \a authority, an "@" in the authority of the URL (before any "/", "?" or "#") that a host and then the end of
+        the range or a character that ends an authority follow
+        @param authority_ends if the range starts in the authority of the URL: the characters that end it after a
+        host
     */
-    private:internal static int getUserInfoEnd(string text, int from, int end, bool host_and_more) {
+    private:internal static int getUserInfoEnd(string text, int from, int end, bool host_and_more,
+            *string authority_ends) {
         int last = -1;
         int host = -1;
+        bool in_authority = exists authority_ends;
         for (int pos = from; pos < end; ++pos) {
             if (text[pos] != "@") {
+                if ("/?#".contains(text[pos])) {
+                    in_authority = False;
+                }
                 continue;
             }
             last = pos;
@@ -745,7 +804,8 @@ class ConnectionUrlMasker {
             }
             if (j > pos + 1) {
                 if (host_and_more
-                    ? (j < end && (text[j] == "/" || text.substr(pos + 1, j - pos - 1) =~ /:[0-9]+$/))
+                    ? ((j < end && text[j] == "/") || text.substr(pos + 1, j - pos - 1) =~ /:[0-9]+$/
+                        || (in_authority && (j == end || authority_ends.contains(text[j]))))
                     : (j == end || PortEnds.contains(text[j]))) {
                     host = pos;
                 }
@@ -759,14 +819,17 @@ class ConnectionUrlMasker {
     #! Returns the range of the password of an Oracle driver URL (user/password\@connect) that starts at the given
     #! offset and ends before \a limit, if it has one
     private:internal static *list<int> getOraclePassword(string text, int start, int limit, bool url) {
-        # in a text, the URL ends at white space
+        # in a text, the URL ends at white space, but not in a quoted user or a quoted password
+        int full = limit;
         if (!url) {
-            for (int i = start; i < limit; ++i) {
-                if (WhiteSpace.contains(text[i])) {
-                    limit = i;
-                    break;
+            int from = start;
+            if (start < full && text[start] == "\"") {
+                int q = text.find("\"", start + 1);
+                if (q >= 0 && q < full) {
+                    from = q + 1;
                 }
             }
+            limit = ConnectionUrlMasker::getWhiteSpace(text, from, full);
         }
         # the "/" after the user, which can be quoted; else, as with a quote that is not closed before the "/", the
         # first "/"; no user information before an "@"
@@ -785,17 +848,28 @@ class ConnectionUrlMasker {
         }
         int pw = slash + 1;
         int end = -1;
+        if (!url && pw < limit && text[pw] == "\"") {
+            # in a text, a quoted password with white space ends at its closing quote
+            int q = text.find("\"", pw + 1);
+            if (q >= limit && q < full) {
+                limit = ConnectionUrlMasker::getWhiteSpace(text, q + 1, full);
+            }
+        }
+        # the first offset where an "@" can end the password: after the closing quote of a quoted password, so that
+        # an "@" in the quotes does not
+        int at_from = pw;
         if (pw < limit && text[pw] == "\"") {
             # a quoted password ends at its closing quote, if an "@" follows it; unclosed, at the end
             end = text.find("\"", pw + 1);
             end = (end < 0 || end >= limit) ? limit : end + 1;
             if (end < limit && text[end] != "@") {
+                at_from = end;
                 end = -1;
             }
         }
         if (end < 0) {
             # the password ends at the last "@" of the URL, as with the password of user information
-            for (int j = limit - 1; j >= pw; --j) {
+            for (int j = limit - 1; j >= at_from; --j) {
                 if (text[j] == "@") {
                     end = j;
                     break;
@@ -810,6 +884,16 @@ class ConnectionUrlMasker {
             return;
         }
         return (pw, end);
+    }
+
+    #! Returns the offset of the first white space character in the given range, or its end
+    private:internal static int getWhiteSpace(string text, int from, int end) {
+        for (int i = from; i < end; ++i) {
+            if (WhiteSpace.contains(text[i])) {
+                return i;
+            }
+        }
+        return end;
     }
 
     #! Returns the offset of the "/" that ends the user of an Oracle driver URL, or -1 if an "@" or the end of the URL

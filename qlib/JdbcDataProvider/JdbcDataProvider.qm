@@ -267,7 +267,8 @@ module JdbcDataProvider {
       the user and password as URL properties, so it is masked in user interfaces and logs like the \c password option
       (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
     - <b>Behavior change</b>: the credentials in the URL of a JdbcConnection (the password of user information,
-      including the Oracle thin \c user/password\@ form, and the values of URL properties with credential names in the
+      including the Oracle thin \c user/password\@ form, also after the subprotocols of a driver that wraps the
+      Oracle driver (as \c jdbc:p6spy:oracle:thin:), and the values of URL properties with credential names in the
       \c ?, \c &, \c ; and \c : forms, case-insensitively) are masked in its safe URL, its information (\c url and
       \c url_hash), its information as data, its ping results and the errors of the driver when it connects, which
       can name the URL and which are raised with a hash of the details of the Java exception (\c class,
