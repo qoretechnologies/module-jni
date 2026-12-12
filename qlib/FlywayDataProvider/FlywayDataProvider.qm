@@ -286,7 +286,8 @@ module FlywayDataProvider {
       (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
     - fixed a FlywayConnection with a \c url option (\c flyway{url=jdbc:...}), as documented, never connecting:
       Flyway was given the URL of the connection (\c flyway://...), for which it has no database support; it is given
-      the \c url option, and, without it, the URL of the connection, which is then a JDBC URL; a \c url option that
+      the \c url option, and, without it, the URL of the connection, which is then a JDBC URL (a behavior change for a
+      connection whose JDBC URL differs from its \c url option: the \c url option is used); a \c url option that
       the connection's creator set is a member of the creator, as its URL is
       (<a href="https://github.com/qoretechnologies/qore/issues/9330">issue 9330</a>)
 */

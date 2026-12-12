@@ -665,13 +665,24 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
 string sub t_mask(string t) { return Priv::ConnectionUrlMasker::mask(t); }
 string sub t_url(string u) { return Priv::ConnectionUrlMasker::maskUrl(u); }
 hash<auto> sub t_parse(string u) { return Priv::ConnectionUrlMasker::parseUrl(u); }
-string sub t_msg(auto t, *string u) { return Priv::ConnectionUrlMasker::maskMessage(t, u); }
+string sub t_msg(auto t, *softlist<string> u) { return Priv::ConnectionUrlMasker::maskMessage(t, u); }
+list<string> sub t_forms(auto u) { return Priv::ConnectionUrlMasker::getServerUriForms(u); }
 *hash<auto> sub t_opts(*hash<auto> o, *hash<auto> i) { return Priv::ConnectionUrlMasker::maskOptions(o, i); }
-hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
+hash<auto> sub t_call(string err, string desc, auto arg, *softlist<string> u) {
     try {
         Priv::ConnectionUrlMasker::call(sub () { throw err, desc, arg; }, u);
     } catch (hash<ExceptionInfo> ex) {
         return {\"err\": ex.err, \"desc\": ex.desc, \"arg\": ex.arg};
+    }
+    return {};
+}
+hash<auto> sub t_call_info(string desc) {
+    try {
+        Priv::ConnectionUrlMasker::call(sub () {
+            throw \"ERR\", desc;
+        }, desc);
+    } catch (hash<ExceptionInfo> ex) {
+        return {\"file\": ex.file, \"line\": ex.line, \"callstack\": ex.callstack, \"next\": ex.next};
     }
     return {};
 }", "wrappers");
@@ -693,6 +704,10 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             "pass_word", "user_pw", "pw_hash", "LOGDATA",
             # an OAuth client assertion is a signed JWT that authenticates the client
             "client_assertion", "client-assertion", "clientAssertion", "assertion",
+            # user information, which holds a user and a password (as Camel's basicAuthUserInfo and the
+            # basic.auth.user.info of Kafka clients) (qore#9331)
+            "userInfo", "basicAuthUserInfo", "basic.auth.user.info", "schema.registry.basic.auth.user.info",
+            "user_info", "user-info", "USERINFO",
         );
         foreach string name in (sensitive) {
             assertTrue(p.callFunction("t_name", name), sprintf("%y is sensitive", name));
@@ -706,6 +721,8 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             "user", "userName", "keyStoreType", "authentication", "authenticationScheme", "applicationName",
             "sslmode", "databaseName", "AccountName", "host", "powerLevel", "pwrMode", "logMech",
             "client_assertion_type",
+            # only a name that ends in the user information is sensitive
+            "userinfo_endpoint", "userInfoUri",
         );
         foreach string name in (look_alikes) {
             assertFalse(p.callFunction("t_name", name), sprintf("%y is not sensitive", name));
@@ -836,6 +853,57 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
     #! messages that name a URL in other forms
     maskerMessages() {
         Program p = getMasker();
+        # a known server URI without a scheme, which a client gives in the error with which it refuses it, given in
+        # the forms of getServerUriForms(), also with a ":" or a "/" in its password (qore#9331)
+        {
+            assertEq(("u:p@h:1", "x://u:p@h:1", "tcp://u:p@h:1"),
+                p.callFunction("t_forms", ("u:p@h:1", 5, NOTHING, "", "tcp://u:p@h:1")),
+                "the forms of the URIs that are strings");
+            assertEq((), p.callFunction("t_forms", NOTHING));
+            foreach string pass in (("Sekr3tS1", "Sek:r3tS1", "Sek/r3tS1", "Sek@r3tS1", "Zq", "Z")) {
+                string uri = "u9331:" + pass + "@h:1883";
+                list<string> forms = p.callFunction("t_forms", uri);
+                string msg = p.callFunction("t_msg", "no NetworkModule installed for scheme \"u9331\" of URI \"" + uri
+                    + "\"", forms);
+                assertEq("no NetworkModule installed for scheme \"u9331\" of URI \"u9331:<masked>@h:1883\"", msg,
+                    sprintf("%y: the password is masked", pass));
+                if (pass.length() < 3) {
+                    # a password too short to be replaced wherever it is
+                    continue;
+                }
+                # the password is masked wherever it is
+                assertEq("bad <masked>", p.callFunction("t_msg", "bad " + pass, forms), pass + ": anywhere");
+            }
+            # a known URL without a scheme whose credentials are found as it is: as before
+            string oracle = "jdbc:oracle:thin:u/Sekr3tS2@h:1521/svc";
+            assertEq("cannot connect to jdbc:oracle:thin:u/<masked>@h:1521/svc",
+                p.callFunction("t_msg", "cannot connect to " + oracle, oracle));
+            # an Oracle thin URL without user information and a Camel endpoint with a user are not changed
+            foreach string url in (("jdbc:oracle:thin:@//h:1521/svc", "jdbc:oracle:thin:@h:1521:sid",
+                    "smtp:alerts@mailhost?port=25")) {
+                assertEq("cannot connect to " + url + " (alerts)",
+                    p.callFunction("t_msg", "cannot connect to " + url + " (alerts)", url), url);
+            }
+            # a value with "://" before the first one of the URL: the text of the message is kept
+            {
+                string url = "smtp:h?password=a://b&url=http://c";
+                assertEq("see b&url=http://c", p.callFunction("t_msg", "see b&url=http://c", url));
+            }
+            # a URI without a scheme and without credentials is kept
+            assertEq("cannot connect to h:1883",
+                p.callFunction("t_msg", "cannot connect to h:1883", p.callFunction("t_forms", "h:1883")));
+        }
+        # several known URLs, as the server URIs of a client: each is masked
+        {
+            list<string> uris = ("tcp://u9331:Sekr3tS3@h1:1883/x", "u9331:Sekr3tS4@h2:1883");
+            string msg = p.callFunction("t_msg", "URI path must be empty \"" + uris[0] + "\"; bad URI \"" + uris[1]
+                + "\"", p.callFunction("t_forms", uris));
+            assertEq("URI path must be empty \"tcp://u9331:<masked>@h1:1883/x\"; bad URI \"u9331:<masked>@h2:1883\"",
+                msg);
+            hash<auto> ex = p.callFunction("t_call", "ERR", "bad Sekr3tS3 and Sekr3tS4", NOTHING,
+                p.callFunction("t_forms", uris));
+            assertEq("bad <masked> and <masked>", ex.desc, "call() masks each URL");
+        }
         # a message that is not valid UTF-8
         {
             string url = "jdbc:postgresql://h/db?password=Sekr3tQ1";
@@ -884,6 +952,12 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             "error_code": 17, "url": url}, url);
         assertEq({"err": "ERR", "desc": "error", "arg": {"class": "java.sql.SQLException", "sql_state": "08001",
             "error_code": 17}}, ex);
+        # the masked exception is rethrown: it keeps the location and the call stack of the code that threw it, and
+        # the unmasked exception is not chained to it (qore#9331)
+        hash<auto> info = p.callFunction("t_call_info", "cannot connect to jdbc:x://h;password=Sekr3tR2");
+        assertEq("wrappers", info.file, "the location is that of the code that threw the exception");
+        assertEq(NOTHING, info.next, "the unmasked exception is not chained");
+        assertEq(-1, sprintf("%y", info).find("Sekr3tR2"), "the exception gives no secret");
     }
 
     #! a Camel raw value (RAW(...) or RAW{...}) can have any character: it is masked to its end, also as Camel gives it

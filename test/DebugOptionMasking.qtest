@@ -188,6 +188,12 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         assertEq("u9331:<masked>@" + NoServer + ",h2:9092", opts."bootstrap.servers");
         assertEq(("u9331:<masked>@" + NoServer, "h2:9092"), opts.bootstrap_servers);
         assertEq("all", opts.acks, "other options are kept");
+        # the user information of a client option holds a user and a password (as a schema registry's credentials)
+        opts = KafkaConnection::maskDebugOptions({
+            "basic.auth.user.info": "u9331:Dmy9331opt",
+            "schema.registry.basic.auth.user.info": "u9331:Dmy9331ks",
+        }, KafkaConnection::ConnectionScheme.options);
+        assertEq({"basic.auth.user.info": "<masked>", "schema.registry.basic.auth.user.info": "<masked>"}, opts);
 
         # white space around the servers is kept; a server with a scheme is masked as a URL
         assertEq("h1:9092, u9331:<masked>@h2:9092", KafkaConnection::maskServers("h1:9092, u9331:Dmy9331url@h2:9092"));
@@ -217,6 +223,46 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         hash<PingInfo> ping = c.ping();
         assertFalse(ping.ok, "the ping fails");
         assertFalse(sprintf("%y", ping).find("Dmy9331url") >= 0, "the ping result does not give the password");
+
+        # a URL without a scheme, which the client refuses as a URI with an unknown scheme and gives in its error, also
+        # with a ":" in its password
+        c = new MqttConnection({"name": "mqtt-9331", "url": "tcp://" + NoServer});
+        foreach string schemeless in (("u9331:Dmy9331url@" + NoServer, "u9331:Dmy:9331url@" + NoServer,
+                "u9331:Zq@" + NoServer)) {
+            checkError(sub () { c.get(False, {"url": schemeless}); }, "the client of a URL without a scheme",
+                "u9331:<masked>@");
+            checkError(sub () { MqttDataProvider p({"url": schemeless}); }, "a provider with a URL without a scheme",
+                "u9331:<masked>@");
+        }
+
+        # the failover server URIs, which the client refuses (a path, a URI without a scheme, also with a ":" or a
+        # "/" in its password) and gives in its error
+        foreach string uri in (("tcp://u9331:Dmy9331opt@" + NoServer + "/", "u9331:Dmy9331opt@" + NoServer,
+                "u9331:Dmy:9331opt@" + NoServer, "u9331:Dmy/9331opt@" + NoServer, "u9331:Zq@" + NoServer)) {
+            c = new MqttConnection({
+                "name": "mqtt-9331",
+                "url": "tcp://" + NoServer,
+                "opts": {"server_uris": ("tcp://" + NoServer, uri)},
+            });
+            checkError(sub () { c.get(False); }, sprintf("the client of the server URIs with %y",
+                replace(uri, "9331opt", "<dummy>")), "u9331:<masked>@");
+        }
+
+        # a server URI that is not a string is refused by the client's method, not by the masking of its error
+        c = new MqttConnection({
+            "name": "mqtt-9331",
+            "url": "tcp://" + NoServer,
+            "opts": {"server_uris": ("u9331:Dmy9331opt@" + NoServer, 5)},
+        });
+        *hash<ExceptionInfo> err;
+        try {
+            c.get(False);
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        assertTrue(exists err, "a list with a server URI that is not a string is refused");
+        assertRegex("setServerURIs", err.desc ?? "", "the error is the client's, not one of the masking");
+        assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opt"), "no password is given");
     }
 
     #! the errors of a Kafka client that refuses its servers do not give their credentials, also in the argument,
@@ -228,7 +274,11 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
     }
 
     #! Checks that the code raises an error that gives no credential, and whose argument is not a Java exception
-    private checkError(code c, string what) {
+    /** @param c the code
+        @param what what raises the error
+        @param masked if given, the text that the error gives in place of a credential
+    */
+    private checkError(code c, string what, *string masked) {
         *hash<ExceptionInfo> err;
         try {
             c();
@@ -240,6 +290,9 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         string text = sprintf("%s: %s: %y", err.err, err.desc, err.arg);
         foreach string secret in (Secrets) {
             assertFalse(text.find(secret) >= 0, sprintf("the error of %s does not give %y", what, secret));
+        }
+        if (masked) {
+            assertTrue(text.find(masked) >= 0, sprintf("the error of %s gives the URI masked: %s", what, text));
         }
     }
 

@@ -1637,7 +1637,11 @@
       @ref cameldataproviderintro "CamelDataProvider" producer requests and the endpoints
       of its routes are given with the credentials of the endpoint masked, also of a Camel raw value
       (<tt>RAW(...)</tt>), with the rule of the JDBC, Flyway and JMS modules, of which these modules now have a copy;
-      the tests \c test/DebugOptionMasking.qtest, \c test/MqttDataProvider.qtest,
+      in all of these modules, the value of an option or parameter named for user information, which holds a user
+      and a password (as \c basicAuthUserInfo of Camel and \c basic.auth.user.info of Kafka clients), is masked, the
+      URL and the server URIs of an MQTT client are masked in its errors also without a scheme
+      (<tt>user:pass\@host:port</tt>), and a masked error keeps the call stack of the code that raised it; the
+      tests \c test/DebugOptionMasking.qtest, \c test/MqttDataProvider.qtest,
       \c test/OpcUaDataProvider.qtest, \c test/CamelDataProvider.qtest and \c test/ConnectionUrlMasking.qtest
       check them
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).

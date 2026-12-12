@@ -194,6 +194,8 @@ class ConnectionUrlMasker {
         - it ends in \c pass, \c passphrase, \c authorization, \c cookie, \c bearer, \c jwt, \c auth or
           \c sensitive, as with \c HttpServer::http_is_sensitive_key(), or in \c key, such as \c cipher_key,
           \c AccountKey or \c encryptionKey
+        - it ends in \c userinfo, \c user_info or \c user.info (\c "-" taken as \c "_"), whose value holds a user
+          and a password, such as \c basicAuthUserInfo of Camel or \c basic.auth.user.info of Kafka clients
         - it has a NUL character, which cannot be compared
 
         A percent-encoded name is compared as it is decoded, and the characters that Java's
@@ -232,7 +234,8 @@ class ConnectionUrlMasker {
         return SensitiveNames{cmp}
             || cmp =~ /token|secret|passw|pwd|signature|credential|jaas|sasl|api_?key|priv(?:ate)?_?key|pvt_?key/
             || cmp =~ /access_?key|passcode|pass_word|(?:^|_)pw(?:_|$)/
-            || cmp =~ /(?:pass(?:phrase)?|authorization|cookie|bearer|jwt|auth|sensitive(?:_data)?|key|assertion)$/;
+            || cmp =~ /(?:pass(?:phrase)?|authorization|cookie|bearer|jwt|auth|sensitive(?:_data)?|key|assertion)$/
+            || cmp =~ /user[._]?info$/;
     }
 
     #! Returns a copy of a text that can name a URL, such as the message of an error, with its credentials masked
@@ -330,14 +333,17 @@ class ConnectionUrlMasker {
 
         @param text the text, as the message of an error of a driver or client that the URL was given to; a value
         that is not a string is masked as it is formatted with \c "%y"
-        @param url the URL; without it, only the credentials that mask() finds in \a text are masked
+        @param urls the URL, or the URLs, as the server URIs of a client; without one, only the credentials that
+        mask() finds in \a text are masked
         @return \a text with the credentials masked
     */
-    static string maskMessage(auto text, *string url) {
+    static string maskMessage(auto text, *softlist<string> urls) {
         try {
             string str = text.typeCode() == NT_STRING ? text : sprintf("%y", text);
-            if (url.val()) {
-                str = ConnectionUrlMasker::replaceUrl(str, url);
+            foreach string url in (urls) {
+                if (url.val()) {
+                    str = ConnectionUrlMasker::replaceUrl(str, url);
+                }
             }
             return ConnectionUrlMasker::mask(str);
         } catch () {
@@ -351,14 +357,14 @@ class ConnectionUrlMasker {
         can be a Java exception with the unmasked message) is replaced by getArg()
 
         @param ex the exception
-        @param url the URL given to the driver or client
+        @param urls the URL, or the URLs, given to the driver or client
         @return the exception information to throw: the masked \c err and \c desc of \a ex, and the \c arg that
         getArg() gives for it
     */
-    static hash<auto> maskException(hash<ExceptionInfo> ex, *string url) {
+    static hash<auto> maskException(hash<ExceptionInfo> ex, *softlist<string> urls) {
         return {
-            "err": ConnectionUrlMasker::maskMessage(ex.err ?? "", url),
-            "desc": ConnectionUrlMasker::maskMessage(ex.desc ?? "", url),
+            "err": ConnectionUrlMasker::maskMessage(ex.err ?? "", urls),
+            "desc": ConnectionUrlMasker::maskMessage(ex.desc ?? "", urls),
             "arg": ConnectionUrlMasker::getArg(ex),
         };
     }
@@ -417,39 +423,64 @@ class ConnectionUrlMasker {
 
     #! Returns the text of a Java exception argument with the credentials of the URL masked
     /** @param ex the exception
-        @param url the URL given to the driver or client
+        @param urls the URL, or the URLs, given to the driver or client
         @return the masked text that the \c toString() method of the Java exception argument gives, or @ref nothing if
         the argument is not such an object or its text cannot be read
     */
-    static *string getArgText(hash<ExceptionInfo> ex, *string url) {
+    static *string getArgText(hash<ExceptionInfo> ex, *softlist<string> urls) {
         auto arg = ex.arg;
         if (!(arg instanceof object)) {
             return;
         }
         try {
             if (arg.hasCallableMethod("toString")) {
-                return ConnectionUrlMasker::maskMessage(arg.toString(), url);
+                return ConnectionUrlMasker::maskMessage(arg.toString(), urls);
             }
         } catch () {
             # the text cannot be read
         }
     }
 
+    #! Returns the forms of server URIs to give to maskMessage() and call() as the known URLs
+    /** A client can be given a server URI without a scheme, as \c "user:pass@host:1883", and give it in the error with
+        which it refuses it; the credentials of such a URI are not found as it is given (it can be read as the scheme
+        \c user), so it is returned with a scheme as well, in which its user information is found as in any URL.  Only
+        the callers that know that their URIs are server URIs give their URIs in these forms, as a text such as the
+        Camel endpoint \c smtp:user\@host is not one.
+
+        @param uris a server URI, or a list of them; the values that are not strings are left out
+        @return the server URIs that are strings, and each one without \c "://" with a scheme as well (qore#9331)
+    */
+    static list<string> getServerUriForms(auto uris) {
+        list<string> rv = ();
+        foreach auto uri in (uris) {
+            if (uri.typeCode() != NT_STRING || !uri.val()) {
+                continue;
+            }
+            rv += uri;
+            if (uri !~ /:\/\//) {
+                rv += "x://" + uri;
+            }
+        }
+        return rv;
+    }
+
     #! Calls code that gives the URL to a driver or client, and throws its exception with the URL masked
     /** @param c the code to call
-        @param url the URL that \a c gives to the driver or client; without it, only the credentials that mask() finds
-        in the description are masked
+        @param urls the URL, or the URLs (as the server URIs of a client), that \a c gives to the driver or client;
+        without one, only the credentials that mask() finds in the description are masked
         @return the value that \a c returns
 
         @throw any exception that \a c throws, with its error code and description masked and its argument replaced
-        as with maskException()
+        as with maskException(); it is rethrown, so it keeps the call stack of \a c, and the original exception is
+        not chained to it
     */
-    static auto call(code<auto()> c, *string url) {
+    static auto call(code<auto()> c, *softlist<string> urls) {
         try {
             return c();
         } catch (hash<ExceptionInfo> ex) {
-            hash<auto> masked = ConnectionUrlMasker::maskException(ex, url);
-            throw masked.err, masked.desc, masked.arg;
+            hash<auto> masked = ConnectionUrlMasker::maskException(ex, urls);
+            rethrow masked.err, masked.desc, masked.arg;
         }
     }
 
@@ -506,6 +537,21 @@ class ConnectionUrlMasker {
         string ub = ConnectionUrlMasker::bytes(url);
         string masked_url = ConnectionUrlMasker::bytes(ConnectionUrlMasker::maskUrl(url));
         b = replace(b, ub, masked_url);
+        # the URL without its scheme, as a client gives a server URI that it was given without one, in the form of
+        # getServerUriForms(): a password too short to be one of the pieces that getSecrets() returns is masked so
+        # as well (qore#9331)
+        {
+            int sep = ub.find("://");
+            int msep = masked_url.find("://");
+            # only if the URL and its masked form have the same scheme (a value with "://" can come first)
+            if (sep >= 0 && sep == msep && ub.substr(0, sep) == masked_url.substr(0, msep)) {
+                string rest = ub.substr(sep + 3);
+                string masked_rest = masked_url.substr(msep + 3);
+                if (rest.val() && rest != masked_rest) {
+                    b = replace(b, rest, masked_rest);
+                }
+            }
+        }
         # a library can redact the URL in its message by replacing each occurrence of a part of a credential with a
         # marker (as Flyway, which replaces the value of a password property up to its first ";" or "&" wherever it
         # occurs in the URL): such a form of the URL is replaced with the masked URL too

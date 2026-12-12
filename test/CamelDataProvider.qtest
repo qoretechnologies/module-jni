@@ -127,6 +127,9 @@ public class CamelDataProviderTest inherits QUnit::Test {
             "seda:a9331?password=RAW(Dmy9331raw&Dmy9331rawB)&bogus=1": "ResolveEndpointFailedException",
             # a credential option that Camel does not sanitize itself
             "seda:a9331?apiToken=Dmy9331tok&bogus=1": "ResolveEndpointFailedException",
+            # user information, which holds a user and a password, in an option that the component does not know
+            "direct:a9331?basicAuthUserInfo=u9331:Dmy9331ui&bogus=1": "ResolveEndpointFailedException",
+            "direct:b9331?userInfo=u9331:Dmy9331ui&bogus=1": "ResolveEndpointFailedException",
             # the password of user information of an endpoint whose component is not available
             "ftp://u9331:Dmy9331ui@h.invalid/dir": "NoSuchEndpointException",
         };

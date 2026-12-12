@@ -411,7 +411,8 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       runtime options and the URL with the values of sensitive options and the credentials of the URL masked; the
       messages that a data provider logs when its client connects or disconnects, and the \c server_uri of its
       connected event, give the URI of the server with its credentials masked, as do the errors of a client that
-      refuses the URL or a server URI (the Java exception is replaced by its details)
+      refuses the URL or a server URI, also one without a scheme (<tt>user:pass\@host:port</tt>) (the Java exception is
+      replaced by its details)
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section MqttDataProvider_v2_0 MqttDataProvider v2.0

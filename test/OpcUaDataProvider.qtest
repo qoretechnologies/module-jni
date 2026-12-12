@@ -2670,6 +2670,33 @@ hash<auto> sub sandboxRuntimeSchema() {
                 "the error of the discovery does not give the password");
         }
 
+        # the client refuses each form of a URL with a credential, so that a URL with one is never connected to, and
+        # the connected event, the connect timeout and the connected log message cannot give one; if the client
+        # accepts one of these forms, those messages must be tested with it
+        {
+            *list<string> m = (endpoint =~ x/^opc\.tcp:\/\/([^\/]+)(.*)$/);
+            assertEq(2, m.size(), "the endpoint is split");
+            list<string> urls = (
+                "opc.tcp://u9331:Dmy9331opc@" + m[0] + m[1],
+                endpoint + ";password=Dmy9331opc",
+                endpoint + "#token=Dmy9331opc",
+                endpoint + "/x;password=Dmy9331opc",
+            );
+            foreach string u in (urls) {
+                OpcUaConnection c({"name": "opcua-9331", "url": u});
+                *hash<ExceptionInfo> err;
+                try {
+                    c.get(True);
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex;
+                }
+                assertTrue(exists err, sprintf("the client refuses a URL with a credential: %y",
+                    replace(u, "Dmy9331opc", "<dummy>")));
+                assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
+                    "the error does not give the password");
+            }
+        }
+
         assertEq((), (select log.getMessages(), $1.find("Dmy9331opc") >= 0), "no message gives the password");
     }
 

@@ -573,10 +573,11 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         }
         # create the client object
         MemoryPersistence persistence();
-        # the client's errors give the URL with its credentials (as when it refuses the URL) (qore#9331)
+        # the client's errors give the URL with its credentials (as when it refuses the URL, also one without a scheme)
+        # (qore#9331)
         MqttClient client = Priv::ConnectionUrlMasker::call(MqttClient sub () {
             return new MqttClient(copts.url, copts.client_id, persistence);
-        }, copts.url);
+        }, Priv::ConnectionUrlMasker::getServerUriForms(copts.url));
 
         # set connection options
         MqttConnectionOptions opts();
@@ -610,8 +611,10 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             opts.setTopicAliasMaximum(int(copts.topic_alias_maximum));
         }
         if (exists copts.server_uris) {
-            # the client's errors give the URI that it refuses with its credentials (qore#9331)
-            Priv::ConnectionUrlMasker::call(sub () { opts.setServerURIs(copts.server_uris); }, NOTHING);
+            # the client's errors give the URI that it refuses with its credentials, so the URIs are masked in them
+            # (qore#9331)
+            Priv::ConnectionUrlMasker::call(sub () { opts.setServerURIs(copts.server_uris); },
+                Priv::ConnectionUrlMasker::getServerUriForms(copts.server_uris));
         }
         if (exists copts.request_response_info) {
             opts.setRequestResponseInfo(boolean(copts.request_response_info));
