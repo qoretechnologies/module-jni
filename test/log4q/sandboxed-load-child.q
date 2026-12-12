@@ -4,7 +4,9 @@
 # a registration that the host hands it (see sandboxed.qtest, qore#8888)
 %modern
 %prepend-module-path "${SCRIPT_DIR}/../../build"
+%ifndef LOG4Q_TEST_AOT
 %prepend-module-path "${SCRIPT_DIR}/../../qlib"
+%endif
 %requires reflection
 %requires jni
 %module-cmd(jni) import org.qore.log4q.test.Log4qFixture
@@ -62,6 +64,7 @@ int sub unregister() {
                 fixture.emit("INFO");
                 printf("messages: %d\n", p.callFunction("unregister"));
             }
+            printf("module: %s\n", get_module_hash().Log4q.filename);
             # the last reference to the Program that loaded the module first goes out of scope here
         }
         # the capabilities that the module registered while the sandboxed Program loaded it are trusted code: they

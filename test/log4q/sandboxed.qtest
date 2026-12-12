@@ -2,7 +2,9 @@
 # Copyright 2026 Qore Technologies, s.r.o.
 %modern
 %prepend-module-path "${SCRIPT_DIR}/../../build"
+%ifndef LOG4Q_TEST_AOT
 %prepend-module-path "${SCRIPT_DIR}/../../qlib"
+%endif
 %requires QUnit
 %requires FsUtil
 %requires reflection
@@ -132,6 +134,7 @@ list<string> sub own() {
     }
 
     constructor() : QUnit::Test("Log4q in sandboxed Programs", "1.0", \ARGV) {
+        addTestCase("the Log4q module under test", \moduleSource());
         addTestCase("a sandbox that allows uncontrolled APIs: a registration from the host", \allowingHost());
         addTestCase("a sandbox that allows uncontrolled APIs: a registration that it creates", \allowingOwn());
         addTestCase("a sandbox that allows uncontrolled APIs, files and the network: a registration that it creates",
@@ -156,6 +159,16 @@ list<string> sub own() {
         addTestCase("a sandbox that refuses uncontrolled APIs loads Log4q first", \refusingLoadsFirst());
         addTestCase("PO_NO_UNCONTROLLED_APIS: a registration from the host", \noUncontrolledHost());
         set_return_value(main());
+    }
+
+    # the log4q_sandboxed ctest defines LOG4Q_TEST_AOT and tests the AOT-compiled module of the build
+    private moduleSource() {
+        string filename = get_module_hash().Log4q.filename;
+%ifdef LOG4Q_TEST_AOT
+        assertRegex("/qlib-qmod/Log4q/Log4q\\.qmod$", filename);
+%else
+        assertEq(realpath(get_script_dir() + "/../../qlib/Log4q/Log4q.qm"), realpath(filename));
+%endif
     }
 
     # the host hands its registration to the sandboxed Program, which attaches its own logger
@@ -357,14 +370,23 @@ list<string> sub own() {
     close() {}
 }
 
-sub drop_no_close(object obj) {
-    NoClose r(get_logger(), obj);
-    r.close();
+our *NoClose no_close;
+
+sub make_no_close(object obj) {
+    no_close = new NoClose(get_logger(), obj);
+}
+
+sub drop_no_close() {
+    no_close.close();
+    remove no_close;
 }
 ");
         Log4qFixture fixture();
         on_exit fixture.close();
-        p.callFunction("drop_no_close", fixture.newAppender());
+        p.callFunction("make_no_close", fixture.newAppender());
+        # attached: the overridden close() below detaches nothing, the destructor does
+        assertEq(1, fixture.count());
+        p.callFunction("drop_no_close");
         assertEq(0, fixture.count());
     }
 
@@ -424,12 +446,18 @@ sub drop_no_close(object obj) {
     # process, as this test has loaded it), as trusted code that the Program does not own
     private refusingLoadsFirst() {
         list<string> args = map $1, QORE_ARGV[1..], $1 =~ /^--exec-mode=/;
+%ifdef LOG4Q_TEST_AOT
+        # the child loads the AOT-compiled module of the build, which the ctest puts first in the module path
+        push args, "-DLOG4Q_TEST_AOT";
+        string module_dir = ENV.QORE_MODULE_DIR ?? "";
+%else
         # A sandbox does not let code load a module from outside the module path under the name of a module in it
         # (an installed Log4q), so this repository's Log4q must be in the child's module path, not only prepended
         string module_dir = realpath(get_script_dir() + "/../../qlib");
         if (*string env_dir = ENV.QORE_MODULE_DIR) {
             module_dir += ":" + env_dir;
         }
+%endif
         string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
             "QORE_MODULE_DIR=%s %s -b --enable-debug %s %s 2>&1", shellQuote(module_dir), shellQuote(QORE_ARGV[0]),
             (map shellQuote($1), args).join(" "), shellQuote(get_script_dir() + "/sandboxed-load-child.q"));
@@ -442,6 +470,11 @@ sub drop_no_close(object obj) {
         assertRegex("(^|\n)loaded first: True\n", out, out);
         assertRegex("(^|\n)result: ACCEPTED\n", out, out);
         assertRegex("(^|\n)messages: 1\n", out, out);
+%ifdef LOG4Q_TEST_AOT
+        assertRegex("(^|\n)module: [^\n]*/qlib-qmod/Log4q/Log4q\\.qmod\n", out, out);
+%else
+        assertRegex("(^|\n)module: [^\n]*/qlib/Log4q/Log4q\\.qm\n", out, out);
+%endif
         # the capabilities have no restricted owner: they are trusted code, and they work after the sandboxed Program
         # that loaded the module is deleted
         assertRegex("(^|\n)attach_cap: call reference, restricted: False\n", out, out);
