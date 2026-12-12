@@ -48,8 +48,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
                     "short_desc": "The JDBC URL for the database connection",
                     "type": "string",
                     "desc": "The JDBC connection URL for the database (e.g. "
-                        "`jdbc:postgresql://localhost:5432/mydb`); it is sensitive, as a JDBC URL can hold the "
-                        "user and password as URL properties",
+                        "`jdbc:postgresql://localhost:5432/mydb`)",
                     "sensitive": True,
                     "required": True,
                 },

@@ -58,8 +58,7 @@ public class JmsDataProvider inherits JmsDataProviderBase {
                 "display_name": "URL",
                 "short_desc": "The URL to the JMS broker",
                 "type": AbstractDataProviderTypeMap."string",
-                "desc": "The URL to the JMS broker (e.g. `tcp://localhost:61616`); it is sensitive, as a broker URL "
-                    "can hold the user and password as URL properties",
+                "desc": "The URL to the JMS broker (e.g. `tcp://localhost:61616`)",
                 "sensitive": True,
                 "required": True,
             },

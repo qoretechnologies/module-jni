@@ -261,7 +261,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "the value is: `loginModuleClass controlFlag (optionName=optionValue)*;`.\n\nFor brokers, "
                         "the config must be prefixed with listener prefix and SASL mechanism name in lower-case.\n\n"
                         "`listener.name.sasl_ssl.scram-sha-256.sasl.jaas.config=com.example.ScramLoginModule "
-                        "required;`\n\nThe value is sensitive, as it normally holds the password of the client",
+                        "required;`",
                     "sensitive": True,
                 },
                 "sasl.kerberos.service.name": <ConnectionOptionInfo>{
