@@ -1,0 +1,958 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+#! Masking of the credentials of connection URLs for the JDBC, Flyway and JMS data provider modules
+
+/** ConnectionUrlMasker.qc Copyright 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+*/
+
+# INVARIANT: the JdbcDataProvider, FlywayDataProvider and JakartaJmsDataProvider modules each have an identical copy
+# of this file, in the private namespace of each module (one rule for the three modules, which do not depend on each
+# other); test/ConnectionUrlMasking.qtest checks that the copies are the same
+namespace Priv {
+#! Masks the credentials in the URL of a connection, and in text that can hold that URL, for display (qore#9296)
+/** A JDBC URL and the URL of a JMS broker can hold credentials in forms that the URL rules of the connection classes
+    of the ConnectionProvider module do not mask: as the values of URL properties (\c ?k=v and \c &k=v, \c ;k=v as with
+    SQL Server, Derby and DB2, \c :k=v after the database name as with DB2 and Informix, \c (k=v) as in an Oracle
+    descriptor, and in the parameter lists of broker URLs such as <tt>failover:(...)?k=v</tt>), as the password of
+    user information after any \c "://" (including each URL of a broker list), and as the password of an Oracle
+    driver URL (<tt>jdbc:oracle:thin:user/password\@host</tt>), also in a text that names such a URL.
+
+    The value of a property is masked if its name is sensitive (isSensitiveName()); a value in braces, as SQL Server
+    allows, is masked up to its closing brace (\c "}}" is a brace in the value), and a value in quotes, as in a JAAS
+    configuration, up to its closing quote (a backslash escapes a quote, and a doubled quote is a quote in the
+    value), and then, as a driver can take a quote or a brace literally, up to the
+    end of the value as for a value without them.  Otherwise, in a URL (maskUrl()), a value ends only at the
+    separator that a driver ends it at, which is given by the character before the name: \c "&" after \c "?" or
+    \c "&", \c ";" after \c ";" or \c ":", \c ")" after \c "(", \c "," after \c "," (as in a Teradata URL), and
+    \c "&" or \c ";" otherwise, so that a raw \c ";", \c "#", \c ")" or space in a value is masked with it; in other
+    text (mask()), as the message of an error, a value also ends at \c "&", \c ";", \c ")", \c "#" and white space,
+    so that the names in the text after it are scanned too: a raw one of these characters in a credential in a text
+    is masked only up to it, unless the URL is known, as with maskMessage(), which replaces the values of the URL and
+    their pieces first.  A value that is already masked ends after Mask (in a URL, if a separator that ends the value
+    follows it), so that masking a masked text does not change it.
+
+    User information starts after a \c "://" with a user (text without \c "/", \c "?", \c "#", \c "@", \c "[" or
+    white space) and a \c ":", and its password is masked from the \c ":" up to the last \c "@" of the URL (up to
+    the next \c "://", and in a text up to white space) that a host follows (a host name or address and an optional
+    port, and then the end of the URL or \c "/", \c "?", \c "#", \c ";", \c "," or \c ")"), or else up to the last
+    \c "@" of the URL, as a password can have any character, also an \c "@", \c "/", \c "?", \c "#", \c "=" or a raw
+    \c "://" (with no \c "@" before the next \c "://", up to such an \c "@" of the next URL).  If digits that can be a
+    port follow the \c ":", as in \c host:port/path, the text is user information only if such an \c "@" is before
+    the query or the properties (the first \c "?" or \c ";"), or is after it and a port or a path follows its host
+    (as an \c "@" in the value of a parameter or property, such as <tt>?user=name\@domain</tt>, seldom has).  The
+    password of an Oracle driver URL is masked from the \c "/" after the user (which can be quoted) up to the last
+    \c "@" of the URL (or after the closing quote of a quoted password that an \c "@" follows), or up to the end of
+    the URL if it has no \c "@".  The values of properties and the passwords of user information are found in
+    separate scans of the text, and a byte that either scan masks is masked.  In a message, a value of the URL that
+    is shorter than 3 characters is not replaced where it is not in a form of the URL, as it would mask the text
+    around it.
+
+    The rule masks more than needed rather than less: where an \c "@" that a host follows is in a property value
+    after user information or after a port, the text from the password or the port up to it is masked too.
+
+    The text is scanned as bytes: each character that the rule looks for is ASCII, which no byte of a multi-byte
+    character of an ASCII-compatible encoding is; each scan is bounded by the URL that it is in, so that the time is
+    linear in the length of the text.
+*/
+class ConnectionUrlMasker {
+    public {
+        #! The text that replaces each masked value
+        const Mask = "<masked>";
+
+        #! The names that are sensitive whatever their form, compared in lower case with \c "_" for \c "-"
+        /** The names of \c HttpServer::HttpSensitiveQueryParamNames (HttpServerUtil 1.6), which these modules do not
+            depend on, \c pw, and \c logdata (which holds the user and password of a Teradata LDAP logon)
+        */
+        const SensitiveNames = {
+            "code": True, "state": True, "token": True, "access_token": True, "id_token": True,
+            "refresh_token": True, "client_secret": True, "password": True, "pwd": True, "secret": True,
+            "api_key": True, "apikey": True, "key": True, "sig": True, "signature": True, "x_amz_signature": True,
+            "x_amz_credential": True, "x_amz_security_token": True, "x_goog_signature": True,
+            "awsaccesskeyid": True, "session": True, "jwt": True, "auth": True, "qorus_token": True,
+            "passwd": True, "pw": True, "logdata": True,
+        };
+    }
+
+    private:internal {
+        #! The byte that marks a masked byte while a text is scanned, so that each scan keeps the offsets of the text
+        const Fill = chr(1);
+
+        #! The length of Mask
+        const MaskLen = 8;
+
+        #! The markers with which a library can replace the parts of a credential in a URL in its message
+        const RedactionMarkers = ("********",);
+
+        #! The characters that can follow a masked value in a masked text, other than white space
+        const MaskedValueEnds = "&;),#";
+
+        #! The non-ASCII characters that Java's String.equalsIgnoreCase() takes for an ASCII letter, and that
+        #! String.toUpperCase() makes ASCII letters of (as a driver that compares names in upper case does)
+        const JavaCaseFolds = {
+            "ſ": "s",
+            "ı": "i",
+            "ß": "ss",
+            "İ": "i",
+            "K": "k",
+        };
+
+        #! The text of a message whose credentials cannot be masked
+        const Withheld = "<the message is withheld: its credentials could not be masked>";
+
+        #! White space characters
+        const WhiteSpace = " \t\r\n\f\v";
+
+        #! White space characters, each in a string
+        const WhiteSpaceChars = (" ", "\t", "\r", "\n", "\f", "\v");
+
+        #! Decimal digits
+        const Digits = "0123456789";
+
+        #! The characters of a host name or address and its port
+        const HostChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_~%[]:";
+
+        #! The characters that can end an authority after a host and its port
+        const PortEnds = "/?#;,)";
+
+        #! The characters that end a value in a URL, for the character before the name of the value
+        const UrlValueStops = {
+            "?": "&",
+            "&": "&",
+            ";": ";",
+            ":": ";",
+            "(": ")",
+            ",": ",",
+        };
+
+        #! The characters that end a value in a URL after another character before the name, or at the start
+        const UrlDefaultValueStops = "&;";
+
+        #! The characters that end a value in a text
+        const TextValueStops = "&;)# \t\r\n\f\v";
+    }
+
+    #! Returns @ref True if the value of a property or parameter with the given name is masked
+    /** A superset of \c HttpServer::http_is_sensitive_query_param() (HttpServerUtil 1.6) with its default names: a
+        name is sensitive, without regard to case, if:
+        - it is one of SensitiveNames, with \c "-" and \c "_" taken as the same character
+        - it contains \c token, \c secret, \c passw, \c pwd, \c signature, \c credential, \c jaas, \c sasl,
+          \c apikey, \c api_key, \c privatekey, \c private_key, \c privkey, \c pvtkey, \c accesskey or \c access_key
+          (\c "-" taken as \c "_"), such as \c trustStorePassword, \c jms.password, \c sasl.jaas.config or
+          \c OAuthPvtKey
+        - it contains \c passcode or \c pass_word, or has \c pw as a part between \c "_" (\c "-" taken as \c "_"),
+          such as \c user_pw
+        - it ends in \c pass, \c passphrase, \c authorization, \c cookie, \c bearer, \c jwt, \c auth or
+          \c sensitive, as with \c HttpServer::http_is_sensitive_key(), or in \c key, such as \c cipher_key,
+          \c AccountKey or \c encryptionKey
+        - it has a NUL character, which cannot be compared
+
+        A percent-encoded name is compared as it is decoded, and the characters that Java's
+        \c String.equalsIgnoreCase() takes for an ASCII letter (\c "ſ" for \c "s", \c "ı" and \c "İ" for \c "i"
+        and the Kelvin sign for \c "k") are compared as that letter, as a driver can compare names so.
+
+        @param name the name of a property or parameter
+        @return @ref True if its value is masked
+    */
+    static bool isSensitiveName(string name) {
+        # a name from a text scanned as bytes is compared as UTF-8 if its bytes are UTF-8
+        if (name.encoding() != "UTF-8") {
+            string utf8 = force_encoding(name, "UTF-8");
+            if (utf8.isEncodingValid()) {
+                name = utf8;
+            }
+        }
+        try {
+            name = decode_url(name);
+        } catch () {
+            # compared as given
+        }
+        if (!name.isEncodingValid()) {
+            name = force_encoding(name, "ISO-8859-1");
+        }
+        if (name.encoding() == "UTF-8") {
+            foreach hash<auto> i in (JavaCaseFolds.pairIterator()) {
+                name = replace(name, i.key, i.value);
+            }
+        }
+        string cmp = replace(name.lwr(), "-", "_");
+        # a name with a NUL character cannot be a hash key: it is masked
+        if (cmp =~ /\x00/) {
+            return True;
+        }
+        return SensitiveNames{cmp}
+            || cmp =~ /token|secret|passw|pwd|signature|credential|jaas|sasl|api_?key|priv(?:ate)?_?key|pvt_?key/
+            || cmp =~ /access_?key|passcode|pass_word|(?:^|_)pw(?:_|$)/
+            || cmp =~ /(?:pass(?:phrase)?|authorization|cookie|bearer|jwt|auth|sensitive(?:_data)?|key)$/;
+    }
+
+    #! Returns a copy of a text that can name a URL, such as the message of an error, with its credentials masked
+    /** In a text, the value of a property also ends at \c "&", \c ";", \c ")", \c "#" and white space; see
+        maskUrl() for a URL, and maskMessage() for a text that can name a known URL
+
+        @param text the text
+        @return \a text with each credential replaced by Mask
+    */
+    static string mask(string text) {
+        list<string> secrets;
+        return ConnectionUrlMasker::maskIntern(text, False, \secrets);
+    }
+
+    #! Returns a copy of a URL with its credentials masked
+    /** In a URL, the value of a property ends only at the separator that a driver ends it at
+
+        @param url the URL
+        @return \a url with each credential replaced by Mask
+    */
+    static string maskUrl(string url) {
+        list<string> secrets;
+        return ConnectionUrlMasker::maskIntern(url, True, \secrets);
+    }
+
+    #! Returns the hash of the URL of a connection, made from the URL with its credentials masked
+    /** The connection classes of the module store it as the parsed URL of the connection, which is given as the
+        \c url_hash of the information about the connection; it has no credential, as it is made from the masked URL.
+        A JDBC URL is not a URL that \c Qore::parse_url() reads (its scheme, as in \c jdbc:postgresql, has a
+        \c ":"), so the parts after the scheme are parsed as the parts of a URL with a valid scheme; the hash has
+        no parts if they cannot be parsed so.
+
+        @param url the URL of the connection
+        @return a hash with the \c protocol (the text before \c "://", or the driver prefix of a URL without
+        \c "://", as \c jdbc:oracle:thin) and the \c host, \c port, \c path and \c username of the masked URL that
+        \c Qore::parse_url() finds; never a password
+    */
+    static hash<auto> parseUrl(string url) {
+        string masked = ConnectionUrlMasker::maskUrl(url);
+        hash<auto> rv = {};
+        *list<*string> m = masked =~ x/^([^\/?#@\s]+?):\/\/(.*)$/s;
+        if (m) {
+            rv.protocol = m[0];
+            try {
+                hash<auto> h = parse_url("x://" + m[1]);
+                rv += h{"username", "host", "port", "path"};
+            } catch () {
+                # only the protocol is given
+            }
+        } else if ((*list<*string> p = masked =~ x/^([a-z][a-z0-9+.\-]*(?::[a-z][a-z0-9+.\-]*)*):/i)) {
+            rv.protocol = p[0];
+        }
+        # the parts are of the masked URL: no part has a credential, and a password is never given
+        remove rv.password;
+        return rv;
+    }
+
+    #! Returns a text, such as the message of an error, with the credentials of a URL masked
+    /** The URL is replaced with its masked form, also in the form that a library gives by replacing each occurrence of
+        a part of a credential with a marker, each masked value of the URL and its pieces (see getSecrets()) are
+        replaced with Mask, and the result is masked with mask().  A piece of a credential is replaced wherever it is
+        in the text, which masks more than needed rather than less.
+
+        The text and the URL are compared as bytes (the URL in the encoding of the text, if it can be converted to
+        it), so a text that is not valid in its encoding is masked too.  This method does not throw: if the text
+        cannot be masked, a fixed text that names no part of it is returned.
+
+        @param text the text, as the message of an error of a driver or client that the URL was given to; a value
+        that is not a string is masked as it is formatted with \c "%y"
+        @param url the URL; without it, only the credentials that mask() finds in \a text are masked
+        @return \a text with the credentials masked
+    */
+    static string maskMessage(auto text, *string url) {
+        try {
+            string str = text.typeCode() == NT_STRING ? text : sprintf("%y", text);
+            if (url.val()) {
+                str = ConnectionUrlMasker::replaceUrl(str, url);
+            }
+            return ConnectionUrlMasker::mask(str);
+        } catch () {
+            return Withheld;
+        }
+    }
+
+    #! Returns an exception with the credentials of the URL masked
+    /** For the exceptions of the drivers and clients that the module gives the URL to, whose messages can name the
+        URL or its parts; the error code and the description are masked with maskMessage(), and the argument (which
+        can be a Java exception with the unmasked message) is replaced by getArg()
+
+        @param ex the exception
+        @param url the URL given to the driver or client
+        @return the exception information to throw: the masked \c err and \c desc of \a ex, and the \c arg that
+        getArg() gives for it
+    */
+    static hash<auto> maskException(hash<ExceptionInfo> ex, *string url) {
+        return {
+            "err": ConnectionUrlMasker::maskMessage(ex.err ?? "", url),
+            "desc": ConnectionUrlMasker::maskMessage(ex.desc ?? "", url),
+            "arg": ConnectionUrlMasker::getArg(ex),
+        };
+    }
+
+    #! Returns the argument of a masked exception: the details of a Java exception that are not a message
+    /** @param ex the exception
+        @return for a Java exception argument: a hash with its class name in \c class, and, if it gives them (as a
+        \c java.sql.SQLException), its SQL state in \c sql_state and its integer vendor error code in
+        \c error_code; for the argument of an exception that was masked already, these keys of it; else
+        @ref nothing.  The message of the Java exception, which can name the URL, is not given.
+    */
+    static *hash<auto> getArg(hash<ExceptionInfo> ex) {
+        auto arg = ex.arg;
+        if (arg.typeCode() == NT_HASH) {
+            # the argument of an exception that was masked already
+            hash<auto> rv = {};
+            if (arg."class".typeCode() == NT_STRING) {
+                rv."class" = arg."class";
+            }
+            if (arg.sql_state.typeCode() == NT_STRING) {
+                rv.sql_state = arg.sql_state;
+            }
+            if (arg.error_code.typeCode() == NT_INT) {
+                rv.error_code = arg.error_code;
+            }
+            return rv ? rv : NOTHING;
+        }
+        if (!(arg instanceof object)) {
+            return;
+        }
+        hash<auto> rv = {};
+        try {
+            if (arg.hasCallableMethod("getClass")) {
+                auto cls = arg.getClass().getName();
+                if (cls.typeCode() == NT_STRING && cls.val()) {
+                    rv.class = cls;
+                }
+            }
+            if (arg.hasCallableMethod("getSQLState")) {
+                auto state = arg.getSQLState();
+                if (state.typeCode() == NT_STRING && state.val()) {
+                    rv.sql_state = state;
+                }
+            }
+            if (arg.hasCallableMethod("getErrorCode")) {
+                auto code = arg.getErrorCode();
+                if (code.typeCode() == NT_INT) {
+                    rv.error_code = code;
+                }
+            }
+        } catch () {
+            # the details that could be read are given
+        }
+        return rv ? rv : NOTHING;
+    }
+
+    #! Returns the text of a Java exception argument with the credentials of the URL masked
+    /** @param ex the exception
+        @param url the URL given to the driver or client
+        @return the masked text that the \c toString() method of the Java exception argument gives, or @ref nothing if
+        the argument is not such an object or its text cannot be read
+    */
+    static *string getArgText(hash<ExceptionInfo> ex, *string url) {
+        auto arg = ex.arg;
+        if (!(arg instanceof object)) {
+            return;
+        }
+        try {
+            if (arg.hasCallableMethod("toString")) {
+                return ConnectionUrlMasker::maskMessage(arg.toString(), url);
+            }
+        } catch () {
+            # the text cannot be read
+        }
+    }
+
+    #! Calls code that gives the URL to a driver or client, and throws its exception with the URL masked
+    /** @param c the code to call
+        @param url the URL that \a c gives to the driver or client; without it, only the credentials that mask() finds
+        in the description are masked
+        @return the value that \a c returns
+
+        @throw any exception that \a c throws, with its error code and description masked and its argument replaced
+        as with maskException()
+    */
+    static auto call(code<auto()> c, *string url) {
+        try {
+            return c();
+        } catch (hash<ExceptionInfo> ex) {
+            hash<auto> masked = ConnectionUrlMasker::maskException(ex, url);
+            throw masked.err, masked.desc, masked.arg;
+        }
+    }
+
+    #! Replaces the URL, its redacted forms and its masked values and their pieces in a text, comparing bytes
+    private:internal static string replaceUrl(string text, string url) {
+        string enc = text.encoding();
+        if (url.encoding() != enc) {
+            try {
+                url = convert_encoding(url, enc);
+            } catch () {
+                # the URL cannot be given in the encoding of the text: the text is compared in the encoding of the URL
+                try {
+                    text = convert_encoding(text, url.encoding());
+                    enc = text.encoding();
+                } catch () {
+                    # compared as the bytes that they have
+                }
+            }
+        }
+        string b = ConnectionUrlMasker::bytes(text);
+        string ub = ConnectionUrlMasker::bytes(url);
+        string masked_url = ConnectionUrlMasker::bytes(ConnectionUrlMasker::maskUrl(url));
+        b = replace(b, ub, masked_url);
+        # a library can redact the URL in its message by replacing each occurrence of a part of a credential with a
+        # marker (as Flyway, which replaces the value of a password property up to its first ";" or "&" wherever it
+        # occurs in the URL): such a form of the URL is replaced with the masked URL too
+        foreach string part in (ConnectionUrlMasker::getSecretParts(url, 1)) {
+            string pb = ConnectionUrlMasker::bytes(part);
+            foreach string marker in (RedactionMarkers) {
+                string form = replace(ub, pb, marker);
+                if (form != ub) {
+                    b = replace(b, form, masked_url);
+                }
+            }
+        }
+        foreach string secret in (ConnectionUrlMasker::getSecrets(url)) {
+            b = replace(b, ConnectionUrlMasker::bytes(secret), Mask);
+        }
+        return force_encoding(b, enc);
+    }
+
+    #! Returns the bytes of a string as an ISO-8859-1 string, in which each byte is a valid character
+    private:internal static string bytes(string str) {
+        return force_encoding(str, "ISO-8859-1");
+    }
+
+    #! Returns the values that maskUrl() masks in a URL, their decoded forms and their pieces, longest first
+    /** A driver or library can redact the URL in its message with a rule of its own that masks only a part of a value
+        (as Flyway, which masks a braced SQL Server value only up to its first \c ";"), or give a value as it is
+        percent-decoded, so the percent-decoded form of each value and the pieces of each between the characters where
+        such a rule can end a value (\c ";", \c "&", \c ",", \c ")", \c "#" and white space) are returned as well,
+        with the text of a braced value without its braces and with each \c "}}" as \c "}", and, for a value whose
+        percent-encoded bytes are not valid UTF-8, the decoded ASCII text between the bytes that are not ASCII (a
+        library that decodes it gives such a byte as another character)
+
+        @param url the URL
+        @return the masked values of \a url, their decoded forms and their pieces with at least 3 characters, longest
+        first, so that a value that holds another is replaced first
+    */
+    static list<string> getSecrets(string url) {
+        return ConnectionUrlMasker::getSecretParts(url, 3);
+    }
+
+    #! Returns the values that maskUrl() masks in a URL, their decoded forms and their pieces, longest first
+    /** @param url the URL
+        @param min_len the minimum length of a piece
+    */
+    private:internal static list<string> getSecretParts(string url, int min_len) {
+        list<string> found;
+        ConnectionUrlMasker::maskIntern(url, True, \found);
+        # the pieces by their length
+        hash<string, hash<string, bool>> by_len = {};
+        foreach string secret in (found) {
+            list<string> forms = (secret,);
+            if (secret.length() > 1 && secret[0] == "{") {
+                string inner = secret[secret.length() - 1] == "}"
+                    ? secret.substr(1, secret.length() - 2)
+                    : secret.substr(1);
+                forms += inner;
+                string unescaped = replace(inner, "}}", "}");
+                if (unescaped != inner) {
+                    forms += unescaped;
+                }
+            }
+            try {
+                string decoded = decode_url(secret);
+                if (decoded != secret) {
+                    forms += decoded;
+                }
+            } catch () {
+                # the percent-encoded bytes are not valid UTF-8: the ASCII text between them
+                forms += ConnectionUrlMasker::getDecodedAsciiRuns(secret);
+            }
+            foreach string form in (forms) {
+                # a form that is not valid in its encoding is split as bytes, also at the bytes that are not ASCII
+                list<string> pieces = form.isEncodingValid()
+                    ? ((form =~ x/([^;&,)#@"\s]+)/g) ?? ())
+                    : (map force_encoding($1, form.encoding()),
+                        (ConnectionUrlMasker::bytes(form) =~ x/([^;&,)#@"\s\x80-\xff]+)/g) ?? ());
+                foreach string piece in ((form,) + pieces) {
+                    int l = piece.length();
+                    if (l >= min_len) {
+                        by_len{l}{piece} = True;
+                    }
+                }
+            }
+        }
+        list<string> rv = ();
+        foreach int l in (sort_descending(map $1.toInt(), keys by_len)) {
+            rv += keys by_len{l};
+        }
+        return rv;
+    }
+
+    #! Returns the runs of decoded ASCII text of a percent-encoded value between its bytes that are not ASCII
+    private:internal static list<string> getDecodedAsciiRuns(string value) {
+        string b = ConnectionUrlMasker::bytes(value);
+        int len = b.length();
+        list<string> rv = ();
+        string run = "";
+        for (int i = 0; i < len; ++i) {
+            string c = b[i];
+            int code;
+            if (c == "%" && i + 2 < len && b.substr(i + 1, 2) =~ /^[0-9a-fA-F]{2}$/) {
+                code = b.substr(i + 1, 2).toInt(16);
+                c = code < 0x80 ? chr(code) : "";
+                i += 2;
+            } else {
+                code = ord(c);
+            }
+            if (code < 0x80) {
+                run += c;
+            } else if (run.val()) {
+                rv += run;
+                run = "";
+            }
+        }
+        if (run.val()) {
+            rv += run;
+        }
+        return rv;
+    }
+
+    #! Masks the credentials in a text, and adds each masked value to a list
+    /** The text is scanned as bytes (as ISO-8859-1), and the result and the values are given in the encoding of the
+        text
+    */
+    private:internal static string maskIntern(string text, bool url, reference<list<string>> secrets) {
+        string enc = text.isEncodingValid() ? text.encoding() : "ISO-8859-1";
+        string b = force_encoding(text, "ISO-8859-1");
+        # the values of properties and the passwords of user information are found in separate scans of the text,
+        # as a sensitive name with "=" can be in a password and an "@" in the value of a property: a byte that either
+        # scan masks is masked
+        list<string> found = ();
+        string a = ConnectionUrlMasker::maskProperties(b, url, \found);
+        string c = ConnectionUrlMasker::maskUserInfo(b, url, \found);
+        int len = b.length();
+        # the masked bytes of both scans
+        string u = a;
+        if (a != c) {
+            u = a.substr(0, 0);
+            for (int i = 0; i < len; ++i) {
+                u += (c[i] == Fill) ? Fill : a[i];
+            }
+        }
+        # each run of masked bytes is replaced with Mask, and the bytes of the text there are a value
+        string rv = b.substr(0, 0);
+        int copied = 0;
+        int pos = 0;
+        while ((pos = u.find(Fill, pos)) >= 0) {
+            int e = pos + 1;
+            while (e < len && u[e] == Fill) {
+                ++e;
+            }
+            rv += b.substr(copied, pos - copied) + Mask;
+            secrets += force_encoding(b.substr(pos, e - pos), enc);
+            copied = pos = e;
+        }
+        rv += b.substr(copied);
+        foreach string secret in (found) {
+            secrets += force_encoding(secret, enc);
+        }
+        return force_encoding(rv, enc);
+    }
+
+    #! Returns the text with the bytes of the given ranges ([start, end), in order and apart) marked as masked
+    private:internal static string fill(string text, list<list<int>> ranges) {
+        if (!ranges) {
+            return text;
+        }
+        string rv = text.substr(0, 0);
+        int copied = 0;
+        foreach list<int> r in (ranges) {
+            rv += text.substr(copied, r[0] - copied) + strmul(Fill, r[1] - r[0]);
+            copied = r[1];
+        }
+        return rv + text.substr(copied);
+    }
+
+    #! Masks the password of the user information after each "://" and after each Oracle driver prefix
+    /** Each scan is bounded by the URL that it is in, and the password that runs on into the URLs after its own is
+        found from the URLs after it, which are scanned once, so that the time is linear in the length of the text
+    */
+    private:internal static string maskUserInfo(string text, bool url, reference<list<string>> secrets) {
+        int len = text.length();
+        # the starts of Oracle URLs, after their driver prefix; each Oracle URL is scanned up to the next one
+        list<int> oracle = ();
+        string lc = text.lwr();
+        int pos = 0;
+        while ((pos = lc.find("jdbc:oracle:", pos)) >= 0) {
+            *list<*string> m = lc.substr(pos + 12, 64) =~ x/^([a-z0-9]+:)/;
+            if (m && (!pos || lc[pos - 1] !~ /[a-z0-9_]/)) {
+                oracle += pos + 12 + m[0].length();
+            }
+            pos += 12;
+        }
+        list<list<int>> ranges = ();
+        for (int i = 0; i < oracle.size(); ++i) {
+            int limit = i + 1 < oracle.size() ? oracle[i + 1] : len;
+            *list<int> r = ConnectionUrlMasker::getOraclePassword(text, oracle[i], limit, url);
+            if (r) {
+                secrets += text.substr(r[0], r[1] - r[0]);
+                ranges += (r,);
+            }
+        }
+        text = ConnectionUrlMasker::fill(text, ranges);
+
+        # each URL after a "://" ends at the next "://" and, in a text, at white space
+        list<int> seps = ();
+        pos = 0;
+        while ((pos = text.find("://", pos)) >= 0) {
+            seps += pos;
+            pos += 3;
+        }
+        int n = seps.size();
+        if (!n) {
+            return text;
+        }
+        list<int> ends = ();
+        for (int k = 0; k < n; ++k) {
+            int end = k + 1 < n ? seps[k + 1] : len;
+            if (!url) {
+                for (int i = seps[k] + 3; i < end; ++i) {
+                    if (WhiteSpace.contains(text[i])) {
+                        end = i;
+                        break;
+                    }
+                }
+            }
+            ends += end;
+        }
+        # the "@" that ends a password that runs on into the URL with the given index: the "@" of the first URL from
+        # it on that has one, when each of them ends at the next "://"
+        list<int> chained = map -1, xrange(n);
+        for (int k = n - 1; k >= 0; --k) {
+            int at = ConnectionUrlMasker::getUserInfoEnd(text, seps[k] + 3, ends[k], False);
+            if (at < 0 && k + 1 < n && ends[k] == seps[k + 1]) {
+                at = chained[k + 1];
+            }
+            chained[k] = at;
+        }
+
+        ranges = ();
+        int masked_to = 0;
+        for (int k = 0; k < n; ++k) {
+            # a "://" in a masked password does not start a URL
+            if (seps[k] < masked_to) {
+                continue;
+            }
+            *list<int> r = ConnectionUrlMasker::getPassword(text, k, seps, ends, chained);
+            if (r) {
+                secrets += text.substr(r[0], r[1] - r[0]);
+                ranges += (r,);
+                masked_to = r[1];
+            }
+        }
+        return ConnectionUrlMasker::fill(text, ranges);
+    }
+
+    #! Returns the range of the password of the user information of the URL with the given index, if it has one
+    private:internal static *list<int> getPassword(string text, int k, list<int> seps, list<int> ends,
+            list<int> chained) {
+        int n = seps.size();
+        # the user: the text up to the first ":", without "/", "?", "#", "@", "[" (an IPv6 address) or white space;
+        # the ":" can be the first one of the next "://", when the password starts with "//"
+        int start = seps[k] + 3;
+        int stop = (k + 1 < n && ends[k] == seps[k + 1]) ? ends[k] + 1 : ends[k];
+        int colon = -1;
+        for (int i = start; i < stop; ++i) {
+            string c = text[i];
+            if (c == ":") {
+                colon = i;
+                break;
+            }
+            if ("/?#@[".contains(c) || WhiteSpace.contains(c)) {
+                return;
+            }
+        }
+        if (colon < 0) {
+            return;
+        }
+        # the URL that the password starts in
+        int u = (colon == ends[k] && k + 1 < n) ? k + 1 : k;
+        int pw = colon + 1;
+        int end = ends[u];
+        # digits after the ":" that end the authority can be a port, as in host:port/path or host:port;k=v
+        int p = pw;
+        while (p < end && Digits.contains(text[p])) {
+            ++p;
+        }
+        int at;
+        if (p == end || PortEnds.contains(text[p])) {
+            # the text is user information only if an "@" that a host follows is before the query or the properties
+            # (the first "?" or ";"), or is after it and a port or a path follows its host (as an "@" in the value of
+            # a parameter or property seldom is)
+            int q = pw;
+            while (q < end && text[q] != "?" && text[q] != ";") {
+                ++q;
+            }
+            at = ConnectionUrlMasker::getUserInfoEnd(text, pw, q, False);
+            if (at < 0 && q < end) {
+                at = ConnectionUrlMasker::getUserInfoEnd(text, q, end, True);
+            }
+        } else {
+            at = ConnectionUrlMasker::getUserInfoEnd(text, pw, end, False);
+            # a password can have a raw "://": the user information then ends in a URL after it
+            if (at < 0 && u + 1 < n && end == seps[u + 1]) {
+                at = chained[u + 1];
+            }
+        }
+        if (at <= pw) {
+            return;
+        }
+        return (pw, at);
+    }
+
+    #! Returns the offset of the "@" that ends user information in the given range, or -1 if it has no "@"
+    /** The last "@" that a host follows (a host name or address, an optional port, and then the end of the range or
+        a character that ends an authority), or else, unless \a host_and_more, the last "@"
+
+        @param host_and_more if @ref True, only an "@" that a host and then a port or a path follow
+    */
+    private:internal static int getUserInfoEnd(string text, int from, int end, bool host_and_more) {
+        int last = -1;
+        int host = -1;
+        for (int pos = from; pos < end; ++pos) {
+            if (text[pos] != "@") {
+                continue;
+            }
+            last = pos;
+            int j = pos + 1;
+            while (j < end && HostChars.contains(text[j])) {
+                ++j;
+            }
+            if (j > pos + 1) {
+                if (host_and_more
+                    ? (j < end && (text[j] == "/" || text.substr(pos + 1, j - pos - 1) =~ /:[0-9]+$/))
+                    : (j == end || PortEnds.contains(text[j]))) {
+                    host = pos;
+                }
+            }
+            # the host chars scanned contain no "@"
+            pos = j - 1;
+        }
+        return (host >= 0 || host_and_more) ? host : last;
+    }
+
+    #! Returns the range of the password of an Oracle driver URL (user/password\@connect) that starts at the given
+    #! offset and ends before \a limit, if it has one
+    private:internal static *list<int> getOraclePassword(string text, int start, int limit, bool url) {
+        # in a text, the URL ends at white space
+        if (!url) {
+            for (int i = start; i < limit; ++i) {
+                if (WhiteSpace.contains(text[i])) {
+                    limit = i;
+                    break;
+                }
+            }
+        }
+        # the "/" after the user, which can be quoted; else, as with a quote that is not closed before the "/", the
+        # first "/"; no user information before an "@"
+        int slash = -1;
+        if (start < limit && text[start] == "\"") {
+            int q = text.find("\"", start + 1);
+            if (q >= 0 && q < limit) {
+                slash = ConnectionUrlMasker::getOracleUserEnd(text, q + 1, limit);
+            }
+        }
+        if (slash < 0) {
+            slash = ConnectionUrlMasker::getOracleUserEnd(text, start, limit);
+        }
+        if (slash < 0) {
+            return;
+        }
+        int pw = slash + 1;
+        int end = -1;
+        if (pw < limit && text[pw] == "\"") {
+            # a quoted password ends at its closing quote, if an "@" follows it; unclosed, at the end
+            end = text.find("\"", pw + 1);
+            end = (end < 0 || end >= limit) ? limit : end + 1;
+            if (end < limit && text[end] != "@") {
+                end = -1;
+            }
+        }
+        if (end < 0) {
+            # the password ends at the last "@" of the URL, as with the password of user information
+            for (int j = limit - 1; j >= pw; --j) {
+                if (text[j] == "@") {
+                    end = j;
+                    break;
+                }
+            }
+            if (end < 0) {
+                # without an "@", as in a URL that a driver gives back in its error, up to the end of the URL
+                end = limit;
+            }
+        }
+        if (end == pw) {
+            return;
+        }
+        return (pw, end);
+    }
+
+    #! Returns the offset of the "/" that ends the user of an Oracle driver URL, or -1 if an "@" or the end of the URL
+    #! comes first
+    private:internal static int getOracleUserEnd(string text, int from, int limit) {
+        for (int i = from; i < limit; ++i) {
+            string c = text[i];
+            if (c == "/") {
+                return i;
+            }
+            if (c == "@") {
+                return -1;
+            }
+        }
+        return -1;
+    }
+
+    #! Masks the values of the properties and parameters with a sensitive name
+    private:internal static string maskProperties(string text, bool url, reference<list<string>> secrets) {
+        # in the encoding of the text, so that appending the text does not convert it
+        string rv = text.substr(0, 0);
+        int len = text.length();
+        # the text before this offset is in rv
+        int copied = 0;
+        int i = 0;
+        while (i < len) {
+            string prev = i ? text[i - 1] : "";
+            if (i && !ConnectionUrlMasker::isSeparator(prev)) {
+                ++i;
+                continue;
+            }
+            # a name, then optional white space and "="
+            int j = i;
+            while (j < len && !ConnectionUrlMasker::isNameStop(text[j])) {
+                ++j;
+            }
+            if (j == i) {
+                ++i;
+                continue;
+            }
+            int k = j;
+            while (k < len && (text[k] == " " || text[k] == "\t")) {
+                ++k;
+            }
+            if (k == len || text[k] != "=") {
+                i = j;
+                continue;
+            }
+            int v = k + 1;
+            while (v < len && (text[v] == " " || text[v] == "\t")) {
+                ++v;
+            }
+            if (!ConnectionUrlMasker::isSensitiveName(text.substr(i, j - i))) {
+                # the value is scanned too: it can hold a URL with its own properties
+                i = v;
+                continue;
+            }
+            string stops = url ? (UrlValueStops{prev} ?? UrlDefaultValueStops) : TextValueStops;
+            # a masked value, as in a text that is masked again, ends after the mask, so that masking a masked text
+            # does not change it; a value that only starts with the mask is masked: in a URL, the mask must be followed
+            # by a character that ends the value there
+            if (text.substr(v, MaskLen) == Mask && (v + MaskLen == len
+                || (url
+                    ? stops.contains(text[v + MaskLen])
+                    : (MaskedValueEnds.contains(text[v + MaskLen]) || WhiteSpace.contains(text[v + MaskLen]))))) {
+                i = v + MaskLen;
+                continue;
+            }
+            int e = ConnectionUrlMasker::getValueEnd(text, v, stops);
+            # a driver can take a quote or a brace literally: the text after the closing quote or brace up to the end of
+            # the value is masked with it
+            while (e < len && !stops.contains(text[e])) {
+                ++e;
+            }
+            if (e > v) {
+                rv += text.substr(copied, v - copied) + strmul(Fill, e - v);
+                secrets += text.substr(v, e - v);
+                copied = e;
+            }
+            i = e;
+        }
+        return rv + text.substr(copied);
+    }
+
+    #! Returns the offset after the value that starts at the given offset
+    private:internal static int getValueEnd(string text, int v, string stops) {
+        int len = text.length();
+        if (v < len && text[v] == "{") {
+            # a value in braces ends at its closing brace; "}}" is a brace in the value; unclosed, at the end
+            int e = v + 1;
+            while (e < len) {
+                if (text[e] == "}") {
+                    if (e + 1 < len && text[e + 1] == "}") {
+                        e += 2;
+                        continue;
+                    }
+                    return e + 1;
+                }
+                ++e;
+            }
+            return len;
+        }
+        if (v < len && (text[v] == "\"" || text[v] == "'")) {
+            # a quoted value, as in a JAAS configuration, ends at its closing quote, where a backslash escapes the
+            # next character and a doubled quote is a quote in the value (as in SQL); unclosed, at the end
+            string q = text[v];
+            int e = v + 1;
+            while (e < len) {
+                if (text[e] == "\\") {
+                    e += 2;
+                    continue;
+                }
+                if (text[e] == q) {
+                    if (e + 1 < len && text[e + 1] == q) {
+                        e += 2;
+                        continue;
+                    }
+                    return e + 1;
+                }
+                ++e;
+            }
+            return len;
+        }
+        # a quote does not end a value, so that an escaped quote at the start of a value (as in
+        # password=\"secret\" in a quoted JAAS configuration) does not leave the value unmasked
+        int e = v;
+        while (e < len && !stops.contains(text[e])) {
+            ++e;
+        }
+        return e;
+    }
+
+    #! Returns @ref True if a name can start after the given character
+    /** After a separator of a URL, after \c "=" and \c "#" (a value or fragment can hold a property), and, as a
+        text can quote or bracket a URL or a property, after a quote, an opening bracket and \c "|"
+    */
+    private:internal static bool isSeparator(string c) {
+        return "?&;(,:/=#\"'[{<|".contains(c) || WhiteSpace.contains(c);
+    }
+
+    #! Returns @ref True if the given character ends a name
+    private:internal static bool isNameStop(string c) {
+        return "=?&;(),:/@{}#\"'".contains(c) || WhiteSpace.contains(c);
+    }
+}
+}

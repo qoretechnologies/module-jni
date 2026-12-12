@@ -1545,13 +1545,16 @@ add_custom_target(jni-provider-path-jars ALL
 )
 add_dependencies(jni-provider-path-jars ${PROVPATH_JARS})
 
-# the jar of the provider credentials tests (test/jni-provider-credentials-restricted.qtest): a JMS connection
-# factory and a JDBC driver that need no broker or database, given to the classpath options of the JMS and JDBC data
+# the jar of the provider credentials tests (test/jni-provider-credentials-restricted.qtest and, for its connection
+# factories that fail with the broker URL, test/ConnectionUrlMasking.qtest): JMS connection factories and a JDBC
+# driver that need no broker or database, given to the classpath options of the JMS and JDBC data
 # providers; it is on no classpath, and it is copied to test/jni-provider-credentials-jars
 set(PROVCRED_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-credentials-jars)
 add_jar(jni-provider-credentials
     test/java/provcred/StubConnectionFactory.java
     test/java/provcred/StubDriver.java
+    test/java/provcred/UrlEchoConnectionFactory.java
+    test/java/provcred/UrlEchoLateConnectionFactory.java
     INCLUDE_JARS ${CMAKE_CURRENT_SOURCE_DIR}/qlib/JakartaJmsDataProvider/jar/jakarta.jms-api-3.1.0.jar
     OUTPUT_DIR ${PROVCRED_JAR_DIR})
 add_custom_target(jni-provider-credentials-jars ALL

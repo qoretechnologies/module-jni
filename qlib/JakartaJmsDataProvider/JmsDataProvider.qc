@@ -263,10 +263,11 @@ public class JmsDataProvider inherits JmsDataProviderBase {
 
         # create session pool
         int ack_mode = JmsDataProviderBase::getSessionMode(copts.session_mode ?? "AUTO_ACKNOWLEDGE");
-        session_pool = new JmsSessionPool(jms_conn, ack_mode, copts.max_sessions ?? 4);
+        session_pool = new JmsSessionPool(jms_conn, ack_mode, copts.max_sessions ?? 4, copts.url);
 
-        # start the connection to allow message delivery
-        jms_conn.start();
+        # start the connection to allow message delivery; a client can connect then: its error is given with the URL
+        # masked (qore#9296)
+        Priv::ConnectionUrlMasker::call(sub () { jms_conn.start(); }, copts.url);
     }
 
     destructor() {

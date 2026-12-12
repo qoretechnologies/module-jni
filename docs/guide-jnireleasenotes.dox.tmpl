@@ -1604,6 +1604,21 @@
       \c test/ConnectionSensitiveOptions.qtest checks every connection scheme and data provider of the module, so that
       a new credential option cannot be added without the flag
       (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>).
+    - The credentials in the URL of @ref jdbcdataproviderintro "JdbcDataProvider",
+      @ref flywaydataproviderintro "FlywayDataProvider" and @ref jakartajmsdataproviderintro "JakartaJmsDataProvider"
+      connections (the password of user information and the values of URL properties with credential names) are
+      masked in the safe URL, the connection's information and URL hash, its information as data, its ping results
+      and the errors of the driver, Flyway or the JMS connection factory, with one rule for the three modules (a
+      superset of the sensitive query parameter names of \c HttpServerUtil), also where a credential has a character
+      that ends a value elsewhere, as an \c "@", \c "/", \c "?", \c "=", a quote or a brace, when the URL is given
+      (in other text, a value ends at \c "&", \c ";", \c ")", \c "#" or white space); these errors are raised with
+      their error code masked too, and with a hash of the class name, SQL state and vendor error code of the Java
+      exception as their argument in place of the Java exception, whose message can name the URL; the errors of JMS
+      messages that are sent and the log messages of JMS messages that are received are masked too, but errors
+      raised through objects of an established JDBC or JMS connection, as returned by \c JmsConnection::get(), are
+      not; JDBC URLs can be used again with a Qore whose \c parse_url() refuses a scheme with a \c ":";
+      the test \c test/ConnectionUrlMasking.qtest checks each URL form on each path
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>).
 
     @par Build and documentation
 

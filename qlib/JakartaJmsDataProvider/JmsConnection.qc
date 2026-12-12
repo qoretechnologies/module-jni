@@ -328,6 +328,24 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         };
     }
 
+    #! Returns the hash of the connection's URL, made from the URL with its credentials masked (qore#9296)
+    /** The URL is not parsed with \c Qore::parse_url(), which refuses a URL whose scheme has a \c ":" (as
+        \c jdbc:postgresql); the hash, which is given as the \c url_hash of the connection's information, has no
+        credential (see \c Priv::ConnectionUrlMasker::parseUrl())
+    */
+    private hash<auto> parseUrl(string url) {
+        return Priv::ConnectionUrlMasker::parseUrl(url);
+    }
+
+    #! Returns the URL of the connection with its credentials masked (qore#9296)
+    /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
+        password of any user information and the values of the URL properties with a sensitive name masked (see
+        \c Priv::ConnectionUrlMasker)
+    */
+    private string getSafeUrl(hash<auto> urlh) {
+        return Priv::ConnectionUrlMasker::maskUrl(url);
+    }
+
     #! Returns the ConnectionSchemeInfo hash for this object
     private hash<ConnectionSchemeInfo> getConnectionSchemeInfoImpl() {
         return ConnectionScheme;
@@ -374,8 +392,11 @@ public class JmsConnection inherits ConnectionProvider::AbstractConnectionWithIn
         Connection conn = JmsDataProviderBase::createJmsConnection(factory, copts);
         # create a test session for ping
         int mode = JmsDataProviderBase::getSessionMode(copts.session_mode ?? "AUTO_ACKNOWLEDGE");
-        Session test_session = conn.createSession(mode);
-        test_session.close();
+        # a client can connect when a session is created: its error is given with the URL masked (qore#9296)
+        Priv::ConnectionUrlMasker::call(sub () {
+            Session test_session = conn.createSession(mode);
+            test_session.close();
+        }, copts.url);
         return new JmsConnectionWrapper(factory, conn);
     }
 }

@@ -12,6 +12,7 @@
 %requires QUnit
 %requires ConnectionProvider
 %requires DataProvider
+%requires reflection
 %exec-class ConnectionSensitiveOptionsTest
 
 #! Every option of the module's connection schemes and data providers that can hold a credential is sensitive
@@ -19,24 +20,34 @@
     declared with \c sensitive: \c True, so a credential option without the flag is shown in user interfaces and logs.
 
     The test loads every module of this repository (each \c qlib/<name>/<name>.qm), so that the schemes and data
-    provider factories of a new module are checked too, and walks the connection schemes and data provider factories
-    that the modules register.  It fails on any option that can hold a credential, by its name or by its type, that is
-    not sensitive.  The case "a new unmarked option fails the check" registers a scheme with such options and checks
-    that the walk reports exactly them, so the check cannot pass vacuously.
+    provider factories of a new module are checked too, and walks the connection schemes, data provider factories and
+    action catalog actions that the modules register and the data provider classes of the modules, including those
+    that are only created as children of another data provider.  It fails on any option that can hold a credential,
+    by its name or by its type, that is not sensitive.  The case "a new unmarked option fails the check" registers a
+    scheme with such options and checks that the walk reports exactly them, so the check cannot pass vacuously; the
+    case "unmarked action and class options are reported" checks the rule for action and class owners, and the case
+    "every module and scheme is walked" checks that the actions and classes are collected.
 */
 class ConnectionSensitiveOptionsTest inherits QUnit::Test {
     public {
         #! the words of an option name or type that make it a credential wherever they are in a word of the name
         const CredentialWords = (
             "password", "passwd", "passphrase", "secret", "token", "credential", "apikey", "jaas", "privatekey",
-            "accesskey", "bearer", "keytab", "authorization",
+            "accesskey", "bearer", "keytab", "authorization", "passcode", "connstr", "connectionstring",
+            "connectstring", "pincode",
         );
 
         #! the words of an option name or type that make it a credential only as a whole word of the name
         /** as part of a word, they are also part of words that hold no credential, such as \c keystore, \c sasl or
             \c privatelink
         */
-        const CredentialWholeWords = ("key", "private", "sas", "pwd", "pass", "pw");
+        const CredentialWholeWords = ("key", "private", "sas", "pwd", "pass", "pw", "pin", "dsn");
+
+        #! consecutive words of an option name that make it a credential: a connection string can hold the user and
+        #! password
+        const CredentialPhrases = (
+            "connection string", "conn string", "connect string", "connection str", "conn str", "connect str",
+        );
 
         #! the last words of names that hold no credential although another word of the name is a credential word
         /** a store's location, its file format, an algorithm or a timeout hold no secret (qoretechnologies/qore#8811)
@@ -50,6 +61,17 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
             "key.deserializer": "the class that deserializes the key of a record",
         };
 
+        #! options of one owner that hold no credential although a word of the name is a credential word:
+        #! owner -> option -> reason
+        /** the name alone is too general to be a look-alike everywhere: another \c key option can be a cryptographic
+            key; the type of the option is still checked
+        */
+        const OwnerLookAlikes = {
+            "action Kafka/send-msg": {
+                "key": "the key of the Kafka record that is sent, not a cryptographic key",
+            },
+        };
+
         #! options whose value can hold a credential although no word of the name says so: owner -> option list
         /** a JDBC URL can hold the user and password as URL properties (as for the jdbc DBI driver's url option,
             qoretechnologies/qore#7070), as can a JMS broker URL; MQTT authentication data is the credential of an
@@ -61,12 +83,23 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
             "factory jdbc-dp": ("url",),
             "factory flyway": ("url",),
             "factory jms": ("url",),
+            "class JdbcDataProvider::JdbcDataProvider": ("url",),
+            "class FlywayDataProvider::FlywayDataProvider": ("url",),
+            "class JakartaJmsDataProvider::JmsDataProvider": ("url",),
+            "action Flyway/migrate": ("url",),
+            "action Flyway/info": ("url",),
+            "action Flyway/validate": ("url",),
+            "action Flyway/clean": ("url",),
+            "action Flyway/repair": ("url",),
             "mqttssl": ("auth_data",),
             "mqtttcp": ("auth_data",),
             "blssl": ("auth_data",),
             "bltcp": ("auth_data",),
             "factory mqtt": ("auth_data",),
             "factory busylight": ("auth_data",),
+            "class MqttDataProvider::MqttDataProvider": ("auth_data",),
+            "class MqttDataProvider::AbstractFunctionalMqttDataProvider": ("auth_data",),
+            "class BusyLightDataProvider::BusyLightDataProvider": ("auth_data",),
         };
 
         #! data provider factories of this repository with credential or connection options; all must be found
@@ -91,6 +124,15 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
 
         #! the modules of this repository
         list<string> modules = ();
+
+        #! the options of the action catalog actions that the modules register: "action <app>/<action>" -> options
+        hash<string, hash<string, hash<auto>>> action_options = {};
+
+        #! the constructor options of the data provider classes of the modules: "class <path>" -> options
+        hash<string, hash<string, hash<auto>>> class_options = {};
+
+        #! the data provider classes of the modules that are not abstract and have no provider information
+        list<string> classes_without_info = ();
     }
 
     constructor() : QUnit::Test("connection sensitive options", "1.0", \ARGV) {
@@ -99,7 +141,10 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
         addTestCase("the credential rule", \credentialRule());
         addTestCase("scheme credential options are sensitive", \schemeOptions());
         addTestCase("data provider credential options are sensitive", \factoryOptions());
+        addTestCase("action credential options are sensitive", \actionOptions());
+        addTestCase("data provider class credential options are sensitive", \classOptions());
         addTestCase("a new unmarked option fails the check", \newUnmarkedOption());
+        addTestCase("unmarked action and class options are reported", \newUnmarkedActionOption());
         set_return_value(main());
     }
 
@@ -107,6 +152,8 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
     private loadModules() {
         hash<string, bool> old_factories = map {$1: True}, DataProvider::listFactories();
         hash<string, bool> old_schemes = map {$1: True}, keys ConnectionSchemeCache::get();
+        hash<string, bool> old_actions = map {ConnectionSensitiveOptionsTest::actionName($1): True},
+            DataProviderActionCatalog::getAllActions();
         Dir dir();
         if (!dir.chdir(get_script_dir() + "../qlib")) {
             throw "TEST-ERROR", sprintf("cannot open the qlib directory of %y", get_script_dir());
@@ -131,6 +178,50 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
         }
         schemes = sort(schemes);
         factories = sort(select DataProvider::listFactories(), !old_factories{$1});
+        foreach hash<DataProviderActionInfo> action in (DataProviderActionCatalog::getAllActions()) {
+            string name = ConnectionSensitiveOptionsTest::actionName(action);
+            if (!old_actions{name}) {
+                action_options{name} = action.options ?? {};
+            }
+        }
+        # every data provider class of a module, also one that is only created as the child of another data provider
+        Class base = Class::forName("DataProvider::AbstractDataProvider");
+        foreach string mod in (modules) {
+            foreach Class cls in (Namespace::forName(mod).getClasses()) {
+                if (!cls.getInheritanceAccess(base)) {
+                    continue;
+                }
+                # an abstract base class has no provider information of its own; another class without it is
+                # reported by the case "every module and scheme is walked"
+                *ClassConstant info;
+                try {
+                    info = cls.getConstant("ProviderInfo");
+                } catch (hash<ExceptionInfo> ex) {
+                    if (ex.err != "UNKNOWN-CONSTANT") {
+                        rethrow;
+                    }
+                    if (!cls.isAbstract()) {
+                        classes_without_info += cls.getPathName();
+                    }
+                    continue;
+                }
+                # the constructor options of every class, also of a class without them, so that the walk can be
+                # asserted, and every other option set of the provider information: search, create options etc
+                hash<auto> pinfo = info.getValue();
+                string owner = "class " + cls.getPathName();
+                class_options{owner} = pinfo.constructor_options ?? {};
+                foreach hash<auto> i in (pinfo.pairIterator()) {
+                    if (i.key =~ /_options$/ && i.key != "constructor_options" && i.value) {
+                        class_options{owner + " " + i.key} = i.value;
+                    }
+                }
+            }
+        }
+    }
+
+    #! Returns the name of an action: "action <app>/<action>"
+    static string actionName(hash<DataProviderActionInfo> action) {
+        return sprintf("action %s/%s", action.app, action.action);
     }
 
     #! The modules, schemes and factories are found, so the checks below are not vacuous
@@ -150,11 +241,33 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
         assertGt(30, factory_options, "the factories have constructor options");
         # every option of the list of credential options exists, so that the list is not stale
         foreach hash<auto> i in (CredentialOptions.pairIterator()) {
-            *hash<string, hash<auto>> opts = i.key =~ /^factory /
-                ? DataProvider::getFactoryEx(i.key.substr(8)).getInfo().provider_info.constructor_options
-                : ConnectionSchemeCache::getSchemeEx(i.key).options;
+            *hash<string, hash<auto>> opts;
+            if (i.key =~ /^factory /) {
+                opts = DataProvider::getFactoryEx(i.key.substr(8)).getInfo().provider_info.constructor_options;
+            } else if (i.key =~ /^action /) {
+                opts = action_options{i.key};
+            } else if (i.key =~ /^class /) {
+                opts = class_options{i.key};
+            } else {
+                opts = ConnectionSchemeCache::getSchemeEx(i.key).options;
+            }
             foreach string opt in (i.value) {
                 assertTrue(exists opts{opt}, sprintf("%s: %s exists", i.key, opt));
+            }
+        }
+        # the actions and the data provider classes of the modules are walked, also the child data providers
+        assertGt(50, action_options.size(), "the modules register actions");
+        assertGt(30, (foldl $1 + $2, map $1.size(), action_options.iterator()), "the actions have options");
+        foreach string cls in ("JdbcDataProvider::JdbcDataProvider", "FlywayDataProvider::FlywayMigrateDataProvider",
+                "JakartaJmsDataProvider::JmsDataProvider", "KafkaDataProvider::KafkaConsumerDataProvider") {
+            assertTrue(exists class_options{"class " + cls}, sprintf("class %s is walked", cls));
+        }
+        assertGt(50, class_options.size(), "the modules have data provider classes");
+        assertEq((), classes_without_info, "every data provider class that is not abstract has provider information");
+        # every option of the list of owner look-alikes exists, so that the list is not stale
+        foreach hash<auto> i in (OwnerLookAlikes.pairIterator()) {
+            foreach string opt in (keys i.value) {
+                assertTrue(exists action_options{i.key}{opt}, sprintf("%s: %s exists", i.key, opt));
             }
         }
         # the scheme options and the data provider options are both checked
@@ -167,14 +280,17 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
         foreach string name in ("password", "ssl.keystore.password", "ssl.key.password", "sasl.jaas.config",
                 "api_token", "apiKey", "api-key", "client_secret", "privateKey", "private_key", "access_key",
                 "sas", "sas_token", "credentials", "keyStorePassword", "passphrase", "pwd", "auth.token", "bearer",
-                "sasl.kerberos.keytab", "authorization", "pw") {
+                "sasl.kerberos.keytab", "authorization", "pw", "dsn", "connstr", "connection_string",
+                "connectionString", "jdbc.connect.string", "passcode", "pin", "user_pin", "connStr", "conn_str",
+                "connection_str", "connectionstring", "connectstring", "pincode", "PINCode") {
             assertTrue(ConnectionSensitiveOptionsTest::isCredential(name, "string"), name);
         }
         foreach string name in ("ssl.keystore.location", "ssl.keystore.type", "ssl.keymanager.algorithm",
                 "ssl.truststore.location", "sasl.mechanism", "sasl.kerberos.service.name", "key.serializer",
                 "key.deserializer", "username", "user", "url", "keyspace", "monkey", "token.timeout",
                 "private.key.location", "passive", "compass", "author", "authority",
-                "auth_method") {
+                "auth_method", "ping", "ping_interval", "mapping", "spinner", "opinion", "connection", "conn_timeout",
+                "string_format", "connection_name", "dsname") {
             assertFalse(ConnectionSensitiveOptionsTest::isCredential(name, "string"), name);
         }
         # by type
@@ -203,6 +319,16 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
             h{"factory " + name} = opts ?? {};
         }
         assertEq((), ConnectionSensitiveOptionsTest::unmarkedOptions(h));
+    }
+
+    #! No credential option of an action that the modules register is without the sensitive flag
+    actionOptions() {
+        assertEq((), ConnectionSensitiveOptionsTest::unmarkedOptions(action_options));
+    }
+
+    #! No credential constructor option of a data provider class of the modules is without the sensitive flag
+    classOptions() {
+        assertEq((), ConnectionSensitiveOptionsTest::unmarkedOptions(class_options));
     }
 
     #! A scheme with credential options that are not sensitive fails the check, and only those options
@@ -250,6 +376,43 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
                 (TestScheme,))));
     }
 
+    #! The rule reports the unmarked options of action and class owners; an owner look-alike is checked only by type
+    /** the collection of the action and class options is checked by the case "every module and scheme is walked"
+    */
+    newUnmarkedActionOption() {
+        AbstractDataProviderType str = AbstractDataProviderTypeMap."string";
+        # a connection option gives the name of its type, a data provider option a type
+        string pwd = "password";
+        hash<string, hash<string, hash<auto>>> opts = {
+            # the look-alike of this owner: a string is not a credential, a password type is
+            "action Kafka/send-msg": {
+                "key": {"type": str},
+                "value": {"type": pwd},
+            },
+            # the same name in another owner is a credential
+            "action Test/send": {
+                "key": {"type": str},
+                "dsn": {"type": str},
+                "user_pin": {"type": str},
+                "connection_string": {"type": str},
+                "mapping": {"type": str},
+            },
+            "class Test::TestDataProvider": {
+                "passcode": {"type": str},
+                "passcode_marked": {"type": str, "sensitive": True},
+                "ping_interval": {"type": str},
+            },
+        };
+        assertEq(("action Kafka/send-msg: value", "action Test/send: connection_string", "action Test/send: dsn",
+            "action Test/send: key", "action Test/send: user_pin", "class Test::TestDataProvider: passcode"),
+            ConnectionSensitiveOptionsTest::unmarkedOptions(opts));
+        # the owner look-alike does not hide a secret type for the same option
+        opts."action Kafka/send-msg".key = {"type": pwd};
+        assertEq(("action Kafka/send-msg: key", "action Kafka/send-msg: value", "action Test/send: connection_string",
+            "action Test/send: dsn", "action Test/send: key", "action Test/send: user_pin",
+            "class Test::TestDataProvider: passcode"), ConnectionSensitiveOptionsTest::unmarkedOptions(opts));
+    }
+
     #! Returns the options of the given schemes: scheme -> option -> option information
     static hash<string, hash<string, hash<auto>>> schemeOptions(list<string> names) {
         hash<string, hash<string, hash<auto>>> rv = {};
@@ -264,14 +427,16 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
         list<string> rv = ();
         foreach hash<auto> owner in (options.pairIterator()) {
             foreach hash<auto> opt in (owner.value.pairIterator()) {
+                # the name of a look-alike of the owner is not checked, only its type
+                string name = exists OwnerLookAlikes{owner.key}{opt.key} ? "" : opt.key;
                 bool credential = inlist(opt.key, CredentialOptions{owner.key} ?? ())
-                    || ConnectionSensitiveOptionsTest::isCredential(opt.key, "");
+                    || ConnectionSensitiveOptionsTest::isCredential(name, "");
                 # a connection option has one type name, a data provider option a list of types
                 foreach auto type in (opt.value.type) {
                     if (credential) {
                         break;
                     }
-                    credential = ConnectionSensitiveOptionsTest::isCredential(opt.key,
+                    credential = ConnectionSensitiveOptionsTest::isCredential(name,
                         type.typeCode() == NT_STRING ? type : cast<AbstractDataProviderType>(type).getName());
                 }
                 if (credential && !opt.value.sensitive) {
@@ -298,8 +463,14 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
         return ConnectionSensitiveOptionsTest::hasCredentialWord(name_words);
     }
 
-    #! Returns @ref True if one of the words is a credential word
+    #! Returns @ref True if one of the words is a credential word or consecutive words are a credential phrase
     private static bool hasCredentialWord(list<string> words) {
+        string joined = " " + words.join(" ") + " ";
+        foreach string phrase in (CredentialPhrases) {
+            if (joined.find(" " + phrase + " ") >= 0) {
+                return True;
+            }
+        }
         foreach string word in (words) {
             if (inlist(word, CredentialWholeWords)) {
                 return True;

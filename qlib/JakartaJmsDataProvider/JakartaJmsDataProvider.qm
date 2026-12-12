@@ -471,6 +471,17 @@ module JakartaJmsDataProvider {
     - the \c url option of the data provider is declared \c sensitive, as a broker URL can hold the user and password
       as URL properties, so it is masked in user interfaces and logs like the \c password option
       (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
+    - <b>Behavior change</b>: the credentials in the broker URL of a JmsConnection (the password of user information,
+      also in a \c failover:(...) list, and the values of URL properties with credential names, as
+      \c jms.password, \c trustStorePassword or \c sasl.jaas.config) are masked in its safe URL, its information
+      (\c url and \c url_hash), its information as data, its ping results and the errors of the broker client when a
+      connection is created, its client ID is set, a session is created, the connection is started and a message is
+      sent, which are raised (and, when a message is sent, logged) with the URL masked, with a hash of the details of
+      the Java exception (\c class, \c sql_state, \c error_code) as their argument in place of the Java exception,
+      and when a message is received, which are logged with the URL masked; errors
+      raised through the objects of an established connection, as those that JmsConnection::get() returns, are not
+      masked; the configuration of the connection keeps the URL
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
     - with the opt-in strict provider allowlist of the jni module, the \c connection_factory_class and
       \c provider_classpath options accept only the classes and classpath entries that an administrator allowed, from
       every caller (see \c Jni::org::qore::jni::enable_provider_allowlist();

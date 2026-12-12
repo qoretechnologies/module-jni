@@ -275,6 +275,15 @@ module FlywayDataProvider {
       hold the user and password as URL properties, so it is masked in user interfaces and logs like the
       \c password option
       (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
+    - <b>Behavior change</b>: the credentials in the URL of a FlywayConnection are masked in its safe URL, its
+      information (\c url and \c url_hash), its information as data, its ping results and the errors of Flyway, as for
+      a JdbcConnection, including the parts of a value that Flyway's own redaction of the URL leaves in its errors, when
+      the runner is created and in the requests of the child providers, whose errors are raised with a hash of the
+      details of the Java exception (\c class, \c sql_state, \c error_code) as their argument in place of the Java
+      exception; a JDBC URL can also be used again with a Qore whose \c parse_url() refuses a scheme with a \c ":";
+      errors raised through the runner that FlywayConnection::getImpl() returns are not masked; the configuration of
+      the connection keeps the URL
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
 */
 
 #! Contains all public definitions in the FlywayDataProvider module
@@ -414,8 +423,11 @@ QoreFlywayRunner sub get_flyway_runner(hash<auto> copts, bool check_options = Tr
         checkFlywayClassOptionsNormalized(copts.url, locations);
     }
     list<string> schemas = map $1.toString(), copts.schemas ?? ();
-    return copts.table
-        ? new QoreFlywayRunner(copts.url, copts.user, copts.password, locations, schemas, copts.table)
-        : new QoreFlywayRunner(copts.url, copts.user, copts.password, locations, schemas);
+    # Flyway's error can name the URL: it is given with its credentials masked (qore#9296)
+    return Priv::ConnectionUrlMasker::call(auto sub () {
+        return copts.table
+            ? new QoreFlywayRunner(copts.url, copts.user, copts.password, locations, schemas, copts.table)
+            : new QoreFlywayRunner(copts.url, copts.user, copts.password, locations, schemas);
+    }, copts.url);
 }
 }

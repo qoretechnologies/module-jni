@@ -75,13 +75,19 @@ public class FlywayRepairDataProvider inherits DataProvider::AbstractDataProvide
         # creator, so subclasses, which restricted code can declare, cannot read it (qore#7944)
         #! The Flyway runner
         transient QoreFlywayRunner runner;
+        #! The JDBC URL of the runner, by which the credentials in Flyway's errors are masked (qore#9296)
+        transient *string url;
     }
 
     #! Creates the object from the runner
-    constructor(QoreFlywayRunner runner) {
+    /** @param runner the Flyway runner
+        @param url the JDBC URL of the runner, by which the credentials in Flyway's errors are masked
+    */
+    constructor(QoreFlywayRunner runner, *string url) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(FlywayDataProvider::AppName);
         self.runner = runner;
+        self.url = url;
     }
 
     string getName() {
@@ -100,7 +106,8 @@ public class FlywayRepairDataProvider inherits DataProvider::AbstractDataProvide
         @return a hash with a success field indicating the repair operation completed
     */
     private auto doRequestImpl(auto req, *hash<auto> request_options) {
-        runner.repair();
+        # Flyway's error can name the URL: it is given with its credentials masked (qore#9296)
+        Priv::ConnectionUrlMasker::call(auto sub () { return runner.repair(); }, url);
         return {
             "success": True,
         };

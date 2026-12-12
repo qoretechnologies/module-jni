@@ -1,0 +1,986 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The credentials in the URL of a JDBC, Flyway or JMS connection are masked on every path that shows the URL
+# (qore#9296): the safe URL, the connection's information (its url and url_hash), its information as data, its ping
+# result, and the errors of the driver or broker client, which can name the URL; a URL property with a sensitive name
+# (?k=v, &k=v, ;k=v, :k=v, in any case, percent-encoded or not) and the password of the user information (u:p@ and
+# the Oracle thin u/p@ form) are masked, also with the characters that end a value elsewhere in the value, and
+# properties with names that only look like credential names are not.
+# The URLs of these connections, whose schemes have a ":" (as jdbc:postgresql), can also be used with a Qore whose
+# parse_url() refuses such a scheme (qore#8959)
+
+%modern
+%no-child-restrictions
+
+%requires qore >= 3.0
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%requires QUnit
+%requires Logger
+%requires ConnectionProvider
+%requires DataProvider
+%requires JdbcDataProvider
+%requires FlywayDataProvider
+%requires JakartaJmsDataProvider
+
+%exec-class ConnectionUrlMaskingTest
+
+#! a case of the test: a URL with the secret given as \c "{S}", and the URL as it is to be shown
+hashdecl UrlCase {
+    #! the label of the case
+    string label;
+    #! the URL, where \c "{S}" is replaced with the secret
+    string url;
+    #! the URL as it is to be shown, where \c "{S}" is replaced with the secret (for a look-alike case: the URL)
+    string safe;
+    #! the protocol of the url_hash of the connection
+    string protocol;
+    #! the url_hash of the connection without the protocol, if its parts are the same with every Qore
+    *hash<auto> url_hash;
+    #! the URL as it is named in the error of Flyway, if it is not \c safe: Flyway redacts the URL in its error with
+    #! a rule of its own, which masks only a part of a braced value
+    *string flyway_safe;
+}
+
+#! a logger that keeps the text of each message
+class RecordingLogger inherits LoggerInterface {
+    private:internal {
+        list<string> lines = ();
+        Mutex m();
+    }
+
+    #! keeps the text of a message
+    private:internal record(string line) {
+        AutoLock al(m);
+        lines += line;
+    }
+
+    #! returns the text of the messages, one per line
+    string getText() {
+        AutoLock al(m);
+        return foldl $1 + "\n" + $2, ("",) + lines;
+    }
+
+    logArgs(int level, string message, *softlist<auto> format_args) {
+        record(vsprintf(message, format_args));
+    }
+
+    logArgs(LoggerLevel level, string message, *softlist<auto> format_args) {
+        record(vsprintf(message, format_args));
+    }
+
+    logArgs(string level, string message, *softlist<auto> format_args) {
+        record(vsprintf(message, format_args));
+    }
+
+    log(int level, string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    log(LoggerLevel level, string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    log(string level, string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    trace(string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    debug(string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    info(string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    warn(string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    error(string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    fatal(string message, ...) {
+        record(vsprintf(message, argv));
+    }
+
+    assertLog(bool assertion, string message, ...) {
+    }
+
+    traceVar(string var_name, auto value) {
+    }
+
+    debugVar(string var_name, auto value) {
+    }
+
+    logEvent(LoggerEvent event) {
+    }
+
+    bool isEnabledFor(int level) {
+        return True;
+    }
+
+    bool isEnabledFor(LoggerLevel level) {
+        return True;
+    }
+
+    bool isEnabledFor(string level) {
+        return True;
+    }
+
+    bool isTraceEnabled() {
+        return True;
+    }
+
+    bool isDebugEnabled() {
+        return True;
+    }
+
+    bool isInfoEnabled() {
+        return True;
+    }
+
+    bool isWarnEnabled() {
+        return True;
+    }
+
+    bool isErrorEnabled() {
+        return True;
+    }
+
+    bool isFatalEnabled() {
+        return True;
+    }
+
+    *LoggerLevel getLevel(bool effective = True) {
+        return LoggerLevel::getLevelAll();
+    }
+
+    setLevel(int level) {
+    }
+
+    setLevel(*LoggerLevel level) {
+    }
+
+    setLevel(string level) {
+    }
+
+    decLevel() {
+    }
+
+    incLevel() {
+    }
+}
+
+class ConnectionUrlMaskingTest inherits QUnit::Test {
+    private {
+        #! the secret of the test
+        string secret = sprintf("ZZ%sZZ", get_random_string(16));
+
+        #! the masker parsed from the source of a module, with functions that call it
+        *Program masker;
+        #! the jar of the JMS connection factory whose connections fail with the broker URL
+        string stub_jar = get_script_dir() + "/jni-provider-credentials-jars/jni-provider-credentials.jar";
+    }
+
+    private:internal {
+        #! the JMS connection factory whose connections fail with the broker URL
+        const EchoFactory = "org.qore.jni.test.provcred.UrlEchoConnectionFactory";
+
+        #! the JMS connection factory whose connections fail with the broker URL after they are created
+        const LateFactory = "org.qore.jni.test.provcred.UrlEchoLateConnectionFactory";
+
+        #! the length of the parts of the secret that are not to be shown
+        const PartLength = 6;
+
+        #! the modules with a copy of the masker
+        const MaskerModules = ("JdbcDataProvider", "FlywayDataProvider", "JakartaJmsDataProvider");
+
+        #! the URL forms of a JDBC and Flyway connection with credentials
+        const JdbcCases = (
+            <UrlCase>{
+                "label": "?k=v query property",
+                "url": "jdbc:postgresql://h:5432/db?password={S}&user=u",
+                "safe": "jdbc:postgresql://h:5432/db?password=<masked>&user=u",
+                "protocol": "jdbc:postgresql",
+                "url_hash": {"host": "h", "port": 5432, "path": "/db?password=<masked>&user=u"},
+            },
+            <UrlCase>{
+                "label": "&k=v query property in another case",
+                "url": "jdbc:postgresql://h:5432/db?ssl=true&Password={S}",
+                "safe": "jdbc:postgresql://h:5432/db?ssl=true&Password=<masked>",
+                "protocol": "jdbc:postgresql",
+                "url_hash": {"host": "h", "port": 5432, "path": "/db?ssl=true&Password=<masked>"},
+            },
+            <UrlCase>{
+                "label": "percent-encoded property name",
+                "url": "jdbc:postgresql://h/db?pass%77ord={S}",
+                "safe": "jdbc:postgresql://h/db?pass%77ord=<masked>",
+                "protocol": "jdbc:postgresql",
+                "url_hash": {"host": "h", "path": "/db?pass%77ord=<masked>"},
+            },
+            <UrlCase>{
+                "label": "other credential property names",
+                "url": "jdbc:postgresql://h/db?sslpassword={S}&pwd={S}&accessToken={S}&client_secret={S}"
+                    "&api-key={S}&trustStorePassword={S}",
+                "safe": "jdbc:postgresql://h/db?sslpassword=<masked>&pwd=<masked>&accessToken=<masked>"
+                    "&client_secret=<masked>&api-key=<masked>&trustStorePassword=<masked>",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": ";k=v property (SQL Server)",
+                "url": "jdbc:sqlserver://h:1433;databaseName=d;password={S};user=u",
+                "safe": "jdbc:sqlserver://h:1433;databaseName=d;password=<masked>;user=u",
+                "protocol": "jdbc:sqlserver",
+            },
+            <UrlCase>{
+                "label": ";k={v} braced property with ; and }} (SQL Server)",
+                "url": "jdbc:sqlserver://h:1433;password={a;{S}}}b};user=u",
+                "safe": "jdbc:sqlserver://h:1433;password=<masked>;user=u",
+                "protocol": "jdbc:sqlserver",
+                # Flyway gives "password=********;{S}}}b}", replacing each "{a" in the URL: the URL in this form is
+                # replaced with the masked URL
+            },
+            <UrlCase>{
+                "label": ";k=v property (Derby)",
+                "url": "jdbc:derby://h:1527/db;user=u;password={S}",
+                "safe": "jdbc:derby://h:1527/db;user=u;password=<masked>",
+                "protocol": "jdbc:derby",
+                "url_hash": {"host": "h", "port": 1527, "path": "/db;user=u;password=<masked>"},
+            },
+            <UrlCase>{
+                "label": ":k=v property (DB2)",
+                "url": "jdbc:db2://h:50000/db:user=u;password={S};",
+                "safe": "jdbc:db2://h:50000/db:user=u;password=<masked>;",
+                "protocol": "jdbc:db2",
+            },
+            <UrlCase>{
+                "label": "u:p@ user information",
+                "url": "jdbc:mysql://u:{S}@h:3306/db",
+                "safe": "jdbc:mysql://u:<masked>@h:3306/db",
+                "protocol": "jdbc:mysql",
+                "url_hash": {"username": "u", "host": "h", "port": 3306, "path": "/db"},
+            },
+            <UrlCase>{
+                "label": "u/p@ user information (Oracle thin)",
+                "url": "jdbc:oracle:thin:u/{S}@h:1521/svc",
+                "safe": "jdbc:oracle:thin:u/<masked>@h:1521/svc",
+                "protocol": "jdbc:oracle:thin",
+            },
+        );
+
+        #! the URL forms of a JDBC and Flyway connection with characters in a credential that end a value elsewhere
+        const JdbcAdversarialCases = (
+            <UrlCase>{
+                "label": "raw ;, =, &, ( and , in the password of user information",
+                "url": "jdbc:postgresql://u:a;b=c&d(e,f{S}@h/db",
+                "safe": "jdbc:postgresql://u:<masked>@h/db",
+                "protocol": "jdbc:postgresql",
+                "url_hash": {"username": "u", "host": "h", "path": "/db"},
+            },
+            <UrlCase>{
+                "label": "raw ;, #, ) and space in the value of a query property",
+                "url": "jdbc:postgresql://h/db?password=a;b#c)d e{S}&ssl=true",
+                "safe": "jdbc:postgresql://h/db?password=<masked>&ssl=true",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "raw ), # and space in the value of a ;k=v property",
+                "url": "jdbc:sqlserver://h:1433;password=a)b#c d{S};user=u",
+                "safe": "jdbc:sqlserver://h:1433;password=<masked>;user=u",
+                "protocol": "jdbc:sqlserver",
+            },
+            <UrlCase>{
+                "label": "private key and key property names",
+                "url": "jdbc:bigquery://h:443;OAuthPvtKey={S};ProjectId=p;cipher_key={S}",
+                "safe": "jdbc:bigquery://h:443;OAuthPvtKey=<masked>;ProjectId=p;cipher_key=<masked>",
+                "protocol": "jdbc:bigquery",
+            },
+            <UrlCase>{
+                "label": "key property names in camel case, and a passcode",
+                "url": "jdbc:cosmos://h:443;AccountKey={S};encryptionKey={S};passcode={S};AccountName=a",
+                "safe": "jdbc:cosmos://h:443;AccountKey=<masked>;encryptionKey=<masked>;passcode=<masked>;"
+                    "AccountName=a",
+                "protocol": "jdbc:cosmos",
+            },
+            <UrlCase>{
+                "label": "@ in a property password after a port (SQL Server)",
+                "url": "jdbc:sqlserver://h:1433;databaseName=d;password=ab@{S};user=u",
+                "safe": "jdbc:sqlserver://h:1433;databaseName=d;password=<masked>;user=u",
+                "protocol": "jdbc:sqlserver",
+            },
+            <UrlCase>{
+                "label": "@ after a , in a query password",
+                "url": "jdbc:postgresql://h/db?password=a,b@{S}&user=u",
+                "safe": "jdbc:postgresql://h/db?password=<masked>&user=u",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "a quoted start of a query password",
+                "url": "jdbc:postgresql://h/db?password='ab'{S}&user=u",
+                "safe": "jdbc:postgresql://h/db?password=<masked>&user=u",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "a braced start of a property password (SQL Server)",
+                "url": "jdbc:sqlserver://h;password={ab}{S};user=u",
+                "safe": "jdbc:sqlserver://h;password=<masked>;user=u",
+                "protocol": "jdbc:sqlserver",
+            },
+            <UrlCase>{
+                "label": "a quoted start of an Oracle password",
+                "url": "jdbc:oracle:thin:u/\"ab\"{S}@h:1521/svc",
+                "safe": "jdbc:oracle:thin:u/<masked>@h:1521/svc",
+                "protocol": "jdbc:oracle:thin",
+            },
+            <UrlCase>{
+                "label": "raw ? and = in the password of user information",
+                "url": "jdbc:postgresql://u:ab?c={S}@h/db",
+                "safe": "jdbc:postgresql://u:<masked>@h/db",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "a sensitive name with = in the password of user information",
+                "url": "jdbc:postgresql://u:{S};token=x@h/db",
+                "safe": "jdbc:postgresql://u:<masked>",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "a raw / and a sensitive name with = in the password of user information",
+                "url": "jdbc:postgresql://u:{S}/pwd=x@h/db",
+                "safe": "jdbc:postgresql://u:<masked>",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "a raw :// in the password of user information",
+                "url": "jdbc:postgresql://u:a://{S}@h/db",
+                "safe": "jdbc:postgresql://u:<masked>@h/db",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "/ and = in the password of user information (base64)",
+                "url": "jdbc:mysql://u:Ab3/xY+{S}==@h/db",
+                "safe": "jdbc:mysql://u:<masked>@h/db",
+                "protocol": "jdbc:mysql",
+            },
+            <UrlCase>{
+                "label": "@ and then / in the password of user information",
+                "url": "jdbc:mysql://u:p@ss/w0{S}@h:3306/db",
+                "safe": "jdbc:mysql://u:<masked>@h:3306/db",
+                "protocol": "jdbc:mysql",
+            },
+            <UrlCase>{
+                "label": "a password of user information that starts with @ and has # and =",
+                "url": "jdbc:mysql://u:@7/W=8#{S}@h:3306/db",
+                "safe": "jdbc:mysql://u:<masked>@h:3306/db",
+                "protocol": "jdbc:mysql",
+            },
+            <UrlCase>{
+                "label": "digits and / in the password of user information",
+                "url": "jdbc:mysql://u:1234/{S}@h/db",
+                "safe": "jdbc:mysql://u:<masked>@h/db",
+                "protocol": "jdbc:mysql",
+            },
+            <UrlCase>{
+                "label": "a ) in a ,k=v value (Teradata)",
+                "url": "jdbc:teradata://h/LOGMECH=LDAP,PASSWORD=ab){S},TMODE=ANSI",
+                "safe": "jdbc:teradata://h/LOGMECH=LDAP,PASSWORD=<masked>,TMODE=ANSI",
+                "protocol": "jdbc:teradata",
+                # Flyway's own redaction of the URL in its error masks the rest of the URL after "PASSWORD="
+                "flyway_safe": "jdbc:teradata://h/LOGMECH=LDAP,PASSWORD=<masked>",
+            },
+            <UrlCase>{
+                "label": "LOGDATA (Teradata)",
+                "url": "jdbc:teradata://h/LOGMECH=LDAP,LOGDATA=u@@{S},TMODE=ANSI",
+                "safe": "jdbc:teradata://h/LOGMECH=LDAP,LOGDATA=<masked>,TMODE=ANSI",
+                "protocol": "jdbc:teradata",
+            },
+            <UrlCase>{
+                "label": "a property name that Java makes PASSWORD in upper case (H2)",
+                "url": "jdbc:h2:tcp://h/db;PAßWORD={S}",
+                "safe": "jdbc:h2:tcp://h/db;PAßWORD=<masked>",
+                "protocol": "jdbc:h2:tcp",
+            },
+            <UrlCase>{
+                "label": "an Oracle password with no @",
+                "url": "jdbc:oracle:thin:u/{S}",
+                "safe": "jdbc:oracle:thin:u/<masked>",
+                "protocol": "jdbc:oracle:thin",
+            },
+            <UrlCase>{
+                "label": "a property name with a character that Java takes for s",
+                "url": "jdbc:postgresql://h/db?paſsword={S}&user=u",
+                "safe": "jdbc:postgresql://h/db?paſsword=<masked>&user=u",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "unquoted @ in the password (Oracle thin)",
+                "url": "jdbc:oracle:thin:u/a@{S}@h:1521/svc",
+                "safe": "jdbc:oracle:thin:u/<masked>@h:1521/svc",
+                "protocol": "jdbc:oracle:thin",
+            },
+            <UrlCase>{
+                "label": "property name with a percent-encoded NUL",
+                "url": "jdbc:postgresql://h/db?pass%00word={S}",
+                "safe": "jdbc:postgresql://h/db?pass%00word=<masked>",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "quoted password with an @ (Oracle thin)",
+                "url": "jdbc:oracle:thin:u/\"a@{S}\"@h:1521/svc",
+                "safe": "jdbc:oracle:thin:u/<masked>@h:1521/svc",
+                "protocol": "jdbc:oracle:thin",
+            },
+            <UrlCase>{
+                "label": "property of an Oracle descriptor",
+                "url": "jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521))(PASSWORD={S}))",
+                "safe": "jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521))(PASSWORD=<masked>))",
+                "protocol": "jdbc:oracle:thin",
+                # Flyway's own redaction of the URL in its error masks the rest of the URL after "PASSWORD="
+                "flyway_safe": "jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521))(PASSWORD=<masked>",
+            },
+            <UrlCase>{
+                "label": "multi-byte characters",
+                "url": "jdbc:postgresql://h/πdb?password={S}&app=ü",
+                "safe": "jdbc:postgresql://h/πdb?password=<masked>&app=ü",
+                "protocol": "jdbc:postgresql",
+                "url_hash": {"host": "h", "path": "/πdb?password=<masked>&app=ü"},
+            },
+        );
+
+        #! the URL forms of a JDBC and Flyway connection with names that only look like credential names
+        const JdbcLookAlikes = (
+            <UrlCase>{
+                "label": "look-alike property names and values",
+                "url": "jdbc:postgresql://h:5432/db?sslmode=require&user=u&keyStoreType=JKS"
+                    "&authenticationScheme=x&applicationName=password-reset",
+                "safe": "jdbc:postgresql://h:5432/db?sslmode=require&user=u&keyStoreType=JKS"
+                    "&authenticationScheme=x&applicationName=password-reset",
+                "protocol": "jdbc:postgresql",
+                "url_hash": {"host": "h", "port": 5432, "path": "/db?sslmode=require&user=u&keyStoreType=JKS"
+                    "&authenticationScheme=x&applicationName=password-reset"},
+            },
+            <UrlCase>{
+                "label": "a user with an @ in a property after a port is not user information (SQL Server)",
+                "url": "jdbc:sqlserver://h:1433;databaseName=d;user=a@b.example",
+                "safe": "jdbc:sqlserver://h:1433;databaseName=d;user=a@b.example",
+                "protocol": "jdbc:sqlserver",
+            },
+            <UrlCase>{
+                "label": "a user with an @ in a query property after a port is not user information",
+                "url": "jdbc:postgresql://h:5432/db?user=a@b.example&ssl=true",
+                "safe": "jdbc:postgresql://h:5432/db?user=a@b.example&ssl=true",
+                "protocol": "jdbc:postgresql",
+            },
+            <UrlCase>{
+                "label": "an @ in a path is not user information (H2)",
+                "url": "jdbc:h2:tcp://h/~/a@b;x=1",
+                "safe": "jdbc:h2:tcp://h/~/a@b;x=1",
+                "protocol": "jdbc:h2:tcp",
+            },
+            <UrlCase>{
+                "label": "a user with an @ in a query property is not user information",
+                "url": "jdbc:postgresql://h/db?user=a@b.example&ssl=true",
+                "safe": "jdbc:postgresql://h/db?user=a@b.example&ssl=true",
+                "protocol": "jdbc:postgresql",
+                "url_hash": {"host": "h", "path": "/db?user=a@b.example&ssl=true"},
+            },
+            <UrlCase>{
+                "label": "look-alike ;k=v property names (SQL Server)",
+                "url": "jdbc:sqlserver://h:1433;keyStoreType=JKS;authentication=ActiveDirectoryPassword;user=u",
+                "safe": "jdbc:sqlserver://h:1433;keyStoreType=JKS;authentication=ActiveDirectoryPassword;user=u",
+                "protocol": "jdbc:sqlserver",
+            },
+            <UrlCase>{
+                "label": "Oracle thin URL without user information",
+                "url": "jdbc:oracle:thin:@//h:1521/svc",
+                "safe": "jdbc:oracle:thin:@//h:1521/svc",
+                "protocol": "jdbc:oracle:thin",
+            },
+        );
+
+        #! the URL forms of a JMS connection with credentials
+        const JmsCases = (
+            <UrlCase>{
+                "label": "u:p@ user information",
+                "url": "tcp://u:{S}@h:61616",
+                "safe": "tcp://u:<masked>@h:61616",
+                "protocol": "tcp",
+                "url_hash": {"username": "u", "host": "h", "port": 61616},
+            },
+            <UrlCase>{
+                "label": "?k=v query property with a prefix",
+                "url": "tcp://h:61616?jms.password={S}&jms.userName=u",
+                "safe": "tcp://h:61616?jms.password=<masked>&jms.userName=u",
+                "protocol": "tcp",
+                "url_hash": {"host": "h", "port": 61616, "path": "?jms.password=<masked>&jms.userName=u"},
+            },
+            <UrlCase>{
+                "label": "failover list with a sensitive name with = in a password of user information",
+                "url": "failover:(tcp://u:{S};password=x@h1:61616,tcp://h2:61616)",
+                "safe": "failover:(tcp://u:<masked>",
+                "protocol": "failover:(tcp",
+            },
+            <UrlCase>{
+                "label": "failover list with user information and a trust store password",
+                "url": "failover:(tcp://u:{S}@h1:61616,tcp://h2:61616)?trustStorePassword={S}&randomize=false",
+                "safe": "failover:(tcp://u:<masked>@h1:61616,tcp://h2:61616)?trustStorePassword=<masked>"
+                    "&randomize=false",
+                "protocol": "failover:(tcp",
+            },
+            <UrlCase>{
+                "label": "quoted JAAS configuration",
+                "url": "amqp://h:5672?sasl.jaas.config=\"org.example.PlainLoginModule required username=\\\"u\\\" "
+                    "password=\\\"{S}\\\";\"&amqp.idleTimeout=0",
+                "safe": "amqp://h:5672?sasl.jaas.config=<masked>&amqp.idleTimeout=0",
+                "protocol": "amqp",
+                "url_hash": {"host": "h", "port": 5672, "path": "?sasl.jaas.config=<masked>&amqp.idleTimeout=0"},
+            },
+        );
+
+        #! the URL forms of a JMS connection with names that only look like credential names
+        const JmsLookAlikes = (
+            <UrlCase>{
+                "label": "look-alike property names",
+                "url": "tcp://h:61616?jms.userName=u&keyStoreType=PKCS12&jms.clientID=token-client",
+                "safe": "tcp://h:61616?jms.userName=u&keyStoreType=PKCS12&jms.clientID=token-client",
+                "protocol": "tcp",
+                "url_hash": {"host": "h", "port": 61616,
+                    "path": "?jms.userName=u&keyStoreType=PKCS12&jms.clientID=token-client"},
+            },
+        );
+    }
+
+    constructor() : QUnit::Test("ConnectionUrlMasking", "1.0") {
+        addTestCase("the copies of the masker are identical", \maskerCopies());
+        addTestCase("masker: property names", \maskerNames());
+        addTestCase("masker: URLs", \maskerUrls());
+        addTestCase("masker: messages", \maskerMessages());
+        addTestCase("masker: exceptions", \maskerExceptions());
+        addTestCase("JDBC: safe URL, information and URL hash", \jdbcInfo());
+        addTestCase("Flyway: safe URL, information and URL hash", \flywayInfo());
+        addTestCase("JMS: safe URL, information and URL hash", \jmsInfo());
+        addTestCase("JDBC: ping results and driver errors", \jdbcErrors());
+        addTestCase("Flyway: ping results and Flyway errors", \flywayErrors());
+        addTestCase("JMS: ping results and broker client errors", \jmsErrors());
+        addTestCase("JMS: broker client errors after the connection is created", \jmsLateErrors());
+        set_return_value(main());
+    }
+
+    #! the copies of the masker in the modules are identical, so the modules use one rule
+    maskerCopies() {
+        string dir = get_script_dir() + "/../qlib/";
+        string first = ReadOnlyFile::readTextFile(dir + MaskerModules[0] + "/ConnectionUrlMasker.qc");
+        assertRegex("class ConnectionUrlMasker", first);
+        foreach string mod in (MaskerModules[1..]) {
+            assertEq(first, ReadOnlyFile::readTextFile(dir + mod + "/ConnectionUrlMasker.qc"),
+                sprintf("%s has the masker of %s", mod, MaskerModules[0]));
+        }
+    }
+
+    #! the masker of the modules, parsed from the source of one module, with functions that call it
+    private Program getMasker() {
+        if (!masker) {
+            masker = new Program(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
+            masker.parsePending(ReadOnlyFile::readTextFile(get_script_dir() + "/../qlib/" + MaskerModules[0]
+                + "/ConnectionUrlMasker.qc"), "ConnectionUrlMasker.qc");
+            masker.parsePending("bool sub t_name(string n) { return Priv::ConnectionUrlMasker::isSensitiveName(n); }
+string sub t_mask(string t) { return Priv::ConnectionUrlMasker::mask(t); }
+string sub t_url(string u) { return Priv::ConnectionUrlMasker::maskUrl(u); }
+hash<auto> sub t_parse(string u) { return Priv::ConnectionUrlMasker::parseUrl(u); }
+string sub t_msg(auto t, *string u) { return Priv::ConnectionUrlMasker::maskMessage(t, u); }
+hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
+    try {
+        Priv::ConnectionUrlMasker::call(sub () { throw err, desc, arg; }, u);
+    } catch (hash<ExceptionInfo> ex) {
+        return {\"err\": ex.err, \"desc\": ex.desc, \"arg\": ex.arg};
+    }
+    return {};
+}", "wrappers");
+            masker.parseCommit();
+        }
+        return masker;
+    }
+
+    #! the names whose values are masked, and the names that only look like them
+    maskerNames() {
+        Program p = getMasker();
+        list<string> sensitive = (
+            "password", "PassWord", "pwd", "jms.password", "trustStorePassword", "sasl.jaas.config", "x-amz-signature",
+            "AccountKey", "encryptionKey", "cipher_key", "OAuthPvtKey", "passcode", "pass%77ord", "pass%00word",
+            # the characters that Java's String.equalsIgnoreCase() takes for "s", "i" and "k"
+            "paſsword", "apı_key", "privateKey", "credentİal",
+            # the character that Java's String.toUpperCase() makes "SS" of
+            "PAßWORD",
+            "pass_word", "user_pw", "pw_hash", "LOGDATA",
+        );
+        foreach string name in (sensitive) {
+            assertTrue(p.callFunction("t_name", name), sprintf("%y is sensitive", name));
+            # in a URL and in a text, which are scanned as bytes
+            assertEq("jdbc:x://h/db?" + name + "=<masked>&user=u",
+                p.callFunction("t_url", "jdbc:x://h/db?" + name + "=Sekr3tN1&user=u"), name + ": in a URL");
+            assertEq("login with " + name + "=<masked> failed",
+                p.callFunction("t_mask", "login with " + name + "=Sekr3tN2 failed"), name + ": in a text");
+        }
+        list<string> look_alikes = (
+            "user", "userName", "keyStoreType", "authentication", "authenticationScheme", "applicationName",
+            "sslmode", "databaseName", "AccountName", "host", "powerLevel", "pwrMode", "logMech",
+        );
+        foreach string name in (look_alikes) {
+            assertFalse(p.callFunction("t_name", name), sprintf("%y is not sensitive", name));
+        }
+    }
+
+    #! URL forms that the cases of the connections do not have
+    maskerUrls() {
+        Program p = getMasker();
+        list<list<string>> cases = (
+            # a value that starts with the mask is masked up to its end
+            ("jdbc:postgresql://h/db?password=<masked>;Sekr3tA&x=1", "jdbc:postgresql://h/db?password=<masked>&x=1"),
+            ("jdbc:postgresql://h/db?password=<masked>)Sekr3tB", "jdbc:postgresql://h/db?password=<masked>"),
+            ("jdbc:sqlserver://h;password=<masked>&Sekr3tB;user=u", "jdbc:sqlserver://h;password=<masked>;user=u"),
+            # an unquoted "@" in an Oracle password
+            ("jdbc:oracle:thin:u/Sek@r3tL@h:1521/svc", "jdbc:oracle:thin:u/<masked>@h:1521/svc"),
+            # each URL of a broker list
+            ("failover:(tcp://u:Sekr3tC@h1:1,tcp://v:Sekr3tD@h2:2)",
+                "failover:(tcp://u:<masked>@h1:1,tcp://v:<masked>@h2:2)"),
+            # a braced value with an escaped brace and a ";"
+            ("jdbc:sqlserver://h;password={a}}b;Sekr3tF};user=u", "jdbc:sqlserver://h;password=<masked>;user=u"),
+            # a quoted value with a doubled quote and a ","
+            ("jdbc:teradata://h/USER=u,PASSWORD='it''s,Sekr3tH',DATABASE=d",
+                "jdbc:teradata://h/USER=u,PASSWORD=<masked>,DATABASE=d"),
+            # a quoted Oracle user with an "@"
+            ("jdbc:oracle:thin:\"sc@tt\"/Sekr3tI@h:1521:x", "jdbc:oracle:thin:\"sc@tt\"/<masked>@h:1521:x"),
+            ("jdbc:oracle:thin:\"sc@tt\"/\"Sekr3tJ\"@h:1521:x", "jdbc:oracle:thin:\"sc@tt\"/<masked>@h:1521:x"),
+            # an Oracle user with a quote that is not closed before the "/"
+            ("jdbc:oracle:thin:\"scott/Sekr3tM@db:1521/XE", "jdbc:oracle:thin:\"scott/<masked>@db:1521/XE"),
+            ("jdbc:oracle:thin:\"scott/Sekr3tN\"@db:1521/XE", "jdbc:oracle:thin:\"scott/<masked>@db:1521/XE"),
+            ("jdbc:oracle:oci:\"scott/Sekr3tO@tns", "jdbc:oracle:oci:\"scott/<masked>@tns"),
+            # a password of user information that starts with "//"
+            ("jdbc:mysql://u://Sekr3tK@h/db", "jdbc:mysql://u:<masked>@h/db"),
+        );
+        foreach list<string> c in (cases) {
+            string masked = p.callFunction("t_url", c[0]);
+            assertEq(c[1], masked, c[0]);
+            assertEq(masked, p.callFunction("t_url", masked), c[0] + ": masking the masked URL does not change it");
+        }
+        # a masked text is not changed by masking it again
+        string text = "cannot connect to jdbc:sqlserver://h;password=<masked>;user=u (password=<masked> user=u)";
+        assertEq(text, p.callFunction("t_mask", text));
+        assertEq("cannot log in with password=<masked> user=u",
+            p.callFunction("t_mask", "cannot log in with password=Sekr3tG user=u"));
+        assertEq({"protocol": "jdbc:postgresql", "username": "u", "host": "h", "port": 5432, "path": "/db"},
+            p.callFunction("t_parse", "jdbc:postgresql://u:Sekr3tE@h:5432/db"));
+    }
+
+    #! messages that name a URL in other forms
+    maskerMessages() {
+        Program p = getMasker();
+        # a message that is not valid UTF-8
+        {
+            string url = "jdbc:postgresql://h/db?password=Sekr3tQ1";
+            string bad = force_encoding(convert_encoding("é", "ISO-8859-1"), "UTF-8");
+            assertFalse(bad.isEncodingValid());
+            string masked = p.callFunction("t_msg", bad + " cannot connect to " + url + " (Sekr3tQ1)", url);
+            string b = force_encoding(masked, "ISO-8859-1");
+            assertEq(-1, b.find("Sekr3tQ1"), "invalid UTF-8: the secret is masked");
+            assertRegex("cannot connect to jdbc:postgresql://h/db\\?password=<masked> \\(<masked>\\)$", b,
+                "invalid UTF-8: the message is kept");
+        }
+        # a property in a quoted or bracketed text; a "]" does not end a value, so it is masked with it
+        assertEq("option \"password=<masked> and [token=<masked> and <pwd=<masked>",
+            p.callFunction("t_msg", "option \"password=Sekr3tQ4\" and [token=Sekr3tQ5] and <pwd=Sekr3tQ6"));
+        # a description that is not a string
+        assertEq(-1, p.callFunction("t_msg", {"msg": "password=Sekr3tQ2"}).find("Sekr3tQ2"), "a hash description");
+        # pieces of 3 characters or more are masked; shorter pieces are not
+        assertEq("<masked> and ab", p.callFunction("t_msg", "XyZ and ab", "jdbc:sqlserver://h;password={ab;XyZ;cd}"));
+        # a percent-encoded value that is not valid UTF-8, as a library decodes it
+        assertEq(-1, p.callFunction("t_msg", "login failed for �Sekr3tE�",
+            "jdbc:postgresql://h/db?password=%FFSekr3tE%FE").find("Sekr3tE"), "a value with bytes that are not UTF-8");
+        # a message in an encoding that the URL cannot be converted to
+        {
+            string url = "jdbc:postgresql://h/€db?password=Sékr3tQ7";
+            string msg = convert_encoding("login failed for Sékr3tQ7", "ISO-8859-1");
+            string masked = p.callFunction("t_msg", msg, url);
+            assertEq(-1, convert_encoding(masked, "UTF-8").find("kr3tQ7"), "a message that the URL cannot be in");
+        }
+        # a part of a braced value with an escaped brace, as a library unescapes it
+        assertEq(-1, p.callFunction("t_msg", "password=********;Sekr3tH} was refused",
+            "jdbc:sqlserver://h;password={ab;Sekr3tH}};cd};user=u").find("Sekr3tH"), "an unescaped braced value");
+    }
+
+    #! the error code and the description of an exception are masked, and its argument is not given
+    maskerExceptions() {
+        Program p = getMasker();
+        string url = "jdbc:x://h;password=Sekr3tR1";
+        hash<auto> ex = p.callFunction("t_call", "ERR " + url, "cannot connect to " + url, url, url);
+        assertEq({"err": "ERR jdbc:x://h;password=<masked>", "desc": "cannot connect to jdbc:x://h;password=<masked>",
+            "arg": NOTHING}, ex);
+        # an argument that is not a Java exception is not given
+        ex = p.callFunction("t_call", "ERR", "error", {"url": url}, url);
+        assertEq({"err": "ERR", "desc": "error", "arg": NOTHING}, ex);
+        # the argument of an exception that was masked already keeps its details, and only them
+        ex = p.callFunction("t_call", "ERR", "error", {"class": "java.sql.SQLException", "sql_state": "08001",
+            "error_code": 17, "url": url}, url);
+        assertEq({"err": "ERR", "desc": "error", "arg": {"class": "java.sql.SQLException", "sql_state": "08001",
+            "error_code": 17}}, ex);
+    }
+
+    jdbcInfo() {
+        checkInfo("JdbcConnection", JdbcCases + JdbcAdversarialCases, JdbcLookAlikes);
+    }
+
+    flywayInfo() {
+        checkInfo("FlywayConnection", JdbcCases + JdbcAdversarialCases, JdbcLookAlikes);
+    }
+
+    jmsInfo() {
+        checkInfo("JmsConnection", JmsCases, JmsLookAlikes, {"connection_factory_class": EchoFactory});
+    }
+
+    #! the JDBC driver, which is not on the classpath, names the URL in its error
+    jdbcErrors() {
+        foreach hash<UrlCase> c in (JdbcCases + JdbcAdversarialCases + JdbcLookAlikes) {
+            string label = "JdbcConnection: " + c.label;
+            string url = fill(c.url);
+            string expected = "No suitable driver found for " + fill(c.safe);
+            AbstractConnection conn = create_object("JdbcConnection", "c", "c", url);
+            hash<PingInfo> ping = conn.ping();
+            assertFalse(ping.ok, label + ": ping");
+            assertEq(fill(c.safe), ping.url, label + ": the URL of the ping result");
+            assertRegex(quote(expected), ping.info, label + ": the error of the ping result");
+            assertNoSecret(ping, label + ": the ping result", c);
+            checkError(\conn.getDataProvider(), "JNI-ERROR", expected, label + ": the error of the data provider", c);
+            # the argument of the error has the details of the Java exception that are not its message
+            try {
+                conn.getDataProvider();
+                fail(label + ": no error was raised");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq({"class": "java.sql.SQLException", "sql_state": "08001", "error_code": 0}, ex.arg,
+                    label + ": the argument of the error");
+            }
+            # the data provider created from options
+            checkError(sub () { create_object("JdbcDataProvider", {"url": url, "user": "u", "password": "p"}); },
+                "JNI-ERROR", expected,
+                label + ": the error of a data provider created from options", c);
+        }
+    }
+
+    #! Flyway, which supports no database of these URLs, names the URL in its error
+    flywayErrors() {
+        foreach hash<UrlCase> c in (JdbcCases + JdbcAdversarialCases + JdbcLookAlikes) {
+            # Flyway supports PostgreSQL, but the driver is not on the classpath, so its error does not name the URL
+            bool names_url = (c.protocol != "jdbc:postgresql");
+            string label = "FlywayConnection: " + c.label;
+            string url = fill(c.url);
+            *string expected = names_url ? "No database found to handle " + fill(c.flyway_safe ?? c.safe) : NOTHING;
+            AbstractConnection conn = create_object("FlywayConnection", "c", "c", url);
+            hash<PingInfo> ping = conn.ping();
+            assertFalse(ping.ok, label + ": ping");
+            assertEq(fill(c.safe), ping.url, label + ": the URL of the ping result");
+            if (expected) {
+                assertRegex(quote(expected), ping.info, label + ": the error of the ping result");
+            }
+            assertNoSecret(ping, label + ": the ping result", c);
+            checkError(sub () { conn.getDataProvider().getChildProviderEx("migrate").doRequest({}); }, NOTHING,
+                expected, label + ": the error of a Flyway request", c);
+        }
+    }
+
+    #! the JMS connection factory names the URL in the error of its connections
+    jmsErrors() {
+        hash<auto> opts = {"connection_factory_class": EchoFactory, "provider_classpath": stub_jar};
+        foreach hash<UrlCase> c in (JmsCases + JmsLookAlikes) {
+            string label = "JmsConnection: " + c.label;
+            string url = fill(c.url);
+            string expected = "cannot connect to the broker at " + fill(c.safe);
+            AbstractConnection conn = create_object("JmsConnection", "c", "c", url, {}, opts);
+            hash<PingInfo> ping = conn.ping();
+            assertFalse(ping.ok, label + ": ping");
+            assertEq(fill(c.safe), ping.url, label + ": the URL of the ping result");
+            assertRegex(quote(expected), ping.info, label + ": the error of the ping result");
+            assertNoSecret(ping, label + ": the ping result", c);
+            checkError(\conn.getDataProvider(), "JNI-ERROR", expected, label + ": the error of the data provider", c);
+            checkError(sub () { create_object("JmsDataProvider", opts + {"url": url}); }, "JNI-ERROR", expected,
+                label + ": the error of a data provider created from options", c);
+        }
+    }
+
+    #! the JMS connection factory names the URL in the errors of its connections after they are created
+    /** As with a broker client that connects when the connection is used: the client ID, a session and the start of
+        the connection fail with the URL, as the \c failAt property of the URL names
+    */
+    jmsLateErrors() {
+        hash<auto> opts = {"connection_factory_class": LateFactory, "provider_classpath": stub_jar};
+        string base = "tcp://u:{S}@h:61616?jms.password={S}&failAt=";
+        string safe_base = "tcp://u:<masked>@h:61616?jms.password=<masked>&failAt=";
+
+        # the client ID is set when the connection is created: the ping and the data provider fail
+        {
+            hash<UrlCase> c = getLateCase(base, safe_base, "clientid");
+            string expected = "cannot set the client ID with the broker at " + fill(c.safe);
+            AbstractConnection conn = create_object("JmsConnection", "c", "c", fill(c.url), {},
+                opts + {"client_id": "cid"});
+            checkPing(conn, c, expected);
+            checkError(\conn.getDataProvider(), "JNI-ERROR", expected, c.label + ": the data provider", c);
+        }
+
+        # a session is created by the ping, by a producer and by a polling provider
+        {
+            hash<UrlCase> c = getLateCase(base, safe_base, "session");
+            string expected = "cannot create a session with the broker at " + fill(c.safe);
+            AbstractConnection conn = create_object("JmsConnection", "c", "c", fill(c.url), {}, opts);
+            checkPing(conn, c, expected);
+            AbstractDataProvider prov = create_object("JmsDataProvider", opts + {"url": fill(c.url),
+                "destination": "queue://q"});
+            AbstractDataProvider producer = prov.getChildProviderEx("producer");
+            # the data provider API gives the error of the provider as a SEND-MESSAGE-ERROR
+            checkError(sub () { producer.sendMessage("message", {"destination": "queue://q", "body": "x"}); },
+                "SEND-MESSAGE-ERROR", expected,
+                c.label + ": the error of a producer", c);
+            JmsPollingDataProvider polling = cast<JmsPollingDataProvider>(prov.getChildProviderEx("polling"));
+            checkError(\polling.observersReady(), "JNI-ERROR", expected, c.label + ": the error of a polling provider",
+                c);
+            assertFalse(polling.isActive(), c.label + ": the polling provider is not started");
+            # the argument of the error has the class of the Java exception, not its message
+            try {
+                polling.observersReady();
+                fail(c.label + ": no error was raised");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq({"class": "jakarta.jms.JMSException"}, ex.arg, c.label + ": the argument of the error");
+            }
+        }
+
+        # a message is sent by a producer, which logs the error of the client
+        {
+            hash<UrlCase> c = getLateCase(base, safe_base, "send");
+            string expected = "cannot send a message with the broker at " + fill(c.safe);
+            AbstractDataProvider prov = create_object("JmsDataProvider", opts + {"url": fill(c.url),
+                "destination": "queue://q"});
+            AbstractDataProvider producer = prov.getChildProviderEx("producer");
+            RecordingLogger logger();
+            producer.setLogger(logger);
+            checkError(sub () { producer.sendMessage("message", {"destination": "queue://q", "body": "x"}); },
+                "SEND-MESSAGE-ERROR", expected,
+                c.label + ": the error of a producer", c);
+            # the producer logs the error with the URL masked
+            assertRegex(quote(expected), logger.getText(), c.label + ": the log of a producer");
+            assertNoSecret(logger.getText(), c.label + ": the log of a producer", c);
+        }
+
+        # the connection is started by the data provider
+        {
+            hash<UrlCase> c = getLateCase(base, safe_base, "start");
+            string expected = "cannot start the connection with the broker at " + fill(c.safe);
+            checkError(sub () { create_object("JmsDataProvider", opts + {"url": fill(c.url)}); }, "JNI-ERROR",
+                expected, c.label + ": the data provider", c);
+        }
+    }
+
+    #! returns the case of the URL that fails at the given stage
+    private hash<UrlCase> getLateCase(string base, string safe_base, string stage) {
+        return <UrlCase>{
+            "label": "JmsConnection: failing at " + stage,
+            "url": base + stage,
+            "safe": safe_base + stage,
+            "protocol": "tcp",
+        };
+    }
+
+    #! checks that the ping fails with the expected error, and that its result has no secret
+    private checkPing(AbstractConnection conn, hash<UrlCase> c, string expected) {
+        hash<PingInfo> ping = conn.ping();
+        assertFalse(ping.ok, c.label + ": ping");
+        assertEq(fill(c.safe), ping.url, c.label + ": the URL of the ping result");
+        assertRegex(quote(expected), ping.info, c.label + ": the error of the ping result");
+        assertNoSecret(ping, c.label + ": the ping result", c);
+    }
+
+    #! checks the URL on each path of the connection's information for each case
+    private checkInfo(string cls, list<hash<UrlCase>> cases, list<hash<UrlCase>> look_alikes, *hash<auto> opts) {
+        map checkInfoCase(cls, $1, False, opts), cases;
+        map checkInfoCase(cls, $1, True, opts), look_alikes;
+    }
+
+    #! checks the URL on each path of the connection's information for a case
+    private checkInfoCase(string cls, hash<UrlCase> c, bool look_alike, *hash<auto> opts) {
+        {
+            string label = cls + ": " + c.label;
+            string url = fill(c.url);
+            string safe = fill(c.safe);
+            # a URL whose scheme has a ":" can be used, also with a Qore whose parse_url() refuses it (qore#8959)
+            AbstractConnection conn = create_object(cls, "c", "c", url, {}, opts);
+            assertEq(safe, conn.getSafeUrl(), label + ": the safe URL");
+            hash<ConnectionInfo> info = conn.getInfo();
+            assertEq(safe, info.url, label + ": the URL of the information");
+            assertEq(c.protocol, info.url_hash.protocol, label + ": the protocol of the URL hash");
+            if (c.url_hash) {
+                assertEq({"protocol": c.protocol} + c.url_hash, info.url_hash, label + ": the URL hash");
+            }
+            assertNoSecret(info, label + ": the information", c);
+            hash<auto> data = conn.getInfoAsData();
+            assertEq(safe, data.url, label + ": the URL of the information as data");
+            assertNoSecret(data, label + ": the information as data", c);
+            # the configuration of the connection keeps the URL, by design, so that it can be created again
+            assertEq(url, conn.getConfigHash().url, label + ": the URL of the configuration");
+            if (look_alike) {
+                assertEq(url, safe, label + ": a look-alike URL is not changed");
+            }
+        }
+    }
+
+    #! checks that the call raises an error with the expected description, and that the error has no secret
+    private checkError(code c, *string err, *string expected, string label, hash<UrlCase> cs) {
+        try {
+            c();
+            fail(label + ": no error was raised");
+        } catch (hash<ExceptionInfo> ex) {
+            if (err) {
+                assertEq(err, ex.err, label + ": the error code");
+            }
+            if (expected) {
+                assertRegex(quote(expected), ex.desc, label);
+            }
+            assertNoSecret(ex.desc, label, cs);
+            assertNoSecret(ex.arg, label + ": the error argument", cs);
+        }
+    }
+
+    #! checks that the value has neither the secret nor a part of it
+    private assertNoSecret(auto v, string label, hash<UrlCase> c) {
+        string str = sprintf("%y", v);
+        assertEq(-1, str.find(secret), label + ": the secret is masked");
+        # no part of the secret is shown either, as when a value is masked only up to a character in it
+        *string part;
+        for (int i = 0; i + PartLength <= secret.size(); ++i) {
+            if (str.find(secret.substr(i, PartLength)) >= 0) {
+                part = secret.substr(i, PartLength);
+                break;
+            }
+        }
+        assertEq(NOTHING, part, label + ": no part of the secret is shown");
+        # the masked URL has no part of the secret of a braced value either
+        if (c.url.find("}}b}") >= 0) {
+            assertEq(-1, str.find("}}b}"), label + ": the braced value is masked");
+        }
+    }
+
+    #! returns the text with the secret of the test in place of \c "{S}"
+    private string fill(string text) {
+        return replace(text, "{S}", secret);
+    }
+
+    #! returns the text quoted for a regular expression
+    private static string quote(string text) {
+        return "\\Q" + text + "\\E";
+    }
+}

@@ -37,6 +37,9 @@ public class JmsSessionPool {
 
         #! Available sessions
         transient list<Session> available = ();
+
+        #! The URL of the connection, by which the credentials in the errors of the broker client are masked
+        transient *string url;
     }
 
     private {
@@ -63,9 +66,12 @@ public class JmsSessionPool {
     /** @param jms_conn the JMS Connection to use for creating sessions
         @param ack_mode the session acknowledgment mode
         @param max_sessions the maximum number of sessions in the pool
+        @param url the URL of the connection, by which the credentials in the errors of the broker client are masked
+        (qore#9296)
     */
-    constructor(Connection jms_conn, int ack_mode, int max_sessions = 4) {
+    constructor(Connection jms_conn, int ack_mode, int max_sessions = 4, *string url) {
         self.jms_conn = jms_conn;
+        self.url = url;
         self.ack_mode = ack_mode;
         self.max_sessions = max_sessions;
     }
@@ -94,7 +100,10 @@ public class JmsSessionPool {
             # unlock while creating the session since it may block
             al.unlock();
             try {
-                Session session = jms_conn.createSession(ack_mode);
+                # a client can connect when a session is created: its error is given with the URL masked (qore#9296)
+                Session session = Priv::ConnectionUrlMasker::call(auto sub () {
+                    return jms_conn.createSession(ack_mode);
+                }, url);
                 return session;
             } catch (hash<ExceptionInfo> ex) {
                 al.lock();

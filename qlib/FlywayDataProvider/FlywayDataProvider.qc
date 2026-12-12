@@ -117,6 +117,8 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
         # creator, so subclasses, which restricted code can declare, cannot read it (qore#7944)
         #! The Flyway runner object
         transient QoreFlywayRunner runner;
+        #! The JDBC URL of the runner, by which the credentials in Flyway's errors are masked (qore#9296)
+        transient *string url;
     }
 
     private {
@@ -141,6 +143,7 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
             error("FLYWAY-CONSTRUCTOR-ERROR", "the \"password\" option is required");
         }
         runner = get_flyway_runner(copts);
+        url = copts.url;
     }
 
     #! Creates the object from a connection object
@@ -151,6 +154,7 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
         # method of the connection proves the connection is genuine and confines the options (qore#7944)
         hash<auto> copts = FlywayConnection::getCheckedOptions(conn, options, Priv::Token);
         runner = get_flyway_runner(copts, False);
+        url = copts.url;
     }
 
     string getName() {
@@ -177,15 +181,15 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
     private *DataProvider::AbstractDataProvider getChildProviderImpl(string name) {
         switch (name) {
             case "migrate":
-                return new FlywayMigrateDataProvider(runner);
+                return new FlywayMigrateDataProvider(runner, url);
             case "info":
-                return new FlywayInfoDataProvider(runner);
+                return new FlywayInfoDataProvider(runner, url);
             case "validate":
-                return new FlywayValidateDataProvider(runner);
+                return new FlywayValidateDataProvider(runner, url);
             case "clean":
-                return new FlywayCleanDataProvider(runner);
+                return new FlywayCleanDataProvider(runner, url);
             case "repair":
-                return new FlywayRepairDataProvider(runner);
+                return new FlywayRepairDataProvider(runner, url);
         }
     }
 }
