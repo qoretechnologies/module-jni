@@ -346,12 +346,17 @@ string sub own_parent(object conn) {
             assertUsed(p.callFunction("use", c), label + ": lent classpath");
             assertUsed(p.callFunction("use", hp.callFunction("jdbc", {}, "jdbc-dp://x?a=b")),
                 label + ": lent url properties");
+            # the url option is the URL that the driver is given (qore#9330): the host's URL properties there too
+            assertUsed(p.callFunction("use", hp.callFunction("jdbc", {"url": "jdbc:qore-none://x?a=b"})),
+                label + ": lent url option properties");
             assertUsed(p.callFunction("copy_unchanged", hp.callFunction("jdbc", {"driver_class": HostClass})),
                 label + ": unchanged copy");
             # values of the restricted code's own
             # a changed member is refused, as it is fixed when the connection is created (qore#7350)
             assertMemberRefused(p.callFunction("changed", hp.callFunction("jdbc", {"driver_class": HostClass}),
                 "driver_class", OwnClass), label + ": changed option", r.key);
+            assertMemberRefused(p.callFunction("changed", hp.callFunction("jdbc", {"url": "jdbc:qore-none://x"}),
+                "url", "jdbc:qore-none://x?qoretest.class=" + OwnClass), label + ": changed url option", r.key);
             assertMemberRefused(p.callFunction("copy_changed", hp.callFunction("jdbc", {"driver_class": HostClass}),
                 "driver_class", OwnClass), label + ": changed copy", r.key);
             assertRefused(p.callFunction("use_opts", hp.callFunction("jdbc", {}), {"driver_class": OwnClass}),
@@ -485,6 +490,9 @@ string sub own_parent(object conn) {
                 label + ": lent url properties");
             assertMemberRefused(p.callFunction("changed", hp.callFunction("flyway", {"url": "jdbc:qore-none://x"}),
                 "locations", ("classpath:qore/test/own",)), label + ": changed locations", r.key);
+            # the url option is the URL that Flyway is given (qore#9330): it is fixed when the connection is created
+            assertMemberRefused(p.callFunction("changed", hp.callFunction("flyway", {"url": "jdbc:qore-none://x"}),
+                "url", "jdbc:qore-none://x;qoretest.class=" + OwnClass), label + ": changed url option", r.key);
         }
     }
 

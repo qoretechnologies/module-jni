@@ -242,13 +242,16 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     }
 
     #! Returns @ref True if a URL that can name classes is its creator's, who may load classes (qore#5742)
-    /** As isCreatorClassValue(), for the URL that the module's code is about to use (the connection's
-        <tt>real_url ?? url</tt>; see \c ConnectionProvider::AbstractConnection::isCreatorClassUrl())
+    /** As isCreatorClassValue(), for the URL that the module's code is about to use: the connection's \c url option,
+        or, without one, the connection's <tt>real_url ?? url</tt> (see the \c url key of the options that the
+        connection returns; qore#9330); see \c ConnectionProvider::AbstractConnection::isCreatorClassOption() and
+        \c ConnectionProvider::AbstractConnection::isCreatorClassUrl()
 
         @param conn the connection, if any; @ref False is returned without one
         @param url the URL that the module's code is about to use
 
-        @return @ref True if \a url is the real URL that a creator that may load classes gave the connection
+        @return @ref True if \a url is the \c url option or the real URL that a creator that may load classes gave
+        the connection
 
         @since JdbcDataProvider 1.0
     */
@@ -257,7 +260,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
             return False;
         }
         auto c = conn;
-        return c.isCreatorClassUrl(url);
+        return c.isCreatorClassOption("url", url) || c.isCreatorClassUrl(url);
     }
 
     #! Returns the confined source connection for a data provider, and proves the connection is genuine (qore#7944)
@@ -321,12 +324,17 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
     }
 
     #! Returns options that can be used to create JDBC data providers
-    /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
+    /** The \c url key is the JDBC URL that the driver is given: the \c url option, or, if the connection has no
+        \c url option, the URL of the connection itself, which is then a JDBC URL (as \c jdbc:postgresql://host/db).
+        A connection URL with the connection's own scheme (as <tt>jdbc-dp://name</tt>) is not a JDBC URL, and no driver
+        accepts it (qore#9330)
+
+        @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
     */
     final hash<auto> getJdbcOptions() {
         return self.opts + {
-            "url": real_url ?? url,
+            "url": self.opts.url ?? real_url ?? url,
         };
     }
 
