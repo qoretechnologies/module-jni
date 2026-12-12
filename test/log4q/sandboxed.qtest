@@ -137,6 +137,8 @@ list<string> sub own() {
         addTestCase("the Log4q module under test", \moduleSource());
         addTestCase("a sandbox that allows uncontrolled APIs: a registration from the host", \allowingHost());
         addTestCase("a sandbox that allows uncontrolled APIs: a registration that it creates", \allowingOwn());
+        addTestCase("a sandbox that allows uncontrolled APIs, files and the network: a registration from the host",
+            \trustingHost());
         addTestCase("a sandbox that allows uncontrolled APIs, files and the network: a registration that it creates",
             \trustingOwn());
         addTestCase("a sandbox that refuses uncontrolled APIs: a registration from the host", \refusingHost());
@@ -171,11 +173,27 @@ list<string> sub own() {
 %endif
     }
 
-    # the host hands its registration to the sandboxed Program, which attaches its own logger
+    # the host hands its registration to the sandboxed Program, which attaches its own logger; the bridge's fixed jni
+    # calls run in the module's capabilities, so this works with every Qore library, including one that refuses the
+    # uncontrolled APIs that do not enforce a restriction class that the sandbox restricts (qore#7832, qore#8888)
     private allowingHost() {
         Program p = getSandboxed(True);
         Log4qFixture fixture();
         on_exit fixture.close();
+        checkHostRegistration(p, fixture);
+    }
+
+    # the host hands its registration to the sandboxed Program, which attaches its own logger, under a sandbox that
+    # allows uncontrolled APIs and restricts neither files nor the network, with every Qore library (qore#7832)
+    private trustingHost() {
+        Program p = getSandboxed(True, "", True);
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        checkHostRegistration(p, fixture);
+    }
+
+    #! checks that \a p attaches its logger to the registration of \a fixture and receives its events until it closes it
+    private checkHostRegistration(Program p, Log4qFixture fixture) {
         assertEq("ACCEPTED", p.callFunction("register", fixture.newAppender()));
         fixture.emit("INFO");
         p.callFunction("unregister");
