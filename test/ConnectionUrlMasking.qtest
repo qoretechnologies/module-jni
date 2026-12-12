@@ -183,8 +183,10 @@ class RecordingLogger inherits LoggerInterface {
 
 class ConnectionUrlMaskingTest inherits QUnit::Test {
     private {
-        #! the secret of the test
-        string secret = sprintf("ZZ%sZZ", get_random_string(16));
+        #! the secret of the test: random digits between letters, so that no part of it is a sensitive name (as
+        #! "pwd" or "key"; a random string with letters can have one, and a URL with it is then masked as a property
+        #! from that name on, so that a case that expects only its user information masked fails)
+        string secret = sprintf("ZZ%sZZ", (map string(rand() % 10), xrange(16)).join(""));
 
         #! the masker parsed from the source of a module, with functions that call it
         *Program masker;
@@ -319,6 +321,12 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
                 "label": "a password of digits and a ? before a host",
                 "url": "jdbc:mysql://u:1234?{S}@h",
                 "safe": "jdbc:mysql://u:<masked>@h",
+                "protocol": "jdbc:mysql",
+            },
+            <UrlCase>{
+                "label": "a password of digits and a semicolon before a host and a space",
+                "url": "jdbc:mysql://u:12;{S}@h ",
+                "safe": "jdbc:mysql://u:<masked>@h ",
                 "protocol": "jdbc:mysql",
             },
             <UrlCase>{
@@ -773,6 +781,14 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             ("jdbc:mysql://u@h:3306/db", "jdbc:mysql://u@h:3306/db"),
             ("tcp://u@h1:1,tcp://v:Sekr3tV1@h2:2", "tcp://u@h1:1,tcp://v:<masked>@h2:2"),
         );
+        # a password of digits and a ";" or "?" before a host and any other character (qore#9296 r2 SF-A): the
+        # character after the host must not hide the password
+        foreach string sep in ((";", "?")) {
+            # (characters that a host can have, as "~", "%" and "]", are taken as part of the host)
+            foreach string end in ((" ", "\t", "|", "&", "=", "(", "!", "*", "^", "{", "\\", "`", "+", "$", "}")) {
+                cases += (("jdbc:mysql://u:12" + sep + "Sekr3tW9@h" + end, "jdbc:mysql://u:<masked>@h" + end),);
+            }
+        }
         foreach list<string> c in (cases) {
             string masked = p.callFunction("t_url", c[0]);
             assertEq(c[1], masked, c[0]);

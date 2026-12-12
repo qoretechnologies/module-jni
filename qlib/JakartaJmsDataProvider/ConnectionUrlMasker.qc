@@ -54,11 +54,13 @@ namespace Priv {
     their pieces first.  A value that is already masked ends after Mask (in a URL, if a separator that ends the value
     follows it), so that masking a masked text does not change it.
 
-    User information starts after a \c "://" with a user (text without \c "/", \c "?", \c "#", \c "@", \c "[" or
-    white space) and a \c ":", and its password is masked from the \c ":" up to the last \c "@" of the URL (up to
-    the next \c "://", and in a text up to white space) that a host follows (a host name or address and an optional
-    port, and then the end of the URL or \c "/", \c "?", \c "#", \c ";", \c "," or \c ")", and after a \c ";" in
-    the authority also a quote, \c "<" or \c ">"), or else up to the last
+    User information starts after a \c "://" with a user (text without \c "/", \c "?", \c "#", \c "[" or white
+    space; a user can have an \c "@", as a driver ends user information at the last \c "@" of the authority) and a
+    \c ":", and its password is masked from the \c ":" up to the last \c "@" of the URL (up to the next \c "://",
+    and in a text up to white space) that a host follows (a host name or address and an optional port, and then the
+    end of the URL or \c "/", \c "?", \c "#", \c ";", \c "," or \c ")", and after digits and a \c ";" or
+    \c "?" in the authority any character, so that a space or another character after the host does not hide the
+    password), or else up to the last
     \c "@" of the URL, as a password can have any character, also an \c "@", \c "/", \c "?", \c "#", \c "=" or a raw
     \c "://" (with no \c "@" before the next \c "://", up to such an \c "@" of the next URL).  If digits that can be a
     port follow the \c ":", as in \c host:port/path, the text is user information only if such an \c "@" is before
@@ -787,10 +789,11 @@ class ConnectionUrlMasker {
         a character that ends an authority), or else, unless \a host_and_more, the last "@"
 
         @param host_and_more if @ref True, only an "@" that a host and then a port or a path follow, or, with
-        \a authority, an "@" in the authority of the URL (before any "/", "?" or "#") that a host and then the end of
-        the range or a character that ends an authority follow
+        \a authority_ends, an "@" in the authority of the URL (before any "/", "?" or "#") that a host follows,
+        whatever follows the host (as a driver ends user information at the last "@" of the authority, and a
+        character after the host, such as a space, must not hide the password before it)
         @param authority_ends if the range starts in the authority of the URL: the characters that end it after a
-        host
+        host (if given, the range is scanned as an authority)
     */
     private:internal static int getUserInfoEnd(string text, int from, int end, bool host_and_more,
             *string authority_ends) {
@@ -812,7 +815,7 @@ class ConnectionUrlMasker {
             if (j > pos + 1) {
                 if (host_and_more
                     ? ((j < end && text[j] == "/") || text.substr(pos + 1, j - pos - 1) =~ /:[0-9]+$/
-                        || (in_authority && (j == end || authority_ends.contains(text[j]))))
+                        || in_authority)
                     : (j == end || PortEnds.contains(text[j]))) {
                     host = pos;
                 }
