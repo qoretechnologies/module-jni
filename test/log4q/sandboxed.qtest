@@ -88,17 +88,43 @@ list<string> sub own() {
     constructor() : QUnit::Test("Log4q in sandboxed Programs", "1.0", \ARGV) {
         addTestCase("a sandbox that allows uncontrolled APIs: a registration from the host", \allowingHost());
         addTestCase("a sandbox that allows uncontrolled APIs: a registration that it creates", \allowingOwn());
+        addTestCase("a sandbox that allows uncontrolled APIs, files and the network: a registration from the host",
+            \trustingHost());
+        addTestCase("a sandbox that allows uncontrolled APIs, files and the network: a registration that it creates",
+            \trustingOwn());
         addTestCase("a sandbox that refuses uncontrolled APIs: the host constructs the registration",
             \refusingHost());
         addTestCase("PO_NO_UNCONTROLLED_APIS: a registration from the host", \noUncontrolledHost());
         set_return_value(main());
     }
 
-    # the host hands its registration to the sandboxed Program, which attaches its own logger
+    # the host hands its registration to the sandboxed Program, which attaches its own logger; a Qore library that
+    # refuses the uncontrolled APIs that do not enforce a restriction class that the sandbox restricts (qore#7832)
+    # refuses the jni calls of the registration's constructor, as the jni module does not enforce files and the network
     private allowingHost() {
         Program p = getSandboxed(True);
         Log4qFixture fixture();
         on_exit fixture.close();
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertRegex("^INVALID-FUNCTION-ACCESS: .*FILESYSTEM.*NETWORK.*uncontrolled API.*qore#7832",
+                p.callFunction("register", fixture.newAppender()));
+            assertEq(0, fixture.count());
+            return;
+        }
+        checkHostRegistration(p, fixture);
+    }
+
+    # the host hands its registration to the sandboxed Program, which attaches its own logger, under a sandbox that
+    # allows uncontrolled APIs and restricts neither files nor the network, with every Qore library (qore#7832)
+    private trustingHost() {
+        Program p = getSandboxed(True, "", True);
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        checkHostRegistration(p, fixture);
+    }
+
+    #! checks that \a p attaches its logger to the registration of \a fixture and receives its events until it closes it
+    private checkHostRegistration(Program p, Log4qFixture fixture) {
         assertEq("ACCEPTED", p.callFunction("register", fixture.newAppender()));
         fixture.emit("INFO");
         p.callFunction("unregister");
@@ -107,10 +133,35 @@ list<string> sub own() {
         assertEq((Message,), p.callFunction("messages"));
     }
 
-    # the sandboxed Program creates the Java registration and attaches its own logger
+    # the sandboxed Program creates the Java registration and attaches its own logger; a Qore library that refuses
+    # the uncontrolled APIs that do not enforce a restriction class that the sandbox restricts (qore#7832) refuses
+    # the jni import of a Program whose sandbox refuses files and the network, as the jni module does not enforce them
     private allowingOwn() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertThrows("JNI-SANDBOX-ERROR", "import.*parse options that forbid it", \getSandboxed(), (True,
+                OwnSource));
+            return;
+        }
         Program p = getSandboxed(True, OwnSource);
         assertEq((Message,), p.callFunction("own"));
+    }
+
+    # the sandboxed Program creates the Java registration and attaches its own logger, under a sandbox that allows
+    # uncontrolled APIs and restricts neither files nor the network, with every Qore library (qore#7832)
+    private trustingOwn() {
+        Program p = getSandboxed(True, OwnSource, True);
+        assertEq((Message,), p.callFunction("own"));
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox that allows uncontrolled APIs restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     # the sandboxed Program cannot attach the registration, so the host attaches the Program's logger
@@ -145,13 +196,13 @@ list<string> sub own() {
         assertEq((Message,), p.callFunction("messages"));
     }
 
-    #! returns a Program with a sandbox that refuses filesystem and network access, and allows or refuses
-    #! uncontrolled APIs
-    private static Program getSandboxed(bool uncontrolled, string code = "") {
+    #! returns a Program with a sandbox that refuses filesystem and network access (or allows them if \a trusting is
+    #! True), and allows or refuses uncontrolled APIs
+    private static Program getSandboxed(bool uncontrolled, string code = "", bool trusting = False) {
         Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         SandboxManager sm();
-        sm.setFilesystemDefaultPolicy(False);
-        sm.setNetworkDefaultPolicy(False);
+        sm.setFilesystemDefaultPolicy(trusting);
+        sm.setNetworkDefaultPolicy(trusting);
         sm.setUncontrolledApiPolicy(uncontrolled);
         p.setSandboxManager(sm);
         p.loadModule("jni");
