@@ -1595,6 +1595,15 @@
       no data and rejecting cell ranges past column \c Z.
     - Fixed @ref mqttdataproviderintro "MqttDataProvider" failing to load because the required Paho
       MQTTv5 common JAR was missing.
+    - Connection options that hold credentials are declared \c sensitive, so they are masked in user interfaces and
+      logs: \c ssl.keystore.password and \c sasl.jaas.config of
+      @ref kafkadataproviderintro "KafkaDataProvider" connections, and \c url (a JDBC or broker URL can hold the user
+      and password) of @ref jdbcdataproviderintro "JdbcDataProvider" and
+      @ref flywaydataproviderintro "FlywayDataProvider" connections and data providers and of
+      @ref jakartajmsdataproviderintro "JakartaJmsDataProvider" data providers.  The test
+      \c test/ConnectionSensitiveOptions.qtest checks every connection scheme and data provider of the module, so that
+      a new credential option cannot be added without the flag
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>).
 
     @par Build and documentation
 

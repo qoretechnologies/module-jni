@@ -271,6 +271,10 @@ module FlywayDataProvider {
       the database credentials of their creator; the members that hold the creator's credentials or live connection
       state are \c transient as well
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
+    - the \c url option of a FlywayConnection and of the data provider is declared \c sensitive, as a JDBC URL can
+      hold the user and password as URL properties, so it is masked in user interfaces and logs like the
+      \c password option
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
 */
 
 #! Contains all public definitions in the FlywayDataProvider module

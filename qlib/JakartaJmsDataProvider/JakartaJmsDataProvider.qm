@@ -468,6 +468,9 @@ module JakartaJmsDataProvider {
 
     @section JakartaJmsDataProvider_v1_0 JakartaJmsDataProvider Module Version 1.0
     - initial release
+    - the \c url option of the data provider is declared \c sensitive, as a broker URL can hold the user and password
+      as URL properties, so it is masked in user interfaces and logs like the \c password option
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
     - with the opt-in strict provider allowlist of the jni module, the \c connection_factory_class and
       \c provider_classpath options accept only the classes and classpath entries that an administrator allowed, from
       every caller (see \c Jni::org::qore::jni::enable_provider_allowlist();
