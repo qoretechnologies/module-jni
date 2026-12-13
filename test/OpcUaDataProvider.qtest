@@ -1780,6 +1780,20 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         so the bind is not denied; in that case the sandbox test is skipped rather than failing,
         and re-enables automatically once running against a qore with this capability.
     */
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox that allows uncontrolled APIs restricts (qore#7832)
+    /** The generic server runtime is Java code, which enforces no restriction class: a sandbox that restricts the
+        network then refuses it before its bind reaches the network check
+    */
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
     private bool networkSandboxPropagatesAcrossPrograms() {
         SandboxManager sm();
         sm.blockLocalhost();
@@ -2166,15 +2180,25 @@ sub sandboxProbe() {
         runtime.start();
         runtime.stop();
     } catch (hash<ExceptionInfo> ex) {
-        return ex.err;
+        return sprintf(\"%s: %s\", ex.err, ex.desc);
     }
 }
 ", "opcua_runtime_bind_check");
             return p.callFunction("cycle", runtime_port);
         };
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the network, so the runtime, which is Java code, is refused before it binds
+            # (qore#7832)
+            assertRegex("^INVALID-FUNCTION-ACCESS: .*NETWORK.*uncontrolled API", run((0,), 0),
+                "an OS-assigned port: the runtime is refused in a sandbox that restricts the network");
+            assertRegex("^INVALID-FUNCTION-ACCESS: .*NETWORK.*uncontrolled API", run((port,), port),
+                "a configured port: the runtime is refused in a sandbox that restricts the network");
+            return;
+        }
         assertNothing(run((0,), 0), "an OS-assigned port is checked as port 0, also for a restart");
         assertNothing(run((port,), port), "a configured port is checked as that port");
-        assertEq("NETWORK-ACCESS-DENIED", run((0,), port), "a configured port that the sandbox denies is refused");
+        assertRegex("^NETWORK-ACCESS-DENIED: ", run((0,), port),
+            "a configured port that the sandbox denies is refused");
     }
 
     #! stop() learns that the listener closed without the event loop, which may be busy (qore#6891)
@@ -2384,6 +2408,18 @@ hash<auto> sub sandboxRuntimeSchema() {
     }
 }
 ", "opcua_runtime_sandbox");
+
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the network, so the runtime, which is Java code, is refused before it binds
+            # (qore#7832); a Socket is a controlled API, whose bind the network check still refuses
+            assertThrows("INVALID-FUNCTION-ACCESS", "NETWORK.*uncontrolled API",
+                \p.callFunction(), "startSandboxedRuntime");
+            assertEq("INVALID-FUNCTION-ACCESS", p.callFunction("createDeniedRuntime"),
+                "the runtime is refused in a sandbox that restricts the network");
+            assertEq("NETWORK-ACCESS-DENIED", p.callFunction("bindDenied"),
+                "a bind to a non-loopback address in a denied range is denied");
+            return;
+        }
 
         # the server's bind to loopback is allowed, but a client connection to it is denied
         *string connect_err;

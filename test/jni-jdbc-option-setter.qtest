@@ -88,6 +88,15 @@ string sub try_set_classpath(Datasource ds, string cp) {
     }
 }
 
+string sub try_set_classpath_desc(Datasource ds, string cp) {
+    try {
+        ds.setOption(\"classpath\", cp);
+        return \"ok\";
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + \": \" + ex.desc;
+    }
+}
+
 Datasource sub copy_ds(Datasource ds) {
     return ds.copy();
 }
@@ -184,6 +193,29 @@ list<string> sub loader_urls() {
         return info.uncontrolled_api_policy ?? False;
     }
 
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
+    #! Returns the kinds of code whose class loader the test can list
+    private static list<string> loaderKinds() {
+        # the trusted sandbox restricts the filesystem, so jni refuses its "import" commands (qore#7832)
+        return hasUncontrolledApiRestrictionClasses() ? ("trusted",) : LoaderKinds;
+    }
+
+    #! Returns True if the jni module refuses the classpath option that the code of the kind given sets
+    private static bool setRefused(string kind) {
+        # the trusted sandbox restricts the filesystem, so jni does not trust it with the option (qore#7832)
+        return inlist(kind, Refused) || (kind == "trusted-sandbox" && hasUncontrolledApiRestrictionClasses());
+    }
+
     private skipIfNotSetterAware() {
         if (!setterAware()) {
             testSkip("the jni module was built for a Qore library that does not record the setters of datasource "
@@ -202,6 +234,23 @@ list<string> sub loader_urls() {
         return sm;
     }
 
+    #! Returns the sandbox of the trusted-sandbox code
+    /** a sandbox that a host attaches to trusted code for its limits and interrupts: it allows uncontrolled APIs, and
+        its filesystem policy allows only one directory (its code loads no module)
+    */
+    private SandboxManager getTrustingSandbox() {
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(False);
+        sm.setNetworkDefaultPolicy(True);
+        # (a Qore without the policy has no run-time refusal of uncontrolled APIs: the call is dynamic)
+        if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
+            call_object_method(sm, "setUncontrolledApiPolicy", True);
+        }
+        sm.addFilesystemAllowedPath(allowed, QSEC_READ);
+        # the sandbox restricts the filesystem, so it no longer allows raw datasources implicitly (qore#7832)
+        return allowRaw(sm);
+    }
+
     #! Returns a Program of the kind of code given
     private Program getProgram(string kind) {
         int po = Kinds{kind};
@@ -209,20 +258,10 @@ list<string> sub loader_urls() {
         if (po == -1) {
             p.setSandboxManager(allowRaw(new SandboxManager()));
         } else if (po == -2) {
-            # a sandbox that a host attaches to trusted code for its limits and interrupts: it allows uncontrolled
-            # APIs, and its filesystem policy allows only one directory (its code loads no module)
-            SandboxManager sm();
-            sm.setFilesystemDefaultPolicy(False);
-            sm.setNetworkDefaultPolicy(True);
-            # (a Qore without the policy has no run-time refusal of uncontrolled APIs: the call is dynamic)
-            if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
-                call_object_method(sm, "setUncontrolledApiPolicy", True);
-            }
-            sm.addFilesystemAllowedPath(allowed, QSEC_READ);
-            p.setSandboxManager(sm);
+            p.setSandboxManager(getTrustingSandbox());
         }
         # a Program is parsed once
-        p.parse(inlist(kind, LoaderKinds) ? LoaderSource + Source : Source, "jni-jdbc-option-setter-" + kind);
+        p.parse(inlist(kind, loaderKinds()) ? LoaderSource + Source : Source, "jni-jdbc-option-setter-" + kind);
         return p;
     }
 
@@ -321,7 +360,8 @@ list<string> sub loader_urls() {
         sm.setFilesystemDefaultPolicy(True);
         call_object_method(sm, "setUncontrolledApiPolicy", True);
         Program p(PO_NEW_STYLE);
-        p.setSandboxManager(sm);
+        # the sandbox restricts the network, so the raw datasource policy would refuse the probe first (qore#7832)
+        p.setSandboxManager(allowRaw(sm));
         p.parse("
 string sub open_desc() {
     try {
@@ -395,6 +435,14 @@ string sub open_desc() {
         if (core_policy || hasUncontrolledApiPolicy()) {
             assertTrue(setterAware(), "a jni module with the uncontrolled-API policy judges the jdbc classpath "
                 "option by its setter (\"jdbc_option_setter\" in the \"info\" key of the module hash)");
+        }
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the trusted sandbox restricts the filesystem, so jni refuses its "import" commands (qore#7832)
+            Program p(PO_NEW_STYLE);
+            p.setSandboxManager(getTrustingSandbox());
+            assertThrows("JNI-SANDBOX-ERROR", "^cannot use the \"import\" module command, which imports Java "
+                "classes: the code that issued the command has parse options that forbid it",
+                sub () { p.parse(LoaderSource, "jni-jdbc-option-setter-trusted-sandbox-loader"); });
         }
     }
 
@@ -486,7 +534,7 @@ string sub open_desc() {
             Datasource ds({"type": "jdbc", "db": "qore-transaction-test:fixture"});
             ds.open();
             on_exit ds.close();
-            string exp = inlist(kind, Refused)
+            string exp = setRefused(kind)
                 ? "JNI-SANDBOX-ERROR"
                 : (kind == "trusted-sandbox" ? "FILESYSTEM-ACCESS-DENIED" : "ok");
             assertEq(exp, pgms{kind}.callFunction("try_set_classpath", ds, jar), kind + ": setOption() when open");
@@ -506,7 +554,7 @@ string sub open_desc() {
             ds.open();
             on_exit ds.close();
             assertEq("ok", try_set_classpath(ds, jar), kind + ": trusted code sets the classpath when open");
-            string exp = inlist(kind, Refused)
+            string exp = setRefused(kind)
                 ? "JNI-SANDBOX-ERROR"
                 : (kind == "trusted-sandbox" ? "FILESYSTEM-ACCESS-DENIED" : "ok");
             assertEq(exp, pgms{kind}.callFunction("try_set_classpath", ds, jar), kind + ": the same value set again");
@@ -528,7 +576,7 @@ string sub open_desc() {
         setenv("QORE_JNI_TEST_CP_DIR", dirname(jar));
         string raw = "$QORE_JNI_TEST_CP_DIR" + DirSep + basename(jar);
         foreach string kind in (keys Kinds) {
-            string exp = inlist(kind, Refused)
+            string exp = setRefused(kind)
                 ? "JNI-SANDBOX-ERROR"
                 : (kind == "trusted-sandbox" ? "FILESYSTEM-ACCESS-DENIED" : "ok");
             foreach string again in ((raw, jar)) {
@@ -552,7 +600,7 @@ string sub open_desc() {
         {
             string allowed_raw = "$QORE_JNI_TEST_CP_DIR" + DirSep + "env-allowed.jar";
             foreach string kind in (keys Kinds) {
-                string exp = inlist(kind, Refused) ? "JNI-SANDBOX-ERROR" : "ok";
+                string exp = setRefused(kind) ? "JNI-SANDBOX-ERROR" : "ok";
                 Datasource ds({"type": "jdbc", "db": "qore-transaction-test:fixture"});
                 ds.open();
                 on_exit ds.close();
@@ -566,6 +614,16 @@ string sub open_desc() {
         ds.open();
         on_exit ds.close();
         string entry = allowed + DirSep + "open-connection.jar";
+        if (setRefused("trusted-sandbox")) {
+            # the sandbox restricts the filesystem, so jni refuses the option before its policy check (qore#7832)
+            assertEq("JNI-SANDBOX-ERROR: the jdbc 'classpath' option adds to the Program's classpath, which code that "
+                "does not allow uncontrolled APIs or the filesystem cannot use",
+                pgms."trusted-sandbox".callFunction("try_set_classpath_desc", ds, entry),
+                "trusted-sandbox: an allowed entry when open");
+            # the refused value is not kept: a copy opens without it
+            assertEq("ok", open(ds.copy()), "trusted-sandbox: a copy after the refusal of an allowed entry");
+            return;
+        }
         assertEq("ok", pgms."trusted-sandbox".callFunction("try_set_classpath", ds, entry),
             "trusted-sandbox: an allowed entry when open");
         # the copy keeps the trusted sandbox as the setter: its policy allows the entry for trusted code too, unless
@@ -618,7 +676,7 @@ string sub open_desc() {
             # added to the class loader of the Program that created the pool, not of the code that opened the
             # connection
             assertTrue(loaderHas(NOTHING, marker), kind + ": the class loader of the code that created the pool");
-            if (inlist(kind, LoaderKinds)) {
+            if (inlist(kind, loaderKinds())) {
                 assertFalse(loaderHas(kind, marker), kind + ": the class loader of the code that opened the "
                     "connection");
             }

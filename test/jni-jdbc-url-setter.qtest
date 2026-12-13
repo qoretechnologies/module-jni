@@ -248,7 +248,8 @@ DatasourcePool sub new_pool(string url) {
         SandboxManager sm = allowAll(True);
         sm.setNetworkDefaultPolicy(False);
         Program p(PO_NEW_STYLE);
-        p.setSandboxManager(sm);
+        # the sandbox restricts the network, so the raw datasource policy would refuse the probe first (qore#7832)
+        p.setSandboxManager(allowRaw(sm));
         p.parse("
 string sub open_desc(string url) {
     try {

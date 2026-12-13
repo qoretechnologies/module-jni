@@ -71,6 +71,30 @@ public class JvmPrimarySandboxTrust {
         }
         ";
 
+        # True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+        # sandbox restricts (qore#7832)
+        bool sub has_restriction_classes() {
+            foreach hash<auto> opt in (get_qore_option_list()) {
+                if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                    return opt.value;
+                }
+            }
+            return False;
+        }
+
+        # calls a function of the tenant; returns its refusal as "<err>: <desc>" with a Qore library that has the
+        # uncontrolled API restriction classes
+        auto sub tenant_call(Program t, string f, ...) {
+            if (!has_restriction_classes()) {
+                return t.callFunctionArgs(f, argv);
+            }
+            try {
+                return t.callFunctionArgs(f, argv);
+            } catch (hash<ExceptionInfo> ex) {
+                return ex.err + ": " + ex.desc;
+            }
+        }
+
         hash<auto> sub drive() {
             hash<auto> h;
             object host_loader = GovernedProgramProbe::currentLoader();
@@ -81,15 +105,18 @@ public class JvmPrimarySandboxTrust {
             SandboxManager sm();
             sm.setUncontrolledApiPolicy(True);
             t.setSandboxManager(sm);
-            h.tenant = t.callFunction("benign");
+            h.eb = has_restriction_classes();
+            h.tenant = tenant_call(t, "benign");
             h.trusted_after = JvmPrimarySandboxTrust::callCurrent();
-            h.tenant_reach = t.callFunction("reach_host");
+            h.tenant_reach = tenant_call(t, "reach_host");
             h.unknown_loader = JvmPrimarySandboxTrust::callUnknownLoader();
-            h.parent_path = t.callFunction("add_parent", "/nonexistent/qore-7131");
-            h.register_host = t.callFunction("register_loader", host_loader);
+            h.parent_path = tenant_call(t, "add_parent", "/nonexistent/qore-7131");
+            h.register_host = tenant_call(t, "register_loader", host_loader);
             h.trusted_register = ClassLoaderAccessProbe::registerShared(host_loader);
-            h.define_shared = t.callFunction("define_own");
-            h.foreign_host = ClassLoaderAccessProbe::runCall(t.callFunction("foreign_call", host_loader));
+            h.define_shared = tenant_call(t, "define_own");
+            auto foreign = tenant_call(t, "foreign_call", host_loader);
+            # the tenant's sandbox restricts files and the network, so its call is refused before it is made (qore#7832)
+            h.foreign_host = h.eb ? foreign : ClassLoaderAccessProbe::runCall(foreign);
             return h;
         }
 
@@ -107,9 +134,10 @@ public class JvmPrimarySandboxTrust {
             SandboxManager sm();
             sm.setUncontrolledApiPolicy(True);
             t.setSandboxManager(sm);
-            h.tenant = t.callFunction("ev", report);
+            h.eb = has_restriction_classes();
+            h.tenant = tenant_call(t, "ev", report);
             h.trusted_after = KotlinScriptEngine::eval(report);
-            h.tenant_reach = t.callFunction("ev", reach);
+            h.tenant_reach = tenant_call(t, "ev", reach);
             return h;
         }
 
@@ -123,9 +151,10 @@ public class JvmPrimarySandboxTrust {
             SandboxManager sm();
             sm.setUncontrolledApiPolicy(True);
             t.setSandboxManager(sm);
-            h.tenant = t.callFunction("benign");
-            h.new_loader = t.callFunction("new_loader", host_loader);
-            h.constructors = map t.callFunction("try_constructor", $1, host_loader), (0, 1, 2);
+            h.eb = has_restriction_classes();
+            h.tenant = tenant_call(t, "benign");
+            h.new_loader = tenant_call(t, "new_loader", host_loader);
+            h.constructors = map tenant_call(t, "try_constructor", $1, host_loader), (0, 1, 2);
             h.trusted_after = JvmPrimarySandboxTrust::callCurrent();
             return h;
         }
@@ -276,12 +305,52 @@ public class JvmPrimarySandboxTrust {
         }
     }
 
+    //! a sandbox that restricts files or the network refuses jni, an uncontrolled API, to the code it governs
+    /** with a Qore library that has the uncontrolled API restriction classes (qore#7832) */
+    private static void checkUncontrolled(String what, Object rv, String method) {
+        check(rv instanceof String && ((String)rv).equals("INVALID-FUNCTION-ACCESS: the sandbox that governs the "
+            + "calling code restricts FILESYSTEM (PO_NO_FILESYSTEM), NETWORK (PO_NO_NETWORK), which uncontrolled API "
+            + "method '" + method + "' does not enforce (qore#7832)"), "sandboxed " + what, rv);
+    }
+
+    //! the results of drive() with a Qore library that has the uncontrolled API restriction classes (qore#7832)
+    private static void checkDriveUncontrolled(Map<String, Object> h) throws Throwable {
+        String test = "::Jni::org::qore::jni::test::";
+        checkUncontrolled("Java call", h.get("tenant"), test + "JvmPrimarySandboxTrust::benign()");
+        String after = (String)h.get("trusted_after");
+        check(after.startsWith("ok: "), "trusted call after sandboxed code was refused Java", after);
+        checkUncontrolled("reach_host", h.get("tenant_reach"), test + "JvmPrimarySandboxTrust::callHost()");
+        // no sandboxed code has used Java in the process, so code of unknown origin is not refused (qore#7081)
+        String unknown = (String)h.get("unknown_loader");
+        check(unknown.startsWith("ok: "), "Java code of an unknown class loader before sandboxed code used Java",
+            unknown);
+        String foreign = (String)h.get("trusted_foreign");
+        check(foreign.startsWith("ok: "), "trusted class loader before sandboxed code was refused Java", foreign);
+        check("ok: registered".equals(h.get("trusted_register")), "trusted shared class registration",
+            h.get("trusted_register"));
+        checkUncontrolled("parent_path", h.get("parent_path"), test + "GovernedProgramProbe::currentLoader()");
+        checkUncontrolled("register_host", h.get("register_host"), test + "ClassLoaderAccessProbe::registerShared("
+            + "*object<::Jni::org::qore::jni::QoreURLClassLoader>)");
+        checkUncontrolled("define_shared", h.get("define_shared"), test + "GovernedProgramProbe::currentLoader()");
+        checkUncontrolled("foreign_host", h.get("foreign_host"), test + "ClassLoaderAccessProbe::newForeignCall("
+            + "*object<::Jni::java::lang::ClassLoader>)");
+    }
+
     //! the classes of a Kotlin script are attributed to the Program that evaluated it
     private static void checkKotlin(QoreObject pgm) throws Throwable {
         @SuppressWarnings("unchecked")
         Map<String, Object> h = (Map<String, Object>)pgm.callMethod("callFunction", "drive_kotlin", KOTLIN_REPORT,
             KOTLIN_REACH);
         check("QoreURLClassLoader:host".equals(h.get("trusted_before")), "trusted script", h.get("trusted_before"));
+        if (Boolean.TRUE.equals(h.get("eb"))) {
+            // the tenant's sandbox restricts files and the network, so jni is refused to it (qore#7832)
+            String eval = "::Jni::org::qore::jni::KotlinScriptEngine::eval(*string)";
+            checkUncontrolled("script", h.get("tenant"), eval);
+            checkUncontrolled("tenant_reach", h.get("tenant_reach"), eval);
+            check("QoreURLClassLoader:host".equals(h.get("trusted_after")), "trusted script after sandboxed code was "
+                + "refused Java", h.get("trusted_after"));
+            return;
+        }
         check("QoreURLClassLoader:tenant".equals(h.get("tenant")), "sandboxed script", h.get("tenant"));
         check("QoreURLClassLoader:host".equals(h.get("trusted_after")), "trusted script after sandboxed code used Java",
             h.get("trusted_after"));
@@ -295,12 +364,25 @@ public class JvmPrimarySandboxTrust {
         Map<String, Object> h = (Map<String, Object>)pgm.callMethod("callFunction", "drive_new_loader");
         check("ok: true".equals(h.get("trusted_new_loader")), "trusted class loader creation",
             h.get("trusted_new_loader"));
-        checkRefused("new_loader", (String)h.get("new_loader"));
         Object[] constructors = (Object[])h.get("constructors");
-        check(constructors.length == 3, "public constructors", constructors.length);
-        for (Object rv : constructors) {
-            checkRefused("public constructor", (String)rv);
-            check(((String)rv).endsWith("recorded=false context-unchanged=true"), "refused constructor", rv);
+        if (Boolean.TRUE.equals(h.get("eb"))) {
+            // the tenant's sandbox restricts files and the network, so jni is refused to it (qore#7832)
+            checkUncontrolled("benign", h.get("tenant"),
+                "::Jni::org::qore::jni::test::JvmPrimarySandboxTrust::benign()");
+            checkUncontrolled("new_loader", h.get("new_loader"), "::Jni::org::qore::jni::test::ClassLoaderAccessProbe::"
+                + "newLoader(*object<::Jni::java::lang::ClassLoader>)");
+            check(constructors.length == 3, "public constructors", constructors.length);
+            for (Object rv : constructors) {
+                checkUncontrolled("public constructor", rv, "::Jni::org::qore::jni::test::ClassLoaderAccessProbe::"
+                    + "tryRecordingLoader(int, *object<::Jni::java::lang::ClassLoader>)");
+            }
+        } else {
+            checkRefused("new_loader", (String)h.get("new_loader"));
+            check(constructors.length == 3, "public constructors", constructors.length);
+            for (Object rv : constructors) {
+                checkRefused("public constructor", (String)rv);
+                check(((String)rv).endsWith("recorded=false context-unchanged=true"), "refused constructor", rv);
+            }
         }
         String after = (String)h.get("trusted_after");
         check(after.startsWith("ok: "), "trusted call after class loaders were created", after);
@@ -334,6 +416,11 @@ public class JvmPrimarySandboxTrust {
         String after = (String)h.get("trusted_after");
         String reach = (String)h.get("tenant_reach");
         check(before.startsWith("ok: "), "trusted call before sandboxed code used Java", before);
+        if (Boolean.TRUE.equals(h.get("eb"))) {
+            // the tenant's sandbox restricts files and the network, so jni is refused to it (qore#7832)
+            checkDriveUncontrolled(h);
+            return;
+        }
         check("benign".equals(h.get("tenant")), "sandboxed Java call", h.get("tenant"));
         check(after.startsWith("ok: "), "trusted call after sandboxed code used Java", after);
         check(reach.startsWith("refused: ") && reach.contains("JNI-ERROR"), "sandboxed code reaching the host's Program",
