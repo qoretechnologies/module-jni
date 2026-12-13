@@ -273,6 +273,25 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
                     "#a29c2338efc901a6b8f24542505e2a094)",
                 "example_value": "file:///path/to/data.ods",
             },
+            "source_row": <DataProviderOptionInfo>{
+                "display_name": "Include Source Row",
+                "short_desc": "Include the physical 1-based sheet row number in each record",
+                "type": AbstractDataProviderType::get(SoftBoolType),
+                "desc": "If `True`, adds an integer field `source_row` to every returned record (and to the "
+                    "provider's record type when the sheet has headers) containing the physical 1-based row number "
+                    "in the sheet — the row number shown in the spreadsheet application, counting title rows, "
+                    "header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering "
+                    "restarts at `1` for each sheet.\n\n"
+                    "If `False` (the default), records and the record type are unchanged.\n\n"
+                    "If the input already has a column named `source_row`, or if `headers`, `formula_field`, or "
+                    "`error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather "
+                    "than overwriting or silently renaming the column: at construction for `headers`, "
+                    "`formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read "
+                    "(`searchRecords()`) when headers are read from the sheet via `header_names` or "
+                    "`header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` "
+                    "without `tolwr` is not a collision).",
+                "default_value": False,
+            },
             "stream": <DataProviderOptionInfo>{
                 "display_name": "ODS Input Stream",
                 "short_desc": "An input stream for ODS data",
@@ -449,7 +468,8 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
 
     #! Validates option combinations and parses cell range options
     /** @throw ODS-READ-OPTION-ERROR \c "headers" and \c "header_names" are both given, \c type_sample_rows is
-        negative, \c error_cells is not \c fail, \c null, or \c text, or \c column_types gives an unknown type
+        negative, \c error_cells is not \c fail, \c null, or \c text, \c column_types gives an unknown type, or
+        \c source_row collides with \c headers, \c formula_field, or \c error_field
         @throw ODS-INVALID-LOCATION invalid location or range string
         @throw ODS-FORMULA-FIELD-ERROR the \c formula_field option is an empty string
     */
@@ -482,6 +502,26 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
         if (opts.headers && opts.header_names) {
             throw "ODS-READ-OPTION-ERROR", "cannot provide both \"headers\" and \"header_names\" options; use "
                 "either one or the other";
+        }
+        if (opts.source_row) {
+            if (opts.headers) {
+                foreach string h in (opts.headers) {
+                    string effective = opts.tolwr ? h.lwr() : h;
+                    if (effective == "source_row") {
+                        throw "ODS-READ-OPTION-ERROR", sprintf("the \"source_row\" option cannot be enabled "
+                            "because \"headers\" already contains a column named %y; rename the column or disable "
+                            "\"source_row\"", h);
+                    }
+                }
+            }
+            if (opts.formula_field == "source_row") {
+                throw "ODS-READ-OPTION-ERROR", "the \"source_row\" option conflicts with \"formula_field\" set to "
+                    "\"source_row\"; choose another name for \"formula_field\"";
+            }
+            if (opts.error_field == "source_row") {
+                throw "ODS-READ-OPTION-ERROR", "the \"source_row\" option conflicts with \"error_field\" set to "
+                    "\"source_row\"; choose another name for \"error_field\"";
+            }
         }
         if (opts.header_cells) {
             opts.header_cells = OdsReadDataProvider::parseRange(opts.header_cells);
@@ -664,8 +704,9 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
         @param it the iterator to configure
         @param opts options already processed by processCellOptions()
 
-        @throw ODS-READ-OPTION-ERROR \c column_types names a column that is not a column of the sheet, or
-        \c error_field is the name of a column or of the formula field
+        @throw ODS-READ-OPTION-ERROR \c column_types names a column that is not a column of the sheet,
+        \c error_field is the name of a column or of another extra field, or \c source_row collides with an existing
+        column or extra field
     */
     static configureIterator(OdsIterator it, *hash<auto> opts) {
         # set first: the header row is read with the merged cells as set (qore#7751)
@@ -701,6 +742,9 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
         it.setErrorCells(opts.error_cells ?? "fail");
         if (exists opts.error_field) {
             it.setErrorField(opts.error_field);
+        }
+        if (opts.source_row) {
+            it.setSourceRow(True);
         }
         OdsReadDataProvider::setColumnTypes(it, opts);
     }
@@ -779,8 +823,8 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
         @param sheet the name of the sheet
         @param opts options already processed by processCellOptions()
 
-        @return the fields of the records: the columns, with the type of each typed column, and the formula and
-        error fields if the \c formula_field and \c error_field options are set
+        @return the fields of the records: the columns, with the type of each typed column, and the formula, error,
+        and \c source_row fields if the corresponding options are set
     */
     static hash<string, AbstractDataField> getIteratorRecordType(OdsIterator it, string sheet, *hash<auto> opts) {
         *hash<auto> types = it.getColumnTypes();
@@ -796,6 +840,10 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
         if (rv && exists opts.error_field) {
             rv{opts.error_field} = new QoreDataField(opts.error_field, "The errors of the cells of the row by column, "
                 "or NOTHING if none of them is an error", AbstractDataProviderType::get(AutoHashOrNothingType));
+        }
+        if (rv && opts.source_row) {
+            rv.source_row = new QoreDataField("source_row", "The physical 1-based row number in the sheet",
+                AbstractDataProviderType::get(IntType));
         }
         return rv;
     }

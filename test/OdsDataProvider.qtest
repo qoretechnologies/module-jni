@@ -72,6 +72,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ods.OdsWriter
 %module-cmd(jni) import org.odftoolkit.odfdom.doc.OdfTextDocument
 %module-cmd(jni) import java.lang.System
+%module-cmd(jni) import java.util.ArrayList
 
 %requires OdsDataProvider
 %requires ExcelDataProvider
@@ -297,6 +298,12 @@ public class OdsDataProviderTest inherits QUnit::Test {
         addTestCase("write: the column options of each worksheet", \testWriteSheetsColumnOptions());
         addTestCase("write: negative - invalid worksheets", \testWriteSheetsNegative());
         addTestCase("write: the write actions offer the worksheet options", \testWriteSheetsActionOptions());
+        addTestCase("read: opt-in source_row physical 1-based row numbers", \testSourceRow());
+        addTestCase("read: source_row on multi-sheet workbooks and headerless sheets", \testSourceRowMultiSheetAndHeaderless());
+        addTestCase("negative: source_row column and option collisions", \testSourceRowCollisionNegative());
+        addTestCase("read: source_row action catalog option", \testSourceRowActionOption());
+        addTestCase("read: source_row with type_sample_rows excludes source_row during sampling (J5)",
+            \testSourceRowTypeSampling());
         set_return_value(main());
     }
 
@@ -3159,5 +3166,326 @@ printf(\"RESULT:%%s\\n\", make_json(rv));
         assertThrows("OPTION-VALUE-ERROR", "merged_cells", sub () {
             OdsReadDataProvider bad(path, {"header_names": True, "merged_cells": "down"});
         });
+    }
+
+    #! Opt-in source_row reports physical 1-based row numbers across title rows, headers, and blank rows (qore#9348)
+    testSourceRow() {
+        # Row 1: title row; Row 2: blank; Row 3: headers; Row 4: data; Rows 5-6: blank; Row 7: data; Row 8: blank
+        OdsWriteDataProvider wdp({"headers": ("c1", "c2"), "write_headers": False});
+        wdp.createRecord({"c1": "Quarterly Report", "c2": NOTHING});
+        wdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+        wdp.createRecord({"c1": "Item", "c2": "Qty"});
+        wdp.createRecord({"c1": "Widget", "c2": 10});
+        wdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+        wdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+        wdp.createRecord({"c1": "Gadget", "c2": 25});
+        wdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+        binary data = wdp.getData();
+
+        # Default (option omitted) and explicit source_row: False leave records and record type unchanged
+        foreach hash<auto> off_opts in (({}, {"source_row": False})) {
+            OdsReadDataProvider dp({"data": data, "header_cells": "a3:b3", "ignore_empty": True} + off_opts);
+            list<hash<auto>> recs = map $1, dp.searchRecords();
+            assertEq(2, recs.size(), "default count");
+            assertEq(("Item", "Qty"), keys recs[0], "default record keys unchanged");
+            assertFalse(recs[0].hasKey("source_row"), "no source_row by default");
+            assertEq(("Item", "Qty"), keys dp.getRecordType(), "default record type unchanged");
+        }
+
+        # Opt-in source_row: True counts title, blank, header, and skipped blank rows
+        OdsReadDataProvider dp({
+            "data": data,
+            "header_cells": "a3:b3",
+            "ignore_empty": True,
+            "source_row": True,
+        });
+        hash<string, AbstractDataField> rec_type = dp.getRecordType();
+        assertEq(("Item", "Qty", "source_row"), keys rec_type, "record type includes source_row");
+        assertEq("int", rec_type.source_row.getType().getName(), "source_row field is non-null int");
+
+        list<hash<auto>> recs = map $1, dp.searchRecords();
+        assertEq(2, recs.size(), "ignore_empty count");
+        assertEq(({"Item": "Widget", "Qty": 10, "source_row": 4},
+            {"Item": "Gadget", "Qty": 25, "source_row": 7}), recs, "physical 1-based rows");
+        assertEq(NT_INT, recs[0].source_row.typeCode(), "source_row typeCode is NT_INT");
+        assertEq(NT_INT, recs[1].source_row.typeCode(), "source_row typeCode is NT_INT");
+        foreach hash<auto> rec in (recs) {
+            map rec_type{$1.key}.getType().acceptsValue($1.value), rec.pairIterator();
+        }
+        # Repeated search and where_cond filtering on source_row
+        assertEq(({"Item": "Gadget", "Qty": 25, "source_row": 7},),
+            (map $1, dp.searchRecords({"source_row": 7})), "where_cond on source_row");
+
+        # preserve_empty_rows: True includes source_row on every preserved blank row (and trailing blank row)
+        dp = new OdsReadDataProvider({
+            "data": data,
+            "header_cells": "a3:b3",
+            "preserve_empty_rows": True,
+            "source_row": True,
+        });
+        recs = map $1, dp.searchRecords();
+        assertEq((4, 5, 6, 7, 8), (map $1.source_row, recs), "preserve_empty_rows physical rows");
+        assertEq(NOTHING, recs[1].Item, "preserved blank row 5");
+        assertEq(NOTHING, recs[4].Item, "preserved trailing blank row 8");
+
+        # Compressed repeated empty rows (1 million empty rows) report exact physical row after jump
+        dp = new OdsReadDataProvider(test_data_dir + "/repeated-empty-rows.ods", {
+            "header_names": True,
+            "ignore_empty": True,
+            "source_row": True,
+        });
+        recs = map $1, dp.searchRecords();
+        assertEq(2, recs.size(), "repeated-empty-rows count");
+        assertEq(2, recs[0].source_row, "repeated-empty-rows first data row");
+        assertEq(1000003, recs[1].source_row, "repeated-empty-rows physical row after million-row gap");
+
+        # Combined with formula_field on formula-rows.ods
+        dp = new OdsReadDataProvider({
+            "path": test_data_dir + "/formula-rows.ods",
+            "header_names": True,
+            "formula_field": "_formulas",
+            "source_row": True,
+        });
+        assertEq(("Item", "Qty", "Price", "Line", "Calc", "_formulas", "source_row"), keys dp.getRecordType(),
+            "formula_field + source_row record type");
+        recs = map $1, dp.searchRecords();
+        assertEq((2, 3, 4, 5, 6), (map $1.source_row, recs), "formula_field + source_row values");
+    }
+
+    #! Multi-sheet ODS workbooks restart source_row per sheet; headerless sheets include source_row with open record type
+    testSourceRowMultiSheetAndHeaderless() {
+        OdsWriteDataProvider wdp({"sheets": (
+            {"worksheet": "SheetA", "columns": ("Name", "Val"), "header_row": 3, "when": "@sheet == \"A\""},
+            {"worksheet": "SheetB", "columns": ("Name", "Val"), "header_row": 1, "when": "@sheet == \"B\""},
+        )});
+        wdp.createRecord({"sheet": "A", "Name": "a1", "Val": 1});
+        wdp.createRecord({"sheet": "A", "Name": NOTHING, "Val": NOTHING});
+        wdp.createRecord({"sheet": "A", "Name": "a2", "Val": 2});
+        wdp.createRecord({"sheet": "B", "Name": "b1", "Val": 10});
+        wdp.createRecord({"sheet": "B", "Name": "b2", "Val": 20});
+        binary data = wdp.getData();
+
+        # Via worksheet option: numbering restarts per sheet
+        OdsReadDataProvider dpa({"data": data, "worksheet": "SheetA", "header_cells": "a3:b3",
+            "ignore_empty": True, "source_row": True});
+        assertEq((4, 6), (map $1.source_row, dpa.searchRecords()), "SheetA via worksheet");
+
+        OdsReadDataProvider dpb({"data": data, "worksheet": "SheetB", "header_names": True, "source_row": True});
+        assertEq((2, 3), (map $1.source_row, dpb.searchRecords()), "SheetB via worksheet");
+
+        # Via child worksheet providers on a shared parent provider
+        OdsReadDataProvider parent({"data": data, "header_names": True, "source_row": True});
+        AbstractDataProvider child_b = parent.getChildProviderEx("SheetB");
+        assertEq("int", child_b.getRecordType().source_row.getType().getName(), "child_b record type");
+        assertEq((2, 3), (map $1.source_row, child_b.searchRecords()), "child_b physical rows");
+
+        # Pre-built multi-sheet.ods
+        OdsReadDataProvider ms(test_data_dir + "/multi-sheet.ods", {"header_names": True, "source_row": True});
+        assertEq((2, 3), (map $1.source_row, ms.getChildProviderEx("Users").searchRecords()), "multi-sheet Users");
+        assertEq((2,), (map $1.source_row, ms.getChildProviderEx("Products").searchRecords()), "multi-sheet Products");
+        assertEq((2,), (map $1.source_row, ms.getChildProviderEx("Orders").searchRecords()), "multi-sheet Orders");
+
+        # Headerless sheet: record type stays {} (open), records still carry physical source_row
+        OdsWriteDataProvider hwdp({"headers": ("c1", "c2"), "write_headers": False});
+        hwdp.createRecord({"c1": "r1", "c2": 1});
+        hwdp.createRecord({"c1": NOTHING, "c2": NOTHING});
+        hwdp.createRecord({"c1": "r3", "c2": 3});
+        binary hdata = hwdp.getData();
+
+        OdsReadDataProvider hdp({"data": hdata, "ignore_empty": True, "source_row": True});
+        assertEq({}, hdp.getRecordType(), "headerless record type stays open");
+        list<hash<auto>> hrecs = map $1, hdp.searchRecords();
+        assertEq(({"A1": "r1", "B1": 1.0, "source_row": 1}, {"A3": "r3", "B3": 3.0, "source_row": 3}),
+            hrecs, "headerless source_row");
+
+        # Headerless open data range with preserve_empty_rows: True
+        hdp = new OdsReadDataProvider({"data": hdata, "data_cells": "a1", "preserve_empty_rows": True,
+            "source_row": True});
+        hrecs = map $1, hdp.searchRecords();
+        assertEq((1, 2, 3), (map $1.source_row, hrecs), "headerless preserve_empty_rows");
+    }
+
+    #! Collisions with an existing source_row column or extra field name fail clearly (qore#9348)
+    testSourceRowCollisionNegative() {
+        # Sheet whose header row already has a column named "source_row"
+        OdsWriteDataProvider wdp({"headers": ("Name", "source_row")});
+        wdp.createRecord({"Name": "Alice", "source_row": 99});
+        binary col_data = wdp.getData();
+
+        # Control premise: without source_row option, reading the sheet's own "source_row" column works
+        OdsReadDataProvider ctrl({"data": col_data, "header_names": True});
+        assertEq(({"Name": "Alice", "source_row": 99},), (map $1, ctrl.searchRecords()),
+            "control without source_row option");
+
+        # With source_row: True, getRecordType(), searchRecords(), and child worksheet provider all fail clearly
+        OdsReadDataProvider dp({"data": col_data, "header_names": True, "source_row": True});
+        assertThrows("ODS-READ-OPTION-ERROR", "source_row", \dp.getRecordType(), (), "getRecordType collision");
+        dp = new OdsReadDataProvider({"data": col_data, "header_names": True, "source_row": True});
+        assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () { map $1, dp.searchRecords(); }, (),
+            "searchRecords collision");
+        assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+            dp.getChildProviderEx("Sheet1");
+        }, (), "child worksheet provider creation collision");
+
+        # Upper-case "SOURCE_ROW" column: collides with tolwr: True, coexists when tolwr: False
+        OdsWriteDataProvider uwdp({"headers": ("Name", "SOURCE_ROW")});
+        uwdp.createRecord({"Name": "Bob", "SOURCE_ROW": "orig"});
+        binary udata = uwdp.getData();
+
+        OdsReadDataProvider ok_case({"data": udata, "header_names": True, "source_row": True});
+        assertEq(({"Name": "Bob", "SOURCE_ROW": "orig", "source_row": 2},),
+            (map $1, ok_case.searchRecords()), "case-distinct SOURCE_ROW coexists");
+
+        OdsReadDataProvider bad_lwr({"data": udata, "header_names": True, "tolwr": True, "source_row": True});
+        assertThrows("ODS-READ-OPTION-ERROR", "source_row", \bad_lwr.getRecordType(), (),
+            "tolwr SOURCE_ROW collision");
+
+        # Explicit headers option containing "source_row" fails immediately at provider creation
+        assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+            new OdsReadDataProvider({"data": col_data, "headers": ("Name", "source_row"), "source_row": True});
+        }, (), "explicit headers collision at construction");
+        assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+            new OdsReadDataProvider({"data": col_data, "headers": ("Name", "SOURCE_ROW"), "tolwr": True,
+                "source_row": True});
+        }, (), "explicit headers + tolwr collision at construction");
+
+        # formula_field / error_field named "source_row" with source_row: True fails immediately at construction
+        assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+            new OdsReadDataProvider({"data": col_data, "header_names": True, "source_row": True,
+                "formula_field": "source_row"});
+        }, (), "formula_field == source_row collision");
+        assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+            new OdsReadDataProvider({"data": col_data, "header_names": True, "source_row": True,
+                "error_field": "source_row"});
+        }, (), "error_field == source_row collision");
+
+        # Direct OdsIterator out-of-order header setters after setSourceRow(True) also refuse collisions (J8)
+        {
+            OdsIterator it(new BinaryInputStream(col_data), "");
+            on_exit it.close();
+            it.setHeaders(("Existing",));
+            it.setSourceRow(True);
+            # String[] overload (appends to existing headers)
+            assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+                it.setHeaders(("source_row",));
+            }, (), "direct setHeaders(String[]) after setSourceRow collision");
+            assertEq(("Existing",), it.getHeaders(),
+                "rejected setHeaders(String[]) leaves headers unchanged");
+            # ArrayList<String> overload (replaces headers)
+            ArrayList bad_list();
+            bad_list.add("Name");
+            bad_list.add("source_row");
+            assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+                it.setHeaders(bad_list);
+            }, (), "direct setHeaders(ArrayList) after setSourceRow collision");
+            assertEq(("Existing",), it.getHeaders(),
+                "rejected setHeaders(ArrayList) leaves headers unchanged");
+            # Mutating the ArrayList returned by getHeaders() must not mutate internal headers
+            assertFalse(OdsTestHelper::tryMutateHeadersViaGetter(it, "source_row"),
+                "getHeaders() returns a defensive copy");
+            assertEq(("Existing",), it.getHeaders(),
+                "mutating returned getHeaders() list leaves internal headers unchanged");
+        }
+        {
+            OdsIterator it(new BinaryInputStream(col_data), "");
+            on_exit it.close();
+            it.setSourceRow(True);
+            assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+                it.setHeaderCells("a", 1, "b", 1);
+            }, (), "direct setHeaderCells after setSourceRow collision");
+            assertEq((), it.getHeaders(), "rejected setHeaderCells leaves headers unchanged");
+        }
+        {
+            OdsIterator it(new BinaryInputStream(udata), "");
+            on_exit it.close();
+            it.setHeaders(("Name", "SOURCE_ROW"));
+            it.setSourceRow(True);
+            assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+                it.setHeadersToLower();
+            }, (), "direct setHeadersToLower after setSourceRow collision");
+            assertEq(("Name", "SOURCE_ROW"), it.getHeaders(), "rejected setHeadersToLower leaves headers unchanged");
+        }
+    }
+
+    #! Both read and read-data actions expose source_row with default False
+    testSourceRowActionOption() {
+        foreach string action in (("read", "read-data")) {
+            hash<DataProviderActionInfo> info = DataProviderActionCatalog::getAppActionEx("ODS", action);
+            assertTrue(info.options.hasKey("source_row"), action + ": source_row option registered");
+            assertEq(False, info.options.source_row.default_value, action + ": default False");
+            assertRegex("ODS-READ-OPTION-ERROR", info.options.source_row.desc,
+                action + ": collision error documented in option desc");
+        }
+    }
+
+    #! Sampling rows for type inference must suppress source_row (!sampling guard, J5)
+    testSourceRowTypeSampling() {
+        OdsWriteDataProvider wdp({"headers": ("Item", "Qty"), "header_row": 2});
+        wdp.createRecord({"Item": "Widget", "Qty": 10});
+        wdp.createRecord({"Item": NOTHING, "Qty": NOTHING});
+        wdp.createRecord({"Item": "Gadget", "Qty": 25});
+        binary data = wdp.getData();
+
+        # Provider with explicit type_sample_rows and source_row: True infers column types cleanly
+        # without shifting or duplicating source_row
+        OdsReadDataProvider dp({
+            "data": data,
+            "header_cells": "a2:b2",
+            "ignore_empty": True,
+            "type_sample_rows": 10,
+            "source_row": True,
+        });
+        hash<string, AbstractDataField> rec_type = dp.getRecordType();
+        assertEq(("Item", "Qty", "source_row"), keys rec_type, "sampled record type field order");
+        assertEq("*string", rec_type.Item.getType().getName(), "Item inferred as *string");
+        assertEq("*int", rec_type.Qty.getType().getName(), "Qty inferred as *int");
+        assertEq("int", rec_type.source_row.getType().getName(), "source_row stays non-null int");
+        list<hash<auto>> recs = map $1, dp.searchRecords();
+        assertEq(({"Item": "Widget", "Qty": 10, "source_row": 3},
+            {"Item": "Gadget", "Qty": 25, "source_row": 5}), recs, "sampled read records");
+
+        # Direct OdsIterator::sample() with setSourceRow(True) must NOT include source_row in sample rows
+        foreach bool preserve_empty in ((False, True)) {
+            OdsIterator it(new BinaryInputStream(data), "");
+            on_exit it.close();
+            it.setHeaderCells("a", 2, "b", 2);
+            if (preserve_empty) {
+                it.setPreserveEmptyRows(True);
+            } else {
+                it.setIgnoreEmpty(True);
+            }
+            it.setSourceRow(True);
+            list<auto> sampled = it.sample(10);
+            assertEq(preserve_empty ? 3 : 2, sampled.size(),
+                sprintf("preserve=%y: sample count", preserve_empty));
+            foreach hash<auto> srow in (sampled) {
+                assertFalse(srow.hasKey("source_row"),
+                    sprintf("preserve=%y: sampled row must not contain source_row", preserve_empty));
+            }
+            list<int> row_nums = ();
+            while (it.next()) {
+                hash<auto> val = it.getValue();
+                assertTrue(val.hasKey("source_row"),
+                    sprintf("preserve=%y: iterated row includes source_row", preserve_empty));
+                row_nums += val.source_row;
+            }
+            assertEq(preserve_empty ? (3, 4, 5) : (3, 5), row_nums,
+                sprintf("preserve=%y: post-sample source_row values", preserve_empty));
+        }
+
+        # Sample a headerless open-range sheet with an empty row (end_cell == -1 branch)
+        {
+            OdsIterator it(new BinaryInputStream(data), "");
+            on_exit it.close();
+            it.setDataCells("a", 3, "-", -1);
+            it.setPreserveEmptyRows(True);
+            it.setSourceRow(True);
+            list<auto> sampled = it.sample(10);
+            assertEq(3, sampled.size(), "headerless empty sample count");
+            foreach hash<auto> srow in (sampled) {
+                assertFalse(srow.hasKey("source_row"),
+                    "headerless empty sampled row must not contain source_row");
+            }
+        }
     }
 }

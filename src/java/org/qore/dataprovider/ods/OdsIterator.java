@@ -74,6 +74,10 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
     private String merged_cells = "first";
     // the name of the field holding the errors of each record's cells; null if errors are not returned
     private String error_field = null;
+    // the name of the opt-in field holding the physical 1-based sheet row number
+    private static final String SOURCE_ROW_FIELD = "source_row";
+    // whether to include the physical 1-based sheet row number in each record
+    private boolean source_row = false;
     // the type of each column with a type; null if values are returned as read
     private HashMap<String, String> column_types = null;
     // the columns whose types were given (not inferred)
@@ -151,9 +155,10 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
         if (name == null || name.isEmpty()) {
             throw new QoreException("ODS-FORMULA-FIELD-ERROR", "the formula field name must not be empty");
         }
-        if (headers.contains(name)) {
+        if (headers.contains(name) || (source_row && SOURCE_ROW_FIELD.equals(name))) {
             throw new QoreException("ODS-FORMULA-FIELD-ERROR", String.format("the formula field name '%s' is the "
-                + "name of a column of the sheet; choose a name that is not a header: %s", name, headers));
+                + "name of a column of the sheet or conflicts with \"source_row\"; choose a name that is not a "
+                + "header: %s", name, headers));
         }
         formula_field = name;
     }
@@ -163,31 +168,49 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     public ArrayList<String> getHeaders() {
-        return headers;
+        return new ArrayList<String>(headers);
     }
 
-    public void setHeadersToLower() {
-        for (int i = 0; i < headers.size(); ++i) {
-            headers.set(i, headers.get(i).toLowerCase());
+    private void checkHeadersNoSourceRowCollision(java.util.Collection<String> candidate) {
+        if (source_row && candidate.contains(SOURCE_ROW_FIELD)) {
+            throw new QoreException("ODS-READ-OPTION-ERROR", String.format("the \"source_row\" option cannot be "
+                + "enabled because the input already has a column named \"%s\"; rename the column or disable "
+                + "\"source_row\"; columns: %s", SOURCE_ROW_FIELD, candidate));
         }
     }
 
+    public void setHeadersToLower() {
+        ArrayList<String> lowered = new ArrayList<String>(headers.size());
+        for (int i = 0; i < headers.size(); ++i) {
+            lowered.add(headers.get(i).toLowerCase());
+        }
+        checkHeadersNoSourceRowCollision(lowered);
+        headers = lowered;
+    }
+
     public void setHeaders(ArrayList<String> headers) {
-        this.headers = headers;
+        ArrayList<String> copy = new ArrayList<String>(headers);
+        checkHeadersNoSourceRowCollision(copy);
+        this.headers = copy;
     }
 
     public void setHeaders(String[] headers) {
-        Collections.addAll(this.headers, headers);
+        ArrayList<String> combined = new ArrayList<String>(this.headers);
+        Collections.addAll(combined, headers);
+        checkHeadersNoSourceRowCollision(combined);
+        this.headers = combined;
     }
 
     public void setHeaderCells(String col_start, int row_start, String col_end, int row_end) throws QoreException {
-        header_row_end = row_end == -1 ? row_start : row_end;
+        int new_header_row_end = row_end == -1 ? row_start : row_end;
         // for each header, true if a merged cell gave it its value (qore#7751)
         ArrayList<Boolean> filled = new ArrayList<Boolean>();
+        ArrayList<String> candidate = new ArrayList<String>(headers);
         // the header row is read in a pass of its own
         try (RowSeeker header_rows = new RowSeeker(getReader().openRows(), "fill".equals(merged_cells))) {
             OdsSheetReader.RowRun row = header_rows.getRun(row_start - 1);
             if (row == null) {
+                header_row_end = new_header_row_end;
                 return;
             }
 
@@ -201,7 +224,7 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
             }
             while (cell_no < cachedColCount) {
                 OdsCell cell = cellAt(header_rows, row, row_start - 1, cell_no);
-                int added = headers.size();
+                int added = candidate.size();
                 boolean from_merge = cell != row.getCell(cell_no);
                 String valueType = cell == null ? null : cell.getValueType();
                 if (valueType == null || valueType.isEmpty()) {
@@ -210,32 +233,32 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
                     if (text == null || text.trim().isEmpty()) {
                         break;
                     }
-                    headers.add(text.trim());
+                    candidate.add(text.trim());
                 } else {
                     switch (valueType) {
                         case "string":
-                            headers.add(cell.getStringValue() != null ? cell.getStringValue().trim() : "");
+                            candidate.add(cell.getStringValue() != null ? cell.getStringValue().trim() : "");
                             break;
                         case "float":
                         case "currency":
                         case "percentage":
-                            headers.add(String.format("%s", cell.getDoubleValue()));
+                            candidate.add(String.format("%s", cell.getDoubleValue()));
                             break;
                         case "boolean":
-                            headers.add(cell.getBooleanValue() ? "true" : "false");
+                            candidate.add(cell.getBooleanValue() ? "true" : "false");
                             break;
                         default:
                             String display = cell.getDisplayText();
                             if (display != null && !display.trim().isEmpty()) {
-                                headers.add(display.trim());
+                                candidate.add(display.trim());
                             } else {
-                                headers.add(String.format("column-%d-unknown", cell_no + 1));
+                                candidate.add(String.format("column-%d-unknown", cell_no + 1));
                             }
                             break;
                     }
                 }
 
-                if (headers.size() > added) {
+                if (candidate.size() > added) {
                     filled.add(from_merge);
                 }
                 if (end_cell >= 0 && (cell_no >= end_cell)) {
@@ -246,7 +269,10 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        checkFilledHeaders(headers, filled);
+        checkFilledHeaders(candidate, filled);
+        checkHeadersNoSourceRowCollision(candidate);
+        header_row_end = new_header_row_end;
+        headers = candidate;
     }
 
     /**
@@ -340,7 +366,42 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
                 + "the name of a column of the sheet or of the formula field; choose another name; columns: %s", name,
                 headers));
         }
+        if (source_row && SOURCE_ROW_FIELD.equals(name)) {
+            throw new QoreException("ODS-READ-OPTION-ERROR", String.format("the \"error_field\" option \"%s\" "
+                + "conflicts with the \"source_row\" option; choose another name", name));
+        }
         error_field = name;
+    }
+
+    /**
+     * Enables or disables adding the physical 1-based sheet row number in the {@code source_row} field of each record.
+     *
+     * Call this after headers, {@code formula_field}, and {@code error_field} are set; if any of them already uses
+     * the name {@code source_row}, raises {@code ODS-READ-OPTION-ERROR}.
+     *
+     * @param enabled whether to include the {@code source_row} field in each record
+     *
+     * @throws QoreException ODS-READ-OPTION-ERROR if {@code source_row} collides with a column or extra field name
+     */
+    public void setSourceRow(boolean enabled) throws QoreException {
+        if (enabled) {
+            if (headers.contains(SOURCE_ROW_FIELD)) {
+                throw new QoreException("ODS-READ-OPTION-ERROR", String.format("the \"source_row\" option cannot be "
+                    + "enabled because the sheet already has a column named \"%s\"; rename the column or disable "
+                    + "\"source_row\"; columns: %s", SOURCE_ROW_FIELD, headers));
+            }
+            if (SOURCE_ROW_FIELD.equals(formula_field)) {
+                throw new QoreException("ODS-READ-OPTION-ERROR", String.format("the \"source_row\" option conflicts "
+                    + "with \"formula_field\" set to \"%s\"; choose another name for \"formula_field\"",
+                    SOURCE_ROW_FIELD));
+            }
+            if (SOURCE_ROW_FIELD.equals(error_field)) {
+                throw new QoreException("ODS-READ-OPTION-ERROR", String.format("the \"source_row\" option conflicts "
+                    + "with \"error_field\" set to \"%s\"; choose another name for \"error_field\"",
+                    SOURCE_ROW_FIELD));
+            }
+        }
+        source_row = enabled;
     }
 
     /**
@@ -562,7 +623,14 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
             // a data range without an end column and without headers ends at the last cell with a value in the row
             end_cell = getLastValueColumn(rows, row, rowIdx, cell_no);
             if (end_cell == -1) {
-                return preserve_empty_rows ? new Hash() : null;
+                if (!preserve_empty_rows) {
+                    return null;
+                }
+                Hash empty = new Hash();
+                if (source_row && !sampling) {
+                    empty.put(SOURCE_ROW_FIELD, rownum);
+                }
+                return empty;
             }
         }
         int col_no = 0;
@@ -679,6 +747,11 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
                     + "is the name of a field of the record of row %d; choose another name", error_field, rownum));
             }
             row_data.put(error_field, errors);
+        }
+        if (source_row && !sampling) {
+            // setSourceRow(), setFormulaField(), setErrorField(), and all header setters already reject any
+            // "source_row" collision; headerless keys are A1-style cell references and cannot collide with "source_row"
+            row_data.put(SOURCE_ROW_FIELD, rownum);
         }
         return row_data;
     }

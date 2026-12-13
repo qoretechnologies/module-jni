@@ -1274,6 +1274,30 @@
         "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
           "source": "Inspect Excel Template",
           "message": "Prozkoumat šablonu Excelu"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Zahrnout zdrojový řádek"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Zahrnout fyzické číslo řádku listu (od 1) do každého záznamu"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Pokud je `True`, přidá ke každému vrácenému záznamu (a k typu záznamu poskytovatele, pokud má list záhlaví) celočíselné pole `source_row` obsahující fyzické číslo řádku v listu počítané od 1 — číslo řádku zobrazené v Excelu, včetně titulních řádků, řádků záhlaví a prázdných řádků (přeskočených či zachovaných).  V sešitu s více listy začíná číslování na každém listu znovu od `1`.\n\nPokud je `False` (výchozí), záznamy ani typ záznamu se nemění.\n\nPokud vstup již obsahuje sloupec s názvem `source_row`, nebo pokud `headers`, `formula_field` či `error_field` používá název `source_row`, poskytovatel vyvolá `EXCEL-READ-OPTION-ERROR`, namísto aby sloupec přepsal nebo tiše přejmenoval: při konstrukci pro kolize v `headers`, `formula_field` a `error_field` a při prvním volání `getRecordType()` nebo čtení (`searchRecords()`), když se záhlaví čtou z listu pomocí `header_names` nebo `header_cells`.  Kontrola kolizí rozlišuje velikost písmen, pokud není `tolwr` nastaveno na `True` (`Source_Row` bez `tolwr` není kolize)."
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Zahrnout zdrojový řádek"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Zahrnout fyzické číslo řádku listu (od 1) do každého záznamu"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Pokud je `True`, přidá ke každému vrácenému záznamu (a k typu záznamu poskytovatele, pokud má list záhlaví) celočíselné pole `source_row` obsahující fyzické číslo řádku v listu počítané od 1 — číslo řádku zobrazené v Excelu, včetně titulních řádků, řádků záhlaví a prázdných řádků (přeskočených či zachovaných).  V sešitu s více listy začíná číslování na každém listu znovu od `1`.\n\nPokud je `False` (výchozí), záznamy ani typ záznamu se nemění.\n\nPokud vstup již obsahuje sloupec s názvem `source_row`, nebo pokud `headers`, `formula_field` či `error_field` používá název `source_row`, poskytovatel vyvolá `EXCEL-READ-OPTION-ERROR`, namísto aby sloupec přepsal nebo tiše přejmenoval: při konstrukci pro kolize v `headers`, `formula_field` a `error_field` a při prvním volání `getRecordType()` nebo čtení (`searchRecords()`), když se záhlaví čtou z listu pomocí `header_names` nebo `header_cells`.  Kontrola kolizí rozlišuje velikost písmen, pokud není `tolwr` nastaveno na `True` (`Source_Row` bez `tolwr` není kolize)."
         }
       }
     }

@@ -1034,6 +1034,16 @@ public class OdsTestHelper {
         throw new IllegalArgumentException("no data style named " + name);
     }
 
+    /**
+     * Attempts to mutate an OdsIterator's headers by appending to the list returned by getHeaders().
+     * Returns true if the iterator's internal headers list was mutated, false if getHeaders() returned a copy.
+     */
+    public static boolean tryMutateHeadersViaGetter(OdsIterator it, String injected) {
+        java.util.ArrayList<String> h = it.getHeaders();
+        h.add(injected);
+        return it.getHeaders().contains(injected);
+    }
+
     private static String toXml(Element element) throws Exception {
         javax.xml.transform.Transformer transformer =
             javax.xml.transform.TransformerFactory.newInstance().newTransformer();
