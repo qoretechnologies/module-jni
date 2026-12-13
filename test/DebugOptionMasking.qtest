@@ -67,6 +67,21 @@ class DebugTestLogAppender inherits LoggerAppenderWithLayout {
     }
 }
 
+#! an MQTT data provider whose logger is set before its constructor logs its URL
+class DebugLoggingMqttDataProvider inherits MqttDataProvider {
+    public {
+        #! the logger of the objects that are created
+        static *Logger testLogger;
+    }
+
+    constructor(*hash<auto> options) : MqttDataProvider(options) {
+    }
+
+    private *LoggerInterface getLogger() {
+        return testLogger;
+    }
+}
+
 public class DebugOptionMaskingTest inherits QUnit::Test {
     public {
         #! dummy credentials, which no debug message may give
@@ -115,6 +130,36 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
             "MqttConnection::getImpl() connect: False rtopts: ",
             "AbstractMqttDataProvider::getClient() url: \"tcp://u9331:<masked>@" + NoServer + "?token=<masked>\"",
         ));
+
+        # a URL and a server URI without a scheme, which the client refuses, also with a "://" in the password that
+        # makes the URL look like one with a scheme (qore#9331)
+        foreach string pass in (("Dmy9331url", "Dmy9331url://x://y", "a://Dmy9331url://y", "//Dmy9331url",
+                "://Dmy9331url", "//Dmy9331url://x", "//Dmy9331url:x")) {
+            msgs = getMessages(sub (Logger logger) {
+                MqttConnection c({"name": "mqtt-9331", "url": "tcp://" + NoServer, "logger": logger});
+                c.get(False, {
+                    "url": "u9331:" + pass + "@" + NoServer,
+                    "server_uris": ("u9331:" + replace(pass, "url", "rt") + "@" + NoServer,),
+                });
+            });
+            checkMessages(msgs, (
+                "MqttConnection::getImpl() connect: False rtopts: ",
+                "AbstractMqttDataProvider::getClient() url: \"u9331:<masked>@" + NoServer + "\"",
+            ));
+            *string rtopts = (select msgs, $1.equalPartial("MqttConnection::getImpl() connect: False rtopts: "))[0];
+            assertEq(2, (rtopts ?? "").split("u9331:<masked>@").size() - 1,
+                sprintf("%y: the URL and the server URI are masked", replace(pass, "9331url", "<dummy>")));
+
+            # the URL that the constructor of a data provider logs (qore#9331)
+            msgs = getMessages(sub (Logger logger) {
+                DebugLoggingMqttDataProvider::testLogger = logger;
+                on_exit DebugLoggingMqttDataProvider::testLogger = NOTHING;
+                DebugLoggingMqttDataProvider p({"url": "u9331:" + pass + "@" + NoServer});
+            });
+            checkMessages(msgs, (
+                "AbstractFunctionalMqttDataProvider::constructor() url: \"u9331:<masked>@" + NoServer + "\"",
+            ));
+        }
     }
 
     #! the data provider options of a BusyLight connection are given masked
@@ -201,6 +246,19 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
             KafkaConnection::maskServers("SASL_SSL://u9331:Dmy9331url@h:9093"));
         assertEq("u9331:<masked>@[::1]:9092", KafkaConnection::maskServers("u9331:Dmy9331url@[::1]:9092"));
         assertEq("h:9092", KafkaConnection::maskServers("h:9092"), "a server without credentials is kept");
+        # a server without a scheme with a "://" in its password, which does not make it a URL (qore#9331)
+        assertEq("u9331:<masked>@h:9092", KafkaConnection::maskServers("u9331:Dmy9331url://a@h:9092"));
+        assertEq("u9331:<masked>@h:9092", KafkaConnection::maskServers("u9331:Dmy9331url://x://y@h:9092"));
+        assertEq("h1:9092,u9331:<masked>@h2:9092",
+            KafkaConnection::maskServers("h1:9092,u9331:a://Dmy9331url://y@h2:9092"));
+        # a password that starts with "//" or "://", which makes the user look like a scheme
+        assertEq("u9331:<masked>@h:9092", KafkaConnection::maskServers("u9331://Dmy9331url@h:9092"));
+        assertEq("u9331:<masked>@h:9092", KafkaConnection::maskServers("u9331:://Dmy9331url@h:9092"));
+        # a listener's security protocol as the scheme, also with a "://" in the password
+        assertEq("PLAINTEXT://u9331:<masked>@h:9092",
+            KafkaConnection::maskServers("PLAINTEXT://u9331:Dmy9331url@h:9092"));
+        assertEq("SASL_PLAINTEXT://u9331:<masked>@h:9092",
+            KafkaConnection::maskServers("SASL_PLAINTEXT://u9331:Dmy9331url://x@h:9092"));
         # values of other types are given as maskOptions() gives them
         opts = KafkaConnection::maskDebugOptions({
             "bootstrap.servers": ("u9331:Dmy9331ctor@h:1", {"password": "Dmy9331opt"}),
@@ -229,7 +287,11 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         # a URL with a scheme (qore#9331)
         c = new MqttConnection({"name": "mqtt-9331", "url": "tcp://" + NoServer});
         foreach string schemeless in (("u9331:Dmy9331url@" + NoServer, "u9331:Dmy:9331url@" + NoServer,
-                "u9331:Zq@" + NoServer, "u9331:a://Dmy9331url@" + NoServer, "u9331:Dmy9331url://a@" + NoServer)) {
+                "u9331:Zq@" + NoServer, "u9331:a://Dmy9331url@" + NoServer, "u9331:Dmy9331url://a@" + NoServer,
+                "u9331:Dmy9331url://x://y@" + NoServer, "u9331:a://Dmy9331url://y@" + NoServer,
+                # a password that starts with "//" or "://", which the client reads as a URI with the user as its
+                # scheme
+                "u9331://Dmy9331url@" + NoServer, "u9331:://Dmy9331url@" + NoServer)) {
             checkError(sub () { c.get(False, {"url": schemeless}); }, "the client of a URL without a scheme",
                 "u9331:<masked>@");
             checkError(sub () { MqttDataProvider p({"url": schemeless}); }, "a provider with a URL without a scheme",
@@ -240,7 +302,8 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         # "/" in its password) and gives in its error
         foreach string uri in (("tcp://u9331:Dmy9331opt@" + NoServer + "/", "u9331:Dmy9331opt@" + NoServer,
                 "u9331:Dmy:9331opt@" + NoServer, "u9331:Dmy/9331opt@" + NoServer, "u9331:Zq@" + NoServer,
-                "u9331:a://Dmy9331opt@" + NoServer, "u9331:Dmy9331opt://a@" + NoServer)) {
+                "u9331:a://Dmy9331opt@" + NoServer, "u9331:Dmy9331opt://a@" + NoServer,
+                "u9331:Dmy9331opt://x://y@" + NoServer)) {
             c = new MqttConnection({
                 "name": "mqtt-9331",
                 "url": "tcp://" + NoServer,

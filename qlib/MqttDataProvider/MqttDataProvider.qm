@@ -414,6 +414,20 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       refuses the URL or a server URI, also one without a scheme (<tt>user:pass\@host:port</tt>) (the Java exception is
       replaced by its details)
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the safe URL of a connection, which it gives in its information (\c url and \c url_hash) and its ping
+      results, has the values of URL parameters with a sensitive name masked (as <tt>;password=...</tt> or
+      <tt>?access_token=...</tt>), and the password of user information whose user ends with a percent-encoded
+      \c ":" (<tt>user%3Apass\@host</tt>, which clients decode) is masked; the \c url_hash of the information is
+      made from the safe URL, so it has no password also with the \c with_passwords option (as with the JDBC,
+      Flyway and JMS connections; the \c url of the information with \c with_passwords still has it)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the URL and the server URIs of a client without a scheme (<tt>user:pass\@host:port</tt>) are masked in its
+      errors and debug messages also when the password has more than one \c "://", or starts with \c "//" or
+      \c "://" (as <tt>user://pass\@host:port</tt>, which the client reads as a URI with the scheme \c user): a
+      server URI that starts with a scheme other than the ones that the client takes (\c tcp, \c ssl, \c ws and
+      \c wss) is masked as one without a scheme; a URI whose user is one of these schemes and whose password starts
+      with \c "//" (as <tt>tcp://pass\@host</tt>) cannot be told from a URI with that scheme, and is given so
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section MqttDataProvider_v2_0 MqttDataProvider v2.0
     - added support for the data provider action catalog API
@@ -430,6 +444,12 @@ public const AppName = "MQTT";
 }
 
 namespace Priv {
+#! The schemes of the server URIs that the MQTT client takes (its network modules), for the masker (qore#9331)
+/** A server URI that starts with another scheme and \c "://" is a user whose password starts with \c "//" (as
+    \c u://pw\@host), which the masker finds as it does in a URI without a scheme
+*/
+const MqttClientSchemes = ("tcp", "ssl", "ws", "wss");
+
 #! MQTT logo
 const MqttLogo = File::readTextFile(get_script_dir() + "/mqtt-logo.svg");
 

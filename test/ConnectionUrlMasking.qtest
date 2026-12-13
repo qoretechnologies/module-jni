@@ -186,6 +186,13 @@ class RecordingLogger inherits LoggerInterface {
 }
 
 class ConnectionUrlMaskingTest inherits QUnit::Test {
+    public {
+        #! the schemes of the server URIs of the MQTT client, for the masker's server URI functions
+        const ClientSchemes = ("tcp", "ssl", "ws", "wss");
+        #! the security protocols of Kafka bootstrap servers, for the same functions
+        const KafkaSchemes = ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL");
+    }
+
     private {
         #! the secret of the test: random digits between letters, so that no part of it is a sensitive name (as
         #! "pwd" or "key"; a random string with letters can have one, and a URL with it is then masked as a property
@@ -630,6 +637,14 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
                         "protocol": "opc.tcp",
                         "url_hash": {"username": "u", "host": "h", "port": 4840, "path": "/qore"},
                     },
+                    # a "%3A" that a client decodes as the ":" before the password, and a ":" in the password:
+                    # neither piece is given (qore#9331)
+                    <UrlCase>{
+                        "label": "u%3Ap1:p2@ user information",
+                        "url": "opc.tcp://u9%3A{S}:{S}@h:4840/qore",
+                        "safe": "opc.tcp://u9%3A<masked>@h:4840/qore",
+                        "protocol": "opc.tcp",
+                    },
                     <UrlCase>{
                         "label": ";k=v path parameter",
                         "url": "opc.tcp://h:4840/qore;password={S}",
@@ -664,6 +679,12 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
                         "url_hash": {"username": "u", "host": "h", "port": 1883},
                     },
                     <UrlCase>{
+                        "label": "u%3Ap1:p2@ user information",
+                        "url": "tcp://u9%3A{S}:{S}@h:1883",
+                        "safe": "tcp://u9%3A<masked>@h:1883",
+                        "protocol": "tcp",
+                    },
+                    <UrlCase>{
                         "label": "?k=v query parameter",
                         "url": "ssl://h:8883?password={S}",
                         "safe": "ssl://h:8883?password=<masked>",
@@ -689,6 +710,12 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
                         "url_hash": {"username": "u", "host": "h", "port": 9092},
                     },
                     <UrlCase>{
+                        "label": "u%3Ap1:p2@ user information",
+                        "url": "kafka://u9%3A{S}:{S}@h:9092",
+                        "safe": "kafka://u9%3A<masked>@h:9092",
+                        "protocol": "kafka",
+                    },
+                    <UrlCase>{
                         "label": "?k=v query parameter",
                         "url": "kafka://h:9092?sasl.password={S}",
                         "safe": "kafka://h:9092?sasl.password=<masked>",
@@ -705,6 +732,12 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
                         "safe": "camel://u:<masked>@h",
                         "protocol": "camel",
                         "url_hash": {"username": "u", "host": "h"},
+                    },
+                    <UrlCase>{
+                        "label": "u%3Ap1:p2@ user information",
+                        "url": "camel://u9%3A{S}:{S}@h",
+                        "safe": "camel://u9%3A<masked>@h",
+                        "protocol": "camel",
                     },
                     <UrlCase>{
                         "label": "?k=v query parameter",
@@ -770,7 +803,8 @@ string sub t_mask(string t) { return Priv::ConnectionUrlMasker::mask(t); }
 string sub t_url(string u) { return Priv::ConnectionUrlMasker::maskUrl(u); }
 hash<auto> sub t_parse(string u) { return Priv::ConnectionUrlMasker::parseUrl(u); }
 string sub t_msg(auto t, *softlist<string> u) { return Priv::ConnectionUrlMasker::maskMessage(t, u); }
-list<string> sub t_forms(auto u) { return Priv::ConnectionUrlMasker::getServerUriForms(u); }
+list<string> sub t_forms(auto u, *softlist<string> s) { return Priv::ConnectionUrlMasker::getServerUriForms(u, s); }
+string sub t_server_uri(string u, *softlist<string> s) { return Priv::ConnectionUrlMasker::maskServerUri(u, s); }
 *hash<auto> sub t_opts(*hash<auto> o, *hash<auto> i) { return Priv::ConnectionUrlMasker::maskOptions(o, i); }
 hash<auto> sub t_call(string err, string desc, auto arg, *softlist<string> u) {
     try {
@@ -965,7 +999,7 @@ hash<auto> sub t_call_info(string desc) {
         # a known server URI without a scheme, which a client gives in the error with which it refuses it, given in
         # the forms of getServerUriForms(), also with a ":" or a "/" in its password (qore#9331)
         {
-            assertEq(("u:p@h:1", "x://u:p@h:1", "tcp://u:p@h:1"),
+            assertEq(("x://u:p@h:1", "u:p@h:1", "tcp://u:p@h:1"),
                 p.callFunction("t_forms", ("u:p@h:1", 5, NOTHING, "", "tcp://u:p@h:1")),
                 "the forms of the URIs that are strings");
             assertEq((), p.callFunction("t_forms", NOTHING));
@@ -1013,11 +1047,15 @@ hash<auto> sub t_call_info(string desc) {
                 p.callFunction("t_forms", uris));
             assertEq("bad <masked> and <masked>", ex.desc, "call() masks each URL");
         }
-        # a server URI without a scheme with a "://" in its password, before or after an "@" of the password: it
-        # is given with a scheme as well, as a "://" that does not end a scheme does not start a URL (qore#9331)
-        foreach string uri in (("u9331:a://Sekr3tS5@h:1883", "u9331:Sekr3tS6://a@h:1883")) {
+        # a server URI without a scheme with one or more "://" in its password, before or after an "@" of the
+        # password: it is given with a scheme as well, and first, as the URI as it is reads as a URL whose scheme ends
+        # at the first "://" of its password, whose masked form gives a part of the password if the password has
+        # another "://" (qore#9331)
+        foreach string uri in (("u9331:a://Sekr3tS5@h:1883", "u9331:Sekr3tS6://a@h:1883",
+                "u9331:Sekr3tS9://x://y@h:1883", "u9331:a://Sekr3tS9://y@h:1883", "u9331:a://b://Sekr3tS9@h:1883",
+                "u9331:Sekr3tS9://x://y://z@h:1883")) {
             list<string> forms = p.callFunction("t_forms", uri);
-            assertEq((uri, "x://" + uri), forms, uri + ": the forms");
+            assertEq(("x://" + uri, uri), forms, uri + ": the forms");
             string msg = p.callFunction("t_msg", "bad URI \"" + uri + "\"", forms);
             assertEq("bad URI \"u9331:<masked>@h:1883\"", msg, uri + ": the message");
             hash<auto> ex = p.callFunction("t_call", "ERR", "cannot connect to " + uri, NOTHING, forms);
@@ -1026,8 +1064,55 @@ hash<auto> sub t_call_info(string desc) {
         # a URI that starts with a scheme is given as it is
         assertEq(("tcp://u:a://p@h:1",), p.callFunction("t_forms", "tcp://u:a://p@h:1"));
         assertEq(("TCP+x.y-z://u:p@h:1",), p.callFunction("t_forms", "TCP+x.y-z://u:p@h:1"));
+        # the security protocols of Kafka as schemes, with "_": one form; another name is a user (qore#9331)
+        assertEq(("SASL_SSL://u:Sekr3tS3@h:9092",), p.callFunction("t_forms", "SASL_SSL://u:Sekr3tS3@h:9092",
+            KafkaSchemes));
+        assertEq(("x://u9331://Sekr3tS3@h:9092", "u9331://Sekr3tS3@h:9092"),
+            p.callFunction("t_forms", "u9331://Sekr3tS3@h:9092", KafkaSchemes));
+        assertEq("SASL_SSL://u:<masked>@h:9092", p.callFunction("t_server_uri", "SASL_SSL://u:Sekr3tS3@h:9092",
+            KafkaSchemes));
+        assertEq("u9331:<masked>@h:9092", p.callFunction("t_server_uri", "u9331://Sekr3tS3@h:9092", KafkaSchemes));
+        # a URI that starts with a scheme that is not one of the client's is a user whose password starts with "//"
+        # (or "://"): with a scheme first; the client reads it as a URI with an unknown scheme and gives it in its
+        # error
+        foreach string uri in (("u9331://Sekr3tS3@h:1883", "u9331:://Sekr3tS3@h:1883", "u9331://Sekr3tS3://x@h:1883",
+                "u9331://Sekr3tS3:x@h:1883")) {
+            list<string> forms = p.callFunction("t_forms", uri, ClientSchemes);
+            assertEq(("x://" + uri, uri), forms, uri + ": forms");
+            assertEq("no NetworkModule installed for scheme \"u9331\" of URI \"u9331:<masked>@h:1883\"",
+                p.callFunction("t_msg", "no NetworkModule installed for scheme \"u9331\" of URI \"" + uri + "\"",
+                    forms), uri + ": the password is masked");
+        }
         # not a scheme: it does not start with a letter
-        assertEq(("1x://u:p@h:1", "x://1x://u:p@h:1"), p.callFunction("t_forms", "1x://u:p@h:1"));
+        assertEq(("x://1x://u:p@h:1", "1x://u:p@h:1"), p.callFunction("t_forms", "1x://u:p@h:1"));
+        # a server URI for display, also without a scheme and with "://" in its password (qore#9331)
+        {
+            list<list<string>> cases = (
+                ("u9331:Sekr3tSa@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331:Sekr3tSa://x://y@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331:a://Sekr3tSa://y@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331:Sek:r3tSa@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331%3ASekr3tSa@h:1883", "u9331%3A<masked>@h:1883"),
+                ("tcp://u9331:Sekr3tSa@h:1883", "tcp://u9331:<masked>@h:1883"),
+                ("tcp://u9331:Sekr3tSa://x://y@h:1883", "tcp://u9331:<masked>@h:1883"),
+                # a password that starts with "//" or "://", which makes the user look like a scheme that is not one
+                # of the client's, also with a "://" or a ":" in the rest of the password
+                ("u9331://Sekr3tSa@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331:://Sekr3tSa@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331://Sekr3tSa://x@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331://Sekr3tSa:x@h:1883", "u9331:<masked>@h:1883"),
+                # a scheme of the client: a user without a password is kept
+                ("tcp://u9331@h:1883", "tcp://u9331@h:1883"),
+                ("WSS://u9331:Sekr3tSa@h:1883/mqtt", "WSS://u9331:<masked>@h:1883/mqtt"),
+                # no credentials: as it is
+                ("h:1883", "h:1883"),
+                ("tcp://h:1883", "tcp://h:1883"),
+                ("u9331@h:1883", "u9331@h:1883"),
+            );
+            foreach list<string> c in (cases) {
+                assertEq(c[1], p.callFunction("t_server_uri", c[0], ClientSchemes), c[0]);
+            }
+        }
         # a percent-encoded ":" in user information, which a client that decodes the user information reads as the
         # ":" before the password; the error of a client can give the user information as it is (qore#9331)
         {

@@ -566,9 +566,10 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         # (qore#7811)
         @debug {
             if (logger) {
-                # the credentials of the URL are masked (qore#9331)
+                # the credentials of the URL are masked, also of one without a scheme (qore#9331)
                 logger.debug("AbstractMqttDataProvider::getClient() url: %y client_id: %y",
-                    exists copts.url ? Priv::ConnectionUrlMasker::maskUrl(copts.url) : NOTHING, copts.client_id);
+                    exists copts.url ? Priv::ConnectionUrlMasker::maskServerUri(copts.url, MqttClientSchemes) : NOTHING,
+                    copts.client_id);
             }
         }
         # create the client object
@@ -577,7 +578,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         # (qore#9331)
         MqttClient client = Priv::ConnectionUrlMasker::call(MqttClient sub () {
             return new MqttClient(copts.url, copts.client_id, persistence);
-        }, Priv::ConnectionUrlMasker::getServerUriForms(copts.url));
+        }, Priv::ConnectionUrlMasker::getServerUriForms(copts.url, MqttClientSchemes));
 
         # set connection options
         MqttConnectionOptions opts();
@@ -614,7 +615,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             # the client's errors give the URI that it refuses with its credentials, so the URIs are masked in them
             # (qore#9331)
             Priv::ConnectionUrlMasker::call(sub () { opts.setServerURIs(copts.server_uris); },
-                Priv::ConnectionUrlMasker::getServerUriForms(copts.server_uris));
+                Priv::ConnectionUrlMasker::getServerUriForms(copts.server_uris, MqttClientSchemes));
         }
         if (exists copts.request_response_info) {
             opts.setRequestResponseInfo(boolean(copts.request_response_info));

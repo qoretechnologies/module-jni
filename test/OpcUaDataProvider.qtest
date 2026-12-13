@@ -21,6 +21,8 @@
 %module-cmd(jni) import org.qore.dataprovider.opcua.NodeSet2Importer
 %module-cmd(jni) import org.qore.dataprovider.opcua.GenericServer
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.unsigned.UInteger
+%module-cmd(jni) import java.util.concurrent.CompletableFuture
+%module-cmd(jni) import java.util.concurrent.TimeoutException
 
 %exec-class OpcUaDataProviderTest
 
@@ -128,6 +130,12 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             \connectionRefusalTest());
         addTestCase("the connect timeout bounds a connection that times out, whose error masks its URL",
             \connectTimeoutMaskingTest());
+        addTestCase("the connect timeout bounds the discovery of the endpoints of a server that stalls after its "
+            "acknowledgement, and closes its connection", \discoveryDeadlineTest());
+        addTestCase("a connected client and the client of a ping close their sessions when they are released",
+            \sessionCloseTest());
+        addTestCase("the wait for an operation gives the error of an operation that failed with a timeout in its "
+            "causes at once", \awaitFailedFutureTest());
         addTestCase("the transport timeouts are half of the connect timeout, within the range of the transport",
             \transportTimeoutTest());
 
@@ -2842,6 +2850,166 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertFalse(ping.ok, "the ping fails");
         assertEq(-1, sprintf("%y", ping).find("Dmy9331opc"), "the ping does not give the password");
         assertLt(6s, elapsed, "the connect timeout bounds the ping");
+    }
+
+    #! The connect timeout bounds the discovery of the endpoints of a server that acknowledges the client's Hello
+    #! message and then never answers, and the discovery's connection is closed when it expires (qore#9331)
+    /** The client discovers the endpoints of the server before it connects; before the fix, the discovery was made
+        by \c OpcUaClient::create(), which waited for the endpoints without any bound, so that \c get(True) and the
+        ping of the connection with a connect timeout of 1 second took 2 minutes each (the client's request timeout)
+        and blocked the connection monitor's thread
+    */
+    discoveryDeadlineTest() {
+        # a server that acknowledges the Hello message of each connection, reads the next message (the request to
+        # open a secure channel) and never answers it; it gives the result of each connection to the queue
+        Socket listener();
+        listener.bind("127.0.0.1:0");
+        listener.listen();
+        on_exit listener.close();
+        Queue results();
+        int connections = 2;
+        code serve = sub () {
+            for (int i = 0; i < connections; ++i) {
+                # the message that the server reads or has read last
+                string phase = "HELF";
+                try {
+                    *Socket s = listener.accept(30s);
+                    if (!s) {
+                        results.push("no connection");
+                        return;
+                    }
+                    on_exit s.close();
+                    string type = s.recv(4, 30s);
+                    int size = s.recvi4LSB(30s);
+                    s.recvBinary(size - 8, 30s);
+                    if (type != "HELF") {
+                        results.push(sprintf("unexpected message %y", type));
+                        continue;
+                    }
+                    # Acknowledge: protocol version 0, receive and send buffer sizes, maximum message size and
+                    # chunk count, little endian
+                    s.send("ACKF");
+                    map s.sendi4LSB($1), (28, 0, 65536, 65536, 2097152, 64);
+                    phase = "the message after HELF";
+                    type = s.recv(4, 30s);
+                    size = s.recvi4LSB(30s);
+                    s.recvBinary(size - 8, 30s);
+                    phase = type;
+                    # never answers; reads until the client closes the connection
+                    s.recv(-1, 30s);
+                    results.push(sprintf("%s closed", type));
+                } catch (hash<ExceptionInfo> ex) {
+                    # the client closes the connection while the server waits for it after the request to open a
+                    # secure channel
+                    results.push(ex.err == "SOCKET-CLOSED"
+                        ? sprintf("%s closed", phase)
+                        : sprintf("%s after %s: %s", ex.err, phase, ex.desc));
+                }
+            }
+        };
+        background serve();
+
+        string url = sprintf("opc.tcp://127.0.0.1:%d/qore;password=Dmy9331opc", listener.getSocketInfo().port);
+        OpcUaConnection c({"name": "opcua-9331", "url": url, "opts": {"connect_timeout": 1000}});
+
+        *hash<ExceptionInfo> err;
+        date start = now_us();
+        try {
+            c.get(True);
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        date elapsed = now_us() - start;
+        assertEq("OPCUA-TIMEOUT-ERROR", err.err, "the discovery times out");
+        assertRegex("^OPC UA discovery of the endpoints of .* timed out after", err.desc ?? "",
+            "the deadline of the discovery expires");
+        assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
+            "the error does not give the password");
+        # about 1 second; before the fix, 2 minutes
+        assertLt(6s, elapsed, "the connect timeout bounds the discovery");
+        assertEq("OPNF closed", results.get(30s), "the discovery's connection is closed");
+
+        # the ping of the connection
+        start = now_us();
+        hash<PingInfo> ping = c.ping();
+        elapsed = now_us() - start;
+        assertFalse(ping.ok, "the ping fails");
+        assertRegex("^OPCUA-TIMEOUT-ERROR: OPC UA discovery of the endpoints of ", ping.info ?? "",
+            "the discovery of the ping times out");
+        assertEq(-1, sprintf("%y", ping).find("Dmy9331opc"), "the ping does not give the password");
+        assertLt(6s, elapsed, "the connect timeout bounds the discovery of the ping");
+        assertEq("OPNF closed", results.get(30s), "the connection of the ping's discovery is closed");
+    }
+
+    #! The wait for an operation gives the error of an operation that failed with a timeout in its causes at once
+    #! (qore#9331)
+    /** Only the timeout of the wait itself means that the operation has not completed; before, an operation that
+        failed with an error that has a timeout in its causes (as a connect timeout of the transport) was waited for
+        until the deadline, which then gave a timeout of the wait instead of the error of the operation
+    */
+    awaitFailedFutureTest() {
+        CompletableFuture f();
+        f.completeExceptionally(new TimeoutException("io.netty.channel.ConnectTimeoutException: connection timed out"));
+        *hash<ExceptionInfo> err;
+        date start = now_us();
+        try {
+            AbstractOpcUaDataProvider::awaitFutureWithDeadline(f, 20000, "OPC UA test operation");
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        date elapsed = now_us() - start;
+        assertEq("JNI-ERROR", err.err, "the error of the operation is given");
+        assertRegex("^java\\.util\\.concurrent\\.ExecutionException: .*ConnectTimeoutException", err.desc ?? "",
+            "the error of the operation is given with its causes");
+        # at once; before, at the deadline of 20 seconds
+        assertLt(10s, elapsed, "the error is given before the deadline");
+
+        # an operation that does not complete times out at the deadline
+        CompletableFuture pending();
+        err = NOTHING;
+        try {
+            AbstractOpcUaDataProvider::awaitFutureWithDeadline(pending, 100, "OPC UA test operation");
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        assertEq("OPCUA-TIMEOUT-ERROR", err.err, "an operation that does not complete times out");
+        assertEq("OPC UA test operation timed out after 100 ms", err.desc, "the timeout gives the operation");
+        assertTrue(pending.isCancelled(), "the operation that timed out is cancelled");
+    }
+
+    #! A connected client and the client of each ping close their sessions on the server when they are released
+    #! (qore#9331)
+    /** The object that holds the client of a connection disconnects it when it is destroyed; before, the client was
+        left connected, so that each ping left a session on the server until it timed out
+    */
+    sessionCloseTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:9331:sessions"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        assertEq(0, runtime.getSessionCount(), "no session before a client connects");
+
+        OpcUaConnection c({"name": "opcua-9331", "url": runtime.getEndpointUrl()});
+        {
+            # the disconnect of the destructor completes when the server has closed the session
+            auto w1 = c.get(True);
+            assertEq(1, runtime.getSessionCount(), "the connected client has a session");
+            auto w2 = c.get(True);
+            assertEq(2, runtime.getSessionCount(), "each connected client has a session");
+            delete w1;
+            assertEq(1, runtime.getSessionCount(), "a released client closes its session");
+            delete w2;
+            assertEq(0, runtime.getSessionCount(), "each released client closes its session");
+        }
+
+        # each ping connects a client of its own and releases it
+        for (int i = 0; i < 5; ++i) {
+            hash<PingInfo> ping = c.ping();
+            assertTrue(ping.ok, "the ping succeeds: " + (ping.info ?? ""));
+            assertEq(0, runtime.getSessionCount(), sprintf("ping %d: the client of the ping closes its session", i));
+        }
     }
 
     #! The child providers and the copies of a connected provider make their own clients when they connect, and

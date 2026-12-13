@@ -183,11 +183,14 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         date deadline = now_us() + milliseconds(timeout_ms);
         while (True) {
             try {
-                return future.get(500, TimeUnit::MILLISECONDS);
+                # waits at most until the deadline
+                return future.get(max(1, min(500, ((deadline - now_us()).durationMicroseconds() + 999) / 1000)),
+                    TimeUnit::MILLISECONDS);
             } catch (hash<ExceptionInfo> ex) {
-                # a TimeoutException means the future has not completed yet; loop, check for
-                # cancellation, and enforce the overall deadline
-                if (ex.desc =~ /TimeoutException/) {
+                # a TimeoutException of the wait itself means the future has not completed yet; loop, check for
+                # cancellation, and enforce the overall deadline; a future that failed with an error that has a
+                # timeout in its causes gives an ExecutionException, which is the error of the operation (qore#9331)
+                if (ex.desc =~ /^java\.util\.concurrent\.TimeoutException(:|$)/) {
                     # sleep(0) is a cancellation point in Qore; it throws PROGRAM-INTERRUPTED or
                     # THREAD-CANCELLED if cancellation is active
                     sleep(0);
@@ -222,8 +225,35 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         return min(MaxTransportTimeout, max(1, (connect_timeout ?? 10000) / 2));
     }
 
+    #! Returns the time in milliseconds until the given deadline, at least 1 ms
+    /** @param deadline the deadline
+
+        @return the time in milliseconds until the deadline, at least 1 ms, so that a wait whose deadline has passed
+        checks the result once and then fails
+
+        @since OpcUaDataProvider 1.10.0
+    */
+    static int getRemainingTimeout(date deadline) {
+        return max(1, ((deadline - now_us()).durationMicroseconds() + 999) / 1000);
+    }
+
     #! Returns a configured OPC UA client for the given options
-    static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger) {
+    /** The client discovers the endpoints of the server before it is created; the discovery is bounded by the given
+        deadline, or else by the connect timeout of the options
+
+        @param copts the options of the client
+        @param logger an optional logger for debug messages
+        @param deadline the time by which the discovery of the server's endpoints must complete; if not given, the
+        connect timeout of the options (or 10 seconds) from now
+
+        @return the client, which is not connected
+
+        @throw OPCUA-TIMEOUT-ERROR the discovery of the server's endpoints did not complete by the deadline
+    */
+    static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger, *date deadline) {
+        if (!exists deadline) {
+            deadline = now_us() + milliseconds(copts.connect_timeout ?? 10000);
+        }
         @debug {
             if (logger) {
                 # the credentials of the URL are masked (qore#9331)
@@ -292,11 +322,9 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         );
 
         # transport config consumer (Milo 1.1.x): the connect timeout bounds the transport's TCP connect and its wait
-        # for the server's acknowledgement of its Hello message, also in the discovery of the endpoints that
-        # OpcUaClient::create() makes before any connect, which no deadline of the connect bounds; the client waits
-        # for an acknowledgement twice before it fails, so each wait is half of the connect timeout (the default of
-        # 10 seconds gives the client's own default of 5 seconds), and the discovery from a server that does not
-        # answer fails after about the connect timeout
+        # for the server's acknowledgement of its Hello message; each wait is half of the connect timeout (the default
+        # of 10 seconds gives the client's own default of 5 seconds), so that the transport's own error comes before
+        # the deadline of the discovery and of the connect
         int transport_timeout = AbstractOpcUaDataProvider::getTransportTimeout(copts.connect_timeout);
         auto transport_config = implement_interface(
             new QoreInvocationHandler(auto sub (Method method, *list<auto> args) {
@@ -309,16 +337,20 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             load_class("java/util/function/Consumer")
         );
 
-        # Milo 1.1.x create(): endpoint url, endpoint selector, transport config consumer, config consumer; its
-        # errors give the URL with its credentials, so they are masked (qore#9331)
+        # the discovery of the server's endpoints, as OpcUaClient::create() makes it, but bounded by the deadline:
+        # OpcUaClient::create() waits for the endpoints without any bound, so that a server that acknowledges the
+        # client's Hello message and then never answers held the caller for two minutes; when the deadline expires,
+        # the discovery's connection is closed; the errors give the URL with its credentials, so they are masked
+        # (qore#9331)
+        string url = copts.url;
         OpcUaClient opcua_client = Priv::ConnectionUrlMasker::call(OpcUaClient sub () {
-            return OpcUaClient::create(
-                copts.url,
-                endpoint_selector,
-                transport_config,
-                config_builder
-            );
-        }, copts.url);
+            OpcUaDiscovery discovery(url, transport_config);
+            on_exit discovery.close();
+            AbstractOpcUaDataProvider::awaitFutureWithDeadline(discovery.discover(),
+                AbstractOpcUaDataProvider::getRemainingTimeout(deadline),
+                sprintf("OPC UA discovery of the endpoints of %y", Priv::ConnectionUrlMasker::maskUrl(url)));
+            return discovery.createClient(endpoint_selector, config_builder);
+        }, url);
 
         return opcua_client;
     }

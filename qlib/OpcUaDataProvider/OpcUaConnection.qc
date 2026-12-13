@@ -182,16 +182,19 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
                 Priv::ConnectionUrlMasker::maskOptions(rtopts, ConnectionScheme.options));
         }
         int connect_timeout = (rtopts.connect_timeout ?? orig_opts.connect_timeout) ?? 10000;
+        # issue #4842: one deadline of connect_timeout bounds the discovery of the server's endpoints and the connect
+        # (which is also the ping), so a dead, firewalled or stalled OPC UA server cannot hang the connection monitor
+        # thread; the discovery that the client made before had no bound (qore#9331)
+        date deadline = now_us() + milliseconds(connect_timeout);
         # the wrapper owns the client from here: if the connect fails, its destructor disconnects the client
         OpcUaConnectionWrapper rv(AbstractOpcUaDataProvider::getClient(orig_opts + {"url": real_url} + rtopts,
-            logger), connect_timeout);
+            logger, deadline), connect_timeout);
         if (connect) {
-            # issue #4842: bound the connect (which is also the ping) with connect_timeout so a
-            # dead or firewalled OPC UA server cannot hang the connection monitor thread forever; the connect is
-            # asynchronous, as the client's connect() blocks until it connects or fails without the deadline
-            # the errors of the connection can give the URL with its credentials (qore#9331)
+            # the connect is asynchronous, as the client's connect() blocks until it connects or fails without the
+            # deadline; the errors of the connection can give the URL with its credentials (qore#9331)
             Priv::ConnectionUrlMasker::call(sub () {
-                AbstractOpcUaDataProvider::awaitFutureWithDeadline(rv.client.connectAsync(), connect_timeout,
+                AbstractOpcUaDataProvider::awaitFutureWithDeadline(rv.client.connectAsync(),
+                    AbstractOpcUaDataProvider::getRemainingTimeout(deadline),
                     sprintf("OPC UA connect to %y", Priv::ConnectionUrlMasker::maskUrl(real_url)));
             }, real_url);
         }

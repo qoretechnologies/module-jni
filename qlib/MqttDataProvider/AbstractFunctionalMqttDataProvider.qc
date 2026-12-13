@@ -544,7 +544,8 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         @return \a url with its credentials masked, or @ref nothing if \a url is @ref nothing (qore#9331)
     */
     private static *string getMaskedDebugUrl(*string url) {
-        return exists url ? Priv::ConnectionUrlMasker::maskUrl(url) : NOTHING;
+        # a server URI can have no scheme (qore#9331)
+        return exists url ? Priv::ConnectionUrlMasker::maskServerUri(url, MqttClientSchemes) : NOTHING;
     }
 
     #! Creates the object from the options

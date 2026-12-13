@@ -453,22 +453,85 @@ class ConnectionUrlMasker {
         Camel endpoint \c smtp:user\@host is not one.
 
         @param uris a server URI, or a list of them; the values that are not strings are left out
-        @return the server URIs that are strings, and each one that does not start with a scheme and \c "://" with a
-        scheme as well, also one with a \c "://" in its password (qore#9331)
+        @param schemes the schemes of the client's server URIs (see hasClientScheme())
+
+        @return the server URIs that are strings, each one that does not start with a scheme of the client and
+        \c "://" with a scheme first, also one with a \c "://" in its password, and then as it is (qore#9331); the
+        form with a scheme comes first, as the form as it is can be read as a URL whose scheme ends at the first
+        \c "://" of its password (as \c u:pw1://x://y\@host), whose masked form gives a part of the password and is
+        no longer the text that the form with a scheme finds; a URI that starts with another scheme is a user and a
+        password that starts with \c "//" (as \c u://pw\@host), which the client reads as a URI with an unknown
+        scheme and gives in its error
     */
-    static list<string> getServerUriForms(auto uris) {
+    static list<string> getServerUriForms(auto uris, *softlist<string> schemes) {
         list<string> rv = ();
         foreach auto uri in (uris) {
             if (uri.typeCode() != NT_STRING || !uri.val()) {
                 continue;
             }
-            rv += uri;
-            # a URI without a scheme, also one with a "://" in its password (as u:a://pw\@host:1883) (qore#9331)
-            if (uri !~ /^[a-z][a-z0-9+.\-]*:\/\//i) {
+            # a URI without a scheme of the client, also one with a "://" in its password (as u:a://pw\@host:1883) or
+            # whose user looks like a scheme as its password starts with "//" (as u://pw\@host:1883) (qore#9331)
+            if (!ConnectionUrlMasker::hasClientScheme(uri, schemes)) {
                 rv += "x://" + uri;
             }
+            rv += uri;
         }
         return rv;
+    }
+
+    #! Returns a server URI for display with its credentials masked, also one without a scheme
+    /** A client can be given a server URI without a scheme, as \c "user:pass\@host:1883", whose credentials maskUrl()
+        does not find as it is given (see getServerUriForms()); such a URI is masked as the URL that it is with a
+        scheme, and given without it; so is a URI that starts with a scheme that is not one of the client's, as it is
+        a user whose password starts with \c "//" (as \c u://pw\@host, which the client reads as a URI with the
+        unknown scheme \c u); a user that is one of the client's schemes with such a password (as \c tcp://pw\@host)
+        cannot be told from a URI with that scheme, and is masked as one
+
+        @param uri the server URI
+        @param schemes the schemes of the client's server URIs (see hasClientScheme())
+
+        @return \a uri with its credentials masked
+    */
+    static string maskServerUri(string uri, *softlist<string> schemes) {
+        if (ConnectionUrlMasker::hasClientScheme(uri, schemes)) {
+            return ConnectionUrlMasker::maskUrl(uri);
+        }
+        string masked = ConnectionUrlMasker::maskUrl("x://" + uri);
+        # the masked URL keeps its scheme; a value that cannot be given so is not given
+        return masked.substr(0, 4) == "x://" ? masked.substr(4) : Mask;
+    }
+
+    #! Returns @ref True if the URI starts with a scheme and \c "://"
+    static bool hasScheme(string uri) {
+        return uri =~ /^[a-z][a-z0-9+.\-]*:\/\//i;
+    }
+
+    #! Returns @ref True if the server URI starts with one of the schemes of the client and \c "://"
+    /** A server URI without a scheme whose password starts with \c "//" (as \c u://pw\@host) looks like one with
+        the scheme \c u and a user without a password; the schemes that the client takes tell the two apart
+
+        @param uri the server URI
+        @param schemes the schemes of the client's server URIs, compared without regard to case; without any, a
+        URI that starts with any scheme and \c "://" is taken to have one (see hasScheme())
+
+        @return @ref True if \a uri starts with one of \a schemes (or with any scheme if \a schemes is empty) and
+        \c "://"
+    */
+    static bool hasClientScheme(string uri, *softlist<string> schemes) {
+        if (!schemes) {
+            return ConnectionUrlMasker::hasScheme(uri);
+        }
+        int sep = uri.find("://");
+        if (sep <= 0) {
+            return False;
+        }
+        string scheme = uri.substr(0, sep).lwr();
+        foreach string s in (schemes) {
+            if (s.lwr() == scheme) {
+                return True;
+            }
+        }
+        return False;
     }
 
     #! Calls code that gives the URL to a driver or client, and throws its exception with the URL masked
@@ -853,17 +916,19 @@ class ConnectionUrlMasker {
         if (colon < 0) {
             return;
         }
-        # the URL that the password starts in
-        int u = (colon == ends[k] && k + 1 < n) ? k + 1 : k;
+        # the URL that the password starts in: the next one when the ":" is the first one of its "://" (a password
+        # that starts with "//") or when the password starts with its "://" (as in u:://pw\@host) (qore#9331)
+        int u = ((colon == ends[k] || colon + 1 == ends[k]) && k + 1 < n && ends[k] == seps[k + 1]) ? k + 1 : k;
         int pw = colon + 1;
         int end = ends[u];
-        # digits after the ":" that end the authority can be a port, as in host:port/path or host:port;k=v
+        # digits after the ":" that end the authority can be a port, as in host:port/path or host:port;k=v; not when
+        # the password starts in the next URL, as a ":" before "//" is not the one of a port (qore#9331)
         int p = pw;
         while (p < end && Digits.contains(text[p])) {
             ++p;
         }
         int at;
-        if (p == end || PortEnds.contains(text[p])) {
+        if (u == k && (p == end || PortEnds.contains(text[p]))) {
             # the text is user information only if an "@" that a host follows is before the query or the properties
             # (the first "?" or ";"), or is after it and a port or a path follows its host (as an "@" in the value of
             # a parameter or property seldom is), or it is still in the authority of the URL

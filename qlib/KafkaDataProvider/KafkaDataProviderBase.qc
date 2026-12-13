@@ -391,7 +391,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         if (servers.typeCode() == NT_STRING) {
             servers = map trim($1), servers.split(",");
         }
-        return Priv::ConnectionUrlMasker::getServerUriForms(servers);
+        return Priv::ConnectionUrlMasker::getServerUriForms(servers, KafkaServerSchemes);
     }
 
     #! Removes AsyncAPI-only options before passing hashes to Java Kafka clients

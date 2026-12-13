@@ -638,9 +638,10 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         if (!body.val()) {
             return server;
         }
-        string masked = body =~ /:\/\//
-            ? Priv::ConnectionUrlMasker::maskUrl(body)
-            : Priv::ConnectionUrlMasker::maskUrl("kafka://" + body).substr(8);
+        # a server can have a security protocol as its scheme (as "SASL_SSL://"); a server without one can have
+        # "://" in its password, or a password that starts with "//", which makes its user look like a scheme (as
+        # u://pw\@host:9092) (qore#9331)
+        string masked = Priv::ConnectionUrlMasker::maskServerUri(body, KafkaServerSchemes);
         return (m[0] ?? "") + masked + (m[2] ?? "");
     }
 

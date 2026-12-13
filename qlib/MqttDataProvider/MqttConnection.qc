@@ -224,10 +224,21 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
     /** @param opts the options
         @param option_info the descriptions of the options, whose \c sensitive flags mark sensitive options
 
-        @return a copy of \a opts for a debug message, with its credentials masked (qore#9331)
+        @return a copy of \a opts for a debug message, with its credentials masked (qore#9331); the URL and the
+        server URIs are masked as server URIs, also when they have no scheme
     */
     private static *hash<auto> getMaskedDebugOptions(*hash<auto> opts, *hash<auto> option_info) {
-        return Priv::ConnectionUrlMasker::maskOptions(opts, option_info);
+        *hash<auto> rv = Priv::ConnectionUrlMasker::maskOptions(opts, option_info);
+        foreach string key in (("url", "server_uris")) {
+            if (opts{key}.typeCode() == NT_STRING) {
+                rv{key} = Priv::ConnectionUrlMasker::maskServerUri(opts{key}, MqttClientSchemes);
+            } else if (opts{key}.typeCode() == NT_LIST && rv{key}.typeCode() == NT_LIST) {
+                rv{key} = map $1.typeCode() == NT_STRING
+                    ? Priv::ConnectionUrlMasker::maskServerUri($1, MqttClientSchemes)
+                    : rv{key}[$#], opts{key};
+            }
+        }
+        return rv;
     }
 
     #! this method must return the connection object corresponding to the object's configuration
@@ -253,8 +264,8 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
             # the errors of the connection can give the URL and the server URIs with their credentials (qore#9331)
             Priv::ConnectionUrlMasker::call(sub () {
                 copts.client.connect(copts.opts);
-            }, Priv::ConnectionUrlMasker::getServerUriForms(opts.url)
-                + Priv::ConnectionUrlMasker::getServerUriForms(opts.server_uris));
+            }, Priv::ConnectionUrlMasker::getServerUriForms(opts.url, MqttClientSchemes)
+                + Priv::ConnectionUrlMasker::getServerUriForms(opts.server_uris, MqttClientSchemes));
         }
         return new MqttConnectionWrapper(copts.client, copts.opts);
     }
