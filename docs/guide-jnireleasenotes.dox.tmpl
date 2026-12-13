@@ -1655,7 +1655,8 @@
       transport waits used the client's defaults before (5 seconds for the TCP connect and 5 seconds for each of the
       two waits for the server's acknowledgement, so that a server that does not answer was given up after
       10 seconds whatever the option): each transport wait is now half of the option (the default of 10 seconds
-      keeps the client's defaults, and each wait is at most the largest timeout that the transport takes);
+      keeps the client's defaults, and each wait is at most 2147483647 ms, the largest timeout that the TCP connect
+      of the transport handles);
       \c OpcUaConnection connects asynchronously with \c connect_timeout as the deadline of the connect, and the
       object that it gives disconnects its client when it is destroyed (bounded by \c connect_timeout), also a
       client whose connect failed, where the client was left connected or connecting before

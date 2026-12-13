@@ -2780,12 +2780,6 @@ hash<auto> sub sandboxRuntimeSchema() {
         }
     }
 
-    #! The connect timeout bounds the connection to a server that does not answer, also the discovery of its
-    #! endpoints, and the error does not give the credential of the URL (qore#9331)
-    /** The client discovers the endpoints of the server before it connects, and waits twice for the server's
-        acknowledgement of its Hello message; before the fix, it waited with its own default of 5 seconds each time,
-        whatever the connect timeout, so that the connection failed after 10 seconds
-    */
     #! Tests the timeout of each wait of the transport of a client for a connect timeout
     transportTimeoutTest() {
         # the default connect timeout gives the client's own default of 5 seconds
@@ -2797,17 +2791,26 @@ hash<auto> sub sandboxRuntimeSchema() {
         foreach int t in ((2, 1, 0, -1, -10000)) {
             assertEq(1, AbstractOpcUaDataProvider::getTransportTimeout(t), sprintf("%d", t));
         }
-        # at most the largest unsigned 32-bit number, which the transport takes, and not wrapped around in it
-        assertEq(0xffffffff, AbstractOpcUaDataProvider::MaxTransportTimeout);
-        assertEq(0xffffffff, AbstractOpcUaDataProvider::getTransportTimeout(0x1fffffffe));
-        foreach int t in ((0x200000000, 0x200000000 + 2000, 0x7fffffffffffffff)) {
+        # at most the largest signed 32-bit number, as the transport gives the TCP connect timeout to the network
+        # layer as one, and not wrapped around in the unsigned 32-bit number that the transport takes
+        assertEq(0x7fffffff, AbstractOpcUaDataProvider::MaxTransportTimeout);
+        assertEq(0x7ffffffe, AbstractOpcUaDataProvider::getTransportTimeout(0xfffffffc));
+        foreach int t in ((0xfffffffe, 0xffffffff, 0x100000000, 0x100000001, 0x200000000, 0x200000000 + 2000,
+            0x7fffffffffffffff)) {
             int tt = AbstractOpcUaDataProvider::getTransportTimeout(t);
-            assertEq(0xffffffff, tt, sprintf("%d", t));
-            assertEq(tt, UInteger::valueOf(tt).longValue(), sprintf("%d: the value that the transport takes", t));
+            assertEq(0x7fffffff, tt, sprintf("%d", t));
+            # the values that the transport reads for the TCP connect and the acknowledgement
+            assertEq(tt, UInteger::valueOf(tt).intValue(), sprintf("%d: the TCP connect timeout", t));
+            assertEq(tt, UInteger::valueOf(tt).longValue(), sprintf("%d: the acknowledgement timeout", t));
         }
-        assertEq(0x7fffffff, AbstractOpcUaDataProvider::getTransportTimeout(0xfffffffe));
     }
 
+    #! The connect timeout bounds the connection to a server that does not answer, also the discovery of its
+    #! endpoints, and the error does not give the credential of the URL (qore#9331)
+    /** The client discovers the endpoints of the server before it connects, and waits twice for the server's
+        acknowledgement of its Hello message; before the fix, it waited with its own default of 5 seconds each time,
+        whatever the connect timeout, so that the connection failed after 10 seconds
+    */
     connectTimeoutMaskingTest() {
         # a listening socket that does not answer the client's Hello message
         Socket listener();

@@ -38,8 +38,11 @@ public namespace OpcUaDataProvider {
 */
 public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvider {
     public {
-        #! The largest timeout in milliseconds of a wait of the transport of a client (an unsigned 32-bit number)
-        const MaxTransportTimeout = 0xffffffff;
+        #! The largest timeout in milliseconds of a wait of the transport of a client
+        /** The transport takes its timeouts as unsigned 32-bit numbers, but gives the TCP connect timeout to the
+            network layer as a signed 32-bit number, which a larger value would make negative
+        */
+        const MaxTransportTimeout = 0x7fffffff;
     }
 
     #! Refuses the serialization of the object (qore#7944)
@@ -206,8 +209,7 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
 
     #! Returns the timeout in milliseconds of each wait of the transport of a client for the given connect timeout
     /** The transport of a client waits for the server's acknowledgement of its Hello message twice before it fails, so
-        each wait is half of the connect timeout, at least 1 ms and at most the largest timeout that the transport
-        takes (an unsigned 32-bit number of milliseconds)
+        each wait is half of the connect timeout, at least 1 ms and at most @ref MaxTransportTimeout
 
         @param connect_timeout the connect timeout in milliseconds; if not given, the default of 10000 ms is used,
         which gives the client's own default of 5000 ms
