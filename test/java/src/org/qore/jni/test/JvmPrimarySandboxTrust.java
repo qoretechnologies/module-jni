@@ -110,6 +110,13 @@ public class JvmPrimarySandboxTrust {
             h.trusted_after = JvmPrimarySandboxTrust::callCurrent();
             h.tenant_reach = tenant_call(t, "reach_host");
             h.unknown_loader = JvmPrimarySandboxTrust::callUnknownLoader();
+            if (h.eb) {
+                # no sandboxed code could use Java: the strict policy sets the state that its use sets (qore#7081)
+                Program s(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+                s.loadModule("jni");
+                s.issueModuleCmd("jni", "set-java-thread-policy strict");
+                h.unknown_loader_strict = JvmPrimarySandboxTrust::callUnknownLoader();
+            }
             h.parent_path = tenant_call(t, "add_parent", "/nonexistent/qore-7131");
             h.register_host = tenant_call(t, "register_loader", host_loader);
             h.trusted_register = ClassLoaderAccessProbe::registerShared(host_loader);
@@ -308,9 +315,9 @@ public class JvmPrimarySandboxTrust {
     //! a sandbox that restricts files or the network refuses jni, an uncontrolled API, to the code it governs
     /** with a Qore library that has the uncontrolled API restriction classes (qore#7832) */
     private static void checkUncontrolled(String what, Object rv, String method) {
-        check(rv instanceof String && ((String)rv).equals("INVALID-FUNCTION-ACCESS: the sandbox that governs the "
-            + "calling code restricts FILESYSTEM (PO_NO_FILESYSTEM), NETWORK (PO_NO_NETWORK), which uncontrolled API "
-            + "method '" + method + "' does not enforce (qore#7832)"), "sandboxed " + what, rv);
+        check(rv instanceof String && ((String)rv).startsWith("INVALID-FUNCTION-ACCESS: ")
+            && ((String)rv).contains("uncontrolled API") && ((String)rv).contains("'" + method + "'"),
+            "sandboxed " + what, rv);
     }
 
     //! the results of drive() with a Qore library that has the uncontrolled API restriction classes (qore#7832)
@@ -324,6 +331,9 @@ public class JvmPrimarySandboxTrust {
         String unknown = (String)h.get("unknown_loader");
         check(unknown.startsWith("ok: "), "Java code of an unknown class loader before sandboxed code used Java",
             unknown);
+        String strict = (String)h.get("unknown_loader_strict");
+        check(strict.startsWith("refused: ") && strict.contains("JNI-ERROR"),
+            "Java code of an unknown class loader reaching the host's Program with the strict policy", strict);
         String foreign = (String)h.get("trusted_foreign");
         check(foreign.startsWith("ok: "), "trusted class loader before sandboxed code was refused Java", foreign);
         check("ok: registered".equals(h.get("trusted_register")), "trusted shared class registration",

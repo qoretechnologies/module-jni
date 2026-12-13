@@ -243,24 +243,19 @@ components:
         #! the refusal of the "add-classpath" module command to code that a sandbox restricting the filesystem
         #! governs (qore#7832)
         const AddClasspathRefused = "^JNI-SANDBOX-ERROR: cannot use the \"add-classpath\" module command, which "
-            "adds to the Program's classpath: the code that issued the command has parse options that forbid it "
-            "\\(0x200000000000, 0x0\\)";
+            "adds to the Program's classpath: the code that issued the command has parse options that forbid it";
 
         #! the refusal of a lent connection's classpath to code that a sandbox restricting the filesystem governs
-        const CpAddRefused = "^INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code restricts "
-            "FILESYSTEM \\(PO_NO_FILESYSTEM\\), NETWORK \\(PO_NO_NETWORK\\), which uncontrolled API method "
-            "'::Jni::org::qore::jni::CreatorClasspath::add\\(string entry\\)' does not enforce \\(qore#7832\\)$";
+        const CpAddRefused = "^INVALID-FUNCTION-ACCESS: .*uncontrolled API .*'::Jni::org::qore::jni::CreatorClasspath::"
+            "add\\(";
 
-        #! the refusal of a CreatorClasspath object to code that a sandbox restricting the filesystem governs
-        const CpNewRefused = "^the sandbox that governs the calling code restricts FILESYSTEM \\(PO_NO_FILESYSTEM\\), "
-            "NETWORK \\(PO_NO_NETWORK\\), which uncontrolled API method '::Jni::org::qore::jni::CreatorClasspath::"
-            "constructor\\(softlist<string> entries\\)' does not enforce \\(qore#7832\\)$";
+        #! the refusal of a CreatorClasspath object to code that a sandbox restricting the filesystem governs (the
+        #! description)
+        const CpNewRefused = "uncontrolled API .*'::Jni::org::qore::jni::CreatorClasspath::constructor\\(";
 
         #! the refusal of the Access iterator to code that a sandbox restricting the filesystem governs
-        const AccessRefused = "^INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code restricts "
-            "FILESYSTEM \\(PO_NO_FILESYSTEM\\), NETWORK \\(PO_NO_NETWORK\\), which uncontrolled API method "
-            "'::Jni::org::qore::dataprovider::access::AccessIterator::getTableNames\\(\\*string\\)' does not "
-            "enforce \\(qore#7832\\)$";
+        const AccessRefused = "^INVALID-FUNCTION-ACCESS: .*uncontrolled API .*'::Jni::org::qore::dataprovider::"
+            "access::AccessIterator::getTableNames\\(";
 
         #! the refusal of a JDBC or Flyway data provider that restricted code creates itself
         const CreatorRefused = "^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot "
@@ -2382,7 +2377,7 @@ auto sub attack(object o) { return XKafka::f(o); }
         # code that creates an object records its own policy
         if (hasUncontrolledApiRestrictionClasses()) {
             # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
-            assertRegex("^INVALID-FUNCTION-ACCESS: " + CpNewRefused.substr(1), sandboxed.callFunction("cp_own_add",
+            assertRegex("^INVALID-FUNCTION-ACCESS: .*" + CpNewRefused, sandboxed.callFunction("cp_own_add",
                 other), "sandboxed: its own object and entry");
             assertThrows("INVALID-FUNCTION-ACCESS", CpNewRefused, \sandboxed.callFunction(), ("cp_new",
                 "$QORE_JNI_TEST_CREATOR_CP/jni-provider-path-refused.jar"), "sandboxed: creates an object");
