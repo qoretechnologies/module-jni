@@ -669,9 +669,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     #! Connects, creates subscription, and starts monitoring
     private start() {
         try {
-            setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
-            # the errors of the connection can give the URL with its credentials (qore#9331)
-            Priv::ConnectionUrlMasker::call(sub () { awaitFuture(opcClient().connectAsync(), "connect"); }, url);
+            connectClient("connect");
             debug("OPC UA: Connected to %y", Priv::ConnectionUrlMasker::maskUrl(url));
 
             # notify connected event
@@ -906,30 +904,55 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         return resolved.isPresent() ? resolved.get().toParseableString() : NOTHING;
     }
 
-    #! Awaits a CompletableFuture with cooperative cancellation support
-    /** Polls with 500ms timeout intervals, checking for thread cancellation between polls.
-        This ensures that blocking operations can be interrupted by the Qore runtime.
-        @param future the CompletableFuture to await
-        @param operation a description of the operation for error messages
-        @return the result of the future
-        @throw PROGRAM-INTERRUPTED if the thread is cancelled during the wait
+    #! Creates and connects the client of the provider, bounded by the connect timeout
+    /** One deadline of the \c connect_timeout option bounds the discovery of the server's endpoints and the connect;
+        a client whose connect fails or does not complete by the deadline is disconnected (bounded by the option as
+        well) and released, so that it does not go on connecting and the next call connects a new client (qore#9331)
+
+        @param operation the name of the operation for the error of a connect that does not complete by the deadline
+
+        @throw OPCUA-TIMEOUT-ERROR the discovery or the connect did not complete by the deadline
     */
-    private static auto awaitFuture(auto future, string operation = "OPC UA operation") {
-        while (True) {
+    private connectClient(string operation) {
+        date deadline = now_us() + milliseconds(opcOpts().connect_timeout ?? 10000);
+        setOpcUaClientIntern(getClient(opcOpts(), logger, deadline), Priv::Token);
+        try {
+            # the errors of the connection can give the URL with its credentials (qore#9331)
+            Priv::ConnectionUrlMasker::call(sub () {
+                awaitFutureWithDeadline(opcClient().connectAsync(), getRemainingTimeout(deadline),
+                    sprintf("OPC UA %s to %y", operation, Priv::ConnectionUrlMasker::maskUrl(url)));
+            }, url);
+        } catch (hash<ExceptionInfo> ex) {
             try {
-                return future.get(500, TimeUnit::MILLISECONDS);
-            } catch (hash<ExceptionInfo> ex) {
-                # TimeoutException means the future hasn't completed yet; loop and check cancel
-                if (ex.desc =~ /TimeoutException/) {
-                    # check for thread/program cancellation
-                    # this will throw PROGRAM-INTERRUPTED or THREAD-CANCELLED if active
-                    # NOTE: sleep(0) is a cancellation point in Qore
-                    sleep(0);
-                    continue;
-                }
-                rethrow;
+                awaitFutureWithDeadline(opcClient().disconnectAsync(), opcOpts().connect_timeout ?? 10000,
+                    sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
+            } catch () {
+                # the error of the connect is the error of the call
             }
+            clearOpcUaClientIntern(Priv::Token);
+            rethrow;
         }
+    }
+
+    #! Waits for an operation of the client, bounded by a deadline, with cooperative cancellation support
+    /** @param future the CompletableFuture to await
+        @param operation a description of the operation for error messages
+        @param timeout_ms the deadline of the wait in milliseconds; by default the \c request_timeout option, which
+        the client gives its requests as well; a value that is not positive gives the default of 10 seconds
+
+        @return the result of the future
+
+        @throw OPCUA-TIMEOUT-ERROR the operation did not complete before the deadline
+        @throw PROGRAM-INTERRUPTED if the thread is cancelled during the wait
+
+        @note before qore#9331 the wait had no deadline, and an operation that failed with an error that has a
+        timeout in its causes (as the TCP connect timeout of the transport) was taken for one that had not completed
+        and waited for again without end at full CPU; see awaitFutureWithDeadline()
+    */
+    private auto awaitFuture(auto future, string operation = "OPC UA operation", *int timeout_ms) {
+        int timeout = timeout_ms ?? opcOpts().request_timeout ?? 10000;
+        # a deadline that is not positive would end each wait at once (qore#9331)
+        return awaitFutureWithDeadline(future, timeout > 0 ? timeout : 10000, operation);
     }
 
     #! Returns a hash of all supported event types
@@ -1778,7 +1801,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         string discover_url = request.node_id ?? url;
         # the client's errors give the URL with its credentials (as when it refuses the URL) (qore#9331)
         auto endpoints = Priv::ConnectionUrlMasker::call(auto sub () {
-            return awaitFuture(DiscoveryClient::getEndpoints(discover_url), "discover endpoints");
+            # the discovery connects to the server, so it is bounded by the connect timeout (qore#9331)
+            return awaitFuture(DiscoveryClient::getEndpoints(discover_url), "discover endpoints",
+                opcOpts().connect_timeout ?? 10000);
         }, discover_url);
 
         list<hash<auto>> endpoint_list = ();
@@ -1872,9 +1897,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "for schema/API-management use only and cannot perform client operations";
         }
         if (!opcClient()) {
-            setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
-            # the errors of the connection can give the URL with its credentials (qore#9331)
-            Priv::ConnectionUrlMasker::call(sub () { awaitFuture(opcClient().connectAsync(), "connect"); }, url);
+            connectClient("connect");
             debug("OPC UA: Connected to %y", Priv::ConnectionUrlMasker::maskUrl(url));
         }
     }
@@ -1895,9 +1918,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             # ignore disconnect errors
         }
         clearOpcUaClientIntern(Priv::Token);
-        setOpcUaClientIntern(getClient(opcOpts(), logger), Priv::Token);
-        # the errors of the connection can give the URL with its credentials (qore#9331)
-        Priv::ConnectionUrlMasker::call(sub () { awaitFuture(opcClient().connectAsync(), "reconnect"); }, url);
+        connectClient("reconnect");
         debug("OPC UA: Reconnected to %y", Priv::ConnectionUrlMasker::maskUrl(url));
     }
 }

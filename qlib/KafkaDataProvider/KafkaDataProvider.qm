@@ -299,6 +299,15 @@ module KafkaDataProvider {
       (a server whose user is one of these names and whose password starts with \c "//" cannot be told from a
       server with that protocol, and is given so)
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the debug messages of a connection and its data providers and the errors of its clients mask a server whose
+      user or password has an \c "@" and whose password has a \c "://" (as
+      <tt>BROKER://user\@domain:pa://ss\@host:9092</tt> or <tt>user:pa\@ss://x\@host:9092</tt>), which they gave
+      in part before: the user information of a server ends at its last \c "@", and the parts of its password
+      that an error gives alone are masked as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the information, the extended information and the ping results of a connection give the servers of its
+      \c bootstrap.servers option with their credentials masked; they gave them as they are before
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section kafkadataprovider_v1_0 KafkaDataProvider v1.0
     - initial release

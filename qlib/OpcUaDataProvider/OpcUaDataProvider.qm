@@ -608,6 +608,19 @@ module OpcUaDataProvider {
       timeout) gives its error at once; it was waited for until the deadline before, which then gave
       \c OPCUA-TIMEOUT-ERROR instead of the error, and the waits for an operation end at its deadline
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the connect and the reconnect of a data provider end at \c connect_timeout (with \c OPCUA-TIMEOUT-ERROR), or
+      at once with the error of a connect that fails; a connect that failed with an error that has a timeout in its
+      causes (as the transport's TCP connect timeout) was retried without end before, using a CPU fully, and the
+      wait for a connect had no deadline of its own; the client of a connect that fails or does not complete in time
+      is disconnected (bounded by \c connect_timeout as well, so that a call ends within about twice the option)
+      and released, so that the next call connects a new client
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the other operations of a data provider (as reads, writes, browsing, method calls and the creation of a
+      subscription) end at \c request_timeout, and the discovery of endpoints at \c connect_timeout (with
+      \c OPCUA-TIMEOUT-ERROR), or at once with the error of an operation that fails; an operation that failed with
+      an error that has a timeout in its causes (as the discovery of the endpoints of an unreachable server) was
+      waited for without end before, using a CPU fully, and the waits had no deadline of their own
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
     - fixed \c OpcUaConnection::get() with \c connect = @ref True and the ping of the connection, which always
       failed, also with a server that answers (<tt>METHOD-DOES-NOT-EXIST: no method OpcUaClient::get()</tt>)
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)

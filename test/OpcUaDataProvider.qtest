@@ -136,6 +136,12 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             \sessionCloseTest());
         addTestCase("the wait for an operation gives the error of an operation that failed with a timeout in its "
             "causes at once", \awaitFailedFutureTest());
+        addTestCase("the provider's wait for an operation gives the error of an operation that failed with a timeout "
+            "in its causes at once and ends at its deadline", \awaitFutureFailedTest());
+        addTestCase("a provider's discovery of endpoints that fails with a TCP connect timeout gives its error at once "
+            "and ends at the connect timeout", \discoverTimeoutCauseTest());
+        addTestCase("a provider's connect that fails with a TCP connect timeout ends at the connect timeout",
+            \connectTimeoutCauseTest());
         addTestCase("the transport timeouts are half of the connect timeout, within the range of the transport",
             \transportTimeoutTest());
 
@@ -2977,6 +2983,196 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertTrue(pending.isCancelled(), "the operation that timed out is cancelled");
     }
 
+    #! The wait of a data provider for an operation gives the error of an operation that failed with a timeout in its
+    #! causes at once, and ends at its deadline (qore#9331)
+    /** Before, such a failed operation was taken for one that has not completed and was waited for again without end,
+        at full CPU, as the wait had no deadline; the wait now ends at the \c request_timeout option, or the deadline
+        that the operation gives
+    */
+    awaitFutureFailedTest() {
+        OpcUaTestConnectProvider p({"url": "opc.tcp://127.0.0.1:1/qore", "request_timeout": 300});
+        CompletableFuture f();
+        f.completeExceptionally(new TimeoutException("io.netty.channel.ConnectTimeoutException: connection timed out"));
+        Queue results();
+        code wait = sub (CompletableFuture future, *int timeout_ms) {
+            background sub () {
+                date start = now_us();
+                try {
+                    p.await(future, timeout_ms);
+                    results.push({"result": "no error", "elapsed": now_us() - start});
+                } catch (hash<ExceptionInfo> ex) {
+                    results.push({"result": sprintf("%s: %s", ex.err, ex.desc), "elapsed": now_us() - start});
+                }
+            }();
+        };
+        # the deadline of the operation is longer than the time that the test waits for the result
+        wait(f, 60000);
+        # at once; before, never
+        hash<auto> h = results.get(20s);
+        assertRegex("^JNI-ERROR: java\\.util\\.concurrent\\.ExecutionException: .*ConnectTimeoutException", h.result,
+            "the error of the operation is given with its causes");
+
+        # an operation that does not complete ends at the request timeout of the provider
+        CompletableFuture pending();
+        wait(pending);
+        h = results.get(20s);
+        assertEq("OPCUA-TIMEOUT-ERROR: OPC UA test operation timed out after 300 ms", h.result,
+            "an operation that does not complete ends at the request timeout");
+        assertGe(300ms, h.elapsed, "the wait lasts until the request timeout");
+        assertTrue(pending.isCancelled(), "the operation that timed out is cancelled");
+
+        # or at the deadline that the operation gives
+        pending = new CompletableFuture();
+        wait(pending, 100);
+        h = results.get(20s);
+        assertEq("OPCUA-TIMEOUT-ERROR: OPC UA test operation timed out after 100 ms", h.result,
+            "an operation ends at the deadline that it gives");
+    }
+
+    #! A data provider's discovery of the endpoints of a server that fails with a TCP connect timeout in its causes
+    #! gives its error at once, and ends at the connect timeout (qore#9331)
+    /** The discovery connects to a listener whose accept queue is full, so that the client's TCP connect times out
+        after the connect timeout of the discovery client (5 seconds); the discovery then fails with that timeout in
+        its causes, which the provider's wait took for a wait that had not completed, and waited again without end at
+        full CPU; with a \c connect_timeout shorter than the client's, the discovery ends at the deadline of the option
+    */
+    discoverTimeoutCauseTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:9331:discover-timeout"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+
+        Socket listener();
+        listener.bind("127.0.0.2:0", True);
+        int port = listener.getSocketInfo().port;
+        *list<Socket> queued = fillAcceptQueue(listener, sprintf("127.0.0.2:%d", port));
+        if (!queued) {
+            return;
+        }
+        string discover_url = sprintf("opc.tcp://127.0.0.2:%d/qore", port);
+
+        Queue results();
+        code discover = sub (int connect_timeout) {
+            background sub () {
+                OpcUaTestConnectProvider p({
+                    "url": runtime.getEndpointUrl(),
+                    "connect_timeout": connect_timeout,
+                    "auto_reconnect": False,
+                });
+                date start = now_us();
+                try {
+                    p.doRequest({"action": "discover-endpoints", "node_id": discover_url});
+                    results.push({"result": "no error", "elapsed": now_us() - start});
+                } catch (hash<ExceptionInfo> ex) {
+                    results.push({"result": sprintf("%s: %s", ex.err, ex.desc), "elapsed": now_us() - start});
+                }
+            }();
+        };
+
+        # the connect timeout of the provider is longer than the client's: the discovery fails with the client's
+        # connect timeout in its causes, which is given at once
+        discover(60000);
+        # before, the call did not return
+        hash<auto> h = results.get(40s);
+        assertRegex("^JNI-ERROR: java\\.util\\.concurrent\\.ExecutionException: .*Timeout", h.result,
+            "the error of the discovery is given");
+        assertLt(30s, h.elapsed, "the error is given before the connect timeout of the provider");
+
+        # a connect timeout that is shorter than the client's bounds the discovery
+        discover(1000);
+        h = results.get(40s);
+        assertEq("OPCUA-TIMEOUT-ERROR: discover endpoints timed out after 1000 ms", h.result,
+            "the discovery ends at the connect timeout");
+        assertLt(4s, h.elapsed, "the connect timeout bounds the discovery");
+    }
+
+    #! Fills the accept queue of a listener, so that the SYN of each further connect is dropped and the connect times
+    #! out; returns the queued connections, which keep the queue full, or no value if the queue does not fill
+    private *list<Socket> fillAcceptQueue(Socket listener, string addr) {
+        listener.listen(0);
+        list<Socket> queued = ();
+        while (True) {
+            Socket s();
+            try {
+                s.connect(addr, 500ms);
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq("SOCKET-TIMEOUT", ex.err, "a connect to the full accept queue times out");
+                break;
+            }
+            queued += s;
+            if (queued.size() > 8) {
+                fail("the accept queue of the listener does not fill");
+                return;
+            }
+        }
+        return queued;
+    }
+
+    #! A data provider's connect that fails with a TCP connect timeout in its causes ends at the connect timeout, and
+    #! the client is released (qore#9331)
+    /** The server's discovery endpoint answers, but the endpoint that it advertises (on another loopback address) has
+        a listener whose accept queue is full, so that the client's TCP connect times out; the connect then fails
+        with that timeout in its causes, which the provider's wait took for a wait that had not completed, and waited
+        again without end at full CPU. With a \c connect_timeout shorter than the client's connect, the test checks
+        that the call is bounded by the deadline of the option (\c OPCUA-TIMEOUT-ERROR), and that the client of a
+        connect that did not complete is released, so that the next call connects a new client; the wait's error
+        for a failed operation with a timeout in its causes is checked by awaitFutureFailedTest()
+    */
+    connectTimeoutCauseTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "bind_address": "127.0.0.1",
+            "hostname": "127.0.0.2",
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:9331:connect-timeout"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        int port = runtime.getPort();
+        assertEq(sprintf("opc.tcp://127.0.0.2:%d/qore", port), runtime.getEndpointUrl(),
+            "the server advertises the other loopback address");
+
+        # a listener on the advertised address whose accept queue is full: the SYN of each further connect is
+        # dropped, so that a connect times out
+        Socket listener();
+        listener.bind(sprintf("127.0.0.2:%d", port), True);
+        *list<Socket> queued = fillAcceptQueue(listener, sprintf("127.0.0.2:%d", port));
+        if (!queued) {
+            return;
+        }
+
+        Queue results();
+        OpcUaTestConnectProvider p({
+            "url": sprintf("opc.tcp://127.0.0.1:%d/qore", port),
+            "connect_timeout": 2000,
+        });
+        code connect = sub () {
+            background sub () {
+                date start = now_us();
+                try {
+                    p.connect();
+                    results.push({"result": "connected", "elapsed": now_us() - start});
+                } catch (hash<ExceptionInfo> ex) {
+                    results.push({"result": ex.err + ": " + ex.desc, "elapsed": now_us() - start});
+                }
+            }();
+        };
+        connect();
+        # before, the call did not return
+        hash<auto> h = results.get(30s);
+        assertRegex("^OPCUA-TIMEOUT-ERROR: OPC UA connect to .* timed out", h.result,
+            "the connect times out at the connect timeout");
+        # the connect timeout, and the disconnect of the client, which is bounded by it as well
+        assertLt(10s, h.elapsed, "the connect timeout bounds the call");
+
+        # a client whose connect failed is released: the next call connects a new client and times out as well
+        connect();
+        h = results.get(30s);
+        assertRegex("^OPCUA-TIMEOUT-ERROR: OPC UA connect to .* timed out", h.result,
+            "the next call connects a new client");
+    }
+
     #! A connected client and the client of each ping close their sessions on the server when they are released
     #! (qore#9331)
     /** The object that holds the client of a connection disconnects it when it is destroyed; before, the client was
@@ -3459,6 +3655,22 @@ class OpcUaTestLogAppender inherits LoggerAppenderWithLayout {
         lck.lock();
         on_exit lck.unlock();
         return (select messages, $1.equalPartial(prefix)).size();
+    }
+}
+
+#! Gives the tests the connect and the wait of a data provider
+class OpcUaTestConnectProvider inherits OpcUaDataProvider {
+    constructor(hash<auto> opts) : OpcUaDataProvider(opts) {
+    }
+
+    #! Connects the client of the provider as an operation does
+    connect() {
+        ensureConnected();
+    }
+
+    #! Waits for the future as the operations of the provider do
+    auto await(auto future, *int timeout_ms) {
+        return awaitFuture(future, "OPC UA test operation", timeout_ms);
     }
 }
 

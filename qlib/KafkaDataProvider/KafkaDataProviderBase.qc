@@ -381,17 +381,17 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         }
     }
 
-    #! Returns the bootstrap servers in the forms that the masker takes for server URIs (qore#9331)
+    #! Returns the bootstrap servers for the masker of the client's errors (qore#9331)
     /** @param servers the \c bootstrap.servers option: a comma-separated string or a list of servers
 
-        @return each server, and each one without a scheme with a scheme as well (see
-        ConnectionUrlMasker::getServerUriForms())
+        @return each server that is a string, which the masker masks as a server URI (see
+        ConnectionUrlMasker::callServer())
     */
-    static list<string> getBootstrapServerForms(auto servers) {
+    static list<string> getBootstrapServers(auto servers) {
         if (servers.typeCode() == NT_STRING) {
             servers = map trim($1), servers.split(",");
         }
-        return Priv::ConnectionUrlMasker::getServerUriForms(servers, KafkaServerSchemes);
+        return map $1, servers, $1.typeCode() == NT_STRING;
     }
 
     #! Removes AsyncAPI-only options before passing hashes to Java Kafka clients

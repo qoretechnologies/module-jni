@@ -428,6 +428,17 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       \c wss) is masked as one without a scheme; a URI whose user is one of these schemes and whose password starts
       with \c "//" (as <tt>tcp://pass\@host</tt>) cannot be told from a URI with that scheme, and is given so
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the URL and the server URIs are masked in the errors of the client and in the debug messages also when the
+      user or the password has an \c "@" and the password a \c "://" (as
+      <tt>mqtt://user\@domain:pa://ss\@host:port</tt> or <tt>user:pa\@ss://x\@host:port</tt>), which they gave in
+      part before: the user information of a server URI ends at its last \c "@", and the parts of its password
+      that an error gives alone are masked as well; a URL and server URIs whose options are marked sensitive stay
+      masked as a whole in the debug messages
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the information, the extended information and the ping results of a connection give the server URIs of its
+      \c server_uris option with their credentials masked, also for a BusyLight connection; they gave them as they
+      are before
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section MqttDataProvider_v2_0 MqttDataProvider v2.0
     - added support for the data provider action catalog API

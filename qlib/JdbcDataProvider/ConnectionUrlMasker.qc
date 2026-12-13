@@ -481,11 +481,19 @@ class ConnectionUrlMasker {
 
     #! Returns a server URI for display with its credentials masked, also one without a scheme
     /** A client can be given a server URI without a scheme, as \c "user:pass\@host:1883", whose credentials maskUrl()
-        does not find as it is given (see getServerUriForms()); such a URI is masked as the URL that it is with a
-        scheme, and given without it; so is a URI that starts with a scheme that is not one of the client's, as it is
-        a user whose password starts with \c "//" (as \c u://pw\@host, which the client reads as a URI with the
-        unknown scheme \c u); a user that is one of the client's schemes with such a password (as \c tcp://pw\@host)
-        cannot be told from a URI with that scheme, and is masked as one
+        does not find as it is given (see getServerUriForms()). A byte of the URI is masked if it is masked in any of
+        these readings of it (qore#9331):
+        - as a URL;
+        - as a URI without a scheme (masked as the URL that it is with a scheme), if it does not start with one of the
+          client's schemes, as it can be a user whose password starts with \c "//" (as \c u://pw\@host, which the
+          client reads as a URI with the unknown scheme \c u);
+        - with its user information ending at its last \c "@" (after the scheme and \c "://" if it starts with one of
+          the client's schemes), as the host of a server URI has no \c "@", so that an \c "@" in the user or the
+          password and a \c "://" in the password are masked with it
+
+        A user that is one of the client's schemes with a password that starts with \c "//" (as \c tcp://pw\@host)
+        cannot be told from a URI with that scheme, and is masked as one; an \c "@" in the path or the query of a URI
+        without user information masks the text from the first \c ":" to it, as a password would be
 
         @param uri the server URI
         @param schemes the schemes of the client's server URIs (see hasClientScheme())
@@ -493,12 +501,59 @@ class ConnectionUrlMasker {
         @return \a uri with its credentials masked
     */
     static string maskServerUri(string uri, *softlist<string> schemes) {
-        if (ConnectionUrlMasker::hasClientScheme(uri, schemes)) {
-            return ConnectionUrlMasker::maskUrl(uri);
+        string enc = uri.isEncodingValid() ? uri.encoding() : "ISO-8859-1";
+        string b = force_encoding(uri, "ISO-8859-1");
+        list<string> found = ();
+        list<string> secrets;
+        return ConnectionUrlMasker::render(b, ConnectionUrlMasker::getServerUriFill(b, schemes, \found), enc, found,
+            \secrets);
+    }
+
+    #! Returns a message with the credentials of server URIs masked
+    /** As maskMessage() with the forms of getServerUriForms(), but each server URI in the message is also replaced with
+        its masked form from maskServerUri(), and each value that maskServerUri() masks in it (with its decoded forms
+        and its pieces) with Mask, so that the credentials of a URI that is not read as a URL (as one whose password
+        has an \c "@" and a \c "://") are masked as well (qore#9331)
+
+        @param text the message (a value that is not a string is formatted with \c "%y")
+        @param uris a server URI, or a list of them; the values that are not strings are left out
+        @param schemes the schemes of the client's server URIs (see hasClientScheme())
+
+        @return \a text with the credentials masked; Withheld if they cannot be masked
+    */
+    static string maskServerMessage(auto text, auto uris, *softlist<string> schemes) {
+        try {
+            string str = text.typeCode() == NT_STRING ? text : sprintf("%y", text);
+            foreach auto uri in (uris) {
+                if (uri.typeCode() == NT_STRING && uri.val()) {
+                    str = ConnectionUrlMasker::replaceServerUri(str, uri, schemes);
+                }
+            }
+            return ConnectionUrlMasker::maskMessage(str, ConnectionUrlMasker::getServerUriForms(uris, schemes));
+        } catch () {
+            return Withheld;
         }
-        string masked = ConnectionUrlMasker::maskUrl("x://" + uri);
-        # the masked URL keeps its scheme; a value that cannot be given so is not given
-        return masked.substr(0, 4) == "x://" ? masked.substr(4) : Mask;
+    }
+
+    #! Calls code that gives server URIs to a client, and throws its exception with their credentials masked
+    /** As call(), with the masking of maskServerMessage()
+
+        @param c the code to call
+        @param uris a server URI, or a list of them, given to the client
+        @param schemes the schemes of the client's server URIs (see hasClientScheme())
+
+        @return the value that \a c returns
+
+        @throw any exception that \a c throws, with its error code and description masked with maskServerMessage()
+        and its argument replaced as with maskException()
+    */
+    static auto callServer(code<auto()> c, auto uris, *softlist<string> schemes) {
+        try {
+            return c();
+        } catch (hash<ExceptionInfo> ex) {
+            rethrow ConnectionUrlMasker::maskServerMessage(ex.err ?? "", uris, schemes),
+                ConnectionUrlMasker::maskServerMessage(ex.desc ?? "", uris, schemes), ConnectionUrlMasker::getArg(ex);
+        }
     }
 
     #! Returns @ref True if the URI starts with a scheme and \c "://"
@@ -532,6 +587,89 @@ class ConnectionUrlMasker {
             }
         }
         return False;
+    }
+
+    #! Returns the bytes of a server URI with each byte of its credentials replaced by Fill
+    /** A byte is masked if it is masked in any reading of the URI: as a URL; as a URI without a scheme if it does not
+        start with one of the client's schemes (see hasClientScheme()); and with its user information up to its last
+        \c "@", as the host of a server URI has no \c "@" (qore#9331)
+
+        @param b the bytes of the URI, as an ISO-8859-1 string
+        @param schemes the schemes of the client's server URIs
+        @param found the values that the scans find are added to it, and the parts of each one between its
+        \c "://", which a client can give alone
+    */
+    private:internal static string getServerUriFill(string b, *softlist<string> schemes,
+            reference<list<string>> found) {
+        string u = ConnectionUrlMasker::getFill(b, True, \found);
+        int start = 0;
+        if (ConnectionUrlMasker::hasClientScheme(b, schemes)) {
+            start = b.find("://") + 3;
+        } else {
+            u = ConnectionUrlMasker::union(u,
+                ConnectionUrlMasker::getFill(ConnectionUrlMasker::bytes("x://") + b, True, \found).substr(4));
+        }
+        u = ConnectionUrlMasker::union(u, ConnectionUrlMasker::getServerUserInfoFill(b, start, \found));
+        foreach string value in (found) {
+            if (value.find("://") >= 0) {
+                found += select value.split("://"), $1.val();
+            }
+        }
+        return u;
+    }
+
+    #! Returns the bytes of a server URI with the password of its user information up to its last "@" replaced by Fill
+    /** @param b the bytes of the URI, as an ISO-8859-1 string
+        @param start the offset of its user information (after its scheme and \c "://", if it has one of the client)
+        @param found the password is added to it
+
+        @return \a b with the bytes after the first \c ":" of its user information, which ends at its last \c "@",
+        replaced by Fill; \a b if it has no such password
+    */
+    private:internal static string getServerUserInfoFill(string b, int start, reference<list<string>> found) {
+        int at = b.rfind("@");
+        if (at <= start) {
+            return b;
+        }
+        int colon = b.find(":", start);
+        if (colon < 0 || colon + 1 >= at) {
+            return b;
+        }
+        found += b.substr(colon + 1, at - colon - 1);
+        return ConnectionUrlMasker::fill(b, ((colon + 1, at),));
+    }
+
+    #! Replaces a server URI, the URI without its scheme and its masked values and their pieces in a text
+    private:internal static string replaceServerUri(string text, string uri, *softlist<string> schemes) {
+        string enc = text.encoding();
+        if (uri.encoding() != enc) {
+            try {
+                uri = convert_encoding(uri, enc);
+            } catch () {
+                # the text is compared as the bytes that it has
+            }
+        }
+        string b = ConnectionUrlMasker::bytes(text);
+        string ub = ConnectionUrlMasker::bytes(uri);
+        list<string> found = ();
+        list<string> values = ();
+        string masked = ConnectionUrlMasker::render(ub, ConnectionUrlMasker::getServerUriFill(ub, schemes, \found),
+            "ISO-8859-1", found, \values);
+        b = replace(b, ub, masked);
+        # the URI without its scheme, as a client can give it so
+        int sep = ub.find("://");
+        int msep = masked.find("://");
+        if (sep >= 0 && sep == msep && ub.substr(0, sep) == masked.substr(0, msep)) {
+            string rest = ub.substr(sep + 3);
+            string masked_rest = masked.substr(msep + 3);
+            if (rest.val() && rest != masked_rest) {
+                b = replace(b, rest, masked_rest);
+            }
+        }
+        foreach string secret in (ConnectionUrlMasker::getSecretPieces(values, 3)) {
+            b = replace(b, ConnectionUrlMasker::bytes(secret), Mask);
+        }
+        return force_encoding(b, enc);
     }
 
     #! Calls code that gives the URL to a driver or client, and throws its exception with the URL masked
@@ -666,8 +804,16 @@ class ConnectionUrlMasker {
         @param min_len the minimum length of a piece
     */
     private:internal static list<string> getSecretParts(string url, int min_len) {
-        list<string> found;
+        list<string> found = ();
         ConnectionUrlMasker::maskIntern(url, True, \found);
+        return ConnectionUrlMasker::getSecretPieces(found, min_len);
+    }
+
+    #! Returns masked values, their decoded forms and their pieces, longest first
+    /** @param found the masked values
+        @param min_len the minimum length of a piece
+    */
+    private:internal static list<string> getSecretPieces(list<string> found, int min_len) {
         # the pieces by their length
         hash<string, hash<string, bool>> by_len = {};
         foreach string secret in (found) {
@@ -755,21 +901,51 @@ class ConnectionUrlMasker {
     private:internal static string maskIntern(string text, bool url, reference<list<string>> secrets) {
         string enc = text.isEncodingValid() ? text.encoding() : "ISO-8859-1";
         string b = force_encoding(text, "ISO-8859-1");
-        # the values of properties and the passwords of user information are found in separate scans of the text,
-        # as a sensitive name with "=" can be in a password and an "@" in the value of a property: a byte that either
-        # scan masks is masked
         list<string> found = ();
-        string a = ConnectionUrlMasker::maskProperties(b, url, \found);
-        string c = ConnectionUrlMasker::maskUserInfo(b, url, \found);
-        int len = b.length();
-        # the masked bytes of both scans
-        string u = a;
-        if (a != c) {
-            u = a.substr(0, 0);
-            for (int i = 0; i < len; ++i) {
-                u += (c[i] == Fill) ? Fill : a[i];
-            }
+        return ConnectionUrlMasker::render(b, ConnectionUrlMasker::getFill(b, url, \found), enc, found, \secrets);
+    }
+
+    #! Returns the bytes of a text with each byte that a scan masks replaced by Fill
+    /** The values of properties and the passwords of user information are found in separate scans of the text, as a
+        sensitive name with "=" can be in a password and an "@" in the value of a property: a byte that either scan
+        masks is masked
+
+        @param b the bytes of the text, as an ISO-8859-1 string
+        @param url if the text is a URL
+        @param found the values that the scans find are added to it
+
+        @return \a b with each masked byte replaced by Fill
+    */
+    private:internal static string getFill(string b, bool url, reference<list<string>> found) {
+        return ConnectionUrlMasker::union(ConnectionUrlMasker::maskProperties(b, url, \found),
+            ConnectionUrlMasker::maskUserInfo(b, url, \found));
+    }
+
+    #! Returns the bytes of a text with each byte that is Fill in either of two filled forms of it replaced by Fill
+    private:internal static string union(string a, string c) {
+        if (a == c) {
+            return a;
         }
+        int len = a.length();
+        string u = a.substr(0, 0);
+        for (int i = 0; i < len; ++i) {
+            u += (c[i] == Fill) ? Fill : a[i];
+        }
+        return u;
+    }
+
+    #! Returns a text with each run of masked bytes replaced with Mask
+    /** @param b the bytes of the text, as an ISO-8859-1 string
+        @param u \a b with each masked byte replaced by Fill
+        @param enc the encoding of the text
+        @param found the values that the scans found
+        @param secrets each run of masked bytes and each value in \a found are added to it, in \a enc
+
+        @return the text in \a enc with each run of masked bytes replaced with Mask
+    */
+    private:internal static string render(string b, string u, string enc, list<string> found,
+            reference<list<string>> secrets) {
+        int len = b.length();
         # each run of masked bytes is replaced with Mask, and the bytes of the text there are a value
         string rv = b.substr(0, 0);
         int copied = 0;

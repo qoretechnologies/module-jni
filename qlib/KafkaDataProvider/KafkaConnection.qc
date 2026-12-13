@@ -673,6 +673,25 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return rv;
     }
 
+    #! Returns the options of the connection without the values of its sensitive options, and with the credentials of
+    #! its servers masked
+    /** Used for the information (getInfo() without the \c with_passwords option), the extended information and the
+        ping results of the connection: the base implementation removes the options that are declared sensitive; the
+        servers of the \c bootstrap.servers, \c bootstrap_servers and \c bootstrap.controllers options are masked as
+        in debug messages (see maskDebugOptions()), also when they have no scheme; the other options are given as
+        they are (qore#9331)
+
+        @param opts the options of the connection
+
+        @return the options to show
+    */
+    private *hash<auto> getSafeOptions(*hash<auto> opts) {
+        opts = AbstractConnectionWithInfo::getSafeOptions(opts);
+        # only the servers; the sensitive options were removed above
+        *hash<auto> servers = opts{"bootstrap.servers", "bootstrap_servers", "bootstrap.controllers"};
+        return servers ? opts + KafkaConnection::maskDebugOptions(servers) : opts;
+    }
+
     #! Returns options that can be used to create Kafka data providers
     /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it

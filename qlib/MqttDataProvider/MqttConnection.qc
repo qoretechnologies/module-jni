@@ -230,6 +230,10 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
     private static *hash<auto> getMaskedDebugOptions(*hash<auto> opts, *hash<auto> option_info) {
         *hash<auto> rv = Priv::ConnectionUrlMasker::maskOptions(opts, option_info);
         foreach string key in (("url", "server_uris")) {
+            # an option marked sensitive stays masked as a whole
+            if (option_info{key}.sensitive) {
+                continue;
+            }
             if (opts{key}.typeCode() == NT_STRING) {
                 rv{key} = Priv::ConnectionUrlMasker::maskServerUri(opts{key}, MqttClientSchemes);
             } else if (opts{key}.typeCode() == NT_LIST && rv{key}.typeCode() == NT_LIST) {
@@ -239,6 +243,24 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
             }
         }
         return rv;
+    }
+
+    #! Returns the options of the connection without the values of its sensitive options, and with the credentials of
+    #! its URL and server URIs masked
+    /** Used for the information (getInfo() without the \c with_passwords option), the extended information and the
+        ping results of the connection: the base implementation removes the options that are declared sensitive; the
+        \c url and \c server_uris options are server URIs, whose credentials are masked as in debug messages (see
+        getMaskedDebugOptions()), also when they have no scheme; the other options are given as they are (qore#9331)
+
+        @param opts the options of the connection
+
+        @return the options to show
+    */
+    private *hash<auto> getSafeOptions(*hash<auto> opts) {
+        opts = AbstractConnectionWithInfo::getSafeOptions(opts);
+        # only the server URIs; the sensitive options were removed above
+        *hash<auto> uris = opts{"url", "server_uris"};
+        return uris ? opts + MqttConnection::getMaskedDebugOptions(uris) : opts;
     }
 
     #! this method must return the connection object corresponding to the object's configuration
@@ -262,10 +284,9 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
         hash<auto> copts = MqttDataProvider::getClient(opts, logger, Priv::Token);
         if (connect) {
             # the errors of the connection can give the URL and the server URIs with their credentials (qore#9331)
-            Priv::ConnectionUrlMasker::call(sub () {
+            Priv::ConnectionUrlMasker::callServer(sub () {
                 copts.client.connect(copts.opts);
-            }, Priv::ConnectionUrlMasker::getServerUriForms(opts.url, MqttClientSchemes)
-                + Priv::ConnectionUrlMasker::getServerUriForms(opts.server_uris, MqttClientSchemes));
+            }, (opts.url,) + opts.server_uris, MqttClientSchemes);
         }
         return new MqttConnectionWrapper(copts.client, copts.opts);
     }

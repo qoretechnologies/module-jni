@@ -805,6 +805,17 @@ hash<auto> sub t_parse(string u) { return Priv::ConnectionUrlMasker::parseUrl(u)
 string sub t_msg(auto t, *softlist<string> u) { return Priv::ConnectionUrlMasker::maskMessage(t, u); }
 list<string> sub t_forms(auto u, *softlist<string> s) { return Priv::ConnectionUrlMasker::getServerUriForms(u, s); }
 string sub t_server_uri(string u, *softlist<string> s) { return Priv::ConnectionUrlMasker::maskServerUri(u, s); }
+string sub t_server_msg(auto t, auto u, *softlist<string> s) {
+    return Priv::ConnectionUrlMasker::maskServerMessage(t, u, s);
+}
+hash<auto> sub t_call_server(string err, string desc, auto arg, auto u, *softlist<string> s) {
+    try {
+        Priv::ConnectionUrlMasker::callServer(sub () { throw err, desc, arg; }, u, s);
+    } catch (hash<ExceptionInfo> ex) {
+        return {\"err\": ex.err, \"desc\": ex.desc, \"arg\": ex.arg};
+    }
+    return {};
+}
 *hash<auto> sub t_opts(*hash<auto> o, *hash<auto> i) { return Priv::ConnectionUrlMasker::maskOptions(o, i); }
 hash<auto> sub t_call(string err, string desc, auto arg, *softlist<string> u) {
     try {
@@ -1108,10 +1119,64 @@ hash<auto> sub t_call_info(string desc) {
                 ("h:1883", "h:1883"),
                 ("tcp://h:1883", "tcp://h:1883"),
                 ("u9331@h:1883", "u9331@h:1883"),
+                # an "@" in the user or the password and a "://" in the password: the user information ends at the
+                # last "@", as a host has none; with a scheme that is not one of the client's, and without one
+                ("mqtt://u9331@d:Sekr3tSa://Sekr3tSb@h:1883", "mqtt:<masked>@h:1883"),
+                ("BROKER://u9331@d:Sekr3tSa://Sekr3tSb@h:9092", "BROKER:<masked>@h:9092"),
+                ("u9331@d:Sekr3tSa://Sekr3tSb@h:9092", "u9331@d:<masked>@h:9092"),
+                ("u9331:Sekr3tSa@Sekr3tSb://Sekr3tSc@h:1883", "u9331:<masked>@h:1883"),
+                ("tcp://u9331@d:Sekr3tSa://Sekr3tSb@h:1883", "tcp://u9331@d:<masked>@h:1883"),
+                ("tcp://u9331:Sekr3tSa@Sekr3tSb://Sekr3tSc@h:1883", "tcp://u9331:<masked>@h:1883"),
+                ("mqtt://u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", "mqtt:<masked>@h:1883"),
+                ("u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", "u9331:<masked>@h:1883"),
             );
             foreach list<string> c in (cases) {
                 assertEq(c[1], p.callFunction("t_server_uri", c[0], ClientSchemes), c[0]);
             }
+        }
+        # the errors of a client for server URIs: the URI that the error gives, with and without its scheme, and the
+        # values of its password as the error gives them alone are masked, also for a URI that is not read as a URL
+        # (qore#9331)
+        {
+            list<string> secrets = ("Sekr3tSa", "Sekr3tSb", "Sekr3tSc");
+            foreach list<auto> c in ((
+                    ("mqtt://u9331@d:Sekr3tSa://Sekr3tSb@h:1883", ClientSchemes, "mqtt:<masked>@h:1883"),
+                    ("BROKER://u9331@d:Sekr3tSa://Sekr3tSb@h:9092", KafkaSchemes, "BROKER:<masked>@h:9092"),
+                    ("u9331@d:Sekr3tSa://Sekr3tSb@h:9092", KafkaSchemes, "u9331@d:<masked>@h:9092"),
+                    ("u9331:Sekr3tSa@Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes, "u9331:<masked>@h:1883"),
+                    ("tcp://u9331:Sekr3tSa@Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes,
+                        "tcp://u9331:<masked>@h:1883"),
+                    ("mqtt://u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes, "mqtt:<masked>@h:1883"),
+                    ("tcp://u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes,
+                        "tcp://u9331:<masked>@h:1883"),
+                    ("u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes, "u9331:<masked>@h:1883"),
+                )) {
+                string uri = c[0];
+                string text = "bad URI \"" + uri + "\"; password " + secrets[0];
+                string masked = p.callFunction("t_server_msg", text, uri, c[1]);
+                assertEq("bad URI \"" + c[2] + "\"; password <masked>", masked, uri + ": the message");
+                # the URI without its scheme, as a client can give it
+                int sep = uri.find("://");
+                if (sep > 0 && c[2].find("://") > 0) {
+                    string rest = uri.substr(sep + 3);
+                    assertEq("connect to " + c[2].substr(c[2].find("://") + 3),
+                        p.callFunction("t_server_msg", "connect to " + rest, uri, c[1]), uri + ": without its scheme");
+                }
+                hash<auto> ex = p.callFunction("t_call_server", "ERR " + uri, text, {"uri": uri}, (uri, "h2:1"), c[1]);
+                assertEq("bad URI \"" + c[2] + "\"; password <masked>", ex.desc, uri + ": the exception");
+                foreach string secret in (secrets) {
+                    assertEq(-1, ex.err.find(secret), uri + ": the error code has no " + secret);
+                    assertEq(-1, sprintf("%y", ex.arg).find(secret), uri + ": the argument has no " + secret);
+                }
+            }
+            # a value that is not a string and a list without strings are left out
+            assertEq("cannot connect to h:1883", p.callFunction("t_server_msg", "cannot connect to h:1883",
+                (1, NOTHING), ClientSchemes));
+            assertEq("cannot connect to h:1883", p.callFunction("t_server_msg", "cannot connect to h:1883", NOTHING,
+                ClientSchemes));
+            # a description that is not a string
+            assertEq(-1, p.callFunction("t_server_msg", {"msg": "u9331:Sekr3tSa@Sekr3tSb://x@h:1"},
+                "u9331:Sekr3tSa@Sekr3tSb://x@h:1", ClientSchemes).find("Sekr3tS"), "a hash description");
         }
         # a percent-encoded ":" in user information, which a client that decodes the user information reads as the
         # ":" before the password; the error of a client can give the user information as it is (qore#9331)
