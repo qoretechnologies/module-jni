@@ -209,7 +209,7 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
     }
 
     public ArrayList<String> getHeaders() {
-        return headers;
+        return new ArrayList<String>(headers);
     }
 
     private void checkHeadersNoSourceRowCollision(java.util.Collection<String> candidate) {

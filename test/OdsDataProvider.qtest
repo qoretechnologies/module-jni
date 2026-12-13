@@ -72,6 +72,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ods.OdsWriter
 %module-cmd(jni) import org.odftoolkit.odfdom.doc.OdfTextDocument
 %module-cmd(jni) import java.lang.System
+%module-cmd(jni) import java.util.ArrayList
 
 %requires OdsDataProvider
 %requires ExcelDataProvider
@@ -3362,11 +3363,33 @@ printf(\"RESULT:%%s\\n\", make_json(rv));
         {
             OdsIterator it(new BinaryInputStream(col_data), "");
             on_exit it.close();
+            it.setHeaders(("Existing",));
             it.setSourceRow(True);
+            # String[] overload (appends to existing headers)
             assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
-                it.setHeaders(("Name", "source_row"));
-            }, (), "direct setHeaders after setSourceRow collision");
-            assertEq((), it.getHeaders(), "rejected setHeaders leaves headers unchanged");
+                it.setHeaders(("source_row",));
+            }, (), "direct setHeaders(String[]) after setSourceRow collision");
+            assertEq(("Existing",), it.getHeaders(),
+                "rejected setHeaders(String[]) leaves headers unchanged");
+            # ArrayList<String> overload (replaces headers)
+            ArrayList bad_list();
+            bad_list.add("Name");
+            bad_list.add("source_row");
+            assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
+                it.setHeaders(bad_list);
+            }, (), "direct setHeaders(ArrayList) after setSourceRow collision");
+            assertEq(("Existing",), it.getHeaders(),
+                "rejected setHeaders(ArrayList) leaves headers unchanged");
+            # Mutating the ArrayList returned by getHeaders() must not mutate internal headers
+            assertFalse(OdsTestHelper::tryMutateHeadersViaGetter(it, "source_row"),
+                "getHeaders() returns a defensive copy");
+            assertEq(("Existing",), it.getHeaders(),
+                "mutating returned getHeaders() list leaves internal headers unchanged");
+        }
+        {
+            OdsIterator it(new BinaryInputStream(col_data), "");
+            on_exit it.close();
+            it.setSourceRow(True);
             assertThrows("ODS-READ-OPTION-ERROR", "source_row", sub () {
                 it.setHeaderCells("a", 1, "b", 1);
             }, (), "direct setHeaderCells after setSourceRow collision");

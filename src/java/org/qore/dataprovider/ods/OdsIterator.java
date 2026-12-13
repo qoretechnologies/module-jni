@@ -168,7 +168,7 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     public ArrayList<String> getHeaders() {
-        return headers;
+        return new ArrayList<String>(headers);
     }
 
     private void checkHeadersNoSourceRowCollision(java.util.Collection<String> candidate) {
