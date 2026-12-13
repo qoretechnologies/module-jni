@@ -32,6 +32,8 @@ class Main inherits QUnit::Test {
         checkChild("global", False);
     }
 
+    # exit() ends the process without releasing the global variables, so close() does not run: the case checks only
+    # that the process ends cleanly
     private exitCall() {
         checkChild("exit", False);
     }

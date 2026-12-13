@@ -13,11 +13,11 @@ module Log4qTestHolder {
 
 #! the namespace of the test module
 public namespace Log4qTestHolder {
-#! keeps an object until Qore deletes the module
-public class Holder {
-    public {
-        #! the object that the module keeps
-        static *object keep;
+    #! keeps an object until Qore deletes the module
+    public class Holder {
+        public {
+            #! the object that the module keeps
+            static *object keep;
+        }
     }
-}
 }
