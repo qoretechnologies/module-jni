@@ -280,9 +280,13 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
                     "and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` "
                     "for each worksheet.\n\n"
                     "If `False` (the default), records and the record type are unchanged.\n\n"
-                    "If the input already has a column named `source_row` (including after `tolwr` lowercasing), or "
-                    "if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises "
-                    "`EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column.",
+                    "If the input already has a column named `source_row`, or if `headers`, `formula_field`, or "
+                    "`error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather "
+                    "than overwriting or silently renaming the column: at construction for `headers`, "
+                    "`formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read "
+                    "(`searchRecords()`) when headers are read from the worksheet via `header_names` or "
+                    "`header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` "
+                    "without `tolwr` is not a collision).",
                 "default_value": False,
             },
             "stream": <DataProviderOptionInfo>{

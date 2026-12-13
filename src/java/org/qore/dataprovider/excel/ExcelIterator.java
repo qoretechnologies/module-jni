@@ -212,26 +212,43 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
         return headers;
     }
 
-    public void setHeadersToLower() {
-        for (int i = 0; i < headers.size(); ++i) {
-            headers.set(i, headers.get(i).toLowerCase());
+    private void checkHeadersNoSourceRowCollision(java.util.Collection<String> candidate) {
+        if (source_row && candidate.contains(SOURCE_ROW_FIELD)) {
+            throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"source_row\" option cannot be "
+                + "enabled because the input already has a column named \"%s\"; rename the column or disable "
+                + "\"source_row\"; columns: %s", SOURCE_ROW_FIELD, candidate));
         }
     }
 
+    public void setHeadersToLower() {
+        ArrayList<String> lowered = new ArrayList<String>(headers.size());
+        for (int i = 0; i < headers.size(); ++i) {
+            lowered.add(headers.get(i).toLowerCase());
+        }
+        checkHeadersNoSourceRowCollision(lowered);
+        headers = lowered;
+    }
+
     public void setHeaders(ArrayList<String> headers) {
-        this.headers = headers;
+        ArrayList<String> copy = new ArrayList<String>(headers);
+        checkHeadersNoSourceRowCollision(copy);
+        this.headers = copy;
     }
 
     public void setHeaders(String[] headers) {
-        Collections.addAll(this.headers, headers);
+        ArrayList<String> combined = new ArrayList<String>(this.headers);
+        Collections.addAll(combined, headers);
+        checkHeadersNoSourceRowCollision(combined);
+        this.headers = combined;
     }
 
     public void setHeaderCells(String col_start, int row_start, String col_end, int row_end) throws QoreException {
-        header_row_end = row_end == -1 ? row_start : row_end;
+        int new_header_row_end = row_end == -1 ? row_start : row_end;
         // the header row is read in a pass of its own
         try (RowSeeker rows = new RowSeeker(getSource().openRows())) {
             SheetSource.Row row = rows.getRow(row_start - 1);
             if (row == null) {
+                header_row_end = new_header_row_end;
                 return;
             }
 
@@ -246,6 +263,7 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
             }
             // for each header, true if a merged cell gave it its value (qore#7751)
             ArrayList<Boolean> filled = new ArrayList<Boolean>();
+            ArrayList<String> candidate = new ArrayList<String>(headers);
             while (true) {
                 SheetSource.Cell cell = row.getCell(cell_no);
                 if (cell == null) {
@@ -254,31 +272,31 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
                 filled.add(row.isFilled(cell_no));
                 CellType type = cell.getCellType();
                 if (type == CellType.BLANK) {
-                    headers.add("BLANK");
+                    candidate.add("BLANK");
                 } else {
                     if (type == CellType.FORMULA) {
                         type = cell.getCachedFormulaResultType();
                     }
                     switch (type) {
                         case BOOLEAN:
-                            headers.add(cell.getBooleanCellValue() ? "true" : "false");
+                            candidate.add(cell.getBooleanCellValue() ? "true" : "false");
                             break;
 
                         case ERROR:
-                            headers.add("ERROR");
+                            candidate.add("ERROR");
                             break;
 
                         case NUMERIC:
-                            headers.add(String.format("%s", cell.getNumericCellValue()));
+                            candidate.add(String.format("%s", cell.getNumericCellValue()));
                             break;
 
                         case STRING: {
-                            headers.add(cell.getStringCellValue().trim());
+                            candidate.add(cell.getStringCellValue().trim());
                             break;
                         }
 
                         default:
-                            headers.add(String.format("column-%d-unknown", cell_no + 1));
+                            candidate.add(String.format("column-%d-unknown", cell_no + 1));
                             break;
                     }
                 }
@@ -290,7 +308,10 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
             }
             // a merged cell whose value fills the header row names several columns, whose values would replace each
             // other in the records (qore#7751)
-            checkFilledHeaders("EXCEL-READ-OPTION-ERROR", headers, filled);
+            checkFilledHeaders("EXCEL-READ-OPTION-ERROR", candidate, filled);
+            checkHeadersNoSourceRowCollision(candidate);
+            header_row_end = new_header_row_end;
+            headers = candidate;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -635,11 +656,8 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
                 empty.put(header, null);
             }
             if (source_row && !sampling) {
-                if (empty.containsKey(SOURCE_ROW_FIELD)) {
-                    throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"source_row\" option "
-                        + "cannot be enabled because row %d already has a field named \"%s\"; rename the column or "
-                        + "disable \"source_row\"", rownum, SOURCE_ROW_FIELD));
-                }
+                // setSourceRow(), setFormulaField(), setErrorField(), and all header setters already reject any
+                // "source_row" collision
                 empty.put(SOURCE_ROW_FIELD, rownum);
             }
             return empty;
@@ -788,11 +806,8 @@ public class ExcelIterator extends qore.Qore.AbstractIterator implements java.io
             row_data.put(error_field, errors);
         }
         if (source_row && !sampling) {
-            if (row_data.containsKey(SOURCE_ROW_FIELD)) {
-                throw new QoreException("EXCEL-READ-OPTION-ERROR", String.format("the \"source_row\" option cannot "
-                    + "be enabled because row %d already has a field named \"%s\"; rename the column or disable "
-                    + "\"source_row\"", rownum, SOURCE_ROW_FIELD));
-            }
+            // setSourceRow(), setFormulaField(), setErrorField(), and all header setters already reject any
+            // "source_row" collision; headerless keys are A1-style cell references and cannot collide with "source_row"
             row_data.put(SOURCE_ROW_FIELD, rownum);
         }
         return row_data;

@@ -394,9 +394,12 @@ module OdsDataProvider {
     The opt-in \c source_row read option (default \c False) adds an integer \c source_row field to each returned
     record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number
     in the sheet, counting title rows, header rows, and blank rows, with numbering restarting per sheet in multi-sheet
-    documents.  If the input already has a column named \c source_row (including after \c tolwr), or if \c headers,
-    \c formula_field, or \c error_field uses the name \c source_row, the provider raises \c ODS-READ-OPTION-ERROR
-    rather than overwriting or silently renaming the column.
+    documents.  If the input already has a column named \c source_row, or if \c headers, \c formula_field, or
+    \c error_field uses the name \c source_row, the provider raises \c ODS-READ-OPTION-ERROR rather than overwriting
+    or silently renaming the column: at construction for \c headers, \c formula_field, and \c error_field collisions,
+    and at the first \c getRecordType() or read (\c searchRecords()) when headers are read from the sheet via
+    \c header_names or \c header_cells.  The collision check is case-sensitive unless \c tolwr is \c True
+    (\c Source_Row without \c tolwr is not a collision).
 
     The write provider writes numbers as float cells, booleans as boolean cells, dates as date cells with their date
     and clock time (with no time zone, as read above), no value as an empty cell, and other values as text.  Its

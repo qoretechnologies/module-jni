@@ -427,9 +427,12 @@ module ExcelDataProvider {
     # {"Item": "Widget", "Qty": 10, "source_row": 4}
     @endcode
 
-    If the input already has a column named \c source_row (including after \c tolwr), or if \c headers,
-    \c formula_field, or \c error_field uses the name \c source_row, the provider raises \c EXCEL-READ-OPTION-ERROR
-    rather than overwriting or silently renaming the column.
+    If the input already has a column named \c source_row, or if \c headers, \c formula_field, or \c error_field uses
+    the name \c source_row, the provider raises \c EXCEL-READ-OPTION-ERROR rather than overwriting or silently
+    renaming the column: at construction for \c headers, \c formula_field, and \c error_field collisions, and at the
+    first \c getRecordType() or read (\c searchRecords()) when headers are read from the worksheet via \c header_names
+    or \c header_cells.  The collision check is case-sensitive unless \c tolwr is \c True (\c Source_Row without
+    \c tolwr is not a collision).
 
     @subsection ExcelDataProvider_reading_multisheet Multi-Sheet Access
 

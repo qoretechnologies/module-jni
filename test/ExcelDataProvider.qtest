@@ -334,6 +334,8 @@ public class ExcelDataProviderTest inherits QUnit::Test {
         addTestCase("read: source_row on multi-sheet workbooks and headerless sheets", \testSourceRowMultiSheetAndHeaderless());
         addTestCase("negative: source_row column and option collisions", \testSourceRowCollisionNegative());
         addTestCase("read: source_row action catalog option", \testSourceRowActionOption());
+        addTestCase("read: source_row with type_sample_rows excludes source_row during sampling (J5)",
+            \testSourceRowTypeSampling());
         set_return_value(main());
     }
 
@@ -3447,6 +3449,32 @@ printf(\"RESULT:%%s\\n\", make_json({\"count\": count, \"mismatches\": mismatche
                 new ExcelReadDataProvider({"data": col_data, "header_names": True, "source_row": True,
                     "error_field": "source_row"});
             }, (), fmt + ": error_field == source_row collision");
+
+            # Direct ExcelIterator out-of-order header setters after setSourceRow(True) also refuse collisions (J8)
+            {
+                ExcelIterator it(new BinaryInputStream(col_data), "");
+                on_exit it.close();
+                it.setSourceRow(True);
+                assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () {
+                    it.setHeaders(("Name", "source_row"));
+                }, (), fmt + ": direct setHeaders after setSourceRow collision");
+                assertEq((), it.getHeaders(), fmt + ": rejected setHeaders leaves headers unchanged");
+                assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () {
+                    it.setHeaderCells("a", 1, "b", 1);
+                }, (), fmt + ": direct setHeaderCells after setSourceRow collision");
+                assertEq((), it.getHeaders(), fmt + ": rejected setHeaderCells leaves headers unchanged");
+            }
+            {
+                ExcelIterator it(new BinaryInputStream(udata), "");
+                on_exit it.close();
+                it.setHeaders(("Name", "SOURCE_ROW"));
+                it.setSourceRow(True);
+                assertThrows("EXCEL-READ-OPTION-ERROR", "source_row", sub () {
+                    it.setHeadersToLower();
+                }, (), fmt + ": direct setHeadersToLower after setSourceRow collision");
+                assertEq(("Name", "SOURCE_ROW"), it.getHeaders(),
+                    fmt + ": rejected setHeadersToLower leaves headers unchanged");
+            }
         }
     }
 
@@ -3458,6 +3486,98 @@ printf(\"RESULT:%%s\\n\", make_json({\"count\": count, \"mismatches\": mismatche
             assertEq(False, info.options.source_row.default_value, action + ": default False");
             assertRegex("EXCEL-READ-OPTION-ERROR", info.options.source_row.desc,
                 action + ": collision error documented in option desc");
+        }
+    }
+
+    #! Sampling rows for type inference must suppress source_row (!sampling guard, J5)
+    testSourceRowTypeSampling() {
+        foreach string fmt in (("xlsx", "xls")) {
+            # Workbook with typed columns (string + int) plus a blank gap row
+            ExcelWriteDataProvider wdp({"format": fmt, "headers": ("Item", "Qty"), "header_row": 2});
+            wdp.createRecord({"Item": "Widget", "Qty": 10});
+            wdp.createRecord({"Item": NOTHING, "Qty": NOTHING});
+            wdp.createRecord({"Item": "Gadget", "Qty": 25});
+            binary data = wdp.getData();
+
+            # Provider with explicit type_sample_rows and source_row: True infers column types cleanly
+            # without shifting or duplicating source_row
+            ExcelReadDataProvider dp({
+                "data": data,
+                "header_cells": "a2:b2",
+                "ignore_empty": True,
+                "type_sample_rows": 10,
+                "source_row": True,
+            });
+            hash<string, AbstractDataField> rec_type = dp.getRecordType();
+            assertEq(("Item", "Qty", "source_row"), keys rec_type, fmt + ": sampled record type field order");
+            assertEq("*string", rec_type.Item.getType().getName(), fmt + ": Item inferred as *string");
+            assertEq("*int", rec_type.Qty.getType().getName(), fmt + ": Qty inferred as *int");
+            assertEq("int", rec_type.source_row.getType().getName(), fmt + ": source_row stays non-null int");
+            list<hash<auto>> recs = map $1, dp.searchRecords();
+            assertEq(({"Item": "Widget", "Qty": 10, "source_row": 3},
+                {"Item": "Gadget", "Qty": 25, "source_row": 5}), recs, fmt + ": sampled read records");
+
+            # Direct ExcelIterator::sample() with setSourceRow(True) must NOT include source_row in sample rows
+            # (kills J5 mutant if !sampling guard is removed on normal, sparse gap, or headerless empty rows)
+            foreach bool preserve_empty in ((False, True)) {
+                ExcelIterator it(new BinaryInputStream(data), "");
+                on_exit it.close();
+                it.setHeaderCells("a", 2, "b", 2);
+                if (preserve_empty) {
+                    it.setPreserveEmptyRows(True);
+                } else {
+                    it.setIgnoreEmpty(True);
+                }
+                it.setSourceRow(True);
+                list<auto> sampled = it.sample(10);
+                assertEq(preserve_empty ? 3 : 2, sampled.size(),
+                    sprintf("%s (preserve=%y): sample count", fmt, preserve_empty));
+                foreach hash<auto> srow in (sampled) {
+                    assertFalse(srow.hasKey("source_row"),
+                        sprintf("%s (preserve=%y): sampled row must not contain source_row", fmt, preserve_empty));
+                }
+                # Normal iteration after sample() must still emit physical 1-based source_row
+                list<int> row_nums = ();
+                while (it.next()) {
+                    hash<auto> val = it.getValue();
+                    assertTrue(val.hasKey("source_row"),
+                        sprintf("%s (preserve=%y): iterated row includes source_row", fmt, preserve_empty));
+                    row_nums += val.source_row;
+                }
+                assertEq(preserve_empty ? (3, 4, 5) : (3, 5), row_nums,
+                    sprintf("%s (preserve=%y): post-sample source_row values", fmt, preserve_empty));
+            }
+
+            # Sample a true sparse gap row (row 1 is absent, row == null in POI/XlsxSheetSource)
+            {
+                ExcelIterator it(new BinaryInputStream(data), "");
+                on_exit it.close();
+                it.setHeaders(("Item", "Qty"));
+                it.setDataCells("a", 1, "b", 5);
+                it.setPreserveEmptyRows(True);
+                it.setSourceRow(True);
+                list<auto> sampled = it.sample(10);
+                assertEq(5, sampled.size(), fmt + ": sparse gap sample count");
+                foreach hash<auto> srow in (sampled) {
+                    assertFalse(srow.hasKey("source_row"),
+                        fmt + ": sparse gap sampled row must not contain source_row");
+                }
+            }
+
+            # Sample a headerless open-range sheet with an empty row (end_cell == -1 branch)
+            {
+                ExcelIterator it(new BinaryInputStream(data), "");
+                on_exit it.close();
+                it.setDataCells("a", 3, "-", -1);
+                it.setPreserveEmptyRows(True);
+                it.setSourceRow(True);
+                list<auto> sampled = it.sample(10);
+                assertEq(3, sampled.size(), fmt + ": headerless empty sample count");
+                foreach hash<auto> srow in (sampled) {
+                    assertFalse(srow.hasKey("source_row"),
+                        fmt + ": headerless empty sampled row must not contain source_row");
+                }
+            }
         }
     }
 }
