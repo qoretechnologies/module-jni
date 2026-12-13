@@ -48,6 +48,9 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
             self.repo / "test/docker_test/validate-java-provider-profiles.py",
             validator_dir / "validate-java-provider-profiles.py",
         )
+        (self.source / "record-generation.cmake").write_text(
+            'file(APPEND "jar-generations.log" "generated\\n")\n', encoding="utf-8",
+        )
         (self.source / "CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.16)\n"
             "project(JavaProviderProfileBuild NONE)\n"
@@ -59,6 +62,7 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
             "set(_jar \"${QORE_AOT_QMOD_DIR}/ExampleDataProvider/jar/"
             "qore-dataprovider-example.jar\")\n"
             "add_custom_command(OUTPUT \"${_bin_jar}\"\n"
+            '    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_SOURCE_DIR}/record-generation.cmake"\n'
             "    COMMAND \"${CMAKE_COMMAND}\" -E copy\n"
             "        \"${CMAKE_SOURCE_DIR}/generated.jar\" \"${_bin_jar}\"\n"
             "    DEPENDS \"${CMAKE_SOURCE_DIR}/generated.jar\" VERBATIM)\n"
@@ -69,6 +73,9 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
             # Deliberately not ALL: a direct validation build must generate and stage the JAR.
             "add_custom_target(qore-jni DEPENDS \"${_bin_jar}\")\n"
             "add_custom_target(stage-jni-qlib DEPENDS \"${_jar}\")\n"
+            # Mirror the production staging target's dependency on its JAR producer.
+            # Otherwise parallel Make can run the same output rule in two submakes.
+            "add_dependencies(stage-jni-qlib qore-jni)\n"
             "if(QORE_BUILD_AOT_MODULES AND NOT OMIT_QMOD_TARGET)\n"
             "    add_custom_target(ExampleDataProvider-qmod\n"
             "        COMMAND \"${CMAKE_COMMAND}\" -E touch\n"
@@ -119,11 +126,15 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
     def test_deleted_staged_jar_is_recovered_on_rebuild(self):
         self.configure_success("ON")
         self.assert_validation_succeeded(self.build_validation())
+        # Parallel validation must have just one producer for the binary-root JAR.
+        generations = self.build / "jar-generations.log"
+        self.assertEqual(["generated"], generations.read_text(encoding="utf-8").splitlines())
         # Delete ONLY the staged copy while leaving the binary-root JAR intact
         self.generated.unlink()
         self.assertTrue(self.binary_generated.exists())
         self.assertFalse(self.generated.exists())
         self.assert_validation_succeeded(self.build_validation())
+        self.assertEqual(["generated"], generations.read_text(encoding="utf-8").splitlines())
         self.assertTrue(self.generated.exists())
 
     def test_direct_qmod_target_stages_and_recovers_deleted_staged_jar(self):
