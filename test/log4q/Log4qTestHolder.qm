@@ -1,0 +1,23 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright 2026 Qore Technologies, s.r.o.
+# a test module whose static member keeps an object until Qore deletes the module at shutdown (see shutdown.qtest)
+%modern
+
+module Log4qTestHolder {
+    version = "1.0";
+    desc = "keeps an object until the module is deleted (Log4q shutdown test)";
+    author = "Qore Technologies, s.r.o.";
+    url = "https://qore.org";
+    license = "MIT";
+}
+
+#! the namespace of the test module
+public namespace Log4qTestHolder {
+#! keeps an object until Qore deletes the module
+public class Holder {
+    public {
+        #! the object that the module keeps
+        static *object keep;
+    }
+}
+}

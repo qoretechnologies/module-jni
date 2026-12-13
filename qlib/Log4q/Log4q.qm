@@ -154,8 +154,14 @@ public namespace Log4q {
             call_function(attach_cap, self, logger, java_appender);
         }
 
+        # Closes the attachment; does nothing once the module's statics are destroyed at shutdown: a registration
+        # that outlives them (held by a module or by an object that a module holds) is released after the Program
+        # that owns its Java class, so nothing can close it any more, and the jni module's shutdown releases it
         close() {
-            call_function(close_cap, self);
+            *code cap = close_cap;
+            if (cap) {
+                call_function(cap, self);
+            }
         }
 
         #! Registers the capabilities of the bridge's fixed jni calls; called by the module's initialization
@@ -175,8 +181,9 @@ public namespace Log4q {
             If the capabilities cannot be registered (the initialization runs under a sandbox that refuses
             uncontrolled APIs: Qore::SandboxManager::createSystemPolicyCall() is an uncontrolled API), the exception
             (\c INVALID-FUNCTION-ACCESS) is raised and the module cannot be loaded (fails closed).  The capabilities
-            are only ever set, both together, and never cleared or replaced, and nothing outside the module can call
-            this method.
+            are only ever set, both together, and never replaced, and nothing outside the module can call this
+            method; Qore clears them with the module's other static members when it deletes the module at shutdown,
+            after which close() does nothing (see close()).
         */
         static initCapabilities() {
             if (attach_cap) {
@@ -324,7 +331,9 @@ public namespace Log4q {
 
         #! Closes the registration; see close() for the wait for admitted deliveries
         /** A subclass that overrides close() does not keep the registration attached: the destructor closes it
-            without calling close()
+            without calling close(), so a subclass that adds its own cleanup to close() must also do it in its own
+            destructor.  A registration released after Qore has deleted the module at shutdown (one that a module
+            keeps) is not closed: the jni module's shutdown releases it.
         */
         destructor() {
             closeAttachment();

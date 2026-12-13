@@ -1,0 +1,75 @@
+#!/usr/bin/env qore
+# Copyright 2026 Qore Technologies, s.r.o.
+%modern
+%requires QUnit
+%exec-class Main
+
+#! Log4q registrations that are still attached when the process ends (qore#8888)
+/** Each case runs shutdown-child.q in a child process, which keeps a registration until the process ends.  Qore deletes
+    the script's Program, then the modules; a registration that a module keeps is released after the statics of Log4q
+    (its capabilities) and after the Program that owns its Java class, when nothing can close it any more: its
+    destructor must neither raise an exception nor crash.
+*/
+class Main inherits QUnit::Test {
+    constructor() : QUnit::Test("Log4q registrations at shutdown", "1.0", \ARGV) {
+        addTestCase("a module loaded before Log4q keeps the registration", \moduleFirst());
+        addTestCase("a module loaded after Log4q keeps the registration", \moduleLast());
+        addTestCase("a global variable keeps the registration", \globalVar());
+        addTestCase("a global variable keeps the registration, and the script calls exit()", \exitCall());
+        addTestCase("a sandboxed Program keeps the registration", \sandboxedProgram());
+        set_return_value(main());
+    }
+
+    private moduleFirst() {
+        checkChild("module", True);
+    }
+
+    private moduleLast() {
+        checkChild("module", False);
+    }
+
+    private globalVar() {
+        checkChild("global", False);
+    }
+
+    private exitCall() {
+        checkChild("exit", False);
+    }
+
+    private sandboxedProgram() {
+        checkChild("sandboxed", False);
+    }
+
+    #! runs shutdown-child.q with \a child_case and checks that it ends without an error
+    private checkChild(string child_case, bool holder_first) {
+        list<string> args = map $1, QORE_ARGV[1..], $1 =~ /^--exec-mode=/;
+        if (holder_first) {
+            push args, "-DHOLDER_FIRST";
+        }
+%ifdef LOG4Q_TEST_AOT
+        # the child loads the AOT-compiled module of the build, which the ctest puts first in the module path
+        push args, "-DLOG4Q_TEST_AOT";
+%endif
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS %s -b "
+            "--enable-debug %s %s %s 2>&1", shellQuote(QORE_ARGV[0]), (map shellQuote($1), args).join(" "),
+            shellQuote(get_script_dir() + "/shutdown-child.q"), shellQuote(child_case));
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("rc %d\n%s\n", rc, out);
+        }
+        assertEq(0, rc, out);
+%ifdef LOG4Q_TEST_AOT
+        assertRegex("(^|\n)module: [^\n]*/qlib-qmod/Log4q/Log4q\\.qmod\n", out, out);
+%else
+        assertRegex("(^|\n)module: [^\n]*/qlib/Log4q/Log4q\\.qm\n", out, out);
+%endif
+        assertRegex("(^|\n)attached: 1\n", out, out);
+        # the child prints nothing after "end": no unhandled exception, no warning
+        assertRegex("(^|\n)end\n$", out, out);
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}
