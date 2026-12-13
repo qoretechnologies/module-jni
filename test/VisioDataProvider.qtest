@@ -42,9 +42,11 @@
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/curvesapi-1.08.jar
-%module-cmd(jni) add-relative-classpath ../qlib/VisioDataProvider/jar/qore-dataprovider-visio.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-visio.jar
 
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider
