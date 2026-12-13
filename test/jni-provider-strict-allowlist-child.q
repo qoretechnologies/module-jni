@@ -13,6 +13,8 @@
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %prepend-module-path "${SCRIPT_DIR}"
 
 #! The code of the Programs that the checks run in; the functions of the jni module's strict provider allowlist are

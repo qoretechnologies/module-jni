@@ -26,6 +26,8 @@
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider
@@ -37,7 +39,7 @@
 
 # Add classpaths for ODFDOM and the test helper BEFORE loading OdsDataProvider
 # so they share the same classloader context
-%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/qore-dataprovider-ods.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-ods.jar
 %module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar
 %module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/serializer-2.7.3.jar
@@ -1436,8 +1438,11 @@ public class OdsDataProviderTest inherits QUnit::Test {
         on_exit unlink(path);
         OdsTestHelper::createLargeOds(path, LargeRows);
 
+        string script_dir = get_script_dir() == "." ? getcwd() : get_script_dir();
         string src = sprintf("%%modern
 %%prepend-module-path \"%s/../qlib\"
+%%prepend-module-path \"%s/../build/qlib\"
+%%prepend-module-path \"%s/../build/qlib-qmod\"
 %%requires DataProvider
 %%requires json
 %%requires OdsDataProvider
@@ -1466,7 +1471,7 @@ while (i.next()) {
     }
 }
 printf(\"RESULT:%%s\\n\", make_json({\"count\": count, \"mismatches\": mismatches, \"repeated\": repeated}));
-", get_script_dir() == "." ? getcwd() : get_script_dir());
+", script_dir, script_dir, script_dir);
         hash<auto> result = runChild(src, path, LargeRows.toString());
         assertEq(LargeRows + 3, result.count);
         assertEq(0, result.mismatches);
@@ -1524,8 +1529,11 @@ printf(\"RESULT:%%s\\n\", make_json({\"count\": count, \"mismatches\": mismatche
         on_exit unlink(path);
         OdsTestHelper::createLargeOds(path, LargeRows);
 
+        string script_dir = get_script_dir() == "." ? getcwd() : get_script_dir();
         string src = sprintf("%%modern
 %%prepend-module-path \"%s/../qlib\"
+%%prepend-module-path \"%s/../build/qlib\"
+%%prepend-module-path \"%s/../build/qlib-qmod\"
 %%requires DataProvider
 %%requires json
 %%requires OdsDataProvider
@@ -1535,7 +1543,7 @@ hash<auto> profile = prov.doRequest({\"path\": ARGV[0], \"max_rows\": 1000});
 hash<auto> sheet = profile.sheets[0];
 printf(\"RESULT:%%s\\n\", make_json({\"format\": profile.format, \"row_count\": sheet.row_count,
     \"header_row\": sheet.header_row, \"columns\": (map $1.header, sheet.columns)}));
-", get_script_dir() == "." ? getcwd() : get_script_dir());
+", script_dir, script_dir, script_dir);
         hash<auto> result = runChild(src, path, "");
         assertEq("ods", result.format);
         # the header row, the data rows, and the 3 repeated rows; the empty rows after them are not counted
@@ -1647,8 +1655,11 @@ printf(\"RESULT:%%s\\n\", make_json({\"format\": profile.format, \"row_count\": 
 
         # the JVM's own zone does not change the clock times: a child process has a JVM in America/New_York and
         # reads the file in Europe/Prague
+        string script_dir = get_script_dir() == "." ? getcwd() : get_script_dir();
         string src = sprintf("%%modern
 %%prepend-module-path \"%s/../qlib\"
+%%prepend-module-path \"%s/../build/qlib\"
+%%prepend-module-path \"%s/../build/qlib-qmod\"
 %%requires DataProvider
 %%requires json
 %%requires OdsDataProvider
@@ -1659,7 +1670,7 @@ foreach hash<auto> r in (dp.searchRecords()) {
     rv{r.Event} = r.When.format(\"YYYY-MM-DD HH:mm:SS.ms Z\") + \" \" + r.Time.format(\"YYYY-MM-DD HH:mm:SS.ms\");
 }
 printf(\"RESULT:%%s\\n\", make_json(rv));
-", get_script_dir() == "." ? getcwd() : get_script_dir());
+", script_dir, script_dir, script_dir);
         hash<auto> result = runChild(src, path, "-", "TZ=America/New_York");
         assertEq((map {$1.key: $1.value + " " + times{$1.key}}, expected."Europe/Prague".pairIterator()), result);
 

@@ -3,6 +3,10 @@
 # SPDX-License-Identifier: MIT
 set -eu
 build=$1
+dp_jars=$(ls "$build"/qore-dataprovider-*.jar 2>/dev/null | paste -sd: -)
+if [ -n "$dp_jars" ]; then
+    export QORE_JNI_CLASSPATH="${QORE_JNI_CLASSPATH:+${QORE_JNI_CLASSPATH}:}${dp_jars}"
+fi
 for suite in test/*.qtest; do
     # The legacy JMS suite needs a separately configured application server.
     case "$suite" in test/jms.qtest) continue ;; esac

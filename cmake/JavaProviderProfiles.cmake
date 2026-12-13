@@ -102,17 +102,22 @@ function(qore_finalize_java_provider_profiles)
     if(QORE_JAVA_PROVIDER_SOURCE_ARCHIVE)
         set(_inventory_mode --source-archive)
     endif()
+    set(_generated_root_args --generated-root "${CMAKE_BINARY_DIR}")
+    set(_staging_deps "")
+    if(TARGET stage-jni-qlib)
+        list(APPEND _staging_deps stage-jni-qlib)
+    endif()
     add_custom_target(validate-java-provider-profiles ALL
         COMMAND "${QORE_JAVA_PROVIDER_PYTHON}"
             "${CMAKE_SOURCE_DIR}/test/docker_test/validate-java-provider-profiles.py"
             --profiles "${QORE_JAVA_PROVIDER_PROFILE_FILE}"
             --root "${CMAKE_SOURCE_DIR}/qlib"
+            ${_generated_root_args}
             --checksums "${CMAKE_SOURCE_DIR}/qlib/java-provider-dependencies.sha256"
             ${_inventory_mode}
-        # qore-jni builds and stages every generated provider JAR, including
-        # when qmod targets are absent. ALL targets alone do not order a
-        # parallel build, and validation can also be requested directly.
-        DEPENDS qore-jni ${_qmod_targets}
+        # qore-jni builds every generated provider JAR and stage-jni-qlib stages
+        # both build/qlib and build/qlib-qmod outputs as declared OUTPUTs.
+        DEPENDS qore-jni ${_qmod_targets} ${_staging_deps}
         VERBATIM
     )
 

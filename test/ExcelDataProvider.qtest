@@ -26,6 +26,8 @@
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider
@@ -38,7 +40,7 @@
 %requires ValueMask
 
 # Add classpaths for the test helper - must come after ExcelDataProvider to share its POI classpath
-%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/qore-dataprovider-excel.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-excel.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-5.5.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar
@@ -1960,8 +1962,11 @@ public class ExcelDataProviderTest inherits QUnit::Test {
         on_exit unlink(path);
         ExcelTestHelper::createLargeExcel(path, LargeRows, True);
 
+        string script_dir = get_script_dir() == "." ? getcwd() : get_script_dir();
         string src = sprintf("%%modern
 %%prepend-module-path \"%s/../qlib\"
+%%prepend-module-path \"%s/../build/qlib\"
+%%prepend-module-path \"%s/../build/qlib-qmod\"
 %%requires DataProvider
 %%requires json
 %%requires ExcelDataProvider
@@ -1971,7 +1976,7 @@ hash<auto> profile = prov.doRequest({\"path\": ARGV[0], \"max_rows\": 1000});
 hash<auto> sheet = profile.sheets[0];
 printf(\"RESULT:%%s\\n\", make_json({\"format\": profile.format, \"row_count\": sheet.row_count,
     \"header_row\": sheet.header_row, \"columns\": (map $1.header, sheet.columns)}));
-", get_script_dir() == "." ? getcwd() : get_script_dir());
+", script_dir, script_dir, script_dir);
         hash<auto> result = runChild(src, path);
         assertEq("xlsx", result.format);
         # the header row and the data rows
@@ -2129,8 +2134,11 @@ printf(\"RESULT:%%s\\n\", make_json({\"format\": profile.format, \"row_count\": 
             on_exit unlink(path);
             ExcelTestHelper::createLargeExcel(path, LargeRows, shared_strings);
 
+            string script_dir = get_script_dir() == "." ? getcwd() : get_script_dir();
             string src = sprintf("%%modern
 %%prepend-module-path \"%s/../qlib\"
+%%prepend-module-path \"%s/../build/qlib\"
+%%prepend-module-path \"%s/../build/qlib-qmod\"
 %%requires DataProvider
 %%requires json
 %%requires ExcelDataProvider
@@ -2151,7 +2159,7 @@ while (i.next()) {
     last = r;
 }
 printf(\"RESULT:%%s\\n\", make_json({\"count\": count, \"mismatches\": mismatches, \"last\": last}));
-", get_script_dir() == "." ? getcwd() : get_script_dir());
+", script_dir, script_dir, script_dir);
             hash<auto> result = runChild(src, path);
             string label = shared_strings ? "shared strings" : "inline strings";
             assertEq(LargeRows, result.count, label);

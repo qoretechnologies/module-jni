@@ -246,6 +246,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--generated-root", type=Path,
+                        help="root directory containing generated qore-dataprovider-*.jar files")
     parser.add_argument("--reference-root", type=Path)
     parser.add_argument("--checksums", type=Path)
     inventory = parser.add_mutually_exclusive_group()
@@ -261,6 +263,23 @@ def main():
         parser.error("--source-archive requires --checksums")
     require_inventory = args.require_committed or args.source_archive
     errors = []
+    if (args.reference_root is not None and args.generated_root is not None
+            and args.generated_root.resolve() == args.root.resolve()):
+        fail(errors, "--generated-root must not be the same directory as --root when --reference-root is set")
+    if args.reference_root is None and args.generated_root is not None:
+        stale_source_jars = sorted(
+            (Path("qlib") / path.relative_to(args.root)).as_posix()
+            for path in args.root.glob("*/jar/qore-dataprovider-*.jar")
+        )
+        if stale_source_jars:
+            fail(errors, "generated provider JARs must not exist in source tree: " + ", ".join(stale_source_jars))
+
+    def resolve_generated_jar(generated_root, module, runtime_jar):
+        flat = (generated_root / Path(runtime_jar).name).resolve()
+        if flat.is_file():
+            return flat
+        return (generated_root / module / runtime_jar).resolve()
+
     profiles = read_profiles(args.profiles, errors)
     if not profiles:
         fail(errors, f"{args.profiles}: no Java provider profiles declared")
@@ -280,9 +299,19 @@ def main():
     for module, profile in sorted(profiles.items()):
         resolved = []
         for runtime_jar in profile["jars"]:
-            path = (args.root / module / runtime_jar).resolve()
+            is_generated = Path(runtime_jar).name.startswith("qore-dataprovider-")
+            # Without --reference-root (source validation), generated JARs live under --generated-root
+            # (either flat in the binary build root or structured under <module>/jar/).
+            # With --reference-root (staged/installed validation), target JARs live under --root and
+            # --generated-root supplies the independent reference copy of generated JARs.
+            if is_generated and args.generated_root is not None and args.reference_root is None:
+                jar_root = args.generated_root
+                path = resolve_generated_jar(args.generated_root, module, runtime_jar)
+            else:
+                jar_root = args.root
+                path = (jar_root / module / runtime_jar).resolve()
             try:
-                relative = path.relative_to(args.root.resolve())
+                relative = path.relative_to(jar_root.resolve())
             except ValueError:
                 fail(errors, f"{module}: runtime JAR escapes provider root: {runtime_jar}")
                 continue
@@ -291,7 +320,7 @@ def main():
                 continue
             resolved.append(path)
             relative_text = (Path("qlib") / relative).as_posix()
-            if not path.name.startswith("qore-dataprovider-"):
+            if not is_generated:
                 referenced_dependency_paths.add(relative_text)
                 if require_inventory:
                     if relative_text not in committed:
@@ -305,7 +334,10 @@ def main():
                     elif actual is not None and expected != actual:
                         fail(errors, f"{module}: checksum mismatch for {relative_text}")
             if args.reference_root:
-                reference = (args.reference_root / module / runtime_jar).resolve()
+                if is_generated and args.generated_root is not None:
+                    reference = resolve_generated_jar(args.generated_root, module, runtime_jar)
+                else:
+                    reference = (args.reference_root / module / runtime_jar).resolve()
                 if not reference.is_file():
                     fail(errors, f"{module}: reference runtime JAR missing: {reference}")
                 else:
@@ -351,6 +383,9 @@ def main():
             "qualification": {
                 "scope": args.scope,
                 "root": str(args.root.resolve()),
+                "generated_root": (
+                    str(args.generated_root.resolve()) if args.generated_root else None
+                ),
                 "reference_root": (
                     str(args.reference_root.resolve()) if args.reference_root else None
                 ),

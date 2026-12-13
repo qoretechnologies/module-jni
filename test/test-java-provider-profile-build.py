@@ -23,7 +23,9 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
         self.build = self.base / "build"
         self.jar_dir = self.source / "qlib/ExampleDataProvider/jar"
         self.jar_dir.mkdir(parents=True)
-        self.generated = self.jar_dir / "qore-dataprovider-example.jar"
+        self.source_generated = self.jar_dir / "qore-dataprovider-example.jar"
+        self.binary_generated = self.build / "qore-dataprovider-example.jar"
+        self.generated = self.build / "qlib-qmod/ExampleDataProvider/jar/qore-dataprovider-example.jar"
         self.dependency = self.jar_dir / "dependency-1.0.jar"
         for path in (self.source / "generated.jar", self.dependency):
             with zipfile.ZipFile(path, "w") as archive:
@@ -52,18 +54,26 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
             "option(QORE_BUILD_AOT_MODULES \"Build provider qmods\" ON)\n"
             "option(OMIT_QMOD_TARGET \"Simulate a missing AOT rule\" OFF)\n"
             "include(\"${HELPER}\")\n"
-            "set(_jar \"${CMAKE_SOURCE_DIR}/qlib/ExampleDataProvider/jar/"
+            "set(QORE_AOT_QMOD_DIR \"${CMAKE_BINARY_DIR}/qlib-qmod\")\n"
+            "set(_bin_jar \"${CMAKE_BINARY_DIR}/qore-dataprovider-example.jar\")\n"
+            "set(_jar \"${QORE_AOT_QMOD_DIR}/ExampleDataProvider/jar/"
             "qore-dataprovider-example.jar\")\n"
-            "add_custom_command(OUTPUT \"${_jar}\"\n"
+            "add_custom_command(OUTPUT \"${_bin_jar}\"\n"
             "    COMMAND \"${CMAKE_COMMAND}\" -E copy\n"
-            "        \"${CMAKE_SOURCE_DIR}/generated.jar\" \"${_jar}\"\n"
+            "        \"${CMAKE_SOURCE_DIR}/generated.jar\" \"${_bin_jar}\"\n"
             "    DEPENDS \"${CMAKE_SOURCE_DIR}/generated.jar\" VERBATIM)\n"
-            # Deliberately not ALL: a direct validation build must generate the JAR.
-            "add_custom_target(qore-jni DEPENDS \"${_jar}\")\n"
+            "add_custom_command(OUTPUT \"${_jar}\"\n"
+            "    COMMAND \"${CMAKE_COMMAND}\" -E make_directory \"${QORE_AOT_QMOD_DIR}/ExampleDataProvider/jar\"\n"
+            "    COMMAND \"${CMAKE_COMMAND}\" -E copy_if_different \"${_bin_jar}\" \"${_jar}\"\n"
+            "    DEPENDS \"${_bin_jar}\" VERBATIM)\n"
+            # Deliberately not ALL: a direct validation build must generate and stage the JAR.
+            "add_custom_target(qore-jni DEPENDS \"${_bin_jar}\")\n"
+            "add_custom_target(stage-jni-qlib DEPENDS \"${_jar}\")\n"
             "if(QORE_BUILD_AOT_MODULES AND NOT OMIT_QMOD_TARGET)\n"
             "    add_custom_target(ExampleDataProvider-qmod\n"
             "        COMMAND \"${CMAKE_COMMAND}\" -E touch\n"
             "            \"${CMAKE_BINARY_DIR}/qmod-built\" VERBATIM)\n"
+            "    add_dependencies(ExampleDataProvider-qmod stage-jni-qlib)\n"
             "endif()\n"
             "qore_java_provider_profile(ExampleDataProvider none)\n"
             "qore_finalize_java_provider_profiles()\n",
@@ -102,6 +112,31 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertNotIn("Warning", result.stdout)
         self.assertIn("Java provider profiles passed: 1 modules, 2 runtime JAR declarations", result.stdout)
+        self.assertEqual((self.source / "generated.jar").read_bytes(), self.binary_generated.read_bytes())
+        self.assertEqual((self.source / "generated.jar").read_bytes(), self.generated.read_bytes())
+        self.assertFalse(self.source_generated.exists(), "generated JAR must not be written into the source tree")
+
+    def test_deleted_staged_jar_is_recovered_on_rebuild(self):
+        self.configure_success("ON")
+        self.assert_validation_succeeded(self.build_validation())
+        # Delete ONLY the staged copy while leaving the binary-root JAR intact
+        self.generated.unlink()
+        self.assertTrue(self.binary_generated.exists())
+        self.assertFalse(self.generated.exists())
+        self.assert_validation_succeeded(self.build_validation())
+        self.assertTrue(self.generated.exists())
+
+    def test_direct_qmod_target_stages_and_recovers_deleted_staged_jar(self):
+        self.configure_success("ON")
+        self.assertFalse(self.generated.exists())
+        self.succeed(self.cmake, "--build", str(self.build), "--target", "ExampleDataProvider-qmod")
+        self.assertTrue((self.build / "qmod-built").exists())
+        self.assertEqual((self.source / "generated.jar").read_bytes(), self.generated.read_bytes())
+        self.assertFalse(self.source_generated.exists())
+        # Delete ONLY the staged copy and rebuild ONLY the direct qmod target
+        self.generated.unlink()
+        self.assertFalse(self.generated.exists())
+        self.succeed(self.cmake, "--build", str(self.build), "--target", "ExampleDataProvider-qmod")
         self.assertEqual((self.source / "generated.jar").read_bytes(), self.generated.read_bytes())
 
     def test_source_build_generates_jars_and_installs_profiles(self):
