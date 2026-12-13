@@ -599,10 +599,19 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("restricted callers keep what does not name a path", \restrictedAllowedTest());
         addTestCase("the temporary file of an Access database given as data by restricted code",
             \restrictedAccessTempFileTest());
-        addTestCase("sandbox policy refuses the classpath and request files", \sandboxTest());
+        # the cases that assert the refusal of jni to a sandbox that restricts the filesystem are named for it
+        # (qore#7832)
+        bool refused = hasUncontrolledApiRestrictionClasses();
+        addTestCase(refused
+            ? "a sandbox that restricts the filesystem is refused jni classpaths and Access data; its policy refuses "
+                "request files (uncontrolled API restriction classes)"
+            : "sandbox policy refuses the classpath and request files", \sandboxTest());
         addTestCase("unrestricted callers use every path option and request location", \unrestrictedTest());
         addTestCase("lent providers and connections keep the host's paths", \lentHostPathTest());
-        addTestCase("the classpath of a lent connection is judged by its creator's sandbox policy",
+        addTestCase(refused
+            ? "a borrower or creator whose sandbox restricts the filesystem is refused a connection's classpath "
+                "(uncontrolled API restriction classes)"
+            : "the classpath of a lent connection is judged by its creator's sandbox policy",
             \lentClasspathPolicyTest());
         addTestCase("the classpath member of a connection is fixed at creation", \classpathMemberFixedTest());
         addTestCase("the members of a connection that select code are fixed at creation", \codeMemberFixedTest());
@@ -610,7 +619,10 @@ string sub kafka_own_client_config(object conn) {
             \classpathSnapshotTest());
         addTestCase("a borrower restricted from uncontrolled APIs is refused its own jdbc classpath and URL",
             \lentJdbcOwnClassOptionTest());
-        addTestCase("CreatorClasspath adds only its creator's entries, under its creator's policy",
+        addTestCase(refused
+            ? "CreatorClasspath adds only its creator's entries; code whose sandbox restricts the filesystem is "
+                "refused it (uncontrolled API restriction classes)"
+            : "CreatorClasspath adds only its creator's entries, under its creator's policy",
             \creatorClasspathTest());
         addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
         addTestCase("flyway migration from a directory location", \flywayMigrateTest());
@@ -1739,9 +1751,10 @@ auto sub attack(object o) { return XKafka::f(o); }
         rv = p.callFunction("tables_of", access);
         if (hasUncontrolledApiRestrictionClasses()) {
             # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
-            assertRegex(AccessRefused, rv, "trusting sandbox: lent access data, temporary location allowed");
+            assertRegex(AccessRefused, rv, "trusting sandbox: lent access data, temporary location allowed: "
+                "refused");
             assertRegex(AccessRefused, p.callFunction("access_tables", ReadOnlyFile::readBinaryFile(accdb)),
-                "trusting sandbox: own access data, temporary location allowed");
+                "trusting sandbox: own access data, temporary location allowed: refused");
             return;
         }
         assertRegex("^ok: ", rv, "trusting sandbox: lent access data, temporary location allowed");

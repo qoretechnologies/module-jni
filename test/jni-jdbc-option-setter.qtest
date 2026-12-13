@@ -619,7 +619,7 @@ string sub open_desc() {
             assertEq("JNI-SANDBOX-ERROR: the jdbc 'classpath' option adds to the Program's classpath, which code that "
                 "does not allow uncontrolled APIs or the filesystem cannot use",
                 pgms."trusted-sandbox".callFunction("try_set_classpath_desc", ds, entry),
-                "trusted-sandbox: an allowed entry when open");
+                "trusted-sandbox: an allowed entry when open is refused");
             # the refused value is not kept: a copy opens without it
             assertEq("ok", open(ds.copy()), "trusted-sandbox: a copy after the refusal of an allowed entry");
             return;

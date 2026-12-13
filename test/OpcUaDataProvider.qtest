@@ -93,8 +93,11 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         addTestCase("offline OPC UA NodeSet2 round trip", \nodeSet2RoundTripTest());
         addTestCase("generic OPC UA server runtime rejects non-loopback endpoints",
             \genericServerRuntimeLoopbackOnlyTest());
-        addTestCase("generic OPC UA server runtime honors network sandbox",
-            \genericServerRuntimeNetworkSandboxTest());
+        # the cases that assert the refusal of the runtime are named for it (qore#7832)
+        bool refused = hasUncontrolledApiRestrictionClasses();
+        addTestCase(refused
+            ? "generic OPC UA server runtime is refused in a network sandbox (uncontrolled API restriction classes)"
+            : "generic OPC UA server runtime honors network sandbox", \genericServerRuntimeNetworkSandboxTest());
         addTestCase("generic OPC UA server runtime holds an OS-assigned port",
             \genericServerRuntimeAssignedPortTest());
         addTestCase("generic OPC UA server runtime stop releases an OS-assigned port",
@@ -109,7 +112,10 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             \genericServerRuntimeConfiguredPortStopTest());
         addTestCase("generic OPC UA server runtime can be started again after stop()",
             \genericServerRuntimeRestartTest());
-        addTestCase("the network sandbox checks the bind that a generic OPC UA server runtime makes",
+        addTestCase(refused
+            ? "a generic OPC UA server runtime is refused before it binds in a network sandbox (uncontrolled API "
+                "restriction classes)"
+            : "the network sandbox checks the bind that a generic OPC UA server runtime makes",
             \genericServerRuntimeBindCheckTest());
         addTestCase("generic OPC UA server runtime stop does not need the event loop to learn that the listener closed",
             \genericServerRuntimeStopListenerCloseCompletesFirstTest());
