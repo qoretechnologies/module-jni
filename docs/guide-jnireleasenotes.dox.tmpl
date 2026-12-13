@@ -1638,12 +1638,27 @@
       of its routes are given with the credentials of the endpoint masked, also of a Camel raw value
       (<tt>RAW(...)</tt>), with the rule of the JDBC, Flyway and JMS modules, of which these modules now have a copy;
       in all of these modules, the value of an option or parameter named for user information, which holds a user
-      and a password (as \c basicAuthUserInfo of Camel and \c basic.auth.user.info of Kafka clients), is masked, the
+      and a password (as \c basicAuthUserInfo of Camel and \c basic.auth.user.info of Kafka clients), or named
+      for a one-time code (as \c verificationCode of Camel), is masked, the password of user information whose
+      user ends with a percent-encoded \c ":" (<tt>user%3Apass\@host</tt>, which clients decode) is masked, the
       URL and the server URIs of an MQTT client are masked in its errors also without a scheme
-      (<tt>user:pass\@host:port</tt>), and a masked error keeps the call stack of the code that raised it; the
-      tests \c test/DebugOptionMasking.qtest, \c test/MqttDataProvider.qtest,
-      \c test/OpcUaDataProvider.qtest, \c test/CamelDataProvider.qtest and \c test/ConnectionUrlMasking.qtest
-      check them
+      (<tt>user:pass\@host:port</tt>, also with a \c "://" in the password), and a masked error keeps the call
+      stack of the code that raised it; the safe URL of MQTT, BusyLight, OPC UA, Kafka and Camel connections, which
+      they give in their information (\c url and \c url_hash) and their ping results, has the values of URL
+      parameters with a sensitive name masked as well (as <tt>;password=...</tt> or <tt>?access_token=...</tt>), as
+      the JDBC, Flyway and JMS connections have; the tests \c test/DebugOptionMasking.qtest,
+      \c test/MqttDataProvider.qtest, \c test/OpcUaDataProvider.qtest, \c test/CamelDataProvider.qtest and
+      \c test/ConnectionUrlMasking.qtest check them
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - The \c connect_timeout option of @ref opcuadataproviderintro "OpcUaDataProvider" connections and data
+      providers bounds the discovery of the server's endpoints that the client makes before it connects, whose
+      transport waits used the client's defaults before (5 seconds for the TCP connect and 5 seconds for each of the
+      two waits for the server's acknowledgement, so that a server that does not answer was given up after
+      10 seconds whatever the option): each transport wait is now half of the option (the default of 10 seconds
+      keeps the client's defaults, and each wait is at most the largest timeout that the transport takes);
+      \c OpcUaConnection connects asynchronously with \c connect_timeout as the deadline of the connect, and the
+      object that it gives disconnects its client when it is destroyed (bounded by \c connect_timeout), also a
+      client whose connect failed, where the client was left connected or connecting before
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
 
     @par Build and documentation

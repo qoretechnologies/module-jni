@@ -183,6 +183,25 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
         return tags ? (tags{DTT_FromLocation} ?? False) : False;
     }
 
+    #! Returns the hash of the connection's URL, made from the URL with its credentials masked (qore#9331)
+    /** The URL is checked as by the base class; the hash, which is given as the \c url_hash of the connection's
+        information, has no credential, also in a path parameter or a query parameter of the URL (see
+        \c Priv::ConnectionUrlMasker::parseUrl())
+    */
+    private hash<auto> parseUrl(string url) {
+        AbstractConnectionWithInfo::parseUrl(url);
+        return Priv::ConnectionUrlMasker::parseUrl(url);
+    }
+
+    #! Returns the URL of the connection with its credentials masked (qore#9331)
+    /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
+        password of any user information and the values of the URL parameters with a sensitive name masked (see
+        \c Priv::ConnectionUrlMasker)
+    */
+    private string getSafeUrl(hash<auto> urlh) {
+        return Priv::ConnectionUrlMasker::maskUrl(url);
+    }
+
     #! Returns the ConnectionSchemeInfo hash for this object
     private hash<ConnectionSchemeInfo> getConnectionSchemeInfoImpl() {
         return ConnectionScheme;
@@ -228,10 +247,14 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
         # the members of the creator and only runtime options that cannot change the target for code that the host
         # lent the connection to, also when a subclass calls this method directly (qore#7811)
         MqttConnection src = cast<MqttConnection>(getLentTargetSource(rtopts));
-        hash<auto> copts = MqttDataProvider::getClient(src.orig_opts + {"url": src.real_url} + rtopts, logger,
-            Priv::Token);
+        hash<auto> opts = src.orig_opts + {"url": src.real_url} + rtopts;
+        hash<auto> copts = MqttDataProvider::getClient(opts, logger, Priv::Token);
         if (connect) {
-            copts.client.connect(copts.opts);
+            # the errors of the connection can give the URL and the server URIs with their credentials (qore#9331)
+            Priv::ConnectionUrlMasker::call(sub () {
+                copts.client.connect(copts.opts);
+            }, Priv::ConnectionUrlMasker::getServerUriForms(opts.url)
+                + Priv::ConnectionUrlMasker::getServerUriForms(opts.server_uris));
         }
         return new MqttConnectionWrapper(copts.client, copts.opts);
     }

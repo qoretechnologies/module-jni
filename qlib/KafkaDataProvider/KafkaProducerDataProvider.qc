@@ -235,10 +235,11 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         # add default values automatically
         map copts{$1.key} = $1.value.default_value, ConstructorOptions.pairIterator(),
             exists $1.value.default_value && !copts.hasKey($1.key);
-        # the client's errors can give the servers with their credentials, also in the Java exception (qore#9331)
+        # the client's errors can give the servers with their credentials, also in the Java exception; the servers
+        # have no scheme, so they are given to the masker in their server URI forms (qore#9331)
         prod = Priv::ConnectionUrlMasker::call(QoreKafkaProducer sub () {
             return new QoreKafkaProducer(copts ?? {});
-        }, NOTHING);
+        }, KafkaDataProviderBase::getBootstrapServerForms(copts."bootstrap.servers"));
     }
 
     string getName() {

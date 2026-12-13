@@ -20,6 +20,7 @@
 %module-cmd(jni) import org.qore.dataprovider.opcua.SchemaResolver
 %module-cmd(jni) import org.qore.dataprovider.opcua.NodeSet2Importer
 %module-cmd(jni) import org.qore.dataprovider.opcua.GenericServer
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.unsigned.UInteger
 
 %exec-class OpcUaDataProviderTest
 
@@ -121,6 +122,14 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             \childKeepsParentClientTest());
         addTestCase("the errors of a refused URL and the messages logged for them mask its credentials",
             \connectionErrorMaskingTest());
+        addTestCase("the connected event and the messages of a URL with a credential mask it",
+            \connectedEventMaskingTest());
+        addTestCase("the client refuses each form of a URL with a credential, and the endpoint connects",
+            \connectionRefusalTest());
+        addTestCase("the connect timeout bounds a connection that times out, whose error masks its URL",
+            \connectTimeoutMaskingTest());
+        addTestCase("the transport timeouts are half of the connect timeout, within the range of the transport",
+            \transportTimeoutTest());
 
         # Absent optional fixtures skip; configured setup failures must fail the suite.
         setupConnection();
@@ -2604,9 +2613,10 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertEq(5, imported.endpoints.size(), "exported NodeSet2 endpoint count");
     }
 
-    #! The errors of a provider and a connection whose URL the client refuses, and the messages that they log,
-    #! give the URL with its credentials masked (qore#9331)
-    /** The client gives the URL that it refuses in its error (as \c Bad_TcpEndpointUrlInvalid)
+    #! The errors of a provider and a connection whose URL is refused, and the messages that they log, give the URL
+    #! with its credentials masked (qore#9331)
+    /** The server refuses a URL whose path is not its endpoint's, and the error gives the URL (as
+        \c Bad_TcpEndpointUrlInvalid)
     */
     connectionErrorMaskingTest() {
         OpcUaServerRuntime runtime({
@@ -2617,7 +2627,8 @@ hash<auto> sub sandboxRuntimeSchema() {
         runtime.start();
         string endpoint = runtime.getEndpointUrl();
         assertRegex("^opc\\.tcp://", endpoint);
-        # a dummy password in a query parameter of the URL, which the client refuses
+        # a dummy password in a query parameter of the URL, which the server refuses, as the path differs from its
+        # endpoint's
         string url = endpoint + "?password=Dmy9331opc";
 
         OpcUaTestLogAppender log();
@@ -2634,7 +2645,7 @@ hash<auto> sub sandboxRuntimeSchema() {
             } catch (hash<ExceptionInfo> ex) {
                 err = ex;
             }
-            assertTrue(exists err, "the client refuses the URL");
+            assertTrue(exists err, "the URL is refused");
             assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
                 "the error of the provider does not give the password");
             assertRegex("password=<masked>", err.desc, "the error gives the URL with its password masked");
@@ -2650,12 +2661,12 @@ hash<auto> sub sandboxRuntimeSchema() {
             } catch (hash<ExceptionInfo> ex) {
                 err = ex;
             }
-            assertTrue(exists err, "the client refuses the URL of the connection");
+            assertTrue(exists err, "the URL of the connection is refused");
             assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
                 "the error of the connection does not give the password");
         }
 
-        # a discovery request with a URL that the client refuses
+        # a discovery request with a URL that is refused
         {
             OpcUaDataProvider provider({"url": endpoint, "auto_reconnect": False});
             provider.setLogger(logger);
@@ -2665,39 +2676,169 @@ hash<auto> sub sandboxRuntimeSchema() {
             } catch (hash<ExceptionInfo> ex) {
                 err = ex;
             }
-            assertTrue(exists err, "the client refuses the discovery URL");
+            assertTrue(exists err, "the discovery URL is refused");
             assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
                 "the error of the discovery does not give the password");
         }
 
-        # the client refuses each form of a URL with a credential, so that a URL with one is never connected to, and
-        # the connected event, the connect timeout and the connected log message cannot give one; if the client
-        # accepts one of these forms, those messages must be tested with it
-        {
-            *list<string> m = (endpoint =~ x/^opc\.tcp:\/\/([^\/]+)(.*)$/);
-            assertEq(2, m.size(), "the endpoint is split");
-            list<string> urls = (
-                "opc.tcp://u9331:Dmy9331opc@" + m[0] + m[1],
-                endpoint + ";password=Dmy9331opc",
-                endpoint + "#token=Dmy9331opc",
-                endpoint + "/x;password=Dmy9331opc",
-            );
-            foreach string u in (urls) {
-                OpcUaConnection c({"name": "opcua-9331", "url": u});
-                *hash<ExceptionInfo> err;
-                try {
-                    c.get(True);
-                } catch (hash<ExceptionInfo> ex) {
-                    err = ex;
-                }
-                assertTrue(exists err, sprintf("the client refuses a URL with a credential: %y",
-                    replace(u, "Dmy9331opc", "<dummy>")));
-                assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
-                    "the error does not give the password");
+        assertEq((), (select log.getMessages(), $1.find("Dmy9331opc") >= 0), "no message gives the password");
+    }
+
+    #! A provider connects to a URL with a credential when the server's endpoint has it, and its connected event and
+    #! the messages that it logs give the URL with the credential masked (qore#9331)
+    /** The client does not refuse a URL with a credential in its path, a path parameter or a query parameter: the
+        server checks that the URL is its endpoint's
+    */
+    connectedEventMaskingTest() {
+        # the path of the server's endpoint with a dummy credential in a path parameter and in a query parameter
+        foreach string path in ("/qore;password=Dmy9331opc", "/qore?token=Dmy9331opc") {
+            OpcUaServerRuntime runtime({
+                "port": 0,
+                "path": path,
+                "schema": genericServerRuntimeSchema("urn:qore:opcua:9331"),
+            }, NOTHING);
+            on_exit runtime.stop();
+            runtime.start();
+            string url = runtime.getEndpointUrl();
+            assertTrue(url.find("Dmy9331opc") > 0, "the endpoint of the server has the credential");
+            string param = (path =~ x/([a-z]+)=/)[0];
+            string masked = replace(url, "Dmy9331opc", "<masked>");
+
+            OpcUaTestLogAppender log();
+            Logger logger("opcua-9331", LoggerLevel::getLevelDebug());
+            logger.addAppender(log);
+            OpcUaTestEventCapture events();
+            {
+                OpcUaDataProvider provider({"url": url, "auto_reconnect": False});
+                provider.setLogger(logger);
+                provider.registerObserver(events);
+                # connects, and raises the connected event
+                provider.observersReady();
             }
+
+            list<hash<auto>> connected = events.get(OpcUaDataProvider::EVENT_OPCUA_CONNECTED);
+            assertEq(1, connected.size(), param + ": the provider connects");
+            assertEq(masked, connected[0].endpoint_url, param + ": the event gives the URL masked");
+            assertEq(1, log.count(sprintf("OPC UA: Connected to %y", masked)), param + ": the connection is logged");
+            assertEq((), (select log.getMessages(), $1.find("Dmy9331opc") >= 0),
+                param + ": no message gives the credential");
+        }
+    }
+
+    #! A connection to the server's endpoint connects, and the client refuses each form of the URL with a credential
+    #! that the server's endpoint does not have, with an error that gives the URL with the credential masked, or that
+    #! does not give the URL (qore#9331)
+    connectionRefusalTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:9331"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        string endpoint = runtime.getEndpointUrl();
+        *list<*string> parts = (endpoint =~ x/^opc\.tcp:\/\/([^\/]+)(.*)$/);
+        assertEq(2, parts.size(), "the endpoint is a URL with a host and a port");
+        string host = parts[0];
+        string path = parts[1] ?? "";
+
+        # the positive control: the endpoint is connected to
+        {
+            OpcUaConnection c({"name": "opcua-9331", "url": endpoint});
+            hash<PingInfo> ping = c.ping();
+            assertTrue(ping.ok, "the endpoint is connected to: " + (ping.info ?? ""));
         }
 
-        assertEq((), (select log.getMessages(), $1.find("Dmy9331opc") >= 0), "no message gives the password");
+        # each URL with a dummy credential, and what its error gives: the URL masked, or the reason without the URL
+        hash<string, string> cases = {
+            # user information, which the client does not read as a host
+            "opc.tcp://u9331:Dmy9331opc@" + host + path: "Bad_InternalError",
+            # a path parameter, a fragment, a path and a query parameter, which the server refuses
+            endpoint + ";password=Dmy9331opc": "Bad_TcpEndpointUrlInvalid.*;password=<masked>",
+            endpoint + "#token=Dmy9331opc": "Bad_TcpEndpointUrlInvalid.*#token=<masked>",
+            endpoint + "/x;password=Dmy9331opc": "Bad_TcpEndpointUrlInvalid.*/x;password=<masked>",
+            endpoint + "?password=Dmy9331opc": "Bad_TcpEndpointUrlInvalid.*\\?password=<masked>",
+            endpoint + "?access_token=Dmy9331opc": "Bad_TcpEndpointUrlInvalid.*\\?access_token=<masked>",
+            # user information with a percent-encoded ":", which the client reads as a host that it cannot resolve
+            "opc.tcp://u9331%3ADmy9331opc@" + host + path: "UnknownHostException.*u9331%3A<masked>@",
+        };
+        foreach hash<auto> i in (cases.pairIterator()) {
+            string label = replace(i.key, "Dmy9331opc", "<dummy>");
+            OpcUaConnection c({"name": "opcua-9331", "url": i.key});
+            *hash<ExceptionInfo> err;
+            try {
+                c.get(True);
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex;
+            }
+            assertTrue(exists err, label + ": the URL is refused");
+            assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
+                label + ": the error does not give the credential");
+            assertRegex(i.value, err.desc ?? "", label + ": the reason of the refusal");
+            hash<PingInfo> ping = c.ping();
+            assertFalse(ping.ok, label + ": the ping fails");
+            assertEq(-1, sprintf("%y", ping).find("Dmy9331opc"), label + ": the ping does not give the credential");
+        }
+    }
+
+    #! The connect timeout bounds the connection to a server that does not answer, also the discovery of its
+    #! endpoints, and the error does not give the credential of the URL (qore#9331)
+    /** The client discovers the endpoints of the server before it connects, and waits twice for the server's
+        acknowledgement of its Hello message; before the fix, it waited with its own default of 5 seconds each time,
+        whatever the connect timeout, so that the connection failed after 10 seconds
+    */
+    #! Tests the timeout of each wait of the transport of a client for a connect timeout
+    transportTimeoutTest() {
+        # the default connect timeout gives the client's own default of 5 seconds
+        assertEq(5000, AbstractOpcUaDataProvider::getTransportTimeout());
+        assertEq(5000, AbstractOpcUaDataProvider::getTransportTimeout(10000));
+        assertEq(500, AbstractOpcUaDataProvider::getTransportTimeout(1000));
+        assertEq(1, AbstractOpcUaDataProvider::getTransportTimeout(3));
+        # at least 1 ms
+        foreach int t in ((2, 1, 0, -1, -10000)) {
+            assertEq(1, AbstractOpcUaDataProvider::getTransportTimeout(t), sprintf("%d", t));
+        }
+        # at most the largest unsigned 32-bit number, which the transport takes, and not wrapped around in it
+        assertEq(0xffffffff, AbstractOpcUaDataProvider::MaxTransportTimeout);
+        assertEq(0xffffffff, AbstractOpcUaDataProvider::getTransportTimeout(0x1fffffffe));
+        foreach int t in ((0x200000000, 0x200000000 + 2000, 0x7fffffffffffffff)) {
+            int tt = AbstractOpcUaDataProvider::getTransportTimeout(t);
+            assertEq(0xffffffff, tt, sprintf("%d", t));
+            assertEq(tt, UInteger::valueOf(tt).longValue(), sprintf("%d: the value that the transport takes", t));
+        }
+        assertEq(0x7fffffff, AbstractOpcUaDataProvider::getTransportTimeout(0xfffffffe));
+    }
+
+    connectTimeoutMaskingTest() {
+        # a listening socket that does not answer the client's Hello message
+        Socket listener();
+        listener.bind("127.0.0.1:0");
+        listener.listen();
+        on_exit listener.close();
+        string url = sprintf("opc.tcp://127.0.0.1:%d/qore;password=Dmy9331opc", listener.getSocketInfo().port);
+
+        OpcUaConnection c({"name": "opcua-9331", "url": url, "opts": {"connect_timeout": 1000}});
+        *hash<ExceptionInfo> err;
+        date start = now_us();
+        try {
+            c.get(True);
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        date elapsed = now_us() - start;
+        assertTrue(exists err, "the connection times out");
+        assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opc"),
+            "the error does not give the password");
+        assertRegex("Bad_Timeout", err.desc ?? "", "the client times out waiting for the server");
+        # about 1 second; the client's defaults would take 10 seconds
+        assertLt(6s, elapsed, "the connect timeout bounds the client's waits");
+
+        # the ping of the connection
+        start = now_us();
+        hash<PingInfo> ping = c.ping();
+        elapsed = now_us() - start;
+        assertFalse(ping.ok, "the ping fails");
+        assertEq(-1, sprintf("%y", ping).find("Dmy9331opc"), "the ping does not give the password");
+        assertLt(6s, elapsed, "the connect timeout bounds the ping");
     }
 
     #! The child providers and the copies of a connected provider make their own clients when they connect, and
@@ -3147,6 +3288,22 @@ class OpcUaTestLogAppender inherits LoggerAppenderWithLayout {
         lck.lock();
         on_exit lck.unlock();
         return (select messages, $1.equalPartial(prefix)).size();
+    }
+}
+
+#! keeps the events that a provider raises
+class OpcUaTestEventCapture inherits Observer {
+    private {
+        list<hash<auto>> events = ();
+    }
+
+    update(string event_id, hash<auto> data) {
+        events += {"id": event_id, "data": data};
+    }
+
+    #! returns the data of the events with the given ID
+    list<hash<auto>> get(string event_id) {
+        return map $1.data, events, $1.id == event_id;
     }
 }
 

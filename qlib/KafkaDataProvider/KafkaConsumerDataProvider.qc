@@ -375,10 +375,11 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
                 "ignored: the provider commits the offset of each record after its delivery");
         }
         copts."enable.auto.commit" = False;
-        # the client's errors can give the servers with their credentials, also in the Java exception (qore#9331)
+        # the client's errors can give the servers with their credentials, also in the Java exception; the servers
+        # have no scheme, so they are given to the masker in their server URI forms (qore#9331)
         cons = Priv::ConnectionUrlMasker::call(QoreKafkaConsumer sub () {
             return new QoreKafkaConsumer(copts ?? {}, EVENT_KAFKA_MESSAGE);
-        }, NOTHING);
+        }, KafkaDataProviderBase::getBootstrapServerForms(copts."bootstrap.servers"));
     }
 
     destructor() {

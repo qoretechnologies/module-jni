@@ -37,6 +37,11 @@ public namespace OpcUaDataProvider {
     reflection module, so it is not a credential boundary
 */
 public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvider {
+    public {
+        #! The largest timeout in milliseconds of a wait of the transport of a client (an unsigned 32-bit number)
+        const MaxTransportTimeout = 0xffffffff;
+    }
+
     #! Refuses the serialization of the object (qore#7944)
     /** The object holds a connection or client authenticated with the credentials of its creator, or the options
         with them; the members that hold them are \c transient, so they are never serialized, and an object restored
@@ -199,6 +204,22 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         }
     }
 
+    #! Returns the timeout in milliseconds of each wait of the transport of a client for the given connect timeout
+    /** The transport of a client waits for the server's acknowledgement of its Hello message twice before it fails, so
+        each wait is half of the connect timeout, at least 1 ms and at most the largest timeout that the transport
+        takes (an unsigned 32-bit number of milliseconds)
+
+        @param connect_timeout the connect timeout in milliseconds; if not given, the default of 10000 ms is used,
+        which gives the client's own default of 5000 ms
+
+        @return the timeout in milliseconds of each wait of the transport of a client
+
+        @since OpcUaDataProvider 1.10.0
+    */
+    static int getTransportTimeout(*int connect_timeout) {
+        return min(MaxTransportTimeout, max(1, (connect_timeout ?? 10000) / 2));
+    }
+
     #! Returns a configured OPC UA client for the given options
     static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger) {
         @debug {
@@ -268,9 +289,20 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             load_class("java/util/function/Consumer")
         );
 
-        # transport config consumer (Milo 1.1.x): left at defaults
+        # transport config consumer (Milo 1.1.x): the connect timeout bounds the transport's TCP connect and its wait
+        # for the server's acknowledgement of its Hello message, also in the discovery of the endpoints that
+        # OpcUaClient::create() makes before any connect, which no deadline of the connect bounds; the client waits
+        # for an acknowledgement twice before it fails, so each wait is half of the connect timeout (the default of
+        # 10 seconds gives the client's own default of 5 seconds), and the discovery from a server that does not
+        # answer fails after about the connect timeout
+        int transport_timeout = AbstractOpcUaDataProvider::getTransportTimeout(copts.connect_timeout);
         auto transport_config = implement_interface(
             new QoreInvocationHandler(auto sub (Method method, *list<auto> args) {
+                if (method.getName() != "accept") {
+                    return;
+                }
+                args[0].setConnectTimeout(UInteger::valueOf(transport_timeout));
+                args[0].setAcknowledgeTimeout(UInteger::valueOf(transport_timeout));
             }),
             load_class("java/util/function/Consumer")
         );

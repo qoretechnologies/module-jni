@@ -63,8 +63,10 @@ namespace Priv {
 
     User information starts after a \c "://" with a user (text without \c "/", \c "?", \c "#", \c "[" or white
     space; a user can have an \c "@", as a driver ends user information at the last \c "@" of the authority) and a
-    \c ":", and its password is masked from the \c ":" up to the last \c "@" of the URL (up to the next \c "://",
-    and in a text up to white space) that a host follows (a host name or address and an optional port, and then the
+    \c ":" (or a percent-encoded \c "%3A", which a client that decodes the user information before it splits it
+    reads as the \c ":"), and its password is masked from the \c ":" up to the last
+    \c "@" of the URL (up to the next \c "://", and in a text up to white space) that a host follows (a host name
+    or address and an optional port, and then the
     end of the URL or \c "/", \c "?", \c "#", \c ";", \c "," or \c ")", and after digits and a \c ";" or
     \c "?" in the authority any character, so that a space or another character after the host does not hide the
     password), or else up to the last
@@ -196,6 +198,8 @@ class ConnectionUrlMasker {
           \c AccountKey or \c encryptionKey
         - it ends in \c userinfo, \c user_info or \c user.info (\c "-" taken as \c "_"), whose value holds a user
           and a password, such as \c basicAuthUserInfo of Camel or \c basic.auth.user.info of Kafka clients
+        - it contains \c verificationcode, \c verification_code or \c verification.code (\c "-" taken as \c "_"),
+          whose value is a one-time code, such as \c verificationCode of Camel
         - it has a NUL character, which cannot be compared
 
         A percent-encoded name is compared as it is decoded, and the characters that Java's
@@ -235,7 +239,7 @@ class ConnectionUrlMasker {
             || cmp =~ /token|secret|passw|pwd|signature|credential|jaas|sasl|api_?key|priv(?:ate)?_?key|pvt_?key/
             || cmp =~ /access_?key|passcode|pass_word|(?:^|_)pw(?:_|$)/
             || cmp =~ /(?:pass(?:phrase)?|authorization|cookie|bearer|jwt|auth|sensitive(?:_data)?|key|assertion)$/
-            || cmp =~ /user[._]?info$/;
+            || cmp =~ /user[._]?info$|verification[._]?code/;
     }
 
     #! Returns a copy of a text that can name a URL, such as the message of an error, with its credentials masked
@@ -449,7 +453,8 @@ class ConnectionUrlMasker {
         Camel endpoint \c smtp:user\@host is not one.
 
         @param uris a server URI, or a list of them; the values that are not strings are left out
-        @return the server URIs that are strings, and each one without \c "://" with a scheme as well (qore#9331)
+        @return the server URIs that are strings, and each one that does not start with a scheme and \c "://" with a
+        scheme as well, also one with a \c "://" in its password (qore#9331)
     */
     static list<string> getServerUriForms(auto uris) {
         list<string> rv = ();
@@ -458,7 +463,8 @@ class ConnectionUrlMasker {
                 continue;
             }
             rv += uri;
-            if (uri !~ /:\/\//) {
+            # a URI without a scheme, also one with a "://" in its password (as u:a://pw\@host:1883) (qore#9331)
+            if (uri !~ /^[a-z][a-z0-9+.\-]*:\/\//i) {
                 rv += "x://" + uri;
             }
         }
@@ -827,10 +833,17 @@ class ConnectionUrlMasker {
         int start = seps[k] + 3;
         int stop = (k + 1 < n && ends[k] == seps[k + 1]) ? ends[k] + 1 : ends[k];
         int colon = -1;
+        # a percent-encoded ":" ("%3A") ends the user too, as a client that decodes the user information before it
+        # splits it (as java.net.URI.getUserInfo()) reads the rest as the password (qore#9331); digits after it are
+        # read as after a ":", so a host with an encoded ":" and a port before a path is not taken for user information
         for (int i = start; i < stop; ++i) {
             string c = text[i];
             if (c == ":") {
                 colon = i;
+                break;
+            }
+            if (c == "%" && text.substr(i + 1, 2).upr() == "3A") {
+                colon = i + 2;
                 break;
             }
             if ("/?#[".contains(c) || WhiteSpace.contains(c)) {

@@ -225,10 +225,11 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         assertFalse(sprintf("%y", ping).find("Dmy9331url") >= 0, "the ping result does not give the password");
 
         # a URL without a scheme, which the client refuses as a URI with an unknown scheme and gives in its error, also
-        # with a ":" in its password
+        # with a ":" in its password, or a "://" in its password, before or after an "@" of it, which does not make it
+        # a URL with a scheme (qore#9331)
         c = new MqttConnection({"name": "mqtt-9331", "url": "tcp://" + NoServer});
         foreach string schemeless in (("u9331:Dmy9331url@" + NoServer, "u9331:Dmy:9331url@" + NoServer,
-                "u9331:Zq@" + NoServer)) {
+                "u9331:Zq@" + NoServer, "u9331:a://Dmy9331url@" + NoServer, "u9331:Dmy9331url://a@" + NoServer)) {
             checkError(sub () { c.get(False, {"url": schemeless}); }, "the client of a URL without a scheme",
                 "u9331:<masked>@");
             checkError(sub () { MqttDataProvider p({"url": schemeless}); }, "a provider with a URL without a scheme",
@@ -238,7 +239,8 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         # the failover server URIs, which the client refuses (a path, a URI without a scheme, also with a ":" or a
         # "/" in its password) and gives in its error
         foreach string uri in (("tcp://u9331:Dmy9331opt@" + NoServer + "/", "u9331:Dmy9331opt@" + NoServer,
-                "u9331:Dmy:9331opt@" + NoServer, "u9331:Dmy/9331opt@" + NoServer, "u9331:Zq@" + NoServer)) {
+                "u9331:Dmy:9331opt@" + NoServer, "u9331:Dmy/9331opt@" + NoServer, "u9331:Zq@" + NoServer,
+                "u9331:a://Dmy9331opt@" + NoServer, "u9331:Dmy9331opt://a@" + NoServer)) {
             c = new MqttConnection({
                 "name": "mqtt-9331",
                 "url": "tcp://" + NoServer,
@@ -246,6 +248,21 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
             });
             checkError(sub () { c.get(False); }, sprintf("the client of the server URIs with %y",
                 replace(uri, "9331opt", "<dummy>")), "u9331:<masked>@");
+        }
+
+        # a percent-encoded ":" in user information, which the client decodes, in the URL and in a server URI that
+        # the client refuses with a path (qore#9331)
+        {
+            string uri = "tcp://u9331%3ADmy9331url@" + NoServer + "/";
+            c = new MqttConnection({"name": "mqtt-9331", "url": "tcp://" + NoServer});
+            checkError(sub () { c.get(False, {"url": uri}); }, "the client of a URL with \"%3A\"",
+                "u9331%3A<masked>@");
+            c = new MqttConnection({
+                "name": "mqtt-9331",
+                "url": "tcp://" + NoServer,
+                "opts": {"server_uris": ("tcp://" + NoServer, uri)},
+            });
+            checkError(sub () { c.get(False); }, "the client of a server URI with \"%3A\"", "u9331%3A<masked>@");
         }
 
         # a server URI that is not a string is refused by the client's method, not by the masking of its error

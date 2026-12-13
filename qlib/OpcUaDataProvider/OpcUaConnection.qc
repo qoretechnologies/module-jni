@@ -139,6 +139,25 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
         return type;
     }
 
+    #! Returns the hash of the connection's URL, made from the URL with its credentials masked (qore#9331)
+    /** The URL is checked as by the base class; the hash, which is given as the \c url_hash of the connection's
+        information, has no credential, also in a path parameter or a query parameter of the URL (see
+        \c Priv::ConnectionUrlMasker::parseUrl())
+    */
+    private hash<auto> parseUrl(string url) {
+        AbstractConnectionWithInfo::parseUrl(url);
+        return Priv::ConnectionUrlMasker::parseUrl(url);
+    }
+
+    #! Returns the URL of the connection with its credentials masked (qore#9331)
+    /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
+        password of any user information and the values of the URL parameters with a sensitive name masked (see
+        \c Priv::ConnectionUrlMasker)
+    */
+    private string getSafeUrl(hash<auto> urlh) {
+        return Priv::ConnectionUrlMasker::maskUrl(url);
+    }
+
     #! Returns the ConnectionSchemeInfo hash for this object
     private hash<ConnectionSchemeInfo> getConnectionSchemeInfoImpl() {
         return ConnectionScheme;
@@ -162,19 +181,21 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
             LoggerWrapper::debug("OpcUaConnection::getImpl() connect: %y rtopts: %y", connect,
                 Priv::ConnectionUrlMasker::maskOptions(rtopts, ConnectionScheme.options));
         }
-        OpcUaClient opcua_client = AbstractOpcUaDataProvider::getClient(
-            orig_opts + {"url": real_url} + rtopts, logger);
+        int connect_timeout = (rtopts.connect_timeout ?? orig_opts.connect_timeout) ?? 10000;
+        # the wrapper owns the client from here: if the connect fails, its destructor disconnects the client
+        OpcUaConnectionWrapper rv(AbstractOpcUaDataProvider::getClient(orig_opts + {"url": real_url} + rtopts,
+            logger), connect_timeout);
         if (connect) {
             # issue #4842: bound the connect (which is also the ping) with connect_timeout so a
-            # dead or firewalled OPC UA server cannot hang the connection monitor thread forever
-            int connect_timeout = (rtopts.connect_timeout ?? orig_opts.connect_timeout) ?? 10000;
+            # dead or firewalled OPC UA server cannot hang the connection monitor thread forever; the connect is
+            # asynchronous, as the client's connect() blocks until it connects or fails without the deadline
             # the errors of the connection can give the URL with its credentials (qore#9331)
             Priv::ConnectionUrlMasker::call(sub () {
-                AbstractOpcUaDataProvider::awaitFutureWithDeadline(opcua_client.connect(), connect_timeout,
+                AbstractOpcUaDataProvider::awaitFutureWithDeadline(rv.client.connectAsync(), connect_timeout,
                     sprintf("OPC UA connect to %y", Priv::ConnectionUrlMasker::maskUrl(real_url)));
             }, real_url);
         }
-        return new OpcUaConnectionWrapper(opcua_client);
+        return rv;
     }
 
     #! Called by the constructor to set the real URL

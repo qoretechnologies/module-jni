@@ -381,6 +381,19 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         }
     }
 
+    #! Returns the bootstrap servers in the forms that the masker takes for server URIs (qore#9331)
+    /** @param servers the \c bootstrap.servers option: a comma-separated string or a list of servers
+
+        @return each server, and each one without a scheme with a scheme as well (see
+        ConnectionUrlMasker::getServerUriForms())
+    */
+    static list<string> getBootstrapServerForms(auto servers) {
+        if (servers.typeCode() == NT_STRING) {
+            servers = map trim($1), servers.split(",");
+        }
+        return Priv::ConnectionUrlMasker::getServerUriForms(servers);
+    }
+
     #! Removes AsyncAPI-only options before passing hashes to Java Kafka clients
     /** @param opts option hash to modify in place
     */

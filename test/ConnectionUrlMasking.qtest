@@ -26,6 +26,10 @@
 %requires JdbcDataProvider
 %requires FlywayDataProvider
 %requires JakartaJmsDataProvider
+%requires OpcUaDataProvider
+%requires MqttDataProvider
+%requires KafkaDataProvider
+%requires CamelDataProvider
 
 %exec-class ConnectionUrlMaskingTest
 
@@ -614,6 +618,105 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
         );
 
         #! the URL forms of a JMS connection with names that only look like credential names
+        # the connections that keep the URL that the client is given, with the credentials of user information, of a
+        # path parameter or of a query parameter masked in their information and their ping results (qore#9331)
+        const OtherInfoCases = {
+            "OpcUaConnection": (
+                (
+                    <UrlCase>{
+                        "label": "u:p@ user information",
+                        "url": "opc.tcp://u:{S}@h:4840/qore",
+                        "safe": "opc.tcp://u:<masked>@h:4840/qore",
+                        "protocol": "opc.tcp",
+                        "url_hash": {"username": "u", "host": "h", "port": 4840, "path": "/qore"},
+                    },
+                    <UrlCase>{
+                        "label": ";k=v path parameter",
+                        "url": "opc.tcp://h:4840/qore;password={S}",
+                        "safe": "opc.tcp://h:4840/qore;password=<masked>",
+                        "protocol": "opc.tcp",
+                        "url_hash": {"host": "h", "port": 4840, "path": "/qore;password=<masked>"},
+                    },
+                    <UrlCase>{
+                        "label": "?k=v query parameter",
+                        "url": "opc.tcp://h:4840/qore?access_token={S}&x=1",
+                        "safe": "opc.tcp://h:4840/qore?access_token=<masked>&x=1",
+                        "protocol": "opc.tcp",
+                        "url_hash": {"host": "h", "port": 4840, "path": "/qore?access_token=<masked>&x=1"},
+                    },
+                ),
+                (
+                    <UrlCase>{
+                        "label": "look-alike parameter names",
+                        "url": "opc.tcp://h:4840/qore?securityMode=None&x=1",
+                        "safe": "opc.tcp://h:4840/qore?securityMode=None&x=1",
+                        "protocol": "opc.tcp",
+                    },
+                ),
+            ),
+            "MqttConnection": (
+                (
+                    <UrlCase>{
+                        "label": "u:p@ user information",
+                        "url": "tcp://u:{S}@h:1883",
+                        "safe": "tcp://u:<masked>@h:1883",
+                        "protocol": "tcp",
+                        "url_hash": {"username": "u", "host": "h", "port": 1883},
+                    },
+                    <UrlCase>{
+                        "label": "?k=v query parameter",
+                        "url": "ssl://h:8883?password={S}",
+                        "safe": "ssl://h:8883?password=<masked>",
+                        "protocol": "ssl",
+                    },
+                ),
+                (
+                    <UrlCase>{
+                        "label": "look-alike parameter names",
+                        "url": "tcp://h:1883?clientId=token-client",
+                        "safe": "tcp://h:1883?clientId=token-client",
+                        "protocol": "tcp",
+                    },
+                ),
+            ),
+            "KafkaConnection": (
+                (
+                    <UrlCase>{
+                        "label": "u:p@ user information",
+                        "url": "kafka://u:{S}@h:9092",
+                        "safe": "kafka://u:<masked>@h:9092",
+                        "protocol": "kafka",
+                        "url_hash": {"username": "u", "host": "h", "port": 9092},
+                    },
+                    <UrlCase>{
+                        "label": "?k=v query parameter",
+                        "url": "kafka://h:9092?sasl.password={S}",
+                        "safe": "kafka://h:9092?sasl.password=<masked>",
+                        "protocol": "kafka",
+                    },
+                ),
+                (),
+            ),
+            "CamelConnection": (
+                (
+                    <UrlCase>{
+                        "label": "u:p@ user information",
+                        "url": "camel://u:{S}@h",
+                        "safe": "camel://u:<masked>@h",
+                        "protocol": "camel",
+                        "url_hash": {"username": "u", "host": "h"},
+                    },
+                    <UrlCase>{
+                        "label": "?k=v query parameter",
+                        "url": "camel://h?password={S}",
+                        "safe": "camel://h?password=<masked>",
+                        "protocol": "camel",
+                    },
+                ),
+                (),
+            ),
+        };
+
         const JmsLookAlikes = (
             <UrlCase>{
                 "label": "look-alike property names",
@@ -637,6 +740,7 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
         addTestCase("JDBC: safe URL, information and URL hash", \jdbcInfo());
         addTestCase("Flyway: safe URL, information and URL hash", \flywayInfo());
         addTestCase("JMS: safe URL, information and URL hash", \jmsInfo());
+        addTestCase("OPC UA, MQTT, Kafka and Camel: safe URL, information and URL hash", \otherInfo());
         addTestCase("JDBC: ping results and driver errors", \jdbcErrors());
         addTestCase("Flyway: ping results and Flyway errors", \flywayErrors());
         addTestCase("JMS: ping results and broker client errors", \jmsErrors());
@@ -708,6 +812,9 @@ hash<auto> sub t_call_info(string desc) {
             # basic.auth.user.info of Kafka clients) (qore#9331)
             "userInfo", "basicAuthUserInfo", "basic.auth.user.info", "schema.registry.basic.auth.user.info",
             "user_info", "user-info", "USERINFO",
+            # a one-time code, as Camel's verificationCode
+            "verificationCode", "verification_code", "verification-code", "verification.code", "VERIFICATIONCODE",
+            "smsVerificationCode",
         );
         foreach string name in (sensitive) {
             assertTrue(p.callFunction("t_name", name), sprintf("%y is sensitive", name));
@@ -723,6 +830,8 @@ hash<auto> sub t_call_info(string desc) {
             "client_assertion_type",
             # only a name that ends in the user information is sensitive
             "userinfo_endpoint", "userInfoUri",
+            # names of verification that are not a code
+            "verificationMode", "verification", "hostnameVerification", "codec",
         );
         foreach string name in (look_alikes) {
             assertFalse(p.callFunction("t_name", name), sprintf("%y is not sensitive", name));
@@ -904,6 +1013,49 @@ hash<auto> sub t_call_info(string desc) {
                 p.callFunction("t_forms", uris));
             assertEq("bad <masked> and <masked>", ex.desc, "call() masks each URL");
         }
+        # a server URI without a scheme with a "://" in its password, before or after an "@" of the password: it
+        # is given with a scheme as well, as a "://" that does not end a scheme does not start a URL (qore#9331)
+        foreach string uri in (("u9331:a://Sekr3tS5@h:1883", "u9331:Sekr3tS6://a@h:1883")) {
+            list<string> forms = p.callFunction("t_forms", uri);
+            assertEq((uri, "x://" + uri), forms, uri + ": the forms");
+            string msg = p.callFunction("t_msg", "bad URI \"" + uri + "\"", forms);
+            assertEq("bad URI \"u9331:<masked>@h:1883\"", msg, uri + ": the message");
+            hash<auto> ex = p.callFunction("t_call", "ERR", "cannot connect to " + uri, NOTHING, forms);
+            assertEq("cannot connect to u9331:<masked>@h:1883", ex.desc, uri + ": call()");
+        }
+        # a URI that starts with a scheme is given as it is
+        assertEq(("tcp://u:a://p@h:1",), p.callFunction("t_forms", "tcp://u:a://p@h:1"));
+        assertEq(("TCP+x.y-z://u:p@h:1",), p.callFunction("t_forms", "TCP+x.y-z://u:p@h:1"));
+        # not a scheme: it does not start with a letter
+        assertEq(("1x://u:p@h:1", "x://1x://u:p@h:1"), p.callFunction("t_forms", "1x://u:p@h:1"));
+        # a percent-encoded ":" in user information, which a client that decodes the user information reads as the
+        # ":" before the password; the error of a client can give the user information as it is (qore#9331)
+        {
+            foreach string sep in (("%3A", "%3a")) {
+                foreach string pass in (("Sekr3tS7", "1883", "99/x", "Sek@r3tS7")) {
+                    string url = "opc.tcp://u9331" + sep + pass + "@127.0.0.1:4840/qore";
+                    string safe = "opc.tcp://u9331" + sep + "<masked>@127.0.0.1:4840/qore";
+                    string label = sprintf("%y %y", sep, pass);
+                    assertEq(safe, p.callFunction("t_url", url), label + ": the URL");
+                    # the host that an error gives without the scheme, with the URL known, as the clients give it
+                    assertEq("java.net.UnknownHostException: " + safe.substr(10, -5),
+                        p.callFunction("t_msg", "java.net.UnknownHostException: " + url.substr(10, -5), url),
+                        label + ": the host of an error");
+                    assertEq("cannot connect to " + safe,
+                        p.callFunction("t_msg", "cannot connect to " + url, url), label + ": a known URL");
+                }
+            }
+            # a server URI without a scheme
+            string uri = "u9331%3ASekr3tS8@h:1883";
+            assertEq("bad URI \"u9331%3A<masked>@h:1883\"",
+                p.callFunction("t_msg", "bad URI \"" + uri + "\"", p.callFunction("t_forms", uri)));
+            # look-alikes: a "%3A" with no "@" after it, in a path, or not followed by "A"; a "%3A" before a port and a
+            # path with an "@" only in the query, which is read as a ":" is
+            foreach string url in (("tcp://h%3A1883/x", "http://h/a%3Ab@c", "tcp://u%3Bp@h:1", "tcp://u%3@h:1",
+                    "http://h%3A8080/p?to=a@b.com", "http://h%3a8080;k=v?to=a@b.com", "http://h:8080/p?to=a@b.com")) {
+                assertEq(url, p.callFunction("t_url", url), url);
+            }
+        }
         # a message that is not valid UTF-8
         {
             string url = "jdbc:postgresql://h/db?password=Sekr3tQ1";
@@ -1055,6 +1207,13 @@ hash<auto> sub t_call_info(string desc) {
 
     jmsInfo() {
         checkInfo("JmsConnection", JmsCases, JmsLookAlikes, {"connection_factory_class": EchoFactory});
+    }
+
+    #! the connections that keep the URL that their client is given show it with its credentials masked (qore#9331)
+    otherInfo() {
+        foreach hash<auto> i in (OtherInfoCases.pairIterator()) {
+            checkInfo(i.key, i.value[0], i.value[1]);
+        }
     }
 
     #! the JDBC driver, which is not on the classpath, names the URL in its error

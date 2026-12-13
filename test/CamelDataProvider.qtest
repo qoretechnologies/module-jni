@@ -41,7 +41,7 @@
 public class CamelDataProviderTest inherits QUnit::Test {
     public {
         #! dummy credentials in endpoints, which errors and route information must not give
-        const Secrets = ("Dmy9331pwA", "Dmy9331raw", "Dmy9331rawB", "Dmy9331tok", "Dmy9331ui");
+        const Secrets = ("Dmy9331pwA", "Dmy9331raw", "Dmy9331rawB", "Dmy9331tok", "Dmy9331ui", "Dmy9331vc");
     }
 
     constructor() : Test("CamelDataProviderTest", "1.0", \ARGV) {
@@ -130,6 +130,8 @@ public class CamelDataProviderTest inherits QUnit::Test {
             # user information, which holds a user and a password, in an option that the component does not know
             "direct:a9331?basicAuthUserInfo=u9331:Dmy9331ui&bogus=1": "ResolveEndpointFailedException",
             "direct:b9331?userInfo=u9331:Dmy9331ui&bogus=1": "ResolveEndpointFailedException",
+            # a one-time code, which Camel gives with its value in this error
+            "direct:c9331?verificationCode=Dmy9331vc&bogus=1": "ResolveEndpointFailedException",
             # the password of user information of an endpoint whose component is not available
             "ftp://u9331:Dmy9331ui@h.invalid/dir": "NoSuchEndpointException",
         };
