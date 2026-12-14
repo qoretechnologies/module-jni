@@ -653,7 +653,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         if (opcClient()) {
             try {
                 # bounded so a dead server cannot hang stop()/teardown
-                awaitFutureWithDeadline(opcClient().disconnectAsync(), opcOpts().connect_timeout ?? 10000,
+                awaitFutureWithDeadline(opcClient().disconnectAsync(), getConnectTimeout(opcOpts().connect_timeout),
                     sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
                 debug("OPC UA: Disconnected from %y", Priv::ConnectionUrlMasker::maskUrl(url));
             } catch () {
@@ -699,7 +699,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     private createSubscription() {
         subscription = new OpcUaSubscription(opcClient());
         subscription.setPublishingInterval(publishing_interval * 1.0);
-        awaitFuture(subscription.createAsync(), "create subscription");
+        awaitRequest(subscription.createAsync(), "create subscription");
 
         foreach string node_id_str in (monitored_nodes) {
             OpcUaMonitoredItem item = OpcUaMonitoredItem::newDataItem(NodeId::parse(node_id_str));
@@ -905,40 +905,47 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     }
 
     #! Creates and connects the client of the provider, bounded by the connect timeout
-    /** One deadline of the \c connect_timeout option bounds the discovery of the server's endpoints and the connect;
-        a client whose connect fails or does not complete by the deadline is disconnected (bounded by the option as
-        well) and released, so that it does not go on connecting and the next call connects a new client (qore#9331)
+    /** One deadline of the \c connect_timeout option (see getConnectTimeout()) bounds the discovery of the server's
+        endpoints and the connect; a client whose connect fails or does not complete by the deadline is disconnected
+        (bounded by the option as well) and released, so that it does not go on connecting and the next call connects
+        a new client (qore#9331); only the client that the call created is disconnected, and it is released only while
+        it is still the client of the provider, so that a failed connect does not disconnect or release a client that
+        another call set in the meantime
 
         @param operation the name of the operation for the error of a connect that does not complete by the deadline
 
         @throw OPCUA-TIMEOUT-ERROR the discovery or the connect did not complete by the deadline
     */
     private connectClient(string operation) {
-        date deadline = now_us() + milliseconds(opcOpts().connect_timeout ?? 10000);
-        setOpcUaClientIntern(getClient(opcOpts(), logger, deadline), Priv::Token);
+        int connect_timeout = getConnectTimeout(opcOpts().connect_timeout);
+        date deadline = now_us() + milliseconds(connect_timeout);
+        OpcUaClient new_client = getClient(opcOpts(), logger, deadline);
+        setOpcUaClientIntern(new_client, Priv::Token);
         try {
             # the errors of the connection can give the URL with its credentials (qore#9331)
             Priv::ConnectionUrlMasker::call(sub () {
-                awaitFutureWithDeadline(opcClient().connectAsync(), getRemainingTimeout(deadline),
+                awaitFutureWithDeadline(new_client.connectAsync(), getRemainingTimeout(deadline),
                     sprintf("OPC UA %s to %y", operation, Priv::ConnectionUrlMasker::maskUrl(url)));
             }, url);
         } catch (hash<ExceptionInfo> ex) {
             try {
-                awaitFutureWithDeadline(opcClient().disconnectAsync(), opcOpts().connect_timeout ?? 10000,
+                awaitFutureWithDeadline(new_client.disconnectAsync(), connect_timeout,
                     sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
             } catch () {
                 # the error of the connect is the error of the call
             }
-            clearOpcUaClientIntern(Priv::Token);
+            # another call can have set its own client in the meantime, which is kept; the comparison and the
+            # release are made at once
+            clearOpcUaClientIfIntern(new_client, Priv::Token);
             rethrow;
         }
     }
 
-    #! Waits for an operation of the client, bounded by a deadline, with cooperative cancellation support
+    #! Waits for an operation, bounded by a deadline, with cooperative cancellation support
     /** @param future the CompletableFuture to await
         @param operation a description of the operation for error messages
-        @param timeout_ms the deadline of the wait in milliseconds; by default the \c request_timeout option, which
-        the client gives its requests as well; a value that is not positive gives the default of 10 seconds
+        @param timeout_ms the deadline of the wait in milliseconds; if it is not given or not positive, the default
+        of 10 seconds is used
 
         @return the result of the future
 
@@ -947,12 +954,28 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
 
         @note before qore#9331 the wait had no deadline, and an operation that failed with an error that has a
         timeout in its causes (as the TCP connect timeout of the transport) was taken for one that had not completed
-        and waited for again without end at full CPU; see awaitFutureWithDeadline()
+        and waited for again without end at full CPU; the wait now ends at its deadline (by default 10 seconds), see
+        awaitFutureWithDeadline(); the requests of the provider are waited for with awaitRequest()
     */
-    private auto awaitFuture(auto future, string operation = "OPC UA operation", *int timeout_ms) {
-        int timeout = timeout_ms ?? opcOpts().request_timeout ?? 10000;
+    private static auto awaitFuture(auto future, string operation = "OPC UA operation", *int timeout_ms) {
         # a deadline that is not positive would end each wait at once (qore#9331)
-        return awaitFutureWithDeadline(future, timeout > 0 ? timeout : 10000, operation);
+        return awaitFutureWithDeadline(future, timeout_ms > 0 ? timeout_ms : 10000, operation);
+    }
+
+    #! Waits for a request of the client, bounded by the \c request_timeout option
+    /** The client gives its requests the same timeout; a value that is not positive gives the default of 10 seconds
+        (see awaitFuture())
+
+        @param future the CompletableFuture to await
+        @param operation a description of the operation for error messages
+
+        @return the result of the future
+
+        @throw OPCUA-TIMEOUT-ERROR the request did not complete before the deadline
+        @throw PROGRAM-INTERRUPTED if the thread is cancelled during the wait
+    */
+    private auto awaitRequest(auto future, string operation) {
+        return awaitFuture(future, operation, opcOpts().request_timeout);
     }
 
     #! Returns a hash of all supported event types
@@ -1035,7 +1058,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                     ArrayList write_values();
                     write_values.add(new WriteValue(node_id, AttributeId::Value.uid(), NOTHING,
                         data_value));
-                    auto response = awaitFuture(opcClient().writeAsync(write_values), "write value");
+                    auto response = awaitRequest(opcClient().writeAsync(write_values), "write value");
                     auto result = response.getResults()[0];
                     if (result.isBad()) {
                         throw "OPCUA-WRITE-ERROR", sprintf("failed to write value to node %y: "
@@ -1062,7 +1085,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                             data_value
                         ));
                     }
-                    auto response = awaitFuture(
+                    auto response = awaitRequest(
                         opcClient().writeAsync(write_values), "write values");
                     auto results = response.getResults();
                     for (int i = 0; i < results.size(); ++i) {
@@ -1364,7 +1387,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         # Milo 1.1.x has no async single readValue; read a one-node list and take the first result
         ArrayList read_nodes();
         read_nodes.add(node_id);
-        auto values = awaitFuture(
+        auto values = awaitRequest(
             opcClient().readValuesAsync(0.0, TimestampsToReturn::Both, read_nodes), "read value");
         auto data_value = values[0];
 
@@ -1409,7 +1432,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         # use server-side pagination via maxReferencesPerNode
         ArrayList browse_descs();
         browse_descs.add(browse_desc);
-        auto response = awaitFuture(opcClient().browseAsync(
+        auto response = awaitRequest(opcClient().browseAsync(
             new ViewDescription(NodeId::NULL_VALUE, DateTime::MIN_VALUE, UInteger::valueOf(0)),
             UInteger::valueOf(max_results),
             browse_descs
@@ -1483,7 +1506,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         # Milo 1.1.x: call() takes a list of requests and returns a CallResponse
         ArrayList call_requests();
         call_requests.add(new CallMethodRequest(object_id, method_id, input_args));
-        auto response = awaitFuture(opcClient().callAsync(call_requests), "call method");
+        auto response = awaitRequest(opcClient().callAsync(call_requests), "call method");
         auto result = response.getResults()[0];
 
         auto status = result.getStatusCode();
@@ -1525,7 +1548,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 UInteger::valueOf(0), UInteger::valueOf(63));
             ArrayList bds();
             bds.add(bd);
-            auto resp = awaitFuture(opcClient().browseAsync(new ViewDescription(NodeId::NULL_VALUE, DateTime::MIN_VALUE, UInteger::valueOf(0)),
+            auto resp = awaitRequest(opcClient().browseAsync(new ViewDescription(NodeId::NULL_VALUE, DateTime::MIN_VALUE, UInteger::valueOf(0)),
                 UInteger::valueOf(0), bds), "browse method properties");
             auto refs = resp.getResults()[0].getReferences();
             # browse results return ExpandedNodeIds, which may use the `nsu=` (namespace URI) form that
@@ -1563,7 +1586,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         NodeId nid = NodeId::parse(node_id_str);
         ArrayList arg_nodes();
         arg_nodes.add(nid);
-        auto values = awaitFuture(opcClient().readValuesAsync(0.0, TimestampsToReturn::Neither, arg_nodes),
+        auto values = awaitRequest(opcClient().readValuesAsync(0.0, TimestampsToReturn::Neither, arg_nodes),
             "read method arguments");
         auto dv = values[0];
         auto variant = dv.getValue();
@@ -1604,7 +1627,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 QualifiedName::NULL_VALUE
             ));
         }
-        auto response = awaitFuture(
+        auto response = awaitRequest(
             opcClient().readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
         auto results_list = response.getResults();
 
@@ -1644,7 +1667,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             ArrayList value_ids();
             value_ids.add(new ReadValueId(node_id, AttributeId::Value.uid(), NOTHING,
                 QualifiedName::NULL_VALUE));
-            auto value_response = awaitFuture(
+            auto value_response = awaitRequest(
                 opcClient().readAsync(0.0, TimestampsToReturn::Both, value_ids), "read");
             auto value_results = value_response.getResults();
             auto value_status = value_results[0].getStatusCode();
@@ -1672,7 +1695,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 QualifiedName::NULL_VALUE));
         }
 
-        auto response = awaitFuture(
+        auto response = awaitRequest(
             opcClient().readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
         auto results = response.getResults();
 
@@ -1766,7 +1789,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         ArrayList hrvids();
         hrvids.add(new HistoryReadValueId(node_id, NOTHING, QualifiedName::NULL_VALUE, NOTHING));
 
-        auto response = awaitFuture(
+        auto response = awaitRequest(
             opcClient().historyReadAsync(details, TimestampsToReturn::Both, False, hrvids),
             "read history");
         auto results = response.getResults();
@@ -1803,7 +1826,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         auto endpoints = Priv::ConnectionUrlMasker::call(auto sub () {
             # the discovery connects to the server, so it is bounded by the connect timeout (qore#9331)
             return awaitFuture(DiscoveryClient::getEndpoints(discover_url), "discover endpoints",
-                opcOpts().connect_timeout ?? 10000);
+                getConnectTimeout(opcOpts().connect_timeout));
         }, discover_url);
 
         list<hash<auto>> endpoint_list = ();
@@ -1845,7 +1868,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         read_value_ids.add(new ReadValueId(new NodeId(0, 2264),
             AttributeId::Value.uid(), NOTHING, QualifiedName::NULL_VALUE));
 
-        auto response = awaitFuture(
+        auto response = awaitRequest(
             opcClient().readAsync(0.0, TimestampsToReturn::Both, read_value_ids), "read");
         auto results = response.getResults();
 
@@ -1912,7 +1935,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         clearSchemaCache();
         try {
             # bounded so a dead server cannot hang the reconnect path
-            awaitFutureWithDeadline(opcClient().disconnectAsync(), opcOpts().connect_timeout ?? 10000,
+            awaitFutureWithDeadline(opcClient().disconnectAsync(), getConnectTimeout(opcOpts().connect_timeout),
                 sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
         } catch () {
             # ignore disconnect errors

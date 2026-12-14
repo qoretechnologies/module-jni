@@ -181,7 +181,8 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
             LoggerWrapper::debug("OpcUaConnection::getImpl() connect: %y rtopts: %y", connect,
                 Priv::ConnectionUrlMasker::maskOptions(rtopts, ConnectionScheme.options));
         }
-        int connect_timeout = (rtopts.connect_timeout ?? orig_opts.connect_timeout) ?? 10000;
+        int connect_timeout = AbstractOpcUaDataProvider::getConnectTimeout(rtopts.connect_timeout
+            ?? orig_opts.connect_timeout);
         # issue #4842: one deadline of connect_timeout bounds the discovery of the server's endpoints and the connect
         # (which is also the ping), so a dead, firewalled or stalled OPC UA server cannot hang the connection monitor
         # thread; the discovery that the client made before had no bound (qore#9331)

@@ -676,20 +676,23 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     #! Returns the options of the connection without the values of its sensitive options, and with the credentials of
     #! its servers masked
     /** Used for the information (getInfo() without the \c with_passwords option), the extended information and the
-        ping results of the connection: the base implementation removes the options that are declared sensitive; the
-        servers of the \c bootstrap.servers, \c bootstrap_servers and \c bootstrap.controllers options are masked as
-        in debug messages (see maskDebugOptions()), also when they have no scheme; the other options are given as
-        they are (qore#9331)
+        ping results of the connection: the base implementation removes the options that are declared sensitive and
+        gives the other options as its version of ConnectionProvider does; the servers of the \c bootstrap.servers,
+        \c bootstrap_servers and \c bootstrap.controllers options are masked from their original values as in debug
+        messages (see maskDebugOptions()), also when they have no scheme, so that they are given in the same form with
+        every version of ConnectionProvider (qore#9331)
 
         @param opts the options of the connection
 
         @return the options to show
     */
     private *hash<auto> getSafeOptions(*hash<auto> opts) {
-        opts = AbstractConnectionWithInfo::getSafeOptions(opts);
-        # only the servers; the sensitive options were removed above
-        *hash<auto> servers = opts{"bootstrap.servers", "bootstrap_servers", "bootstrap.controllers"};
-        return servers ? opts + KafkaConnection::maskDebugOptions(servers) : opts;
+        *hash<auto> rv = AbstractConnectionWithInfo::getSafeOptions(opts);
+        # the servers are masked from the original values, as the base implementation can give them masked in a form
+        # of its own; only those that the base kept, so an option declared sensitive stays removed
+        *hash<auto> servers = opts{(map $1, ("bootstrap.servers", "bootstrap_servers", "bootstrap.controllers"),
+            rv.hasKey($1))};
+        return servers ? rv + KafkaConnection::maskDebugOptions(servers) : rv;
     }
 
     #! Returns options that can be used to create Kafka data providers

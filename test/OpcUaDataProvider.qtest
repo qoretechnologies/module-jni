@@ -142,6 +142,10 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             "and ends at the connect timeout", \discoverTimeoutCauseTest());
         addTestCase("a provider's connect that fails with a TCP connect timeout ends at the connect timeout",
             \connectTimeoutCauseTest());
+        addTestCase("a connect timeout that is not positive is the default of 10 seconds",
+            \nonPositiveConnectTimeoutTest());
+        addTestCase("a provider's connect that fails leaves the client that another call set",
+            \failedConnectKeepsOtherClientTest());
         addTestCase("the transport timeouts are half of the connect timeout, within the range of the transport",
             \transportTimeoutTest());
 
@@ -2802,9 +2806,17 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertEq(500, AbstractOpcUaDataProvider::getTransportTimeout(1000));
         assertEq(1, AbstractOpcUaDataProvider::getTransportTimeout(3));
         # at least 1 ms
-        foreach int t in ((2, 1, 0, -1, -10000)) {
+        foreach int t in ((2, 1)) {
             assertEq(1, AbstractOpcUaDataProvider::getTransportTimeout(t), sprintf("%d", t));
         }
+        # a connect timeout that is not positive is the default of 10 seconds, as for the connect (qore#9331)
+        foreach int t in ((0, -1, -10000)) {
+            assertEq(10000, AbstractOpcUaDataProvider::getConnectTimeout(t), sprintf("%d: the connect timeout", t));
+            assertEq(5000, AbstractOpcUaDataProvider::getTransportTimeout(t), sprintf("%d", t));
+        }
+        assertEq(10000, AbstractOpcUaDataProvider::getConnectTimeout(), "no connect timeout");
+        assertEq(1, AbstractOpcUaDataProvider::getConnectTimeout(1), "a positive connect timeout is kept");
+        assertEq(60000, AbstractOpcUaDataProvider::getConnectTimeout(60000), "a positive connect timeout is kept");
         # at most the largest signed 32-bit number, as the transport gives the TCP connect timeout to the network
         # layer as one, and not wrapped around in the unsigned 32-bit number that the transport takes
         assertEq(0x7fffffff, AbstractOpcUaDataProvider::MaxTransportTimeout);
@@ -3027,6 +3039,37 @@ hash<auto> sub sandboxRuntimeSchema() {
         h = results.get(20s);
         assertEq("OPCUA-TIMEOUT-ERROR: OPC UA test operation timed out after 100 ms", h.result,
             "an operation ends at the deadline that it gives");
+
+        # the static wait of a subclass ends at the deadline that it gives, and by default at 10 seconds; before, the
+        # static wait had no deadline (qore#9331)
+        Queue static_results();
+        code static_wait = sub (CompletableFuture future, *int timeout_ms) {
+            background sub () {
+                date start = now_us();
+                try {
+                    OpcUaTestConnectProvider::awaitStatic(future, timeout_ms);
+                    static_results.push({"result": "no error", "elapsed": now_us() - start});
+                } catch (hash<ExceptionInfo> ex) {
+                    static_results.push({"result": sprintf("%s: %s", ex.err, ex.desc),
+                        "elapsed": now_us() - start});
+                }
+            }();
+        };
+        CompletableFuture static_default();
+        static_wait(static_default);
+        CompletableFuture static_pending();
+        static_wait(static_pending, 100);
+        h = static_results.get(20s);
+        assertEq("OPCUA-TIMEOUT-ERROR: OPC UA static test operation timed out after 100 ms", h.result,
+            "the static wait ends at the deadline that it gives");
+        assertTrue(static_pending.isCancelled(), "the operation of the static wait that timed out is cancelled");
+        CompletableFuture static_done();
+        static_done.complete("done");
+        assertEq("done", OpcUaTestConnectProvider::awaitStatic(static_done), "the static wait gives the result");
+        h = static_results.get(30s);
+        assertEq("OPCUA-TIMEOUT-ERROR: OPC UA static test operation timed out after 10000 ms", h.result,
+            "the static wait ends at the default deadline of 10 seconds");
+        assertGe(10s, h.elapsed, "the static wait lasts until the default deadline");
     }
 
     #! A data provider's discovery of the endpoints of a server that fails with a TCP connect timeout in its causes
@@ -3044,14 +3087,15 @@ hash<auto> sub sandboxRuntimeSchema() {
         on_exit runtime.stop();
         runtime.start();
 
+        # a listener on a port of its own, whose accept queue is full; the discovery needs no other loopback address
         Socket listener();
-        listener.bind("127.0.0.2:0", True);
+        listener.bind("127.0.0.1:0", True);
         int port = listener.getSocketInfo().port;
-        *list<Socket> queued = fillAcceptQueue(listener, sprintf("127.0.0.2:%d", port));
+        *list<Socket> queued = fillAcceptQueue(listener, sprintf("127.0.0.1:%d", port));
         if (!queued) {
             return;
         }
-        string discover_url = sprintf("opc.tcp://127.0.0.2:%d/qore", port);
+        string discover_url = sprintf("opc.tcp://127.0.0.1:%d/qore", port);
 
         Queue results();
         code discover = sub (int connect_timeout) {
@@ -3121,6 +3165,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         for a failed operation with a timeout in its causes is checked by awaitFutureFailedTest()
     */
     connectTimeoutCauseTest() {
+        checkOtherLoopbackAddress();
         OpcUaServerRuntime runtime({
             "port": 0,
             "bind_address": "127.0.0.1",
@@ -3171,6 +3216,183 @@ hash<auto> sub sandboxRuntimeSchema() {
         h = results.get(30s);
         assertRegex("^OPCUA-TIMEOUT-ERROR: OPC UA connect to .* timed out", h.result,
             "the next call connects a new client");
+    }
+
+    #! Skips the test if the other loopback address 127.0.0.2 cannot be bound, as on macOS without an alias of lo0
+    private checkOtherLoopbackAddress() {
+        Socket s();
+        try {
+            s.bind("127.0.0.2:0", True);
+        } catch (hash<ExceptionInfo> ex) {
+            testSkip(sprintf("the loopback address 127.0.0.2 cannot be bound: %s: %s", ex.err, ex.desc));
+        }
+        s.close();
+    }
+
+    #! A \c connect_timeout that is not positive is the default of 10 seconds for the connect, the discovery and the
+    #! ping (qore#9331)
+    /** Before, a \c connect_timeout of 0 made each connect of a data provider and each ping of a connection fail at
+        once with \c OPCUA-TIMEOUT-ERROR, while the discovery of the endpoints of a data provider took the default
+    */
+    nonPositiveConnectTimeoutTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:9331:connect-timeout-0"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+
+        foreach int t in ((0, -1)) {
+            {
+                OpcUaTestConnectProvider p({
+                    "url": runtime.getEndpointUrl(),
+                    "connect_timeout": t,
+                    "auto_reconnect": False,
+                });
+                p.connect();
+                assertEq(1, runtime.getSessionCount(), sprintf("%d: the provider connects", t));
+                hash<auto> h = p.doRequest({"action": "discover-endpoints"});
+                assertTrue(h.endpoints.size() > 0, sprintf("%d: the provider discovers the endpoints", t));
+            }
+            assertEq(0, runtime.getSessionCount(), sprintf("%d: the provider closes its session", t));
+
+            OpcUaConnection c({"name": "opcua-9331", "url": runtime.getEndpointUrl(), "opts": {"connect_timeout": t}});
+            hash<PingInfo> ping = c.ping();
+            assertTrue(ping.ok, sprintf("%d: the ping succeeds: %s", t, ping.info ?? ""));
+            assertEq(0, runtime.getSessionCount(), sprintf("%d: the client of the ping closes its session", t));
+        }
+    }
+
+    #! A data provider's connect that fails disconnects and releases only the client that it created, not one that
+    #! another call set in the meantime (qore#9331)
+    /** Two calls that both find the provider without a client each create one; before, the call whose connect failed
+        disconnected and released the client of the provider, which was the other call's, and left its own client.
+        The server advertises an endpoint on another loopback address, where a listener holds the first two
+        connections that it accepts, and answers each later one with an OPC UA error message, so that the test
+        decides when each connect fails; the client can try again after an error message, whose connection is
+        answered with an error message as well
+    */
+    failedConnectKeepsOtherClientTest() {
+        checkOtherLoopbackAddress();
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "bind_address": "127.0.0.1",
+            "hostname": "127.0.0.2",
+            "schema": genericServerRuntimeSchema("urn:qore:opcua:9331:failed-connect"),
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        int port = runtime.getPort();
+
+        Socket listener();
+        listener.bind(sprintf("127.0.0.2:%d", port), True);
+        listener.listen();
+        # the connections that the listener holds, in the order that it accepts them
+        Queue held();
+        Counter holder_done(1);
+        bool stopping;
+        background sub () {
+            on_exit holder_done.dec();
+            int count = 0;
+            try {
+                while (True) {
+                    Socket s = listener.accept(60s);
+                    if (stopping) {
+                        break;
+                    }
+                    if (count < 2) {
+                        ++count;
+                        held.push(s);
+                    } else {
+                        # a later connect fails at once: the client's Hello message is answered with an error
+                        failOpcUaHello(s);
+                    }
+                }
+            } catch (hash<ExceptionInfo> ex) {
+                held.push(ex);
+            }
+        }();
+        on_exit {
+            stopping = True;
+            try {
+                Socket wake();
+                wake.connect(sprintf("127.0.0.2:%d", port), 5s);
+            } catch () {
+                # the listener has stopped
+            }
+            holder_done.waitForZero(60s);
+            listener.close();
+        }
+
+        # the transport waits for the acknowledgement of a held connection for half of the connect timeout, which is
+        # longer than the test
+        OpcUaTestConnectProvider p({
+            "url": sprintf("opc.tcp://127.0.0.1:%d/qore", port),
+            "connect_timeout": 240000,
+            "auto_reconnect": False,
+        });
+        Queue results();
+        code connect = sub (string name, code c) {
+            background sub () {
+                try {
+                    c();
+                    results.push({"name": name, "result": "connected"});
+                } catch (hash<ExceptionInfo> ex) {
+                    results.push({"name": name, "result": ex.err + ": " + ex.desc});
+                }
+            }();
+        };
+
+        # the first call sets its client and connects; the listener holds its connection
+        connect("first", sub () { p.connect(); });
+        auto first = held.get(60s);
+        assertTrue(first instanceof Socket, "the first call connects to the advertised endpoint");
+        # a second call that did not see the first call's client sets its own and connects; the listener holds its
+        # connection as well
+        connect("second", sub () { p.connectNew(); });
+        auto second = held.get(60s);
+        assertTrue(second instanceof Socket, "the second call connects to the advertised endpoint");
+
+        # the first call's connect fails
+        failOpcUaHello(first);
+        hash<auto> h = results.get(60s);
+        assertEq("first", h.name, "the first call returns first");
+        assertRegex("Bad_UnexpectedError", h.result, "the first call's connect fails with the error of the server");
+
+        # the provider still has the second call's client: a call does not connect again; before, the first call
+        # released it, so the call connected a new client, whose connect the listener fails at once
+        *hash<ExceptionInfo> err;
+        try {
+            p.connect();
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        assertEq(NOTHING, err ? sprintf("%s: %s", err.err, err.desc) : NOTHING,
+            "the provider keeps the second call's client");
+
+        # the second call's connect fails as well
+        failOpcUaHello(second);
+        h = results.get(60s);
+        assertEq("second", h.name, "the second call returns");
+        assertRegex("Bad_UnexpectedError", h.result, "the second call's connect fails with the error of the server");
+    }
+
+    #! Answers the Hello message of an OPC UA client with an error message (Bad_UnexpectedError) and closes the
+    #! connection
+    private failOpcUaHello(Socket s) {
+        on_exit s.close();
+        # the client's Hello message
+        s.recvBinary(0, 30s);
+        string reason = "qore#9331 test";
+        # the message type and chunk type, the size of the message, the status code and the reason
+        s.send(binary("ERRF") + getLittleEndianInt32(16 + reason.size()) + getLittleEndianInt32(0x80010000)
+            + getLittleEndianInt32(reason.size()) + binary(reason));
+    }
+
+    #! Returns a 32-bit number as 4 bytes in little-endian order
+    private static binary getLittleEndianInt32(int v) {
+        return parse_hex_string(sprintf("%02x%02x%02x%02x", v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff,
+            (v >> 24) & 0xff));
     }
 
     #! A connected client and the client of each ping close their sessions on the server when they are released
@@ -3668,9 +3890,22 @@ class OpcUaTestConnectProvider inherits OpcUaDataProvider {
         ensureConnected();
     }
 
-    #! Waits for the future as the operations of the provider do
+    #! Creates and connects a new client as a call that has not seen the client of another call does
+    connectNew() {
+        connectClient("connect");
+    }
+
+    #! Waits for the future as the operations of the provider do: by default with the request timeout
     auto await(auto future, *int timeout_ms) {
-        return awaitFuture(future, "OPC UA test operation", timeout_ms);
+        return exists timeout_ms
+            ? awaitFuture(future, "OPC UA test operation", timeout_ms)
+            : awaitRequest(future, "OPC UA test operation");
+    }
+
+    #! Waits for the future from a static method, as a subclass could before qore#9331, which made the wait an
+    #! instance method for a while
+    static auto awaitStatic(auto future, *int timeout_ms) {
+        return awaitFuture(future, "OPC UA static test operation", timeout_ms);
     }
 }
 

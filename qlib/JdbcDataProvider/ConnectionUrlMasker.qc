@@ -596,8 +596,10 @@ class ConnectionUrlMasker {
 
         @param b the bytes of the URI, as an ISO-8859-1 string
         @param schemes the schemes of the client's server URIs
-        @param found the values that the scans find are added to it, and the parts of each one between its
-        \c "://", which a client can give alone
+        @param found the values that the scans find are added to it, the parts of each one between its
+        \c "://", which a client can give alone, and each of them without the \c "/" characters that it starts
+        with, as the password \c "//pw" of <tt>u://pw\@host</tt>, which a client that reads the URI with its scheme
+        gives as the user information \c "pw" (qore#9331)
     */
     private:internal static string getServerUriFill(string b, *softlist<string> schemes,
             reference<list<string>> found) {
@@ -610,11 +612,23 @@ class ConnectionUrlMasker {
                 ConnectionUrlMasker::getFill(ConnectionUrlMasker::bytes("x://") + b, True, \found).substr(4));
         }
         u = ConnectionUrlMasker::union(u, ConnectionUrlMasker::getServerUserInfoFill(b, start, \found));
+        list<string> parts = ();
         foreach string value in (found) {
+            list<string> forms = (value,);
             if (value.find("://") >= 0) {
-                found += select value.split("://"), $1.val();
+                forms += select value.split("://"), $1.val();
+            }
+            foreach string form in (forms) {
+                if (form != value) {
+                    parts += form;
+                }
+                *string rest = (form =~ x/^\/+(.+)$/s)[0];
+                if (rest) {
+                    parts += rest;
+                }
             }
         }
+        found += parts;
         return u;
     }
 

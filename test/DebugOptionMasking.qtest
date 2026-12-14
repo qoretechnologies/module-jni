@@ -92,6 +92,39 @@ class DebugMaskingMqttConnection inherits MqttConnection {
     }
 }
 
+#! gives the options that the base implementation of getSafeOptions() gives for an MQTT connection
+class SafeOptionsMqttConnection inherits MqttConnection {
+    constructor(hash<auto> config) : MqttConnection(config) {
+    }
+
+    #! Returns the options of the information with passwords as the base implementation gives them for display
+    *hash<auto> getBaseSafeOptions() {
+        return AbstractConnectionWithInfo::getSafeOptions(getInfo({"with_passwords": True}).opts);
+    }
+}
+
+#! gives the options that the base implementation of getSafeOptions() gives for a BusyLight connection
+class SafeOptionsBusyLightConnection inherits BusyLightConnection {
+    constructor(hash<auto> config) : BusyLightConnection(config) {
+    }
+
+    #! Returns the options of the information with passwords as the base implementation gives them for display
+    *hash<auto> getBaseSafeOptions() {
+        return AbstractConnectionWithInfo::getSafeOptions(getInfo({"with_passwords": True}).opts);
+    }
+}
+
+#! gives the options that the base implementation of getSafeOptions() gives for a Kafka connection
+class SafeOptionsKafkaConnection inherits KafkaConnection {
+    constructor(hash<auto> config) : KafkaConnection(config) {
+    }
+
+    #! Returns the options of the information with passwords as the base implementation gives them for display
+    *hash<auto> getBaseSafeOptions() {
+        return AbstractConnectionWithInfo::getSafeOptions(getInfo({"with_passwords": True}).opts);
+    }
+}
+
 public class DebugOptionMaskingTest inherits QUnit::Test {
     public {
         #! dummy credentials, which no debug message may give
@@ -99,6 +132,24 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
 
         #! a port that nothing listens on: no connection is made
         const NoServer = "127.0.0.1:1";
+
+        #! the server URIs of MQTT and BusyLight connections and their masked forms: with and without a scheme, with a
+        #! scheme that is not one of the client's, and with an "@" in the user or the password and a "://" in the
+        #! password
+        const ServerUriCases = (
+            ("tcp://u9331:Dmy9331opt@", "tcp://u9331:<masked>@"),
+            ("u9331:Dmy9331opt@", "u9331:<masked>@"),
+            ("mqtt://u9331@d:Dmy9331opt://Dmy9331rt@", "mqtt:<masked>@"),
+            ("u9331:Dmy9331opt@Dmy9331rt://y@", "u9331:<masked>@"),
+            ("tcp://u9331:Dmy9331opt@Dmy9331rt://y@", "tcp://u9331:<masked>@"),
+        );
+
+        #! the value of an option that is not a server URI but reads as a URL with a password, which the base
+        #! implementation of getSafeOptions() gives as its version of ConnectionProvider does
+        const OtherUrlValue = "c9331:Sekr3tSo@h";
+
+        #! the options that are given OtherUrlValue
+        const OtherUrlKeys = ("client_id", "sasl.kerberos.service.name");
     }
 
     private {
@@ -116,7 +167,9 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         addTestCase("Kafka connection and data providers", \kafkaConnection());
         addTestCase("MQTT client errors", \mqttClientErrors());
         addTestCase("Kafka client errors", \kafkaClientErrors());
-        addTestCase("MQTT, BusyLight and Kafka connections: safe options", \safeOptions());
+        addTestCase("MQTT connection: safe options", \mqttSafeOptions());
+        addTestCase("BusyLight connection: safe options", \busyLightSafeOptions());
+        addTestCase("Kafka connection: safe options", \kafkaSafeOptions());
         set_return_value(main());
     }
 
@@ -434,38 +487,52 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         assertEq(-1, sprintf("%s %s %y", err.err, err.desc, err.arg).find("Dmy9331opt"), "no password is given");
     }
 
-    #! The options that the information, the extended information and the ping results of MQTT, BusyLight and Kafka
-    #! connections give have the credentials of their server URIs and servers masked (qore#9331)
-    /** These options are not marked sensitive, so the base implementation of getSafeOptions() gave them as they are;
-        the values of sensitive options are still removed, and the information with passwords gives the options as
-        they are
+    #! The options that the information, the extended information and the ping results of MQTT connections give
+    #! have the credentials of their server URIs masked (qore#9331)
+    /** The server URIs are not marked sensitive, so the base implementation of getSafeOptions() gave them as they are
+        (before ConnectionProvider 3.3), or as its own masking of URLs gives them; they are given in the same masked
+        form with every version; the values of sensitive options are still removed, the other options are given as
+        the base implementation gives them, and the information with passwords gives the options as they are
     */
-    safeOptions() {
-        # the server URIs of MQTT and BusyLight connections: with and without a scheme, with a scheme that is not one
-        # of the client's, and with an "@" in the user or the password and a "://" in the password
-        foreach list<string> c in ((
-                ("tcp://u9331:Dmy9331opt@", "tcp://u9331:<masked>@"),
-                ("u9331:Dmy9331opt@", "u9331:<masked>@"),
-                ("mqtt://u9331@d:Dmy9331opt://Dmy9331rt@", "mqtt:<masked>@"),
-                ("u9331:Dmy9331opt@Dmy9331rt://y@", "u9331:<masked>@"),
-                ("tcp://u9331:Dmy9331opt@Dmy9331rt://y@", "tcp://u9331:<masked>@"),
-            )) {
+    mqttSafeOptions() {
+        foreach list<string> c in (ServerUriCases) {
             list<auto> uris = (c[0] + NoServer, "tcp://" + NoServer);
             list<auto> masked = (c[1] + NoServer, "tcp://" + NoServer);
-            checkSafeOptions(new MqttConnection({
+            SafeOptionsMqttConnection conn({
                 "name": "mqtt-9331",
                 "url": "tcp://" + NoServer,
-                "opts": {"server_uris": uris, "password": "Dmy9331ks", "keep_alive_interval": 30},
-            }), "server_uris", uris, masked, "password", c[1]);
-            checkSafeOptions(new BusyLightConnection({
+                "opts": {"server_uris": uris, "password": "Dmy9331ks", "keep_alive_interval": 30,
+                    "client_id": OtherUrlValue},
+            });
+            checkSafeOptions(conn, conn.getBaseSafeOptions(), "server_uris", uris, masked, "password", c[1]);
+        }
+    }
+
+    #! The options that the information, the extended information and the ping results of BusyLight connections
+    #! give have the credentials of their server URIs masked (qore#9331)
+    /** As for MQTT connections, whose class BusyLight connections inherit
+    */
+    busyLightSafeOptions() {
+        foreach list<string> c in (ServerUriCases) {
+            list<auto> uris = (c[0] + NoServer, "tcp://" + NoServer);
+            list<auto> masked = (c[1] + NoServer, "tcp://" + NoServer);
+            SafeOptionsBusyLightConnection conn({
                 "name": "busylight-9331",
                 "url": "bltcp://" + NoServer,
-                "opts": {"server_uris": uris, "password": "Dmy9331ks", "keep_alive_interval": 30},
-            }), "server_uris", uris, masked, "password", c[1]);
+                "opts": {"server_uris": uris, "password": "Dmy9331ks", "keep_alive_interval": 30,
+                    "client_id": OtherUrlValue},
+            });
+            checkSafeOptions(conn, conn.getBaseSafeOptions(), "server_uris", uris, masked, "password", c[1]);
         }
+    }
 
-        # the servers of a Kafka connection: with and without a security protocol, with a scheme that is not one of
-        # the client's, and with an "@" in the user or the password and a "://" in the password
+    #! The options that the information, the extended information and the ping results of Kafka connections give
+    #! have the credentials of their servers masked (qore#9331)
+    /** As for MQTT connections, with the servers of the \c bootstrap.servers option: with and without a security
+        protocol, with a scheme that is not one of the client's, and with an "@" in the user or the password and a
+        "://" in the password
+    */
+    kafkaSafeOptions() {
         foreach list<string> c in ((
                 ("u9331:Dmy9331opt@", "u9331:<masked>@"),
                 ("SASL_SSL://u9331:Dmy9331opt@", "SASL_SSL://u9331:<masked>@"),
@@ -474,7 +541,7 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
             )) {
             # the option is a list of servers
             list<auto> servers = (c[0] + NoServer, "h2:9092");
-            checkSafeOptions(new KafkaConnection({
+            SafeOptionsKafkaConnection conn({
                 "name": "kafka-9331",
                 "url": "kafka://" + NoServer,
                 "opts": {
@@ -482,14 +549,26 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
                     "ssl.keystore.password": "Dmy9331ks",
                     "sasl.mechanism": "PLAIN",
                     "sasl.login.refresh.buffer.seconds": 300,
+                    "sasl.kerberos.service.name": OtherUrlValue,
                 },
-            }), "bootstrap.servers", servers, (c[1] + NoServer, "h2:9092"), "ssl.keystore.password", c[1]);
+            });
+            checkSafeOptions(conn, conn.getBaseSafeOptions(), "bootstrap.servers", servers,
+                (c[1] + NoServer, "h2:9092"), "ssl.keystore.password", c[1]);
         }
     }
 
     #! Checks the options of the information, the extended information and the ping result of a connection
-    private checkSafeOptions(AbstractConnection conn, string key, auto value, auto masked, string sensitive_key,
-            string label) {
+    /** @param conn the connection
+        @param base the options of the information with passwords as the base implementation of getSafeOptions()
+        gives them, with the version of ConnectionProvider that is loaded
+        @param key the option with the server URIs or the servers
+        @param value the value of \a key
+        @param masked the value of \a key that the information, the extended information and the ping result give
+        @param sensitive_key an option that is declared sensitive
+        @param label the label of the case
+    */
+    private checkSafeOptions(AbstractConnection conn, *hash<auto> base, string key, auto value, auto masked,
+            string sensitive_key, string label) {
         string desc = sprintf("%s: %s", conn.className(), label);
         hash<auto> info = conn.getInfo();
         assertEq(masked, info.opts{key}, desc + ": information");
@@ -501,20 +580,27 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         hash<auto> ping = conn.ping();
         assertEq(masked, ping.opts{key}, desc + ": ping result");
         assertFalse(exists ping.opts{sensitive_key}, desc + ": the sensitive option is removed from the ping result");
+        # no dummy credential is given in any option value or anywhere else
         foreach auto h in ((info, ext, ping)) {
             string str = sprintf("%y", h);
             foreach string secret in (("Dmy9331opt", "Dmy9331rt", "Dmy9331ks")) {
                 assertEq(-1, str.find(secret), sprintf("%s: %s is not given", desc, secret));
             }
         }
-        # the other options are given as they are, also those whose names look sensitive
-        *hash<auto> others = (conn.getInfo({"with_passwords": True}).opts - (key, sensitive_key));
-        assertTrue(others.size() > 0, desc + ": the connection has other options");
+        # the other options are given as the base implementation gives them with the version of ConnectionProvider
+        # that is loaded, which removes the sensitive option
+        assertFalse(exists base{sensitive_key}, desc + ": the base implementation removes the sensitive option");
+        *hash<auto> others = base - key;
+        assertTrue(others.size() > 1, desc + ": the connection has other options");
         foreach hash<auto> h in ((info, ext, ping)) {
-            assertEq(others, h.opts - key, desc + ": the other options are given as they are");
+            assertEq(others, h.opts - key, desc + ": the other options are given as the base implementation gives "
+                "them");
         }
         # the information with passwords gives the options as they are
-        assertEq(value, conn.getInfo({"with_passwords": True}).opts{key}, desc + ": information with passwords");
+        hash<auto> with_passwords = conn.getInfo({"with_passwords": True}).opts;
+        assertEq(value, with_passwords{key}, desc + ": information with passwords");
+        assertEq(OtherUrlValue, with_passwords{OtherUrlKeys}.firstValue(), desc + ": the other option with "
+            "passwords");
     }
 
     #! the errors of a Kafka client that refuses its servers do not give their credentials, also in the argument,

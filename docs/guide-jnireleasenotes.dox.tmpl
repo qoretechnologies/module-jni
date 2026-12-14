@@ -1670,6 +1670,24 @@
       connect failed, where the client was left connected or connecting before, so that each ping left a session on
       the server; \c OpcUaServerRuntime::getSessionCount() gives the number of the client sessions of a server
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - <b>Behavior change</b>: the static method \c AbstractFunctionalOpcUaDataProvider::awaitFuture() of
+      @ref opcuadataproviderintro "OpcUaDataProvider" now has a deadline. It waits for at most the given
+      \c timeout_ms. Without it, or with a value that is not positive, it waits for at most 10 seconds (10000 ms) and
+      then raises \c OPCUA-TIMEOUT-ERROR. Before, it waited without end. It is still static and takes an optional
+      third argument, \c timeout_ms, so subclasses that call it with two arguments from static methods still parse.
+      The requests of a data provider wait for at most the \c request_timeout option
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - A \c connect_timeout option of @ref opcuadataproviderintro "OpcUaDataProvider" connections and data providers
+      that is not positive now gives the default of 10 seconds. This applies to the connect, the discovery of the
+      endpoints, the ping, the transport timeouts and the disconnect. Before, such a value made each connection ping
+      fail at once with \c OPCUA-TIMEOUT-ERROR
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - The errors of MQTT and Kafka clients now mask the password of a server URI such as <tt>u://pw\@host:1883</tt>
+      or <tt>BROKER://pw\@host:9092</tt>, whose scheme is not one of the client's, also when the client gives the
+      password alone, before the host or after a user (as \c pw, <tt>pw\@host</tt> or \c u:pw). Before, only the URI
+      and the password with its leading \c "//" were masked. The JDBC, Flyway, JMS, OPC UA and Camel modules have the
+      same masker
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
 
     @par Build and documentation
 

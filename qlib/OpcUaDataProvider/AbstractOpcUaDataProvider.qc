@@ -65,6 +65,9 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         */
         transient OpcUaClient client;
 
+        #! Serializes the changes of the client, so that it can be compared and released at once (qore#9331)
+        transient Qore::Thread::Mutex client_lock();
+
         #! Constructor options for the client
         transient hash<auto> copts;
     }
@@ -90,6 +93,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     final private setOpcUaClientIntern(OpcUaClient c, Priv::ModuleToken token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
+        client_lock.lock();
+        on_exit client_lock.unlock();
         client = c;
     }
 
@@ -99,7 +104,39 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     final private clearOpcUaClientIntern(Priv::ModuleToken token) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        delete client;
+        *OpcUaClient c;
+        {
+            client_lock.lock();
+            on_exit client_lock.unlock();
+            c = remove client;
+        }
+        delete c;
+    }
+
+    #! Releases the OPC UA client for the classes of this module only while it is the given client (qore#9331)
+    /** The comparison and the release are made at once, so that a client that another thread set in the meantime is
+        kept
+
+        @param c the client to release
+
+        @return @ref True "True" if the client was released, @ref False "False" if the client is another one
+
+        @see getOpcUaClientIntern()
+    */
+    final private bool clearOpcUaClientIfIntern(OpcUaClient c, Priv::ModuleToken token) {
+        # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
+        Priv::check_token(token);
+        *OpcUaClient old;
+        {
+            client_lock.lock();
+            on_exit client_lock.unlock();
+            if (client != c) {
+                return False;
+            }
+            old = remove client;
+        }
+        delete old;
+        return True;
     }
 
     #! Returns the constructor options of the client for the classes of this module (qore#7866)
@@ -145,7 +182,7 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             try {
                 # bound the disconnect so a dead server cannot hang object teardown (e.g. monitor
                 # thread stop or connection replacement); errors are ignored below
-                awaitFutureWithDeadline(client.disconnectAsync(), copts.connect_timeout ?? 10000,
+                awaitFutureWithDeadline(client.disconnectAsync(), getConnectTimeout(copts.connect_timeout),
                     sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
                 debug("OPC UA: Disconnected from %y", Priv::ConnectionUrlMasker::maskUrl(url));
             } catch (hash<ExceptionInfo> ex) {
@@ -214,15 +251,28 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     /** The transport of a client waits for the server's acknowledgement of its Hello message twice before it fails, so
         each wait is half of the connect timeout, at least 1 ms and at most @ref MaxTransportTimeout
 
-        @param connect_timeout the connect timeout in milliseconds; if not given, the default of 10000 ms is used,
-        which gives the client's own default of 5000 ms
+        @param connect_timeout the connect timeout in milliseconds; if not given or not positive, the default of
+        10000 ms is used, which gives the client's own default of 5000 ms
 
         @return the timeout in milliseconds of each wait of the transport of a client
 
         @since OpcUaDataProvider 1.10.0
     */
     static int getTransportTimeout(*int connect_timeout) {
-        return min(MaxTransportTimeout, max(1, (connect_timeout ?? 10000) / 2));
+        return min(MaxTransportTimeout, max(1, AbstractOpcUaDataProvider::getConnectTimeout(connect_timeout) / 2));
+    }
+
+    #! Returns the connect timeout in milliseconds for the given value of the \c connect_timeout option
+    /** @param connect_timeout the value of the \c connect_timeout option
+
+        @return \a connect_timeout if it is positive, otherwise the default of 10000 ms; before, a value that is not
+        positive made each connect fail at once with \c OPCUA-TIMEOUT-ERROR, and the discovery of the endpoints of a
+        data provider took the default (qore#9331)
+
+        @since OpcUaDataProvider 1.10.0
+    */
+    static int getConnectTimeout(*int connect_timeout) {
+        return connect_timeout > 0 ? connect_timeout : 10000;
     }
 
     #! Returns the time in milliseconds until the given deadline, at least 1 ms
@@ -252,7 +302,7 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     */
     static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger, *date deadline) {
         if (!exists deadline) {
-            deadline = now_us() + milliseconds(copts.connect_timeout ?? 10000);
+            deadline = now_us() + milliseconds(AbstractOpcUaDataProvider::getConnectTimeout(copts.connect_timeout));
         }
         @debug {
             if (logger) {

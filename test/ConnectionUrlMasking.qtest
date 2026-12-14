@@ -1177,6 +1177,27 @@ hash<auto> sub t_call_info(string desc) {
             # a description that is not a string
             assertEq(-1, p.callFunction("t_server_msg", {"msg": "u9331:Sekr3tSa@Sekr3tSb://x@h:1"},
                 "u9331:Sekr3tSa@Sekr3tSb://x@h:1", ClientSchemes).find("Sekr3tS"), "a hash description");
+            # a server URI with a scheme that is not one of the client's and no user, as "u://pw@host": it is masked
+            # as the user "u" with the password "//pw", but a client that reads it with its scheme takes "pw" as its
+            # user information and can give it alone, before the host, or after a user (qore#9331)
+            foreach list<auto> c in ((
+                    ("u://Sekr3tSa@h:1883", ClientSchemes),
+                    ("BROKER://Sekr3tSa@h:9092", KafkaSchemes),
+                )) {
+                string uri = c[0];
+                foreach list<string> m in ((
+                        ("E: Sekr3tSa", "E: <masked>"),
+                        ("E: Sekr3tSa@h", "E: <masked>@h"),
+                        ("E: u:Sekr3tSa", "E: u:<masked>"),
+                    )) {
+                    string desc = sprintf("%s: %y", uri, m[0]);
+                    string masked = p.callFunction("t_server_msg", m[0], uri, c[1]);
+                    assertEq(m[1], masked, desc + ": the message");
+                    assertEq(-1, masked.find("Sekr3tSa"), desc + ": the message has no password");
+                    hash<auto> ex = p.callFunction("t_call_server", "ERR", m[0], NOTHING, uri, c[1]);
+                    assertEq(m[1], ex.desc, desc + ": the exception");
+                }
+            }
         }
         # a percent-encoded ":" in user information, which a client that decodes the user information reads as the
         # ":" before the password; the error of a client can give the user information as it is (qore#9331)

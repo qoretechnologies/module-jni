@@ -248,19 +248,22 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
     #! Returns the options of the connection without the values of its sensitive options, and with the credentials of
     #! its URL and server URIs masked
     /** Used for the information (getInfo() without the \c with_passwords option), the extended information and the
-        ping results of the connection: the base implementation removes the options that are declared sensitive; the
-        \c url and \c server_uris options are server URIs, whose credentials are masked as in debug messages (see
-        getMaskedDebugOptions()), also when they have no scheme; the other options are given as they are (qore#9331)
+        ping results of the connection: the base implementation removes the options that are declared sensitive and
+        gives the other options as its version of ConnectionProvider does; the \c url and \c server_uris options are
+        server URIs, whose credentials are masked from their original values as in debug messages (see
+        getMaskedDebugOptions()), also when they have no scheme, so that they are given in the same form with every
+        version of ConnectionProvider (qore#9331)
 
         @param opts the options of the connection
 
         @return the options to show
     */
     private *hash<auto> getSafeOptions(*hash<auto> opts) {
-        opts = AbstractConnectionWithInfo::getSafeOptions(opts);
-        # only the server URIs; the sensitive options were removed above
-        *hash<auto> uris = opts{"url", "server_uris"};
-        return uris ? opts + MqttConnection::getMaskedDebugOptions(uris) : opts;
+        *hash<auto> rv = AbstractConnectionWithInfo::getSafeOptions(opts);
+        # the server URIs are masked from the original values, as the base implementation can give them masked in a
+        # form of its own; only those that the base kept, so an option declared sensitive stays removed
+        *hash<auto> uris = opts{(map $1, ("url", "server_uris"), rv.hasKey($1))};
+        return uris ? rv + MqttConnection::getMaskedDebugOptions(uris) : rv;
     }
 
     #! this method must return the connection object corresponding to the object's configuration
