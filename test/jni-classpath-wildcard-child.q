@@ -49,6 +49,12 @@ string sub load_test_class() {
 }
 ";
 
+#! the refusal of the "add-classpath" module command to code that a sandbox restricting the filesystem governs
+#! (qore#7832)
+const AddClasspathRefused = "^JNI-SANDBOX-ERROR: cannot use the \"add-classpath\" module command, which adds to the "
+    "Program's classpath: the code that issued the command has parse options that forbid it "
+    "\\(0x200000000000, 0x0\\)";
+
 #! the source of a sandboxed Program that adds a bare wildcard classpath entry and imports the class of the test jar
 const SandboxSource = "%requires jni
 %module-cmd(jni) add-classpath *.jar
@@ -243,13 +249,80 @@ string sub sandbox_result(string allowed) {
     return "parsed: " + p.callFunction("map_of").key;
 }
 
+#! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+#! sandbox restricts (qore#7832)
+bool sub has_uncontrolled_api_restriction_classes() {
+    foreach hash<auto> opt in (get_qore_option_list()) {
+        if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+            return opt.value;
+        }
+    }
+    return False;
+}
+
+#! returns "<err>: <desc>" of parsing SandboxSource in a Program with the sandbox of sandbox_result()
+string sub sandbox_refusal(string allowed) {
+    SandboxManager sm();
+    call_object_method(sm, "setUncontrolledApiPolicy", True);
+    sm.setFilesystemDefaultPolicy(False);
+    sm.addFilesystemAllowedPath(allowed, QSEC_READ);
+    Program p(PO_NEW_STYLE);
+    p.setSandboxManager(sm);
+    try {
+        p.parse(SandboxSource, "sandboxed");
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + ": " + ex.desc;
+    }
+    return "parsed";
+}
+
+#! returns the error code of the host's commands that add SandboxSource's entry and import the class of the test jar
+#! for a Program with the sandbox of sandbox_result(), or "imported"
+/** Code that a sandbox restricting the filesystem governs is refused jni (qore#7832), but the host can issue the
+    commands for it; the entry is then checked against the Program's sandbox
+*/
+string sub host_result(string allowed) {
+    SandboxManager sm();
+    call_object_method(sm, "setUncontrolledApiPolicy", True);
+    sm.setFilesystemDefaultPolicy(False);
+    sm.addFilesystemAllowedPath(allowed, QSEC_READ);
+    Program p(PO_NEW_STYLE);
+    p.parse("%requires jni\n", "host-sandboxed");
+    p.setSandboxManager(sm);
+    try {
+        p.issueModuleCmd("jni", "add-classpath *.jar");
+        p.issueModuleCmd("jni", "import " + TestClass);
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err;
+    }
+    return "imported";
+}
+
 #! a bare wildcard entry is checked against the sandbox as it is used: in the JVM's user.dir
+/** A sandbox that restricts the filesystem refuses jni to its code (qore#7832): with a Qore library that has the
+    uncontrolled API restriction classes, the sandboxed code's command is refused, and the entry is checked for the
+    host's command for the sandboxed Program
+*/
 sub sandbox_case() {
     if (!(new SandboxManager()).hasCallableMethod("setUncontrolledApiPolicy")) {
         printf("result: sandbox: skipped (this Qore library cannot allow uncontrolled APIs in a sandbox)\n");
         return;
     }
     string user_dir = get_user_dir();
+    if (has_uncontrolled_api_restriction_classes()) {
+        string rv = sandbox_refusal(user_dir);
+        result("sandbox: the sandboxed code's command is refused", True, regex(rv, AddClasspathRefused) ? True : rv);
+        string other = user_dir + "/other";
+        result("sandbox: host's command, allowed user.dir", "imported", host_result(user_dir));
+        result("sandbox: host's command, user.dir not allowed", "FILESYSTEM-ACCESS-DENIED", host_result(other));
+        # the JVM's user.dir is checked, not the current directory of the process
+        change_dir(other);
+        result("sandbox: host's command, user.dir not allowed, the current directory allowed",
+            "FILESYSTEM-ACCESS-DENIED", host_result(other));
+        result("sandbox: host's command, user.dir allowed, the current directory not allowed", "imported",
+            host_result(user_dir));
+        return;
+    }
     string other = user_dir + "/other";
     result("sandbox: allowed user.dir", "parsed: 1", sandbox_result(user_dir));
     result("sandbox: user.dir not allowed", "FILESYSTEM-ACCESS-DENIED", sandbox_result(other));

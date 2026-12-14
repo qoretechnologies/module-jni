@@ -7,16 +7,22 @@
 # process is process-wide state (qore#7081)
 #
 # arguments: <case> <dir> [<shape> <mode>]
-# - case "matrix": a Program (sandboxed with mode "sandboxed", with no sandbox with mode "trusted") makes a Java
-#   object or closure of the shape given, hands it to the host in each way, and the host runs it in each way, once
-#   calling a function of the host and once creating a directory under <dir>; prints one line per combination:
-#   "R|<shape>|<handover>|<runner>|<function>|<outcome>|<created|absent>"
+# - case "matrix": a Program (sandboxed with mode "sandboxed", with no sandbox with mode "trusted" and "strict") makes
+#   a Java object or closure of the shape given, hands it to the host in each way, and the host runs it in each way,
+#   once calling a function of the host and once creating a directory under <dir>; prints one line per combination:
+#   "R|<shape>|<handover>|<runner>|<function>|<outcome>|<created|absent>"; with mode "strict", a trusted Program first
+#   sets the strict Java thread policy, the state that the use of Java by sandboxed code sets (qore#7081)
 # - case "mixed": the calls that stay allowed once sandboxed code has used Java; prints "P|<name>|<outcome>|<dir>"
 # - case "define-class": sandboxed code tries to define a class in the host's class loader through the lookup of the
 #   host's copy of the module's dispatch class, and the host runs an object of it if it got one (qore#7738); prints
 #   "P|<name>|<outcome>|-"
 # - case "origin": corner cases of the origin of an object (a deleted origin, an object passed on, another sandboxed
 #   Program, class loading); prints "P|<name>|<outcome>|-"
+#
+# A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces neither the
+# filesystem nor the network, to the code of the sandboxed Programs, whose sandboxes restrict both: their calls raise
+# INVALID-FUNCTION-ACCESS, and no sandboxed code can use Java.  The cases then report those refusals, and a trusted
+# Program sets the strict Java thread policy where the checks of the host's calls need that state.
 #
 # the child prints "jdk: <feature version>", "latch: <bool>" when the module can tell whether sandboxed code has used
 # Java in the process (a debug build), and "end" when it ran to its end
@@ -348,6 +354,24 @@ Program sub supplier(bool sandboxed) {
     return p;
 }
 
+#! returns True if the Qore library refuses uncontrolled APIs for the restriction classes of a sandbox (qore#7832)
+bool sub has_uncontrolled_api_restriction_classes() {
+    foreach hash<auto> opt in (get_qore_option_list()) {
+        if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+            return opt.value;
+        }
+    }
+    return False;
+}
+
+#! sets the strict Java thread policy from a trusted Program: the state that the use of Java by sandboxed code sets
+#! (qore#7081), which no sandboxed code can set with the uncontrolled API restriction classes (qore#7832)
+nothing sub set_strict() {
+    Program s(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+    s.loadModule("jni");
+    s.issueModuleCmd("jni", "set-java-thread-policy strict");
+}
+
 #! prints the feature version of the JVM
 nothing sub print_jdk() {
     printf("jdk: %d\n", Runtime::version().feature());
@@ -368,6 +392,9 @@ nothing sub print_latch() {
 
 #! makes, hands over and runs every combination for the shape given
 nothing sub matrix(string dir, string shape, string mode) {
+    if (mode == "strict") {
+        set_strict();
+    }
     Program p = supplier(mode == "sandboxed");
     foreach string handover in (("return", "field", "list")) {
         foreach string runner in (("direct", "jdk", "thread")) {
@@ -398,11 +425,17 @@ nothing sub matrix(string dir, string shape, string mode) {
 #! the calls that stay allowed once sandboxed code has used Java
 nothing sub mixed(string dir) {
     Program p = supplier(True);
-    # sandboxed code uses Java
-    p.callFunction("make", "adapter", "host_fn");
     code report = nothing sub (string name, code c, *string path) {
         printf("P|%s|%s|%s\n", name, outcome(c), path ? (is_dir(path) ? "created" : "absent") : "-");
     };
+    if (has_uncontrolled_api_restriction_classes()) {
+        # the sandboxed code is refused Java (qore#7832): a trusted Program sets the state that its use sets
+        report("sandboxed-java", auto sub () { return p.callFunction("make", "adapter", "host_fn"); });
+        set_strict();
+    } else {
+        # sandboxed code uses Java
+        p.callFunction("make", "adapter", "host_fn");
+    }
     # a callback that the host hands to sandboxed code: a Qore closure, run by the sandboxed code directly, by a
     # method of the JDK and on a Java thread, and an interface that the host implements with a Qore closure, run by a
     # method of the JDK and on a Java thread
@@ -476,6 +509,10 @@ nothing sub origin() {
     code report = nothing sub (string name, code c) {
         printf("P|%s|%s|-\n", name, outcome(c));
     };
+    if (has_uncontrolled_api_restriction_classes()) {
+        origin_refused(report);
+        return;
+    }
     # an object that a sandboxed Program made and handed over, whose Program is deleted before the host runs it: its
     # origin reaches no Program
     {
@@ -557,6 +594,31 @@ nothing sub origin() {
     }
 }
 
+#! the corner cases of the origin of an object with the uncontrolled API restriction classes (qore#7832)
+/** the sandboxed Programs are refused Java, so they make no objects: each case reports the refusal of the call of the
+    sandboxed Program that would make or obtain its object; the host's own class loading is still checked, in the
+    state that a trusted Program sets with the strict Java thread policy
+*/
+nothing sub origin_refused(code report) {
+    set_strict();
+    Program p = supplier(True);
+    ArrayList l();
+    report("deleted-origin", auto sub () { return p.callFunction("hand", "deputy", "list", l, "host_fn"); });
+    report("passed-on-origin", auto sub () { return p.callFunction("pass_on", l, new ArrayList()); });
+    report("class-loading-adapter", auto sub () {
+        return p.callFunction("hand_class_loading", l, get_class_loader(), "qore.SuppliedGenA");
+    });
+    report("class-loading-host", auto sub () {
+        return Class::forName("qore.SuppliedGenB", True, get_class_loader()).getName();
+    });
+    report("cross-origin", auto sub () { return p.callFunction("hand_task", l, "supplier_fn"); });
+    report("lent-closure", auto sub () { return p.callFunction("hand_own_closure", l, "supplier_fn"); });
+    report("foreign-closure", auto sub () { return p.callFunction("leave_closure", "supplier_fn"); });
+    report("own-origin", auto sub () { return p.callFunction("own_closure_call", "supplier_fn"); });
+    # nothing was handed over
+    report("handed-over", auto sub () { return l.size(); });
+}
+
 int sub main() {
     *string case_name = shift ARGV;
     *string dir = shift ARGV;
@@ -568,8 +630,8 @@ int sub main() {
         case "matrix": {
             *string shape = shift ARGV;
             *string mode = shift ARGV;
-            if (!shape || (mode != "sandboxed" && mode != "trusted")) {
-                stderr.printf("matrix: shape and mode (sandboxed or trusted) are required\n");
+            if (!shape || (mode != "sandboxed" && mode != "trusted" && mode != "strict")) {
+                stderr.printf("matrix: shape and mode (sandboxed, trusted or strict) are required\n");
                 return 2;
             }
             matrix(dir, shape, mode);

@@ -1239,7 +1239,12 @@ hash<auto> sub ctor_over_case(string how) {
         addTestCase("the Java constructor calls the object's methods after super()", \ctorCallTest());
         addTestCase("negative: a Qore superclass constructor that requires arguments", \requiredArgsTest());
         addTestCase("the Java constructor deletes the object after super()", \destroyTest());
-        addTestCase("the Java constructor deletes the object after super() in a sandbox", \destroySandboxTest());
+        # the case asserts the refusal of jni to a sandbox that restricts files and the network where the Qore library
+        # has the uncontrolled API restriction classes, and is named for it (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "the Java constructor deletes the object after super() in a sandbox that restricts nothing; one that "
+                "restricts files and the network is refused the class (uncontrolled API restriction classes)"
+            : "the Java constructor deletes the object after super() in a sandbox", \destroySandboxTest());
         addTestCase("Java class extending the Qore class through another Java class", \grandchildTest());
         addTestCase("grandchild: overrides at each level", \grandchildMethodsTest());
         addTestCase("grandchild: Qore subclass", \grandchildQoreSubclassTest());
@@ -1426,7 +1431,42 @@ hash<auto> sub ctor_over_case(string how) {
         sm.setFilesystemDefaultPolicy(False);
         sm.setNetworkDefaultPolicy(False);
         p.setSandboxManager(sm);
-        checkDestroy(p);
+        if (!hasUncontrolledApiRestrictionClasses()) {
+            checkDestroy(p);
+            return;
+        }
+        # the sandbox restricts files and the network, which jni does not enforce, so the Java class is refused to
+        # the code that it governs (qore#7832)
+        hash<auto> rv = p.callFunction("destroy_case", "qore");
+        assertRegex("^INVALID-FUNCTION-ACCESS: .*uncontrolled API .*'::Jni::JavaDestroy::constructor\\(", rv.err,
+            "a sandbox that restricts files and the network is refused the class");
+        # the Qore members are initialized before the class is refused; no constructor runs
+        assertEq(("member init",), rv.events, "no constructor ran in the refused sandbox");
+
+        # a sandbox that trusts the code and restricts nothing still governs it, and records the origin of the objects
+        # that it creates: it opens files and the network, and binds where the Qore library has the bind policy, as a
+        # sandbox whose bind policy is not set restricts the network (qore#9158)
+        Program t = getTarget();
+        SandboxManager tsm();
+        tsm.setUncontrolledApiPolicy(True);
+        tsm.setFilesystemDefaultPolicy(True);
+        tsm.setNetworkDefaultPolicy(True);
+        if (tsm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(tsm, "setNetworkBindDefaultPolicy", True);
+        }
+        t.setSandboxManager(tsm);
+        checkDestroy(t);
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     private checkDestroy(Program p) {

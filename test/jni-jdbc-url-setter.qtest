@@ -182,9 +182,16 @@ DatasourcePool sub new_pool(string url) {
     }
 
     #! returns an allow-all manager, which restricts nothing
+    /** A manager that does not set the bind policy restricts the network (qore#9158), and one that restricts the
+        network refuses jni, which does not enforce it, to the code that it governs (qore#7832), so the bind policy is
+        set too
+    */
     private static SandboxManager allowAll(bool trusting = False) {
         SandboxManager sm();
         sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         sm.setFilesystemDefaultPolicy(True);
         if (trusting) {
             call_object_method(sm, "setUncontrolledApiPolicy", True);

@@ -27,6 +27,12 @@
 #   h/cp-http.jar       its manifest names an http URL
 #   w/cp-upref.jar      names up/cp-up.jar; w/up: a link to o/deep; o/deep/cp-up.jar: names ../lib/cp-target.jar;
 #                       w/lib/cp-target.jar and o/lib/cp-target.jar: copies of that jar
+#
+# A sandbox that restricts the filesystem or the network refuses jni, which enforces neither, to the code that it
+# governs (qore#7832).  With a Qore library that has the uncontrolled API restriction classes, the child parses each
+# such sandboxed Program before its sandbox is set and inspects its class loader as the host; the commands are the
+# host's for the sandboxed Program, as before, and are checked against its sandbox.  The open sandboxes that restrict
+# neither set the bind policy, as a sandbox without it restricts the network (qore#9158).
 
 %modern
 # the debug build check of the constructor loads the jni module of this tree, also where the tree's build directory is
@@ -143,7 +149,12 @@ class JniClasspathManifestSandboxTest inherits QUnit::Test {
     }
 
     denyTest() {
-        checkCase("deny", (
+        # the sandbox restricts the filesystem, which jni does not enforce, so its code is refused jni; the host's
+        # commands for the sandboxed Program are checked as before (qore#7832)
+        list<string> refused = hasUncontrolledApiRestrictionClasses()
+            ? ("result: deny: the sandboxed code's import is refused: OK",)
+            : ();
+        checkCase("deny", refused + (
             "result: deny: the classpath is refused: OK",
             "result: deny: the error names no resolved path: OK",
             "result: deny: the error names the entry as it was given: OK",
@@ -336,6 +347,17 @@ class JniClasspathManifestSandboxTest inherits QUnit::Test {
     }
 
     #! runs a case of the child; \a jvm_args, if given, are the JVM arguments (QORE_JNI_JVM_ARGS) of the child
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
     private checkCase(string name, list<string> expected, *string jvm_args) {
         # the variables that could add to the child's classpath or make the JVM print a notice are removed
         string child = normalize_dir(get_script_dir() + "/jni-classpath-manifest-sandbox-child.q");

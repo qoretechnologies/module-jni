@@ -206,6 +206,8 @@ string sub socket_barrier() {
         }
         sm.setFilesystemDefaultPolicy(True);
         sm.setNetworkDefaultPolicy(True);
+        # the sandbox restricts nothing: without the bind policy, it restricts the network (qore#9158)
+        allowBind(sm);
         call_object_method(sm, "setUncontrolledApiPolicy", True);
         assertEq(NoDriver, getSandboxed(OpenSource, sm).callFunction("open_url", Url), "a trusting sandbox");
         # a sandbox that does not trust the code and restricts nothing (an allow-all manager) refuses it with the API
@@ -245,10 +247,23 @@ string sub socket_barrier() {
     }
 
     #! returns an allow-all manager, which restricts nothing and does not trust the code with uncontrolled APIs
+    /** A manager that does not set the bind policy restricts the network (qore#9158), and one that restricts the
+        network refuses jni, which does not enforce it, to the code that it governs (qore#7832), so the bind policy is
+        set too
+    */
     private static SandboxManager allowAll() {
         SandboxManager sm();
         sm.setNetworkDefaultPolicy(True);
+        allowBind(sm);
         sm.setFilesystemDefaultPolicy(True);
+        return sm;
+    }
+
+    #! sets the bind policy of the manager to allow, where the Qore library has it (qore#9158); returns the manager
+    private static SandboxManager allowBind(SandboxManager sm) {
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         return sm;
     }
 

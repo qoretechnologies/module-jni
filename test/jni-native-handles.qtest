@@ -244,7 +244,12 @@ object sub make() {
         addTestCase("a method call on a registered shared class", \sharedClassReceiverTest());
         addTestCase("a registered shared class of a deleted Program", \sharedClassTeardownTest());
         addTestCase("a call on a registered shared class enters the Program once", \sharedClassEntryTest());
-        addTestCase("the handles of classpath policies", \classpathPolicyTest());
+        # the case asserts the refusal of jni to a sandbox that restricts the filesystem where the Qore library has
+        # the uncontrolled API restriction classes, and is named for it (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "a sandbox with a filesystem policy, which classpath policy handles need, is refused jni (uncontrolled "
+                "API restriction classes)"
+            : "the handles of classpath policies", \classpathPolicyTest());
         addTestCase("a conversion failure in a call's Program entry", \conversionFailureEntryTest());
         addTestCase("a conversion failure in a call into another Program", \callFunctionConversionFailureTest());
         addTestCase("a failure between the Program entries of a static call", \staticCallCheckFailureTest());
@@ -496,6 +501,14 @@ object sub make() {
         hash<auto> f = bindingFixture(p);
         SandboxManager mgr();
         mgr.setUncontrolledApiPolicy(True);
+        # a sandbox that restricts files or the network refuses jni, which enforces neither, so the sandbox of the
+        # caller opens both (qore#7832); a sandbox whose bind policy is not set restricts the network, so it sets that
+        # as well where the Qore library has it (qore#9158)
+        mgr.setFilesystemDefaultPolicy(True);
+        mgr.setNetworkDefaultPolicy(True);
+        if (mgr.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(mgr, "setNetworkBindDefaultPolicy", True);
+        }
         Program tenant(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         # the host gives the Program the test classes before the sandbox applies
         tenant.loadModule("jni");
@@ -857,6 +870,17 @@ nothing sub fail_point(*string point, int skip) { Jni::org::qore::jni::dbg_jni_f
         tenant.loadModule("jni");
         tenant.issueModuleCmd("jni", "add-classpath " + get_script_dir() + "/../build/qore-jni-test.jar");
         tenant.setSandboxManager(mgr);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the handles are those of the filesystem policy of the calling code, which only a sandbox that restricts
+            # the filesystem has; jni enforces no restriction class, so such a sandbox is refused its module commands
+            # and its Java calls (qore#7832); a Java call that host code makes for it is refused as well
+            assertThrows("JNI-SANDBOX-ERROR", "^cannot use the \"import\" module command, which "
+                "imports Java classes: the code that issued the command has parse options that forbid it",
+                \tenant.parse(), ("%modern\n%requires jni\n"
+                "%module-cmd(jni) import org.qore.jni.test.NativeHandleProbe\n", "native-handle-classpath-policy"),
+                "the sandbox's import is refused");
+            return;
+        }
         tenant.parse("%modern
 %requires jni
 %module-cmd(jni) import org.qore.jni.test.NativeHandleProbe
@@ -892,6 +916,17 @@ string sub identity(int other) { return NativeHandleProbe::classpathIdentity(oth
 int sub hold() { return NativeHandleProbe::classpathHold(); }
 ", "native-handle-classpath-policy-other");
         assertEq("ok: true; ok: false; 1; 2; 2", tenant.callFunction("identity", other.callFunction("hold")));
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! a call on the object of a registered Program enters that Program once, as any call of a method of the object

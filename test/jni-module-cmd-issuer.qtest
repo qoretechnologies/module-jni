@@ -26,6 +26,14 @@ class JniModuleCmdIssuerTest inherits QUnit::Test {
             "sandboxed": -1,
         };
 
+        #! code that issues a module command into its own Program with the static Program::issueModuleCmd()
+        const SelfSource = "string sub self(string c) { try { Program::issueModuleCmd(\"jni\", c); return \"ok\"; } "
+            "catch (hash<ExceptionInfo> ex) { return ex.err; } }\n";
+
+        #! code that issues a module command into another Program with Program::issueModuleCmd() on a Program object
+        const IntoSource = "string sub into(Program t, string c) { try { t.issueModuleCmd(\"jni\", c); "
+            "return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err; } }\n";
+
         #! all restricted issuer kinds
         const AllRestricted = ("no-uncontrolled", "no-filesystem", "no-embedded", "sandboxed");
 
@@ -87,7 +95,12 @@ class JniModuleCmdIssuerTest inherits QUnit::Test {
     }
 
     constructor() : QUnit::Test("JNI module command issuer", "1.0", \ARGV) {
-        addTestCase("a directive is judged by the restrictions of its Program", \directiveTest());
+        # with the uncontrolled API restriction classes, a directive of a Program that restricts the filesystem is
+        # refused as one of a Program that does not allow uncontrolled APIs; the case is named for it (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "a directive is judged by the restrictions of its Program; one without the filesystem is refused as one "
+                "without uncontrolled APIs (uncontrolled API restriction classes)"
+            : "a directive is judged by the restrictions of its Program", \directiveTest());
         addTestCase("a command issued at run time is judged by its issuer", \runtimeTest());
         addTestCase("the module commands of a Qorus interface", \qorusPatternTest());
         addTestCase("a command issued by library module code is judged by the sandbox only", \libraryTest());
@@ -144,13 +157,53 @@ class JniModuleCmdIssuerTest inherits QUnit::Test {
                 } catch (hash<ExceptionInfo> ex) {
                     err = ex.err;
                 }
-                if (inlist(kind, c.value.refused)) {
+                if (isRefused(kind, c.value.refused)) {
                     assertEq("JNI-SANDBOX-ERROR", err, kind + ": " + c.key);
                 } else {
                     assertTrue(inlist(err, c.value.allowed), kind + ": " + c.key + ": " + err);
                 }
             }
         }
+    }
+
+    #! returns True if the issuer kind is refused a command that the kinds given are refused
+    /** with the uncontrolled API restriction classes, PO_NO_FILESYSTEM restricts a class that jni does not enforce, so
+        the module sees PO_NO_UNCONTROLLED_APIS in the restrictions of the command, and such an issuer is refused what
+        an issuer with PO_NO_UNCONTROLLED_APIS is refused (qore#7832)
+    */
+    private static bool isRefused(string kind, list<string> refused) {
+        if (inlist(kind, refused)) {
+            return True;
+        }
+        return kind == "no-filesystem" && hasUncontrolledApiRestrictionClasses() && inlist("no-uncontrolled", refused);
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that
+    #! restricted code restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
+    #! returns True if the methods of Program objects are in the EMBEDDED_LOGIC functional domain (qore#9125)
+    /** code with PO_NO_EMBEDDED_LOGIC then cannot parse a call of Program::issueModuleCmd() on a Program object; the
+        static Program::issueModuleCmd() is exempt
+    */
+    private static bool programObjectMethodsAreEmbeddedLogic() {
+        Program p(PO_NEW_STYLE | PO_NO_EMBEDDED_LOGIC);
+        try {
+            p.parse(IntoSource, "jni-module-cmd-issuer-embedded-logic-probe");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err == "PARSE-EXCEPTION" && ex.desc =~ /functional domain: EMBEDDED_LOGIC/) {
+                return True;
+            }
+            rethrow;
+        }
+        return False;
     }
 
     runtimeTest() {
@@ -161,13 +214,24 @@ class JniModuleCmdIssuerTest inherits QUnit::Test {
         string cmd = "set-property " + prop + " value";
         Program trusted_target(PO_NEW_STYLE);
         trusted_target.parse("%requires jni\n", "jni-module-cmd-issuer-target");
+        bool program_object_domain = programObjectMethodsAreEmbeddedLogic();
         foreach string kind in (("no-uncontrolled", "no-filesystem", "no-embedded", "sandboxed")) {
             Program p = getIssuer(kind);
-            p.parse("%requires jni\n"
-                "string sub self(string c) { try { Program::issueModuleCmd(\"jni\", c); return \"ok\"; } "
-                "catch (hash<ExceptionInfo> ex) { return ex.err; } }\n"
-                "string sub into(Program t, string c) { try { t.issueModuleCmd(\"jni\", c); return \"ok\"; } "
-                "catch (hash<ExceptionInfo> ex) { return ex.err; } }\n", "jni-module-cmd-issuer-" + kind);
+            if (kind == "no-embedded" && program_object_domain) {
+                # since qore#9125 the methods of Program objects are in the EMBEDDED_LOGIC domain, so code without
+                # embedded logic cannot even parse the call that issues a command into another Program
+                Program q = getIssuer(kind);
+                assertThrows("PARSE-EXCEPTION", "'Program::issueModuleCmd\\(\\)'; functional domain: "
+                    "EMBEDDED_LOGIC \\(restricted by PO_NO_EMBEDDED_LOGIC\\)", \q.parse(),
+                    ("%requires jni\n" + IntoSource, "jni-module-cmd-issuer-" + kind + "-into"),
+                    kind + ": into a trusted Program: refused when parsed");
+                # the static Program::issueModuleCmd() is exempt from the domain, so the jni refusal of a command
+                # into its own Program is still checked
+                p.parse("%requires jni\n" + SelfSource, "jni-module-cmd-issuer-" + kind);
+                assertEq("JNI-SANDBOX-ERROR", p.callFunction("self", cmd), kind + ": into its own Program");
+                continue;
+            }
+            p.parse("%requires jni\n" + SelfSource + IntoSource, "jni-module-cmd-issuer-" + kind);
             # into its own Program: refused by the jni module for its issuer
             assertEq("JNI-SANDBOX-ERROR", p.callFunction("self", cmd), kind + ": into its own Program");
             # into a trusted Program: refused before the module is given the command
@@ -432,7 +496,9 @@ class JniModuleCmdIssuerTest inherits QUnit::Test {
         sm.setFilesystemDefaultPolicy(True);
         call_object_method(sm, "setUncontrolledApiPolicy", True);
         Program p(PO_NEW_STYLE);
-        p.setSandboxManager(sm);
+        # without a grant of raw datasources, the raw datasource policy (qore#8320, qore#8455) refuses the probe's
+        # open first (DATASOURCE-ACCESS-DENIED), so the probe would never reach the checks of the targets
+        p.setSandboxManager(allowRaw(sm));
         p.parse("
 string sub open_desc() {
     try {
@@ -465,6 +531,12 @@ string sub open_desc() {
         SandboxManager sm();
         sm.setFilesystemDefaultPolicy(True);
         sm.setNetworkDefaultPolicy(True);
+        # since qore#9158 a sandbox whose bind policy is not set restricts the network, and a sandbox that restricts
+        # the network is refused jni, which does not enforce it (qore#7832), so an allow-all manager sets it as well; a
+        # Qore library without the bind policy does not restrict binds
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         if (trusting) {
             call_object_method(sm, "setUncontrolledApiPolicy", True);
         }

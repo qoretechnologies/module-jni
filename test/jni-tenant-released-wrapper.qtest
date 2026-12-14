@@ -14,6 +14,9 @@
 #   java.util.concurrent.CompletableFuture and java.util.Optional, it keeps the wrapper of a Qore exception that its
 #   closure raises, makes Java throw the wrapper back to Qore, and gets its message again, which crashed the process;
 #   it now gets the fixed message of a released exception.
+# - A sandbox that trusts the code with uncontrolled APIs but restricts the filesystem is refused jni on a Qore library
+#   with the uncontrolled API restriction classes, as jni does not enforce the filesystem (qore#7832): there the
+#   tenant cannot reach Java at all, and the regression runs in a sandbox that trusts the code and restricts nothing.
 #
 # Each case runs test/jni-tenant-released-wrapper-child.q in a new process, as a crash would end it.
 
@@ -31,8 +34,15 @@ class JniTenantReleasedWrapperTest inherits QUnit::Test {
 
     constructor() : QUnit::Test("JNI tenant and a released QoreExceptionWrapper", "1.0") {
         addTestCase("negative: a default sandbox cannot reach Java classes", \defaultCase());
-        addTestCase("regression: a tenant trusted with uncontrolled APIs gets the message of a taken wrapper",
+        # the case asserts the refusal of jni where the Qore library has the uncontrolled API restriction classes,
+        # and is named for it (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "negative: a tenant trusted with uncontrolled APIs whose sandbox restricts the filesystem is refused "
+                "Java (uncontrolled API restriction classes)"
+            : "regression: a tenant trusted with uncontrolled APIs gets the message of a taken wrapper",
             \uncontrolledCase());
+        addTestCase("regression: a tenant of a sandbox that trusts the code and restricts nothing gets the message of "
+            "a taken wrapper", \trustingCase());
         set_return_value(main());
     }
 
@@ -51,8 +61,33 @@ class JniTenantReleasedWrapperTest inherits QUnit::Test {
 
     uncontrolledCase() {
         string out = runChild("uncontrolled");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so the jni module command is refused as to code with
+            # PO_NO_UNCONTROLLED_APIS (qore#7832)
+            assertRegex("^tenant: JNI-SANDBOX-ERROR: cannot use the \"import\" module command, which imports Java "
+                "classes: the code that issued the command has parse options that forbid it", getLine(out,
+                "tenant: "), out);
+            return;
+        }
         assertEq("tenant: \"class: org.qore.jni.QoreExceptionWrapper; message: TENANT-ERROR: tenant; taken: "
             "TENANT-ERROR: tenant; after: " + ReleasedMessage + "\"", getLine(out, "tenant: "), out);
+    }
+
+    trustingCase() {
+        string out = runChild("trusting");
+        assertEq("tenant: \"class: org.qore.jni.QoreExceptionWrapper; message: TENANT-ERROR: tenant; taken: "
+            "TENANT-ERROR: tenant; after: " + ReleasedMessage + "\"", getLine(out, "tenant: "), out);
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! runs the child with the case and returns its output (stdout and stderr), checking that it ran to the end and

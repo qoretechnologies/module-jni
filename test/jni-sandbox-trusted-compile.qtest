@@ -15,6 +15,12 @@
     force-terminate: it allows the filesystem, the network and uncontrolled APIs.  Such a sandbox does not make its code
     sandboxed, so a compile that it runs with the class loader of another Program is not refused.  The same compile
     under a sandbox that restricts is still refused: the refusal protects tenants from each other.
+
+    A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces neither the
+    filesystem nor the network, to code that a sandbox restricting either governs.  There the compile under the
+    restricting sandbox is refused jni itself before jni's own refusal of the other Program can run, and the cases
+    assert that refusal.  Since qore#9158 a sandbox whose bind policy is not set restricts the network, so the
+    sandboxes set the bind policy as well.
 */
 class JniSandboxTrustedCompileTest inherits QUnit::Test {
     public {
@@ -106,16 +112,32 @@ class KField : TargetBase() {
         #! the exact error of a refused call into another Program
         const NotGoverned = "Java code called by code that a sandbox governs cannot call into a Qore Program other "
             "than the one of the calling code";
+
+        #! the refusal of jni, an uncontrolled API, to code that a sandbox restricting the filesystem governs
+        #! (qore#7832)
+        const JniRefusedDesc = "uncontrolled API .*'(::Jni::|get_class_loader\\()";
+
+        #! the refusal of jni as the error string of a call (qore#7832)
+        const JniRefused = "^INVALID-FUNCTION-ACCESS: .*" + JniRefusedDesc;
     }
 
     constructor() : QUnit::Test("jni sandbox trusted compile", "1.0") {
+        # the cases that assert the refusal of jni to a sandbox that restricts the filesystem are named for it
+        # (qore#7832)
+        bool eb = hasUncontrolledApiRestrictionClasses();
+        string refused = " is refused jni (uncontrolled API restriction classes)";
         addTestCase("Kotlin: a permissive sandbox compiles with a user module's classes", \kotlinModuleTest());
-        addTestCase("Kotlin: a restricting sandbox with a user module's classes", \kotlinModuleRestrictingTest());
+        addTestCase("Kotlin: a restricting sandbox with a user module's classes" + (eb ? refused : ""),
+            \kotlinModuleRestrictingTest());
         addTestCase("Java: a permissive sandbox compiles for another Program", \javaPermissiveTest());
         addTestCase("Kotlin: a permissive sandbox compiles for another Program", \kotlinPermissiveTest());
-        addTestCase("Java: a restricting sandbox is refused", \javaRestrictingTest());
-        addTestCase("Kotlin: a restricting sandbox is refused", \kotlinRestrictingTest());
-        addTestCase("Java: a restricting sandbox compiles for its own Program", \javaOwnProgramTest());
+        addTestCase(eb ? "Java: a restricting sandbox" + refused : "Java: a restricting sandbox is refused",
+            \javaRestrictingTest());
+        addTestCase(eb ? "Kotlin: a restricting sandbox" + refused : "Kotlin: a restricting sandbox is refused",
+            \kotlinRestrictingTest());
+        addTestCase(eb
+            ? "Java: a restricting sandbox compiling for its own Program" + refused
+            : "Java: a restricting sandbox compiles for its own Program", \javaOwnProgramTest());
         set_return_value(main());
     }
 
@@ -133,6 +155,11 @@ class KField : TargetBase() {
             rv = compiler.callFunction("kotlin_compile_module", KotlinModuleSource);
         } catch (hash<ExceptionInfo> ex) {
             rv = sprintf("%s: %s", ex.err, ex.desc);
+        }
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            assertRegex(JniRefused, rv, "the compile is refused jni");
+            return;
         }
         assertTrue(rv.find(NotGoverned) >= 0, rv);
     }
@@ -168,6 +195,13 @@ class KField : TargetBase() {
     javaOwnProgramTest() {
         # the refusal above is of the other Program, not of compiling under a restricting sandbox
         Program compiler = getCompiler(False, NOTHING, True);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832); jni's
+            # refusal of the other Program cannot be reached
+            assertThrows("INVALID-FUNCTION-ACCESS", JniRefusedDesc, \compiler.callFunction(), "target_loader",
+                "the class loader of its own Program is refused");
+            return;
+        }
         assertEq("hello java", compiler.callFunction("java_compile_for", compiler.callFunction("target_loader"),
             JavaSource));
     }
@@ -179,6 +213,11 @@ class KField : TargetBase() {
             rv = compiler.callFunction(func, loader, src);
         } catch (hash<ExceptionInfo> ex) {
             rv = sprintf("%s: %s", ex.err, ex.desc);
+        }
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            assertRegex(JniRefused, rv, "the compile is refused jni");
+            return;
         }
         assertTrue(rv.find(NotGoverned) >= 0, rv);
     }
@@ -227,12 +266,27 @@ public class TargetBase {
 
     #! returns a sandbox manager as QorusProgram::setSandboxPolicy() configures it for a trusted interface, or one that
     #! restricts the filesystem and still allows uncontrolled APIs
+    /** since qore#9158 a sandbox whose bind policy is not set restricts the network, so both set it to allow the
+        network; a Qore library without the bind policy does not restrict binds
+    */
     private static SandboxManager getSandbox(bool permissive) {
         SandboxManager sm();
         sm.setFilesystemDefaultPolicy(permissive);
         sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         sm.setUncontrolledApiPolicy(True);
         return sm;
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! returns the directory of the module's build
