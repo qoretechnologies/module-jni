@@ -203,6 +203,11 @@ list<string> sub own() {
         SandboxManager sm();
         sm.setFilesystemDefaultPolicy(trusting);
         sm.setNetworkDefaultPolicy(trusting);
+        # since qore#9158 a sandbox whose bind policy is not set restricts the network, so a trusting sandbox sets it
+        # as well to restrict nothing; a Qore library without the bind policy does not restrict binds
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", trusting);
+        }
         sm.setUncontrolledApiPolicy(uncontrolled);
         p.setSandboxManager(sm);
         p.loadModule("jni");
