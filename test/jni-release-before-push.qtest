@@ -216,14 +216,12 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         };
         # the classes of the JDK that the class uses are made first, in the module's class map, which keeps them
         run(False);
-        # the classes that a Program whose classes are built so keeps after it is deleted, if any (qore#8873)
         int classes = liveCount("class");
         run(False);
-        int kept = liveCount("class") - classes;
-        classes = liveCount("class");
+        assertEq(classes, liveCount("class"));
         run(True);
         # the class whose entry could not be allocated was deleted with the error, and not leaked
-        assertEq(kept, liveCount("class") - classes);
+        assertEq(classes, liveCount("class"));
     }
 
     classMapAddHandedOutTest() {

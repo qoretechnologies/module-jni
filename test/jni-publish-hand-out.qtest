@@ -125,6 +125,7 @@ string sub state(string jpath) {
             \droppedErrorSinkTest());
         addTestCase("a class named as a type while it was built that cannot be added to its namespace",
             \typeUserNamespaceAddTest());
+        addTestCase("deleting the Program releases classes built during a hand-out", \programCleanupTest());
         set_return_value(main());
     }
 
@@ -206,6 +207,41 @@ string sub state(string jpath) {
         p.parse(sprintf("bool sub is_parent() { return obj instanceof Jni::%s; }", replace(name, ".", "::")),
             "published");
         assertTrue(p.callFunction("is_parent"), name);
+    }
+
+    #! Imports the class in its own Program and verifies that the class count can detect the import (qore#8873)
+    private importForCleanup(string name) {
+        Program p = newProgram();
+        int before = liveCount("class");
+        if (name == FailParent) {
+            importFailParent(p);
+        } else {
+            p.issueModuleCmd("jni", "import " + name);
+        }
+        if (name == Parent || name == FailParent) {
+            # The static initializer called hand_out() with a child of the still incomplete parent.
+            assertEq(2, p.callFunction("child"), name);
+        }
+        assertTrue(liveCount("class") > before, name);
+    }
+
+    programCleanupTest() {
+        # The static initializer still hands out a partial class with pending types. With pending types,
+        # the type of a field no longer builds a subclass while its parent is being built (qore#7703).
+        list<string> names = (Parent, FailParent, "org.qore.jni.test.A", "org.qore.jni.test.MutualA");
+        if (Jni::org::qore::jni::pending_class_types_supported()) {
+            names += ("org.qore.jni.test.FailedParentBase", "org.qore.jni.test.FailedParentChild",
+                "org.qore.jni.test.NestedParentBase");
+        }
+        foreach string name in (names) {
+            # The module keeps its JDK classes. Warm them up before measuring Program-owned classes.
+            importForCleanup(name);
+            int before = liveCount("class");
+            for (int i = 0; i < 4; ++i) {
+                importForCleanup(name);
+                assertEq(before, liveCount("class"), name);
+            }
+        }
     }
 
     mainMapAddTest() {
@@ -326,14 +362,12 @@ string sub state(string jpath) {
             assertEq(131074, p.callFunction("f"));
         };
         run(False);
-        # the classes that a Program that imports the class keeps after it is deleted, if any (qore#8873)
         int classes = liveCount("class");
         run(False);
-        int kept = liveCount("class") - classes;
-        classes = liveCount("class");
+        assertEq(classes, liveCount("class"));
         run(True);
         # the copy whose members could not be allocated was deleted with the error, and not leaked
-        assertEq(kept, liveCount("class") - classes);
+        assertEq(classes, liveCount("class"));
     }
 
     #! the hash is a Qore value that has no live count: run the test with valgrind to see a leak
