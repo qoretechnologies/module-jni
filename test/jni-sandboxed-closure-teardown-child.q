@@ -14,7 +14,8 @@
 #   releases at the end of the process
 # the second argument is "class" (the closure is created in a static method of a class, the default), "method" (in a
 # method of an object of the class that Java does not keep), or "plain" (in a function: no class context)
-# the third argument is "1" (the Program has a sandbox that allows uncontrolled APIs, the default) or "0" (no sandbox)
+# the third argument is "1" (the default: the Program has a sandbox that restricts nothing, allowing uncontrolled APIs,
+# the filesystem, the network and binding) or "0" (no sandbox)
 # it prints "exec mode: <the Program's execution mode>", the result of each step, and "after: <case>"
 
 %modern
@@ -79,9 +80,15 @@ bool sandboxed = (ARGV[2] ?? "1") == "1";
 {
     Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
     if (sandboxed) {
+        # the sandbox governs the code without restricting a class that jni does not enforce: a sandbox that restricts
+        # the filesystem or the network refuses jni, an uncontrolled API (qore#7832), and one that does not set the
+        # bind policy restricts the network (qore#9158), so the bind policy is set too
         SandboxManager sm();
-        sm.setFilesystemDefaultPolicy(False);
-        sm.setNetworkDefaultPolicy(False);
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         sm.setUncontrolledApiPolicy(True);
         p.setSandboxManager(sm);
     }
