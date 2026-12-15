@@ -17,6 +17,8 @@
 %requires qore >= 3.0
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
 %ifdef FLYWAY_TEST_DRIVER_CLASSPATH
 # Flyway's global loader must also see the test database driver
