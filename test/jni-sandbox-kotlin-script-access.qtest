@@ -20,6 +20,11 @@
 /** Outside CI, the test is skipped if no Kotlin scripting JARs are installed; in CI, missing JARs are an error.  If they
     are found, scripting that does not work is a failure.  The first test case runs before any sandboxed code has used
     Java.
+
+    A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces neither the
+    filesystem nor the network, to a tenant whose sandbox restricts either.  There the restricted tenant's scripts and
+    calls assert that refusal, so jni's own refusal of another Program is not reached; the attribution of scripts to
+    their Programs is asserted with tenants whose sandbox restricts nothing.
 */
 class JniSandboxKotlinScriptAccessTest inherits QUnit::Test {
     public {
@@ -44,23 +49,43 @@ auto sub ev(string script) {
 }
 ";
         const NotGoverned = "JNI-ERROR.*cannot call into a Qore Program other than the one of the calling code";
+
+        #! the refusal of jni, an uncontrolled API, to a tenant whose sandbox restricts the filesystem and the network
+        #! (qore#7832)
+        const JniRefused = "uncontrolled API .*'(kotlin_eval\\(|::Jni::)";
     }
 
     private {
         Program tenant1;
         Program tenant2;
+        #! a tenant whose sandbox restricts the filesystem and the network, with the uncontrolled API restriction
+        #! classes (qore#7832)
+        Program restricted;
+        #! if the Qore library has the uncontrolled API restriction classes (qore#7832)
+        bool eb = hasUncontrolledApiRestrictionClasses();
     }
 
     constructor() : QUnit::Test("jni sandbox Kotlin script access", "1.0") {
+        # the cases that assert the refusal of jni to a tenant whose sandbox restricts the filesystem and the network
+        # are named for it (qore#7832)
         addTestCase("trusted script before sandboxed code used Java", \trustedBeforeTest());
-        addTestCase("trusted script after sandboxed code used Java", \trustedAfterTest());
-        addTestCase("sandboxed script reaches only its own Program", \sandboxedTest());
-        addTestCase("attribution is not forged by the thread's context", \forgeTest());
+        addTestCase(eb ? "trusted script after a tenant used Java" : "trusted script after sandboxed code used Java",
+            \trustedAfterTest());
+        addTestCase(eb
+            ? "a tenant's script is attributed to its own Program; a restricted tenant is refused Kotlin scripts "
+                "(uncontrolled API restriction classes)"
+            : "sandboxed script reaches only its own Program", \sandboxedTest());
+        addTestCase(eb
+            ? "attribution is not forged by the thread's context; a restricted tenant is refused Kotlin scripts "
+                "(uncontrolled API restriction classes)"
+            : "attribution is not forged by the thread's context", \forgeTest());
         addTestCase("evaluations of different Programs", \acrossProgramsTest());
         addTestCase("concurrent evaluations", \concurrentTest());
         addTestCase("bindings and script errors", \behaviorTest());
         addTestCase("a compiled script of another form", \otherCompiledScriptTest());
-        addTestCase("a Kotlin compiler's close", \kotlinCompilerCloseTest());
+        addTestCase(eb
+            ? "a Kotlin compiler's close is refused to a restricted tenant (uncontrolled API restriction classes)"
+            : "a Kotlin compiler's close", \kotlinCompilerCloseTest());
         set_return_value(main());
     }
 
@@ -106,25 +131,50 @@ auto sub ev(string script) {
         assertTrue(kotlin_scripting_retry(), "the installed Kotlin scripting JARs must load");
     }
 
-    private Program makeTenant(string name) {
+    #! makes a tenant whose sandbox restricts the filesystem and the network, or with \a trusting, nothing
+    /** jni enforces neither the filesystem nor the network, so a sandbox that restricts either is refused it with the
+        uncontrolled API restriction classes (qore#7832); a trusting tenant allows both.  Since qore#9158 a sandbox
+        whose bind policy is not set restricts the network, so a trusting tenant sets the bind policy as well; a Qore
+        library without the bind policy does not restrict binds
+    */
+    private Program makeTenant(string name, bool trusting = False) {
         Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         p.parse(replace(TenantSource, "NAME", name), name);
         SandboxManager sm();
         # only a tenant trusted with uncontrolled APIs can call Java code
         sm.setUncontrolledApiPolicy(True);
+        if (trusting) {
+            sm.setFilesystemDefaultPolicy(True);
+            sm.setNetworkDefaultPolicy(True);
+            if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+                call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+            }
+        }
         p.setSandboxManager(sm);
         return p;
     }
 
     #! creates the tenants, after which sandboxed code has used Java
+    /** with the uncontrolled API restriction classes (qore#7832), the tenants that evaluate scripts restrict nothing,
+        and the restricted tenant is refused Java
+    */
     private setupTenants() {
         checkKotlin();
         if (!tenant1) {
-            tenant1 = makeTenant("tenant1");
-            tenant2 = makeTenant("tenant2");
+            tenant1 = makeTenant("tenant1", eb);
+            tenant2 = makeTenant("tenant2", eb);
+            if (eb) {
+                restricted = makeTenant("restricted");
+            }
             ClassLoaderAccessProbe::setHolder(get_class_loader());
             assertEq("QoreURLClassLoader:tenant1", tenant1.callFunction("ev", Report));
         }
+    }
+
+    #! asserts that the restricted tenant is refused jni, an uncontrolled API (qore#7832)
+    private assertJniRefused(string func, auto arg, string label) {
+        assertThrows("INVALID-FUNCTION-ACCESS", JniRefused, \restricted.callFunction(), (func, arg),
+            label + ": refused");
     }
 
     private assertRefused(string rv) {
@@ -147,26 +197,43 @@ auto sub ev(string script) {
         assertEq("QoreURLClassLoader:tenant2", tenant2.callFunction("ev", Report));
         string script = "val r = try { " + Holder + ".setContext(); \"reached: \" + " + Who
             + " } catch (e: Throwable) { \"refused: \" + e }\nr";
+        if (eb) {
+            # the sandbox restricts the filesystem and the network, so jni, an uncontrolled API, is refused
+            # (qore#7832)
+            assertJniRefused("ev", script, "a script that reaches another Program");
+            return;
+        }
         assertRefused(tenant1.callFunction("ev", script));
     }
 
     forgeTest() {
         setupTenants();
-        # a class loader cannot be derived from one of another Program
-        assertRefused(tenant1.callFunction("ev", "val r = try { org.qore.jni.QoreURLClassLoader.createDerived("
-            + Holder + "); \"created\" } catch (e: Throwable) { \"refused: \" + e }\nr"));
-        # with the context of another Program, a nested evaluation is not attributed to that Program
-        assertRefused(tenant1.callFunction("ev", "val r = try { " + Holder
+        string derive = "val r = try { org.qore.jni.QoreURLClassLoader.createDerived("
+            + Holder + "); \"created\" } catch (e: Throwable) { \"refused: \" + e }\nr";
+        string nested = "val r = try { " + Holder
             + ".setContext(); \"inner: \" + org.qore.jni.KotlinScriptEngine.eval(\"\"\"" + Report
-            + "\"\"\") } catch (e: Throwable) { \"refused: \" + e }\nr"));
+            + "\"\"\") } catch (e: Throwable) { \"refused: \" + e }\nr";
+        string add = "val r = try { " + Holder
+            + ".addPendingClass(\"x.Y\", ByteArray(1)); \"added\" } catch (e: Throwable) { \"refused: \" + e }\nr";
+        if (eb) {
+            # the sandbox restricts the filesystem and the network, so jni, an uncontrolled API, is refused
+            # (qore#7832)
+            assertJniRefused("ev", derive, "a class loader derived from one of another Program");
+            assertJniRefused("ev", nested, "a nested evaluation with the context of another Program");
+            assertJniRefused("ev", add, "a change of a class loader of another Program");
+        } else {
+            # a class loader cannot be derived from one of another Program
+            assertRefused(tenant1.callFunction("ev", derive));
+            # with the context of another Program, a nested evaluation is not attributed to that Program
+            assertRefused(tenant1.callFunction("ev", nested));
+            # a class loader of another Program is not changed
+            assertRefused(tenant1.callFunction("ev", add));
+        }
         # the thread's context class loader does not attribute a script
         assertEq("inner: QoreURLClassLoader:tenant1", tenant1.callFunction("ev", "val r = try { "
             + "Thread.currentThread().contextClassLoader = " + Holder
             + "; \"inner: \" + org.qore.jni.KotlinScriptEngine.eval(\"\"\"" + Report
             + "\"\"\") } catch (e: Throwable) { \"refused: \" + e }\nr"));
-        # a class loader of another Program is not changed
-        assertRefused(tenant1.callFunction("ev", "val r = try { " + Holder
-            + ".addPendingClass(\"x.Y\", ByteArray(1)); \"added\" } catch (e: Throwable) { \"refused: \" + e }\nr"));
     }
 
     acrossProgramsTest() {
@@ -225,10 +292,16 @@ auto sub ev(string script) {
         setupTenants();
         object compiler = ClassLoaderAccessProbe::newKotlinCompiler(get_class_loader());
         on_exit ClassLoaderAccessProbe::closeObject(compiler);
-        string rv = tenant1.callFunction("close_object", compiler);
-        assertRegex("^refused: .*" + NotGoverned, rv, rv);
+        if (eb) {
+            # the sandbox restricts the filesystem and the network, so jni, an uncontrolled API, is refused
+            # (qore#7832)
+            assertJniRefused("close_object", compiler, "a close by a restricted tenant");
+        } else {
+            string rv = tenant1.callFunction("close_object", compiler);
+            assertRegex("^refused: .*" + NotGoverned, rv, rv);
+        }
         assertFalse(ClassLoaderAccessProbe::isClosedObject(compiler));
-        rv = ClassLoaderAccessProbe::closeObject(compiler);
+        string rv = ClassLoaderAccessProbe::closeObject(compiler);
         assertEq("ok: closed", rv, rv);
         assertTrue(ClassLoaderAccessProbe::isClosedObject(compiler));
     }
@@ -238,6 +311,15 @@ auto sub ev(string script) {
         assertEq(3, kotlin_eval("1 + 2"));
         assertEq(42, ClassLoaderAccessProbe::evalWithBinding("bindings[\"x\"]", "x", 42));
         assertThrows("JNI-ERROR", "Kotlin script error", \kotlin_eval(), "this is not kotlin (");
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 }
 

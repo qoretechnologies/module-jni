@@ -45,7 +45,12 @@ class JniImportProgramScopeTest inherits QUnit::Test {
         addTestCase("a class imported by two Programs", \twoProgramsTest());
         addTestCase("a Program created after another imports the class itself", \importAfterOtherProgramTest());
         addTestCase("a child Program inherits its parent's imports", \childProgramTest());
-        addTestCase("a sandboxed Program", \sandboxedProgramTest());
+        # the case asserts the refusal of jni to a sandbox that restricts the filesystem where the Qore library has
+        # the uncontrolled API restriction classes, and is named for it (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "a sandboxed Program; one that restricts the filesystem is refused its import (uncontrolled API "
+                "restriction classes)"
+            : "a sandboxed Program", \sandboxedProgramTest());
         addTestCase("the importing Program is destroyed", \destroyedProgramTest());
         addTestCase("a wildcard import", \wildcardImportTest());
         set_return_value(main());
@@ -137,6 +142,37 @@ class JniImportProgramScopeTest inherits QUnit::Test {
         assertEq("UNKNOWN-CLASS", lookup(s, ImportedShortName), "a sandboxed Program");
         assertEq("UNKNOWN-CLASS", lookup(s, "LinkedList"), "a sandboxed Program, a class not imported");
 
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, which jni does not enforce, so the Java class that the sandboxed
+            # Program imports is refused to it as an uncontrolled API (qore#7832)
+            importClass(s, OtherClass);
+            assertRegex("^INVALID-FUNCTION-ACCESS: .*uncontrolled API .*'::Jni::java::util::LinkedList::constructor",
+                lookupError(s, "LinkedList"), "the sandboxed Program's own import is refused");
+
+            # a sandbox that trusts the code and restricts nothing can use Java: it opens the filesystem and the
+            # network, and the bind policy where the Qore library has it, as a sandbox whose bind policy is not set
+            # restricts the network (qore#9158)
+            Program t = getProgram();
+            SandboxManager tsm();
+            tsm.setFilesystemDefaultPolicy(True);
+            tsm.setNetworkDefaultPolicy(True);
+            if (tsm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+                call_object_method(tsm, "setNetworkBindDefaultPolicy", True);
+            }
+            call_object_method(tsm, "setUncontrolledApiPolicy", True);
+            t.setSandboxManager(tsm);
+            assertEq("UNKNOWN-CLASS", lookup(t, ImportedShortName), "a trusting sandboxed Program");
+            assertEq("UNKNOWN-CLASS", lookup(t, "LinkedList"), "a trusting sandboxed Program, a class not imported");
+
+            # nor does another Program see the class that a trusting sandboxed Program imported
+            importClass(t, OtherClass);
+            assertEq("LinkedList", lookup(t, "LinkedList"), "the trusting sandboxed Program's own import");
+            Program c = getProgram();
+            assertEq("UNKNOWN-CLASS", lookup(c, "LinkedList"), "the trusting sandboxed Program's import in another "
+                "Program");
+            return;
+        }
+
         # nor does another Program see the class that a sandboxed Program imported
         importClass(s, OtherClass);
         assertEq("LinkedList", lookup(s, "LinkedList"), "the sandboxed Program's own import");
@@ -209,6 +245,27 @@ class JniImportProgramScopeTest inherits QUnit::Test {
         } catch (hash<ExceptionInfo> ex) {
             return ex.err;
         }
+    }
+
+    #! returns the class name of a new object of the class found by its short name, or the error code and description
+    private string lookupError(Program p, string short_name) {
+        try {
+            Expression e(p, sprintf(ForNameExpression, short_name), "lookup");
+            return e.eval();
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err + ": " + ex.desc;
+        }
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! returns the class name of a new object of the class used by its full name in a new child Program, or the error

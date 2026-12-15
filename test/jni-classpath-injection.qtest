@@ -25,6 +25,12 @@ class JniClasspathInjectionTest inherits QUnit::Test {
         #! the error of the core's run-time refusal of an uncontrolled API to sandboxed code (qore#5741)
         const CoreRefused = "INVALID-FUNCTION-ACCESS";
 
+        #! the refusal of the "add-classpath" module command to code that a sandbox restricting the filesystem
+        #! governs (qore#7832)
+        const AddClasspathRefused = "^JNI-SANDBOX-ERROR: cannot use the \"add-classpath\" module command, which "
+            "adds to the Program's classpath: the code that issued the command has parse options that forbid it "
+            "\\(0x200000000000, 0x0\\)";
+
         #! the code of a Program that issues a jni command at run time; returns "<err>: <desc>", or "ok"
         const IssueSource = "
 string sub issue(string cmd) {
@@ -48,9 +54,15 @@ string sub issue_barrier(string cmd) {
         #! the code of a child process in which a sandbox that allows uncontrolled APIs adds the jar to the shared
         #! classpath; ARGV: the jar, the test class, the file with IssueSource; prints the result of the command, then
         #! whether a new trusted Program can import the class
+        #! the sandbox restricts nothing: a sandbox that restricts files or the network refuses jni, which enforces
+        #! neither (qore#7832), and a sandbox that does not set the bind policy restricts the network (qore#9158)
         const TrustingSandboxSource = "
 SandboxManager sm();
 sm.setFilesystemDefaultPolicy(True);
+sm.setNetworkDefaultPolicy(True);
+if (sm.hasCallableMethod(\"setNetworkBindDefaultPolicy\")) {
+    call_object_method(sm, \"setNetworkBindDefaultPolicy\", True);
+}
 if (sm.hasCallableMethod(\"setUncontrolledApiPolicy\")) {
     call_object_method(sm, \"setUncontrolledApiPolicy\", True);
 }
@@ -154,6 +166,17 @@ try {
         assertRegex("module command error from command '" + cmd.split(" ")[0], rv, label + " (reason)");
     }
 
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
     #! Returns True if the jni module judges module commands by their issuer (module API 2.3, qore#5699)
     private static bool issuerAware() {
         hash<auto> jh = get_module_hash().jni;
@@ -215,13 +238,31 @@ code sub make_capability(string cmd) {
         usm.setFilesystemDefaultPolicy(False);
         allowUncontrolledApis(usm);
         Program up = getSandboxed(usm);
-        assertFilesystemDenied(up.callFunction("issue", cmd), cmd, "add-classpath, uncontrolled APIs allowed");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, which jni does not enforce, so jni refuses the command before its
+            # path check (qore#7832)
+            assertRegex(AddClasspathRefused, up.callFunction("issue", cmd),
+                "add-classpath, uncontrolled APIs allowed, the filesystem restricted: refused");
+            # the host can still issue the command for the sandboxed Program: the path check refuses it
+            string rv;
+            try {
+                up.issueModuleCmd("jni", cmd);
+                rv = "ok";
+            } catch (hash<ExceptionInfo> ex) {
+                rv = ex.err + ": " + ex.desc;
+            }
+            assertFilesystemDenied(rv, cmd, "add-classpath issued by the host, uncontrolled APIs allowed");
+        } else {
+            assertFilesystemDenied(up.callFunction("issue", cmd), cmd, "add-classpath, uncontrolled APIs allowed");
+        }
         assertFalse(trustedCanLoad(), "a Program's own classpath is not shared");
     }
 
     #! qore#5741: a sandbox that allows uncontrolled APIs trusts its code with them, and that code could call Java's
     #! class loaders directly, so a global-* classpath command is not refused to it
-    /** The command changes the classpath of every Program, so the case runs in a child process, and the test process's
+    /** The sandbox restricts nothing else, or jni would be refused to it (qore#7832, qore#9158).
+
+        The command changes the classpath of every Program, so the case runs in a child process, and the test process's
         classpath stays as the other cases expect it
     */
     trustingSandboxTest() {
