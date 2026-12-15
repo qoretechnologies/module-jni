@@ -28,6 +28,8 @@
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Logger
 %requires ConnectionProvider
@@ -153,7 +155,8 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
     }
 
     private {
-        #! if the modules are parsed with debugging enabled, so that they log their debug messages
+        #! if this script runs with debugging enabled; the debug messages are logged only if the provider modules
+        #! are also built or parsed with debugging enabled, as CI's debug build and its AOT modules are
         bool debug_enabled;
     }
 
