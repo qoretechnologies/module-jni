@@ -28,6 +28,10 @@
 %requires JdbcDataProvider
 %requires FlywayDataProvider
 %requires JakartaJmsDataProvider
+%requires OpcUaDataProvider
+%requires MqttDataProvider
+%requires KafkaDataProvider
+%requires CamelDataProvider
 
 %exec-class ConnectionUrlMaskingTest
 
@@ -184,6 +188,13 @@ class RecordingLogger inherits LoggerInterface {
 }
 
 class ConnectionUrlMaskingTest inherits QUnit::Test {
+    public {
+        #! the schemes of the server URIs of the MQTT client, for the masker's server URI functions
+        const ClientSchemes = ("tcp", "ssl", "ws", "wss");
+        #! the security protocols of Kafka bootstrap servers, for the same functions
+        const KafkaSchemes = ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL");
+    }
+
     private {
         #! the secret of the test: random digits between letters, so that no part of it is a sensitive name (as
         #! "pwd" or "key"; a random string with letters can have one, and a URL with it is then masked as a property
@@ -207,7 +218,8 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
         const PartLength = 6;
 
         #! the modules with a copy of the masker
-        const MaskerModules = ("JdbcDataProvider", "FlywayDataProvider", "JakartaJmsDataProvider");
+        const MaskerModules = ("JdbcDataProvider", "FlywayDataProvider", "JakartaJmsDataProvider", "MqttDataProvider",
+            "OpcUaDataProvider", "KafkaDataProvider", "CamelDataProvider");
 
         #! the URL forms of a JDBC and Flyway connection with credentials
         const JdbcCases = (
@@ -615,6 +627,131 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
         );
 
         #! the URL forms of a JMS connection with names that only look like credential names
+        # the connections that keep the URL that the client is given, with the credentials of user information, of a
+        # path parameter or of a query parameter masked in their information and their ping results (qore#9331)
+        const OtherInfoCases = {
+            "OpcUaConnection": (
+                (
+                    <UrlCase>{
+                        "label": "u:p@ user information",
+                        "url": "opc.tcp://u:{S}@h:4840/qore",
+                        "safe": "opc.tcp://u:<masked>@h:4840/qore",
+                        "protocol": "opc.tcp",
+                        "url_hash": {"username": "u", "host": "h", "port": 4840, "path": "/qore"},
+                    },
+                    # a "%3A" that a client decodes as the ":" before the password, and a ":" in the password:
+                    # neither piece is given (qore#9331)
+                    <UrlCase>{
+                        "label": "u%3Ap1:p2@ user information",
+                        "url": "opc.tcp://u9%3A{S}:{S}@h:4840/qore",
+                        "safe": "opc.tcp://u9%3A<masked>@h:4840/qore",
+                        "protocol": "opc.tcp",
+                    },
+                    <UrlCase>{
+                        "label": ";k=v path parameter",
+                        "url": "opc.tcp://h:4840/qore;password={S}",
+                        "safe": "opc.tcp://h:4840/qore;password=<masked>",
+                        "protocol": "opc.tcp",
+                        "url_hash": {"host": "h", "port": 4840, "path": "/qore;password=<masked>"},
+                    },
+                    <UrlCase>{
+                        "label": "?k=v query parameter",
+                        "url": "opc.tcp://h:4840/qore?access_token={S}&x=1",
+                        "safe": "opc.tcp://h:4840/qore?access_token=<masked>&x=1",
+                        "protocol": "opc.tcp",
+                        "url_hash": {"host": "h", "port": 4840, "path": "/qore?access_token=<masked>&x=1"},
+                    },
+                ),
+                (
+                    <UrlCase>{
+                        "label": "look-alike parameter names",
+                        "url": "opc.tcp://h:4840/qore?securityMode=None&x=1",
+                        "safe": "opc.tcp://h:4840/qore?securityMode=None&x=1",
+                        "protocol": "opc.tcp",
+                    },
+                ),
+            ),
+            "MqttConnection": (
+                (
+                    <UrlCase>{
+                        "label": "u:p@ user information",
+                        "url": "tcp://u:{S}@h:1883",
+                        "safe": "tcp://u:<masked>@h:1883",
+                        "protocol": "tcp",
+                        "url_hash": {"username": "u", "host": "h", "port": 1883},
+                    },
+                    <UrlCase>{
+                        "label": "u%3Ap1:p2@ user information",
+                        "url": "tcp://u9%3A{S}:{S}@h:1883",
+                        "safe": "tcp://u9%3A<masked>@h:1883",
+                        "protocol": "tcp",
+                    },
+                    <UrlCase>{
+                        "label": "?k=v query parameter",
+                        "url": "ssl://h:8883?password={S}",
+                        "safe": "ssl://h:8883?password=<masked>",
+                        "protocol": "ssl",
+                    },
+                ),
+                (
+                    <UrlCase>{
+                        "label": "look-alike parameter names",
+                        "url": "tcp://h:1883?clientId=token-client",
+                        "safe": "tcp://h:1883?clientId=token-client",
+                        "protocol": "tcp",
+                    },
+                ),
+            ),
+            "KafkaConnection": (
+                (
+                    <UrlCase>{
+                        "label": "u:p@ user information",
+                        "url": "kafka://u:{S}@h:9092",
+                        "safe": "kafka://u:<masked>@h:9092",
+                        "protocol": "kafka",
+                        "url_hash": {"username": "u", "host": "h", "port": 9092},
+                    },
+                    <UrlCase>{
+                        "label": "u%3Ap1:p2@ user information",
+                        "url": "kafka://u9%3A{S}:{S}@h:9092",
+                        "safe": "kafka://u9%3A<masked>@h:9092",
+                        "protocol": "kafka",
+                    },
+                    <UrlCase>{
+                        "label": "?k=v query parameter",
+                        "url": "kafka://h:9092?sasl.password={S}",
+                        "safe": "kafka://h:9092?sasl.password=<masked>",
+                        "protocol": "kafka",
+                    },
+                ),
+                (),
+            ),
+            "CamelConnection": (
+                (
+                    <UrlCase>{
+                        "label": "u:p@ user information",
+                        "url": "camel://u:{S}@h",
+                        "safe": "camel://u:<masked>@h",
+                        "protocol": "camel",
+                        "url_hash": {"username": "u", "host": "h"},
+                    },
+                    <UrlCase>{
+                        "label": "u%3Ap1:p2@ user information",
+                        "url": "camel://u9%3A{S}:{S}@h",
+                        "safe": "camel://u9%3A<masked>@h",
+                        "protocol": "camel",
+                    },
+                    <UrlCase>{
+                        "label": "?k=v query parameter",
+                        "url": "camel://h?password={S}",
+                        "safe": "camel://h?password=<masked>",
+                        "protocol": "camel",
+                    },
+                ),
+                (),
+            ),
+        };
+
         const JmsLookAlikes = (
             <UrlCase>{
                 "label": "look-alike property names",
@@ -633,9 +770,12 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
         addTestCase("masker: URLs", \maskerUrls());
         addTestCase("masker: messages", \maskerMessages());
         addTestCase("masker: exceptions", \maskerExceptions());
+        addTestCase("masker: Camel raw values", \maskerRawValues());
+        addTestCase("masker: option hashes", \maskerOptions());
         addTestCase("JDBC: safe URL, information and URL hash", \jdbcInfo());
         addTestCase("Flyway: safe URL, information and URL hash", \flywayInfo());
         addTestCase("JMS: safe URL, information and URL hash", \jmsInfo());
+        addTestCase("OPC UA, MQTT, Kafka and Camel: safe URL, information and URL hash", \otherInfo());
         addTestCase("JDBC: ping results and driver errors", \jdbcErrors());
         addTestCase("Flyway: ping results and Flyway errors", \flywayErrors());
         addTestCase("JMS: ping results and broker client errors", \jmsErrors());
@@ -664,12 +804,36 @@ class ConnectionUrlMaskingTest inherits QUnit::Test {
 string sub t_mask(string t) { return Priv::ConnectionUrlMasker::mask(t); }
 string sub t_url(string u) { return Priv::ConnectionUrlMasker::maskUrl(u); }
 hash<auto> sub t_parse(string u) { return Priv::ConnectionUrlMasker::parseUrl(u); }
-string sub t_msg(auto t, *string u) { return Priv::ConnectionUrlMasker::maskMessage(t, u); }
-hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
+string sub t_msg(auto t, *softlist<string> u) { return Priv::ConnectionUrlMasker::maskMessage(t, u); }
+list<string> sub t_forms(auto u, *softlist<string> s) { return Priv::ConnectionUrlMasker::getServerUriForms(u, s); }
+string sub t_server_uri(string u, *softlist<string> s) { return Priv::ConnectionUrlMasker::maskServerUri(u, s); }
+string sub t_server_msg(auto t, auto u, *softlist<string> s) {
+    return Priv::ConnectionUrlMasker::maskServerMessage(t, u, s);
+}
+hash<auto> sub t_call_server(string err, string desc, auto arg, auto u, *softlist<string> s) {
+    try {
+        Priv::ConnectionUrlMasker::callServer(sub () { throw err, desc, arg; }, u, s);
+    } catch (hash<ExceptionInfo> ex) {
+        return {\"err\": ex.err, \"desc\": ex.desc, \"arg\": ex.arg};
+    }
+    return {};
+}
+*hash<auto> sub t_opts(*hash<auto> o, *hash<auto> i) { return Priv::ConnectionUrlMasker::maskOptions(o, i); }
+hash<auto> sub t_call(string err, string desc, auto arg, *softlist<string> u) {
     try {
         Priv::ConnectionUrlMasker::call(sub () { throw err, desc, arg; }, u);
     } catch (hash<ExceptionInfo> ex) {
         return {\"err\": ex.err, \"desc\": ex.desc, \"arg\": ex.arg};
+    }
+    return {};
+}
+hash<auto> sub t_call_info(string desc) {
+    try {
+        Priv::ConnectionUrlMasker::call(sub () {
+            throw \"ERR\", desc;
+        }, desc);
+    } catch (hash<ExceptionInfo> ex) {
+        return {\"file\": ex.file, \"line\": ex.line, \"callstack\": ex.callstack, \"next\": ex.next};
     }
     return {};
 }", "wrappers");
@@ -691,6 +855,13 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             "pass_word", "user_pw", "pw_hash", "LOGDATA",
             # an OAuth client assertion is a signed JWT that authenticates the client
             "client_assertion", "client-assertion", "clientAssertion", "assertion",
+            # user information, which holds a user and a password (as Camel's basicAuthUserInfo and the
+            # basic.auth.user.info of Kafka clients) (qore#9331)
+            "userInfo", "basicAuthUserInfo", "basic.auth.user.info", "schema.registry.basic.auth.user.info",
+            "user_info", "user-info", "USERINFO",
+            # a one-time code, as Camel's verificationCode
+            "verificationCode", "verification_code", "verification-code", "verification.code", "VERIFICATIONCODE",
+            "smsVerificationCode",
         );
         foreach string name in (sensitive) {
             assertTrue(p.callFunction("t_name", name), sprintf("%y is sensitive", name));
@@ -704,6 +875,10 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             "user", "userName", "keyStoreType", "authentication", "authenticationScheme", "applicationName",
             "sslmode", "databaseName", "AccountName", "host", "powerLevel", "pwrMode", "logMech",
             "client_assertion_type",
+            # only a name that ends in the user information is sensitive
+            "userinfo_endpoint", "userInfoUri",
+            # names of verification that are not a code
+            "verificationMode", "verification", "hostnameVerification", "codec",
         );
         foreach string name in (look_alikes) {
             assertFalse(p.callFunction("t_name", name), sprintf("%y is not sensitive", name));
@@ -834,6 +1009,226 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
     #! messages that name a URL in other forms
     maskerMessages() {
         Program p = getMasker();
+        # a known server URI without a scheme, which a client gives in the error with which it refuses it, given in
+        # the forms of getServerUriForms(), also with a ":" or a "/" in its password (qore#9331)
+        {
+            assertEq(("x://u:p@h:1", "u:p@h:1", "tcp://u:p@h:1"),
+                p.callFunction("t_forms", ("u:p@h:1", 5, NOTHING, "", "tcp://u:p@h:1")),
+                "the forms of the URIs that are strings");
+            assertEq((), p.callFunction("t_forms", NOTHING));
+            foreach string pass in (("Sekr3tS1", "Sek:r3tS1", "Sek/r3tS1", "Sek@r3tS1", "Zq", "Z")) {
+                string uri = "u9331:" + pass + "@h:1883";
+                list<string> forms = p.callFunction("t_forms", uri);
+                string msg = p.callFunction("t_msg", "no NetworkModule installed for scheme \"u9331\" of URI \"" + uri
+                    + "\"", forms);
+                assertEq("no NetworkModule installed for scheme \"u9331\" of URI \"u9331:<masked>@h:1883\"", msg,
+                    sprintf("%y: the password is masked", pass));
+                if (pass.length() < 3) {
+                    # a password too short to be replaced wherever it is
+                    continue;
+                }
+                # the password is masked wherever it is
+                assertEq("bad <masked>", p.callFunction("t_msg", "bad " + pass, forms), pass + ": anywhere");
+            }
+            # a known URL without a scheme whose credentials are found as it is: as before
+            string oracle = "jdbc:oracle:thin:u/Sekr3tS2@h:1521/svc";
+            assertEq("cannot connect to jdbc:oracle:thin:u/<masked>@h:1521/svc",
+                p.callFunction("t_msg", "cannot connect to " + oracle, oracle));
+            # an Oracle thin URL without user information and a Camel endpoint with a user are not changed
+            foreach string url in (("jdbc:oracle:thin:@//h:1521/svc", "jdbc:oracle:thin:@h:1521:sid",
+                    "smtp:alerts@mailhost?port=25")) {
+                assertEq("cannot connect to " + url + " (alerts)",
+                    p.callFunction("t_msg", "cannot connect to " + url + " (alerts)", url), url);
+            }
+            # a value with "://" before the first one of the URL: the text of the message is kept
+            {
+                string url = "smtp:h?password=a://b&url=http://c";
+                assertEq("see b&url=http://c", p.callFunction("t_msg", "see b&url=http://c", url));
+            }
+            # a URI without a scheme and without credentials is kept
+            assertEq("cannot connect to h:1883",
+                p.callFunction("t_msg", "cannot connect to h:1883", p.callFunction("t_forms", "h:1883")));
+        }
+        # several known URLs, as the server URIs of a client: each is masked
+        {
+            list<string> uris = ("tcp://u9331:Sekr3tS3@h1:1883/x", "u9331:Sekr3tS4@h2:1883");
+            string msg = p.callFunction("t_msg", "URI path must be empty \"" + uris[0] + "\"; bad URI \"" + uris[1]
+                + "\"", p.callFunction("t_forms", uris));
+            assertEq("URI path must be empty \"tcp://u9331:<masked>@h1:1883/x\"; bad URI \"u9331:<masked>@h2:1883\"",
+                msg);
+            hash<auto> ex = p.callFunction("t_call", "ERR", "bad Sekr3tS3 and Sekr3tS4", NOTHING,
+                p.callFunction("t_forms", uris));
+            assertEq("bad <masked> and <masked>", ex.desc, "call() masks each URL");
+        }
+        # a server URI without a scheme with one or more "://" in its password, before or after an "@" of the
+        # password: it is given with a scheme as well, and first, as the URI as it is reads as a URL whose scheme ends
+        # at the first "://" of its password, whose masked form gives a part of the password if the password has
+        # another "://" (qore#9331)
+        foreach string uri in (("u9331:a://Sekr3tS5@h:1883", "u9331:Sekr3tS6://a@h:1883",
+                "u9331:Sekr3tS9://x://y@h:1883", "u9331:a://Sekr3tS9://y@h:1883", "u9331:a://b://Sekr3tS9@h:1883",
+                "u9331:Sekr3tS9://x://y://z@h:1883")) {
+            list<string> forms = p.callFunction("t_forms", uri);
+            assertEq(("x://" + uri, uri), forms, uri + ": the forms");
+            string msg = p.callFunction("t_msg", "bad URI \"" + uri + "\"", forms);
+            assertEq("bad URI \"u9331:<masked>@h:1883\"", msg, uri + ": the message");
+            hash<auto> ex = p.callFunction("t_call", "ERR", "cannot connect to " + uri, NOTHING, forms);
+            assertEq("cannot connect to u9331:<masked>@h:1883", ex.desc, uri + ": call()");
+        }
+        # a URI that starts with a scheme is given as it is
+        assertEq(("tcp://u:a://p@h:1",), p.callFunction("t_forms", "tcp://u:a://p@h:1"));
+        assertEq(("TCP+x.y-z://u:p@h:1",), p.callFunction("t_forms", "TCP+x.y-z://u:p@h:1"));
+        # the security protocols of Kafka as schemes, with "_": one form; another name is a user (qore#9331)
+        assertEq(("SASL_SSL://u:Sekr3tS3@h:9092",), p.callFunction("t_forms", "SASL_SSL://u:Sekr3tS3@h:9092",
+            KafkaSchemes));
+        assertEq(("x://u9331://Sekr3tS3@h:9092", "u9331://Sekr3tS3@h:9092"),
+            p.callFunction("t_forms", "u9331://Sekr3tS3@h:9092", KafkaSchemes));
+        assertEq("SASL_SSL://u:<masked>@h:9092", p.callFunction("t_server_uri", "SASL_SSL://u:Sekr3tS3@h:9092",
+            KafkaSchemes));
+        assertEq("u9331:<masked>@h:9092", p.callFunction("t_server_uri", "u9331://Sekr3tS3@h:9092", KafkaSchemes));
+        # a URI that starts with a scheme that is not one of the client's is a user whose password starts with "//"
+        # (or "://"): with a scheme first; the client reads it as a URI with an unknown scheme and gives it in its
+        # error
+        foreach string uri in (("u9331://Sekr3tS3@h:1883", "u9331:://Sekr3tS3@h:1883", "u9331://Sekr3tS3://x@h:1883",
+                "u9331://Sekr3tS3:x@h:1883")) {
+            list<string> forms = p.callFunction("t_forms", uri, ClientSchemes);
+            assertEq(("x://" + uri, uri), forms, uri + ": forms");
+            assertEq("no NetworkModule installed for scheme \"u9331\" of URI \"u9331:<masked>@h:1883\"",
+                p.callFunction("t_msg", "no NetworkModule installed for scheme \"u9331\" of URI \"" + uri + "\"",
+                    forms), uri + ": the password is masked");
+        }
+        # not a scheme: it does not start with a letter
+        assertEq(("x://1x://u:p@h:1", "1x://u:p@h:1"), p.callFunction("t_forms", "1x://u:p@h:1"));
+        # a server URI for display, also without a scheme and with "://" in its password (qore#9331)
+        {
+            list<list<string>> cases = (
+                ("u9331:Sekr3tSa@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331:Sekr3tSa://x://y@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331:a://Sekr3tSa://y@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331:Sek:r3tSa@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331%3ASekr3tSa@h:1883", "u9331%3A<masked>@h:1883"),
+                ("tcp://u9331:Sekr3tSa@h:1883", "tcp://u9331:<masked>@h:1883"),
+                ("tcp://u9331:Sekr3tSa://x://y@h:1883", "tcp://u9331:<masked>@h:1883"),
+                # a password that starts with "//" or "://", which makes the user look like a scheme that is not one
+                # of the client's, also with a "://" or a ":" in the rest of the password
+                ("u9331://Sekr3tSa@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331:://Sekr3tSa@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331://Sekr3tSa://x@h:1883", "u9331:<masked>@h:1883"),
+                ("u9331://Sekr3tSa:x@h:1883", "u9331:<masked>@h:1883"),
+                # a scheme of the client: a user without a password is kept
+                ("tcp://u9331@h:1883", "tcp://u9331@h:1883"),
+                ("WSS://u9331:Sekr3tSa@h:1883/mqtt", "WSS://u9331:<masked>@h:1883/mqtt"),
+                # no credentials: as it is
+                ("h:1883", "h:1883"),
+                ("tcp://h:1883", "tcp://h:1883"),
+                ("u9331@h:1883", "u9331@h:1883"),
+                # an "@" in the user or the password and a "://" in the password: the user information ends at the
+                # last "@", as a host has none; with a scheme that is not one of the client's, and without one
+                ("mqtt://u9331@d:Sekr3tSa://Sekr3tSb@h:1883", "mqtt:<masked>@h:1883"),
+                ("BROKER://u9331@d:Sekr3tSa://Sekr3tSb@h:9092", "BROKER:<masked>@h:9092"),
+                ("u9331@d:Sekr3tSa://Sekr3tSb@h:9092", "u9331@d:<masked>@h:9092"),
+                ("u9331:Sekr3tSa@Sekr3tSb://Sekr3tSc@h:1883", "u9331:<masked>@h:1883"),
+                ("tcp://u9331@d:Sekr3tSa://Sekr3tSb@h:1883", "tcp://u9331@d:<masked>@h:1883"),
+                ("tcp://u9331:Sekr3tSa@Sekr3tSb://Sekr3tSc@h:1883", "tcp://u9331:<masked>@h:1883"),
+                ("mqtt://u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", "mqtt:<masked>@h:1883"),
+                ("u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", "u9331:<masked>@h:1883"),
+            );
+            foreach list<string> c in (cases) {
+                assertEq(c[1], p.callFunction("t_server_uri", c[0], ClientSchemes), c[0]);
+            }
+        }
+        # the errors of a client for server URIs: the URI that the error gives, with and without its scheme, and the
+        # values of its password as the error gives them alone are masked, also for a URI that is not read as a URL
+        # (qore#9331)
+        {
+            list<string> secrets = ("Sekr3tSa", "Sekr3tSb", "Sekr3tSc");
+            foreach list<auto> c in ((
+                    ("mqtt://u9331@d:Sekr3tSa://Sekr3tSb@h:1883", ClientSchemes, "mqtt:<masked>@h:1883"),
+                    ("BROKER://u9331@d:Sekr3tSa://Sekr3tSb@h:9092", KafkaSchemes, "BROKER:<masked>@h:9092"),
+                    ("u9331@d:Sekr3tSa://Sekr3tSb@h:9092", KafkaSchemes, "u9331@d:<masked>@h:9092"),
+                    ("u9331:Sekr3tSa@Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes, "u9331:<masked>@h:1883"),
+                    ("tcp://u9331:Sekr3tSa@Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes,
+                        "tcp://u9331:<masked>@h:1883"),
+                    ("mqtt://u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes, "mqtt:<masked>@h:1883"),
+                    ("tcp://u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes,
+                        "tcp://u9331:<masked>@h:1883"),
+                    ("u9331:Sekr3tSa://Sekr3tSb://Sekr3tSc@h:1883", ClientSchemes, "u9331:<masked>@h:1883"),
+                )) {
+                string uri = c[0];
+                string text = "bad URI \"" + uri + "\"; password " + secrets[0];
+                string masked = p.callFunction("t_server_msg", text, uri, c[1]);
+                assertEq("bad URI \"" + c[2] + "\"; password <masked>", masked, uri + ": the message");
+                # the URI without its scheme, as a client can give it
+                int sep = uri.find("://");
+                if (sep > 0 && c[2].find("://") > 0) {
+                    string rest = uri.substr(sep + 3);
+                    assertEq("connect to " + c[2].substr(c[2].find("://") + 3),
+                        p.callFunction("t_server_msg", "connect to " + rest, uri, c[1]), uri + ": without its scheme");
+                }
+                hash<auto> ex = p.callFunction("t_call_server", "ERR " + uri, text, {"uri": uri}, (uri, "h2:1"), c[1]);
+                assertEq("bad URI \"" + c[2] + "\"; password <masked>", ex.desc, uri + ": the exception");
+                foreach string secret in (secrets) {
+                    assertEq(-1, ex.err.find(secret), uri + ": the error code has no " + secret);
+                    assertEq(-1, sprintf("%y", ex.arg).find(secret), uri + ": the argument has no " + secret);
+                }
+            }
+            # a value that is not a string and a list without strings are left out
+            assertEq("cannot connect to h:1883", p.callFunction("t_server_msg", "cannot connect to h:1883",
+                (1, NOTHING), ClientSchemes));
+            assertEq("cannot connect to h:1883", p.callFunction("t_server_msg", "cannot connect to h:1883", NOTHING,
+                ClientSchemes));
+            # a description that is not a string
+            assertEq(-1, p.callFunction("t_server_msg", {"msg": "u9331:Sekr3tSa@Sekr3tSb://x@h:1"},
+                "u9331:Sekr3tSa@Sekr3tSb://x@h:1", ClientSchemes).find("Sekr3tS"), "a hash description");
+            # a server URI with a scheme that is not one of the client's and no user, as "u://pw@host": it is masked
+            # as the user "u" with the password "//pw", but a client that reads it with its scheme takes "pw" as its
+            # user information and can give it alone, before the host, or after a user (qore#9331)
+            foreach list<auto> c in ((
+                    ("u://Sekr3tSa@h:1883", ClientSchemes),
+                    ("BROKER://Sekr3tSa@h:9092", KafkaSchemes),
+                )) {
+                string uri = c[0];
+                foreach list<string> m in ((
+                        ("E: Sekr3tSa", "E: <masked>"),
+                        ("E: Sekr3tSa@h", "E: <masked>@h"),
+                        ("E: u:Sekr3tSa", "E: u:<masked>"),
+                    )) {
+                    string desc = sprintf("%s: %y", uri, m[0]);
+                    string masked = p.callFunction("t_server_msg", m[0], uri, c[1]);
+                    assertEq(m[1], masked, desc + ": the message");
+                    assertEq(-1, masked.find("Sekr3tSa"), desc + ": the message has no password");
+                    hash<auto> ex = p.callFunction("t_call_server", "ERR", m[0], NOTHING, uri, c[1]);
+                    assertEq(m[1], ex.desc, desc + ": the exception");
+                }
+            }
+        }
+        # a percent-encoded ":" in user information, which a client that decodes the user information reads as the
+        # ":" before the password; the error of a client can give the user information as it is (qore#9331)
+        {
+            foreach string sep in (("%3A", "%3a")) {
+                foreach string pass in (("Sekr3tS7", "1883", "99/x", "Sek@r3tS7")) {
+                    string url = "opc.tcp://u9331" + sep + pass + "@127.0.0.1:4840/qore";
+                    string safe = "opc.tcp://u9331" + sep + "<masked>@127.0.0.1:4840/qore";
+                    string label = sprintf("%y %y", sep, pass);
+                    assertEq(safe, p.callFunction("t_url", url), label + ": the URL");
+                    # the host that an error gives without the scheme, with the URL known, as the clients give it
+                    assertEq("java.net.UnknownHostException: " + safe.substr(10, -5),
+                        p.callFunction("t_msg", "java.net.UnknownHostException: " + url.substr(10, -5), url),
+                        label + ": the host of an error");
+                    assertEq("cannot connect to " + safe,
+                        p.callFunction("t_msg", "cannot connect to " + url, url), label + ": a known URL");
+                }
+            }
+            # a server URI without a scheme
+            string uri = "u9331%3ASekr3tS8@h:1883";
+            assertEq("bad URI \"u9331%3A<masked>@h:1883\"",
+                p.callFunction("t_msg", "bad URI \"" + uri + "\"", p.callFunction("t_forms", uri)));
+            # look-alikes: a "%3A" with no "@" after it, in a path, or not followed by "A"; a "%3A" before a port and a
+            # path with an "@" only in the query, which is read as a ":" is
+            foreach string url in (("tcp://h%3A1883/x", "http://h/a%3Ab@c", "tcp://u%3Bp@h:1", "tcp://u%3@h:1",
+                    "http://h%3A8080/p?to=a@b.com", "http://h%3a8080;k=v?to=a@b.com", "http://h:8080/p?to=a@b.com")) {
+                assertEq(url, p.callFunction("t_url", url), url);
+            }
+        }
         # a message that is not valid UTF-8
         {
             string url = "jdbc:postgresql://h/db?password=Sekr3tQ1";
@@ -882,6 +1277,97 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
             "error_code": 17, "url": url}, url);
         assertEq({"err": "ERR", "desc": "error", "arg": {"class": "java.sql.SQLException", "sql_state": "08001",
             "error_code": 17}}, ex);
+        # the masked exception is rethrown: it keeps the location and the call stack of the code that threw it, and
+        # the unmasked exception is not chained to it (qore#9331)
+        hash<auto> info = p.callFunction("t_call_info", "cannot connect to jdbc:x://h;password=Sekr3tR2");
+        assertEq("wrappers", info.file, "the location is that of the code that threw the exception");
+        assertEq(NOTHING, info.next, "the unmasked exception is not chained");
+        assertEq(-1, sprintf("%y", info).find("Sekr3tR2"), "the exception gives no secret");
+    }
+
+    #! a Camel raw value (RAW(...) or RAW{...}) can have any character: it is masked to its end, also as Camel gives it
+    maskerRawValues() {
+        Program p = getMasker();
+        # in a URL, up to the closing parenthesis or brace that ends the value
+        assertEq("seda:x?password=<masked>&bogus=1", p.callFunction("t_url", "seda:x?password=RAW(a&b)c#d)&bogus=1"));
+        assertEq("seda:x?password=<masked>&bogus=1", p.callFunction("t_url", "seda:x?password=raw{a&b}c}&bogus=1"));
+        assertEq("seda:x?password=<masked>", p.callFunction("t_url", "seda:x?password=RAW(a&b"));
+        assertEq("seda:x?user=RAW(a&b)&bogus=1", p.callFunction("t_url", "seda:x?user=RAW(a&b)&bogus=1"));
+        # in a text
+        assertEq("bad password=<masked> here", p.callFunction("t_mask", "bad password=RAW(a b&c) here"));
+        # as Camel ends it: only "&", the end or, in a text, a space or a quote after the parenthesis ends it
+        assertEq("seda:x?password=<masked>&bogus=1", p.callFunction("t_mask", "seda:x?password=RAW(ab)#cd)&bogus=1"));
+        assertEq("seda:x?password=<masked>", p.callFunction("t_mask", "seda:x?password=RAW(ab),c)d"));
+        assertEq("seda:x?password=<masked>&bogus=1", p.callFunction("t_url", "seda:x?password=RAW(ab)#cd)&bogus=1"));
+        assertEq("seda:x?password=<masked>", p.callFunction("t_url", "seda:x?password=RAW(ab);c)"));
+        # the value ends at the parenthesis that the quote follows (in a text, the quote is masked with the value, as a
+        # driver can take a quote literally)
+        assertEq("\"seda:x?password=<masked> failed",
+            p.callFunction("t_mask", "\"seda:x?password=RAW(a)b)\" failed"));
+        # Camel gives the value without RAW( and ): each of its pieces is replaced when the URL is known
+        string url = "seda:x?password=RAW(Sekr3t&Wh0le)&bogus=1";
+        string msg = p.callFunction("t_msg", "Unknown parameters=[{bogus=1, password=Sekr3t&Wh0le}]", url);
+        assertFalse(msg =~ /Sekr3t|Wh0le/, msg);
+        assertRegex("bogus=1", msg);
+        msg = p.callFunction("t_msg", "Failed to resolve endpoint: " + url, url);
+        assertFalse(msg =~ /Sekr3t|Wh0le/, msg);
+        # also where the value is not after its name
+        msg = p.callFunction("t_msg", "cannot convert value Sekr3t&Wh0le to the type of the option", url);
+        assertFalse(msg =~ /Sekr3t|Wh0le/, msg);
+        assertRegex("cannot convert value <masked>", msg);
+    }
+
+    #! the values of sensitive options, of keys with sensitive names and the credentials of URLs are masked
+    maskerOptions() {
+        Program p = getMasker();
+        hash<auto> info = {
+            # names that are not sensitive themselves: only the flag masks their values
+            "flagged_opt": {"sensitive": True},
+            "flagged_unset": {"sensitive": True},
+            "plain": {"sensitive": False},
+        };
+        hash<auto> opts = {
+            "flagged_opt": "Sekr3tF",
+            "plain": "visible",
+            "password": "Sekr3tP",
+            "ssl.keystore.password": "Sekr3tK",
+            "sasl.jaas.config": "x required username=\"u\" password=\"Sekr3tJ\";",
+            "url": "tcp://u:Sekr3tU@h:1883/p?client=c&token=Sekr3tT",
+            "servers": ("ssl://u:Sekr3tL@h1:1", "h2:2"),
+            "nested": {"user": "u", "apiKey": "Sekr3tN", "deep": {"pwd": "Sekr3tD", "n": 1}},
+            "text": "connect with password=Sekr3tX now",
+            "count": 2,
+            "flag": True,
+            "unset": NOTHING,
+            "flagged_unset": NOTHING,
+            "bin": <0102>,
+            "obj": new Mutex(),
+        };
+        hash<auto> masked = p.callFunction("t_opts", opts, info);
+        assertEq({
+            "flagged_opt": "<masked>",
+            "plain": "visible",
+            "password": "<masked>",
+            "ssl.keystore.password": "<masked>",
+            "sasl.jaas.config": "<masked>",
+            "url": "tcp://u:<masked>@h:1883/p?client=c&token=<masked>",
+            "servers": ("ssl://u:<masked>@h1:1", "h2:2"),
+            "nested": {"user": "u", "apiKey": "<masked>", "deep": {"pwd": "<masked>", "n": 1}},
+            "text": "connect with password=<masked> now",
+            "count": 2,
+            "flag": True,
+            "unset": NOTHING,
+            "flagged_unset": NOTHING,
+            "bin": "<binary: 2 bytes>",
+            "obj": "<Mutex object>",
+        }, masked);
+        # an option that is not flagged and has no sensitive name keeps its value
+        assertEq({"plain": "visible"}, p.callFunction("t_opts", {"plain": "visible"}));
+        assertEq({"flagged_opt": "visible"}, p.callFunction("t_opts", {"flagged_opt": "visible"}));
+        assertEq(NOTHING, p.callFunction("t_opts", NOTHING, info));
+        assertEq({}, p.callFunction("t_opts", {}, info));
+        # the input is not changed
+        assertEq("Sekr3tP", opts.password);
     }
 
     jdbcInfo() {
@@ -894,6 +1380,13 @@ hash<auto> sub t_call(string err, string desc, auto arg, *string u) {
 
     jmsInfo() {
         checkInfo("JmsConnection", JmsCases, JmsLookAlikes, {"connection_factory_class": EchoFactory});
+    }
+
+    #! the connections that keep the URL that their client is given show it with its credentials masked (qore#9331)
+    otherInfo() {
+        foreach hash<auto> i in (OtherInfoCases.pairIterator()) {
+            checkInfo(i.key, i.value[0], i.value[1]);
+        }
     }
 
     #! the JDBC driver, which is not on the classpath, names the URL in its error

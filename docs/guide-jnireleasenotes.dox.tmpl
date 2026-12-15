@@ -1627,6 +1627,75 @@
       not; JDBC URLs can be used again with a Qore whose \c parse_url() refuses a scheme with a \c ":";
       the test \c test/ConnectionUrlMasking.qtest checks each URL form on each path
       (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>).
+    - Fixed @ref jdbcdataproviderintro "JdbcDataProvider" and @ref flywaydataproviderintro "FlywayDataProvider"
+      connections with a \c url option (as \c jdbc-dp{url=jdbc:...} and \c flyway{url=jdbc:...}, as documented)
+      never connecting: the driver or Flyway was given the URL of the connection (\c jdbc-dp://... or
+      \c flyway://...), which no driver accepts; they are given the \c url option, and, without it, the URL of the
+      connection, which is then a JDBC URL (a behavior change for a connection whose JDBC URL differs from its
+      \c url option: the \c url option is used); a \c url option that the connection's creator set is a member of the
+      creator, as its URL is; the test \c test/JdbcFlywayConnectionUrl.qtest checks that a driver accepts the URL
+      (<a href="https://github.com/qoretechnologies/qore/issues/9330">issue 9330</a>).
+    - The debug messages of @ref mqttdataproviderintro "MqttDataProvider",
+      @ref busylightdataproviderintro "BusyLightDataProvider", @ref opcuadataproviderintro "OpcUaDataProvider" and
+      @ref kafkadataproviderintro "KafkaDataProvider" connections and data providers (logged by modules parsed with
+      debugging enabled) give their options and URLs with the values of sensitive options and the credentials of URLs
+      masked, as do the messages that MQTT and OPC UA data providers log when they connect or disconnect, their
+      connected events and OPC UA timeout errors, the errors of MQTT and OPC UA clients that refuse the URL or fail
+      to connect, of OPC UA endpoint discovery and of creating Kafka clients, and the errors of
+      @ref cameldataproviderintro "CamelDataProvider" producer requests and the endpoints
+      of its routes are given with the credentials of the endpoint masked, also of a Camel raw value
+      (<tt>RAW(...)</tt>), with the rule of the JDBC, Flyway and JMS modules, of which these modules now have a copy;
+      in all of these modules, the value of an option or parameter named for user information, which holds a user
+      and a password (as \c basicAuthUserInfo of Camel and \c basic.auth.user.info of Kafka clients), or named
+      for a one-time code (as \c verificationCode of Camel), is masked, the password of user information whose
+      user ends with a percent-encoded \c ":" (<tt>user%3Apass\@host</tt>, which clients decode) is masked, the
+      URL and the server URIs of an MQTT client are masked in its errors also without a scheme
+      (<tt>user:pass\@host:port</tt>, also with a \c "://" in the password or a password that starts with \c "//"
+      or \c "://", as a server URI that starts with a scheme that the client does not take is masked as one without
+      a scheme), as are such Kafka bootstrap servers in the debug messages and client errors of the Kafka module,
+      and a masked error keeps the call
+      stack of the code that raised it; the safe URL of MQTT, BusyLight, OPC UA, Kafka and Camel connections, which
+      they give in their information (\c url and \c url_hash) and their ping results, has the values of URL
+      parameters with a sensitive name masked as well (as <tt>;password=...</tt> or <tt>?access_token=...</tt>), as
+      the JDBC, Flyway and JMS connections have, and their \c url_hash, which is made from the safe URL, has no
+      password also with the \c with_passwords option of the information (as with the JDBC, Flyway and JMS
+      connections); the tests \c test/DebugOptionMasking.qtest,
+      \c test/MqttDataProvider.qtest, \c test/OpcUaDataProvider.qtest, \c test/CamelDataProvider.qtest and
+      \c test/ConnectionUrlMasking.qtest check them
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - One deadline of the \c connect_timeout option of @ref opcuadataproviderintro "OpcUaDataProvider" connections
+      bounds the discovery of the server's endpoints that the client makes before it connects and the connect (also
+      of the ping of the connection): the discovery was made without any bound before, so that a server that
+      acknowledges the client's Hello message and then does not answer held the caller (as the connection monitor)
+      for two minutes, and the connection of a discovery that does not complete by the deadline is now closed (the
+      option of a data provider bounds the discovery of its client as well); the
+      transport's TCP connect and each of its waits for the server's acknowledgement take half of the option (at
+      most 2147483647 ms, the largest timeout that the TCP connect of the transport handles), where they took the
+      client's defaults (5 seconds) whatever the option; \c OpcUaConnection::get() with \c connect = @ref True and
+      the ping of the connection, which always failed before (<tt>METHOD-DOES-NOT-EXIST: no method
+      OpcUaClient::get()</tt>), connect; <b>behavior change</b>: the object that \c OpcUaConnection::get() returns
+      owns its client and disconnects it when it is destroyed (bounded by \c connect_timeout), also a client whose
+      connect failed, where the client was left connected or connecting before, so that each ping left a session on
+      the server; \c OpcUaServerRuntime::getSessionCount() gives the number of the client sessions of a server
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - <b>Behavior change</b>: the static method \c AbstractFunctionalOpcUaDataProvider::awaitFuture() of
+      @ref opcuadataproviderintro "OpcUaDataProvider" now has a deadline. It waits for at most the given
+      \c timeout_ms. Without it, or with a value that is not positive, it waits for at most 10 seconds (10000 ms) and
+      then raises \c OPCUA-TIMEOUT-ERROR. Before, it waited without end. It is still static and takes an optional
+      third argument, \c timeout_ms, so subclasses that call it with two arguments from static methods still parse.
+      The requests of a data provider wait for at most the \c request_timeout option
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - A \c connect_timeout option of @ref opcuadataproviderintro "OpcUaDataProvider" connections and data providers
+      that is not positive now gives the default of 10 seconds. This applies to the connect, the discovery of the
+      endpoints, the ping, the transport timeouts and the disconnect. Before, such a value made each connection ping
+      fail at once with \c OPCUA-TIMEOUT-ERROR
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - The errors of MQTT and Kafka clients now mask the password of a server URI such as <tt>u://pw\@host:1883</tt>
+      or <tt>BROKER://pw\@host:9092</tt>, whose scheme is not one of the client's, also when the client gives the
+      password alone, before the host or after a user (as \c pw, <tt>pw\@host</tt> or \c u:pw). Before, only the URI
+      and the password with its leading \c "//" were masked. The JDBC, Flyway, JMS, OPC UA and Camel modules have the
+      same masker
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
 
     @par Build and documentation
 

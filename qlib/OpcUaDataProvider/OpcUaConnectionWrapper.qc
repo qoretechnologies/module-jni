@@ -25,14 +25,39 @@
 #! contains all public definitions in the OpcUaDataProvider module
 public namespace OpcUaDataProvider {
 #! Class that encapsulates the OPC UA client
+/** The wrapper owns its client: when it is destroyed, it disconnects the client, so that a connection that its user
+    drops (as after a ping) does not keep its session open
+*/
 public class OpcUaConnectionWrapper {
     public {
         OpcUaClient client;
     }
 
+    private:internal {
+        #! the deadline in milliseconds of the disconnect when the object is destroyed
+        int disconnect_timeout;
+    }
+
     #! Creates the object from the arguments
-    constructor(OpcUaClient client) {
+    /** @param client the client, which the object owns
+        @param disconnect_timeout the deadline in milliseconds of the disconnect of the client when the object is
+        destroyed
+    */
+    constructor(OpcUaClient client, int disconnect_timeout = 10000) {
         self.client = client;
+        self.disconnect_timeout = disconnect_timeout;
+    }
+
+    #! Disconnects the client; bounded by the disconnect deadline, so that a dead server cannot hang the destructor
+    /** Errors are ignored, also for a client that never connected
+    */
+    destructor() {
+        try {
+            AbstractOpcUaDataProvider::awaitFutureWithDeadline(client.disconnectAsync(), disconnect_timeout,
+                "OPC UA disconnect");
+        } catch (hash<ExceptionInfo> ex) {
+            # the client is released in any case
+        }
     }
 
     #! Redirects method calls to the client

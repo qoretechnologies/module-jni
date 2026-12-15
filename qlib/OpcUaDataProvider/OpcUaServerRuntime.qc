@@ -103,6 +103,15 @@ public class OpcUaServerRuntime {
         return server.getPort();
     }
 
+    #! Returns the number of the client sessions that the server holds
+    /** A client that disconnects closes its session; a session that a client leaves open is held until it times out
+
+        @since OpcUaDataProvider 1.10.0
+    */
+    int getSessionCount() {
+        return server.getSessionCount();
+    }
+
     #! Returns the materialized schema snapshot with actual server node ids
     hash<auto> getSchemaSnapshot() {
         return server.getSchemaSnapshot();

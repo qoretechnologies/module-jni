@@ -1,0 +1,217 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The JDBC URL that a JDBC or Flyway connection gives the driver is its "url" option, and the URL of the connection
+# itself only without that option (qore#9330): a connection with the connection's own scheme (jdbc-dp://name,
+# flyway://name) and the JDBC URL in its "url" option, as the connection scheme describes it, connects through the
+# driver that accepts that URL.  The JDBC driver is a stub that needs no database
+# (test/java/provcred/StubDriver.java); Flyway, which names the URL that it cannot handle, shows the URL that it was
+# given, and, with the PostgreSQL driver (-DFLYWAY_TEST_DRIVER_CLASSPATH and JDBC_DB_CLASSPATH, as for
+# test/FlywayDataProvider.qtest), the driver accepts the URL and fails to connect to a port that nothing listens on
+
+%modern
+%no-child-restrictions
+
+%requires qore >= 3.0
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%requires jni
+%ifdef FLYWAY_TEST_DRIVER_CLASSPATH
+# Flyway's global loader must also see the test database driver
+%module-cmd(jni) global-add-classpath $JDBC_DB_CLASSPATH
+%endif
+%requires QUnit
+%requires ConnectionProvider
+%requires DataProvider
+%requires JdbcDataProvider
+%requires FlywayDataProvider
+
+%exec-class JdbcFlywayConnectionUrlTest
+
+class JdbcFlywayConnectionUrlTest inherits QUnit::Test {
+    private:internal {
+        #! the stub JDBC driver, which accepts "jdbc:qore-provcred:" URLs
+        const StubDriver = "org.qore.jni.test.provcred.StubDriver";
+        #! the prefix of the system properties in which the stub driver records the credentials and SQL it is given
+        const StubDriverPrefix = "org.qore.jni.test.provcred.jdbc.";
+        #! a dummy password; it is never a real credential
+        const Secret = "dummy-9330-pw";
+        #! a URL with a scheme of its own, which neither a JDBC driver nor Flyway accepts
+        const NoDriverUrl = "jdbc:qore-none-9330://h/db?password=" + Secret;
+
+        #! the jar of the stub JDBC driver
+        string stub_jar;
+    }
+
+    constructor() : QUnit::Test("JDBC and Flyway connection URL", "1.0", \ARGV) {
+        stub_jar = normalize_dir(get_script_dir()) + "/jni-provider-credentials-jars/jni-provider-credentials.jar";
+
+        addTestCase("JDBC: the url option is the driver's URL", \jdbcOptionUrl());
+        addTestCase("JDBC: a connection from a configuration hash", \jdbcConfigHash());
+        addTestCase("JDBC: a JDBC URL as the connection URL", \jdbcConnectionUrl());
+        addTestCase("JDBC: the data provider of the connection", \jdbcDataProvider());
+        addTestCase("JDBC: ping", \jdbcPing());
+        addTestCase("JDBC: a runtime url option", \jdbcRuntimeUrl());
+        addTestCase("JDBC: a URL that no driver accepts", \jdbcNoDriver());
+        addTestCase("JDBC: a changed url option is refused", \jdbcChangedUrl());
+        addTestCase("Flyway: the url option is Flyway's URL", \flywayOptionUrl());
+        addTestCase("Flyway: a JDBC URL as the connection URL", \flywayConnectionUrl());
+        addTestCase("Flyway: a changed url option is refused", \flywayChangedUrl());
+        addTestCase("Flyway: the driver accepts the url option", \flywayDriver());
+        set_return_value(main());
+    }
+
+    #! returns the options of a JDBC connection with the stub driver
+    private:internal hash<auto> stubOptions(*string url) {
+        hash<auto> rv = {"user": "u9330", "password": Secret, "classpath": stub_jar, "driver_class": StubDriver};
+        if (url) {
+            rv.url = url;
+        }
+        return rv;
+    }
+
+    #! returns the URL that the driver was given for the Java connection
+    private:internal static string driverUrl(object jc) {
+        return jc.getMetaData().getURL();
+    }
+
+    jdbcOptionUrl() {
+        JdbcConnection conn("c", "c", "jdbc-dp://name", {}, stubOptions("jdbc:qore-provcred:db9330"));
+        assertEq("jdbc:qore-provcred:db9330", conn.getJdbcOptions().url);
+        System::setProperty(StubDriverPrefix + "user", "");
+        object jc = conn.get();
+        assertEq("jdbc:qore-provcred:db9330", JdbcFlywayConnectionUrlTest::driverUrl(jc));
+        # the driver is given the connection's credentials
+        assertEq("u9330", System::getProperty(StubDriverPrefix + "user"));
+        jc.close();
+
+        # the option is used also when the connection URL is a JDBC URL
+        JdbcConnection both("c", "c", "jdbc:qore-provcred:conn-url", {}, stubOptions("jdbc:qore-provcred:opt-url"));
+        jc = both.get();
+        assertEq("jdbc:qore-provcred:opt-url", JdbcFlywayConnectionUrlTest::driverUrl(jc));
+        jc.close();
+    }
+
+    jdbcConfigHash() {
+        JdbcConnection conn({
+            "name": "c",
+            "url": "jdbc-dp://name",
+            "opts": stubOptions("jdbc:qore-provcred:hash9330"),
+        });
+        object jc = conn.get();
+        assertEq("jdbc:qore-provcred:hash9330", JdbcFlywayConnectionUrlTest::driverUrl(jc));
+        jc.close();
+    }
+
+    jdbcConnectionUrl() {
+        # without the url option, the connection URL is the driver's URL
+        JdbcConnection conn("c", "c", "jdbc:qore-provcred:direct9330", {}, stubOptions());
+        assertEq("jdbc:qore-provcred:direct9330", conn.getJdbcOptions().url);
+        object jc = conn.get();
+        assertEq("jdbc:qore-provcred:direct9330", JdbcFlywayConnectionUrlTest::driverUrl(jc));
+        jc.close();
+    }
+
+    jdbcDataProvider() {
+        JdbcConnection conn("c", "c", "jdbc-dp://name", {}, stubOptions("jdbc:qore-provcred:dp9330"));
+        AbstractDataProvider dp = conn.getDataProvider();
+        string sql = "select 9330";
+        hash<auto> rv = dp.getChildProviderEx("query").doRequest({"sql": sql});
+        # the stub driver returns the SQL as the value of the one row
+        assertEq({"rows": ({"value": sql},), "row_count": 1}, rv);
+        assertEq(sql, System::getProperty(StubDriverPrefix + "sql"));
+    }
+
+    jdbcPing() {
+        JdbcConnection conn("c", "c", "jdbc-dp://name", {}, stubOptions("jdbc:qore-provcred:ping9330"));
+        hash<PingInfo> ping = conn.ping();
+        assertTrue(ping.ok, ping.info);
+        assertEq("jdbc-dp://name", ping.url);
+    }
+
+    jdbcRuntimeUrl() {
+        # a runtime option given to get() replaces the url option, as the other options are replaced
+        JdbcConnection conn("c", "c", "jdbc-dp://name", {}, stubOptions("jdbc:qore-provcred:opt9330"));
+        object jc = conn.get(True, {"url": "jdbc:qore-provcred:rt9330"});
+        assertEq("jdbc:qore-provcred:rt9330", JdbcFlywayConnectionUrlTest::driverUrl(jc));
+        jc.close();
+    }
+
+    jdbcNoDriver() {
+        # the error names the URL that the driver was given, with its credentials masked
+        JdbcConnection conn("c", "c", "jdbc-dp://name", {}, {"url": NoDriverUrl, "user": "u", "password": Secret});
+        try {
+            conn.get();
+            assertTrue(False, "no exception");
+        } catch (hash<ExceptionInfo> ex) {
+            string text = sprintf("%s: %s", ex.err, ex.desc);
+            assertRegex("No suitable driver", text);
+            assertRegex("jdbc:qore-none-9330://h/db\\?password=<masked>", text);
+            assertEq(-1, text.find(Secret));
+        }
+    }
+
+    jdbcChangedUrl() {
+        # the url option selects the driver and its properties: it is fixed when the connection is created (qore#7350)
+        JdbcConnection conn("c", "c", "jdbc-dp://name", {}, stubOptions("jdbc:qore-provcred:fixed9330"));
+        conn.opts.url = "jdbc:qore-provcred:changed9330";
+        assertThrows("CONNECTION-OPTION-ERROR", "the member 'url' differs", \conn.get());
+    }
+
+    flywayOptionUrl() {
+        # Flyway names the URL that it cannot handle: it is the url option, not the connection URL
+        FlywayConnection conn("f", "f", "flyway://name", {}, {"url": NoDriverUrl, "user": "u", "password": Secret});
+        assertEq(NoDriverUrl, conn.getFlywayOptions().url);
+        checkFlywayError(conn, "No database found to handle jdbc:qore-none-9330://h/db?password=<masked>");
+    }
+
+    flywayConnectionUrl() {
+        # without the url option, the connection URL is Flyway's URL
+        FlywayConnection conn("f", "f", "jdbc:qore-none-9330://direct", {}, {"user": "u", "password": Secret});
+        assertEq("jdbc:qore-none-9330://direct", conn.getFlywayOptions().url);
+        checkFlywayError(conn, "No database found to handle jdbc:qore-none-9330://direct");
+    }
+
+    flywayChangedUrl() {
+        FlywayConnection conn("f", "f", "flyway://name", {}, {"url": "jdbc:qore-none-9330://fixed", "user": "u",
+            "password": Secret});
+        conn.opts.url = "jdbc:qore-none-9330://changed";
+        assertThrows("CONNECTION-OPTION-ERROR", "the member 'url' differs", sub () {
+            conn.getDataProvider().getChildProviderEx("migrate").doRequest(NOTHING);
+        });
+    }
+
+    flywayDriver() {
+%ifdef FLYWAY_TEST_DRIVER_CLASSPATH
+        # the PostgreSQL driver accepts the URL and fails to connect: nothing listens on port 1
+        FlywayConnection conn("f", "f", "flyway://name", {}, {"url": "jdbc:postgresql://127.0.0.1:1/db9330",
+            "user": "u", "password": Secret});
+        try {
+            conn.getDataProvider().getChildProviderEx("migrate").doRequest(NOTHING);
+            assertTrue(False, "no exception");
+        } catch (hash<ExceptionInfo> ex) {
+            string text = sprintf("%s: %s", ex.err, ex.desc);
+            assertRegex("Connection to 127\\.0\\.0\\.1:1 refused", text);
+            assertEq(-1, text.find("No database found"));
+            assertEq(-1, text.find(Secret));
+        }
+%else
+        testSkip("the PostgreSQL driver is not given (-DFLYWAY_TEST_DRIVER_CLASSPATH and JDBC_DB_CLASSPATH)");
+%endif
+    }
+
+    #! asserts that a Flyway request on the connection fails with the given text and without the secret
+    private:internal checkFlywayError(FlywayConnection conn, string expected) {
+        try {
+            conn.getDataProvider().getChildProviderEx("migrate").doRequest(NOTHING);
+            assertTrue(False, "no exception");
+        } catch (hash<ExceptionInfo> ex) {
+            string text = sprintf("%s: %s", ex.err, ex.desc);
+            assertNeq(-1, text.find(expected), text);
+            assertEq(-1, text.find("flyway://name"));
+            assertEq(-1, text.find(Secret));
+        }
+    }
+}
