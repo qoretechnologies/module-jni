@@ -82,6 +82,8 @@ class JniClassPendingTypeTest inherits QUnit::Test {
             "the outer build's Program", \nestedProgramNamedTest());
         addTestCase("a Program with an unbound pending class type deleted before its child Program",
             \programTeardownTest());
+        addTestCase("the placeholder class of a bound pending class type of a deleted Program is not kept",
+            \programPlaceholdersTest());
         set_return_value(main());
     }
 
@@ -366,6 +368,20 @@ class JniClassPendingTypeTest inherits QUnit::Test {
             assertEq("PtUseA: PtDep", getResult(res, "use"), order);
             checkExit(res);
         }
+    }
+
+    programPlaceholdersTest() {
+        hash<auto> res = runChild("program-placeholders", get_script_dir() + "qore-jni-test.jar", NOTHING, False);
+        for (int i = 0; i < 3; ++i) {
+            assertEq("ok", getResult(res, "import " + i));
+            assertEq("ok", getResult(res, "import dep " + i));
+            assertEq("bound", getResult(res, "pending " + i));
+        }
+        # the entry of the placeholder class of the deleted Program's pending class type is removed with it: before,
+        # the entry of a bound one was kept with the address of the freed placeholder class, which a placeholder class
+        # created later at the same address then collided with
+        assertEq(getResult(res, "placeholders after"), getResult(res, "placeholders after last"));
+        checkExit(res);
     }
 
     programTeardownTest() {

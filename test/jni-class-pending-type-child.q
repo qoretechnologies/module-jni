@@ -572,6 +572,28 @@ bool sub same() { return Jni::org::qore::jni::test::PtIface::DEFAULT == Jni::org
         break;
     }
 
+    case "program-placeholders": {
+        # Programs whose pending class type of PtDep (named by PtUseA) is bound, deleted one after the other: the
+        # placeholder class of a bound pending class type is no longer kept once its Program is deleted
+        string jar = shift ARGV;
+        list<int> counts = ();
+        for (int i = 0; i < 3; ++i) {
+            {
+                Program p = program();
+                p.issueModuleCmd("jni", "add-classpath " + jar);
+                result("import " + i, import(p, "PtUseA"));
+                result("import dep " + i, import(p, "PtDep"));
+                result("pending " + i, p.callFunction("Jni::org::qore::jni::dbg_jni_pending_class_state",
+                    Pkg + "PtDep", True));
+            }
+            counts += Jni::org::qore::jni::dbg_jni_pending_placeholder_count();
+        }
+        # the first Program can create global pending class types, which are kept; the others create none
+        result("placeholders after", counts[1]);
+        result("placeholders after last", counts[2]);
+        break;
+    }
+
     case "program-teardown": {
         # a Program with an unbound pending class type (the creation of PtDep, named by PtUseA, fails), and a child
         # Program created in it, are deleted, the parent Program first

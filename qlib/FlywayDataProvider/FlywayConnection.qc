@@ -49,6 +49,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
                     "type": "string",
                     "desc": "The JDBC connection URL for the database (e.g. "
                         "`jdbc:postgresql://localhost:5432/mydb`)",
+                    "sensitive": True,
                     "required": True,
                 },
                 "user": <ConnectionOptionInfo>{
@@ -270,13 +271,16 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
     }
 
     #! Returns @ref True if a URL that can name classes is its creator's, who may load classes (qore#5742)
-    /** As isCreatorClassValue(), for the URL that the module's code is about to use (the connection's
-        <tt>real_url ?? url</tt>; see \c ConnectionProvider::AbstractConnection::isCreatorClassUrl())
+    /** As isCreatorClassValue(), for the URL that the module's code is about to use: the connection's \c url option,
+        or, without one, the connection's <tt>real_url ?? url</tt> (see the \c url key of the options that the
+        connection returns; qore#9330); see \c ConnectionProvider::AbstractConnection::isCreatorClassOption() and
+        \c ConnectionProvider::AbstractConnection::isCreatorClassUrl()
 
         @param conn the connection, if any; @ref False is returned without one
         @param url the URL that the module's code is about to use
 
-        @return @ref True if \a url is the real URL that a creator that may load classes gave the connection
+        @return @ref True if \a url is the \c url option or the real URL that a creator that may load classes gave
+        the connection
 
         @since FlywayDataProvider 1.0
     */
@@ -285,7 +289,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
             return False;
         }
         auto c = conn;
-        return c.isCreatorClassUrl(url);
+        return c.isCreatorClassOption("url", url) || c.isCreatorClassUrl(url);
     }
 
     #! Returns the confined source connection for a data provider, and proves the connection is genuine (qore#7944)
@@ -309,13 +313,36 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
     }
 
     #! Returns options that can be used to create Flyway data providers
-    /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
+    /** The \c url key is the JDBC URL that the driver is given: the \c url option, or, if the connection has no
+        \c url option, the URL of the connection itself, which is then a JDBC URL (as \c jdbc:postgresql://host/db).
+        A connection URL with the connection's own scheme (as <tt>flyway://name</tt>) is not a JDBC URL, and no driver
+        accepts it (qore#9330)
+
+        @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
     */
     final hash<auto> getFlywayOptions() {
         return self.opts + {
-            "url": real_url ?? url,
+            "url": self.opts.url ?? real_url ?? url,
         };
+    }
+
+    #! Returns the hash of the connection's URL, made from the URL with its credentials masked (qore#9296)
+    /** The URL is not parsed with \c Qore::parse_url(), which refuses a URL whose scheme has a \c ":" (as
+        \c jdbc:postgresql); the hash, which is given as the \c url_hash of the connection's information, has no
+        credential (see \c Priv::ConnectionUrlMasker::parseUrl())
+    */
+    private hash<auto> parseUrl(string url) {
+        return Priv::ConnectionUrlMasker::parseUrl(url);
+    }
+
+    #! Returns the URL of the connection with its credentials masked (qore#9296)
+    /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
+        password of any user information and the values of the URL properties with a sensitive name masked (see
+        \c Priv::ConnectionUrlMasker)
+    */
+    private string getSafeUrl(hash<auto> urlh) {
+        return Priv::ConnectionUrlMasker::maskUrl(url);
     }
 
     #! Returns the ConnectionSchemeInfo hash for this object

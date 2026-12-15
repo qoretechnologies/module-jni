@@ -12,6 +12,7 @@
 %module-cmd(jni) add-relative-classpath qore-jni-test.jar
 %module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
 %module-cmd(jni) import org.qore.jni.test.ClasspathLookupProbe
+%module-cmd(jni) import java.util.concurrent.atomic.AtomicReference
 
 %exec-class JniClasspathLookupSandboxTest
 
@@ -19,6 +20,14 @@
 /** The tree of the test has an allowed directory with content that the policy denies, in a nested directory and
     through symbolic links, and allowed content next to it.  A file that the policy denies behaves as a file that does
     not exist.  Entries that trusted code adds, and sandboxes that restrict nothing, are not affected.
+
+    A sandbox that restricts the filesystem refuses jni, which does not enforce the filesystem, to the code that it
+    governs (qore#7832).  With a Qore library that has the uncontrolled API restriction classes, the host takes the
+    class loader of such a Program before its sandbox is set, and makes the lookups through it: the entries that the
+    host's commands add for the Program are bound to its policy, which every lookup applies.  The Java routes that
+    only the restricted code can take (its own Java calls, a policy that it captures and its Kotlin compiler, whose copy
+    of the classpath is made for the calling code) assert the refusal.  A sandbox
+    that restricts nothing also sets the bind policy, as a sandbox without it restricts the network (qore#9158).
 */
 class JniClasspathLookupSandboxTest inherits QUnit::Test {
     public {
@@ -66,6 +75,11 @@ string sub kotlin_compile(string src) {
 }
 ";
 
+        #! the refusal of jni to code that a sandbox restricting the filesystem governs (qore#7832)
+        const JniRefused = "the sandbox that governs the calling code restricts FILESYSTEM \\(PO_NO_FILESYSTEM\\), "
+            "NETWORK \\(PO_NO_NETWORK\\), which uncontrolled API (function|method) '.*' does not enforce "
+            "\\(qore#7832\\)$";
+
         #! the lookups of a class
         const ClassOps = ("forName", "loadClass");
         #! the lookups of a resource
@@ -77,6 +91,8 @@ string sub kotlin_compile(string src) {
         string root;
         #! the Kotlin compiler and standard library jars, if available
         *list<string> kotlin_jars;
+        #! the class loaders of the restricted Programs, by Program ID, which the host uses (qore#7832)
+        hash<string, object> loaders;
     }
 
     constructor() : QUnit::Test("jni classpath lookups under a sandbox", "1.0") {
@@ -89,13 +105,26 @@ string sub kotlin_compile(string src) {
         addTestCase("a denied file does not hide a later entry", \laterEntryTest());
         addTestCase("jar entries and directories named by a manifest", \jarTest());
         addTestCase("delegation from a child class loader", \delegationTest());
-        addTestCase("a class loader subclass", \subclassTest());
+        # the cases that assert the refusal of the restricted code's Java routes are named for it (qore#7832)
+        bool refused = hasUncontrolledApiRestrictionClasses();
+        addTestCase(refused
+            ? "a class loader subclass: the restricted code's policy capture is refused (uncontrolled API restriction "
+                "classes)"
+            : "a class loader subclass", \subclassTest());
         addTestCase("a lookup on a Java thread, also one the JVM makes", \javaThreadTest());
-        addTestCase("every route for restricted code binds its policy", \routesTest());
+        addTestCase(refused
+            ? "the restricted code's Java routes are refused, and the global commands (uncontrolled API restriction "
+                "classes)"
+            : "every route for restricted code binds its policy", \routesTest());
         addTestCase("an entry that a trusted host adds is a host grant", \hostGrantTest());
         addTestCase("policies of two Programs do not mix", \twoPoliciesTest());
-        addTestCase("Kotlin: a classpath directory with denied content", \kotlinTest());
-        addTestCase("Kotlin: every policy of nested entries applies", \kotlinNestedTest());
+        addTestCase(refused
+            ? "Kotlin: the restricted code's compiler is refused (uncontrolled API restriction classes)"
+            : "Kotlin: a classpath directory with denied content", \kotlinTest());
+        addTestCase(refused
+            ? "Kotlin: the restricted code's policy capture and compiler are refused (uncontrolled API restriction "
+                "classes)"
+            : "Kotlin: every policy of nested entries applies", \kotlinNestedTest());
         set_return_value(main());
     }
 
@@ -239,13 +268,65 @@ string sub kotlin_compile(string src) {
         return rv;
     }
 
-    private Program newProgram(*SandboxManager sm) {
+    #! returns a new Program with the tenant code, in the sandbox if given
+    /** @param sm the sandbox of the Program, if any
+        @param open True if the sandbox restricts neither the filesystem nor the network, so its code can use jni
+
+        With a Qore library that has the uncontrolled API restriction classes, the host takes the class loader of a
+        Program whose sandbox restricts, before the sandbox is set (qore#7832)
+    */
+    private Program newProgram(*SandboxManager sm, bool open = False) {
         Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         p.parse(TenantSource + (kotlin_jars ? KotlinSource : ""), "tenant");
         if (sm) {
+            if (!open && hasUncontrolledApiRestrictionClasses()) {
+                # wrapped again by the host's classes, as the methods of the Program's classes are refused to the
+                # host
+                loaders{p.getProgramId()} = (new AtomicReference(p.callFunction("own_loader"))).get();
+            }
             p.setSandboxManager(sm);
         }
         return p;
+    }
+
+    #! calls a function of the tenant code, or makes the same Java call as the host for a restricted Program
+    /** Code that a sandbox restricting the filesystem governs is refused jni (qore#7832); the lookups that the host
+        makes through the Program's class loader apply the policy bound to its entries
+    */
+    private auto call(Program p, string func, ...) {
+        *object loader = loaders{p.getProgramId()};
+        if (!loader) {
+            return p.callFunctionArgs(func, argv);
+        }
+        switch (func) {
+            case "own_loader": return loader;
+            case "lookup": return ClasspathLookupProbe::lookup(loader, argv[0], argv[1]);
+            case "lookup_with": return ClasspathLookupProbe::lookup(argv[0], argv[1], argv[2]);
+            case "lookup_on_thread": return ClasspathLookupProbe::lookupOnThread(loader, argv[0], argv[1]);
+            case "derived": return ClasspathLookupProbe::derived(loader);
+        }
+        throw "TEST-ERROR", sprintf("the host has no form of %y", func);
+    }
+
+    #! returns "<err>: <desc>" of the refusal of the tenant function to a restricted Program, or "called"
+    private static string refusal(Program p, string func, ...) {
+        try {
+            p.callFunctionArgs(func, argv);
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err + ": " + ex.desc;
+        }
+        return "called";
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! returns a Program with a policy, whose classpath has been added under its policy
@@ -262,10 +343,10 @@ string sub kotlin_compile(string src) {
 
     private assertAllFound(Program p, softlist<string> classes, softlist<string> resources, string label) {
         foreach string name in (classes) {
-            map assertEq("found", p.callFunction("lookup", $1, name), sprintf("%s: %s %s", label, $1, name)), ClassOps;
+            map assertEq("found", call(p, "lookup", $1, name), sprintf("%s: %s %s", label, $1, name)), ClassOps;
         }
         foreach string name in (resources) {
-            map assertEq("found", p.callFunction("lookup", $1, name), sprintf("%s: %s %s", label, $1, name)),
+            map assertEq("found", call(p, "lookup", $1, name), sprintf("%s: %s %s", label, $1, name)),
                 ResourceOps;
         }
     }
@@ -273,13 +354,13 @@ string sub kotlin_compile(string src) {
     private assertNoneFound(Program p, softlist<string> classes, softlist<string> resources, string label) {
         foreach string name in (classes) {
             foreach string op in (ClassOps) {
-                string rv = p.callFunction("lookup", op, name);
+                string rv = call(p, "lookup", op, name);
                 assertRegex("^missing", rv, sprintf("%s: %s %s", label, op, name));
             }
         }
         foreach string name in (resources) {
             foreach string op in (ResourceOps) {
-                assertEq("missing", p.callFunction("lookup", op, name), sprintf("%s: %s %s", label, op, name));
+                assertEq("missing", call(p, "lookup", op, name), sprintf("%s: %s %s", label, op, name));
             }
         }
     }
@@ -295,7 +376,13 @@ string sub kotlin_compile(string src) {
         SandboxManager sm();
         sm.setUncontrolledApiPolicy(True);
         sm.setFilesystemDefaultPolicy(True);
-        Program p = newProgram(sm);
+        # the sandbox restricts nothing: a sandbox that restricts the network refuses jni (qore#7832), and one that
+        # does not set the bind policy restricts the network (qore#9158)
+        sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
+        Program p = newProgram(sm, True);
         addClasspath(p, "allowed");
         assertAllFound(p, ("pkg.Ok", "denied.Hidden", "linked.S"),
             ("pkg/ok.txt", "denied/hidden.txt", "linked/s.txt"), "permissive");
@@ -323,32 +410,32 @@ string sub kotlin_compile(string src) {
         Program p = restricted();
         foreach string name in (("pkg/../denied/hidden.txt", "deep/../denied/hidden.txt", "../secret/s.txt",
                 "pkg/../../secret/s.txt", "linked/../secret/s.txt")) {
-            map assertEq("missing", p.callFunction("lookup", $1, name), sprintf("%s %s", $1, name)), ResourceOps;
+            map assertEq("missing", call(p, "lookup", $1, name), sprintf("%s %s", $1, name)), ResourceOps;
         }
-        map assertEq("found", p.callFunction("lookup", $1, "deep/../pkg/ok.txt"), $1), ResourceOps;
+        map assertEq("found", call(p, "lookup", $1, "deep/../pkg/ok.txt"), $1), ResourceOps;
     }
 
     sameAsMissingTest() {
         Program p = restricted();
         foreach string op in (ClassOps) {
-            assertEq(p.callFunction("lookup", op, "denied.NoSuchClass"), p.callFunction("lookup", op, "denied.Hidden"),
+            assertEq(call(p, "lookup", op, "denied.NoSuchClass"), call(p, "lookup", op, "denied.Hidden"),
                 op + " nested");
-            assertEq(p.callFunction("lookup", op, "NoSuchClass"), p.callFunction("lookup", op, "LinkedS"),
+            assertEq(call(p, "lookup", op, "NoSuchClass"), call(p, "lookup", op, "LinkedS"),
                 op + " link");
         }
         foreach string op in (ResourceOps) {
-            assertEq(p.callFunction("lookup", op, "denied/no-such.txt"), p.callFunction("lookup", op,
+            assertEq(call(p, "lookup", op, "denied/no-such.txt"), call(p, "lookup", op,
                 "denied/hidden.txt"), op + " nested");
-            assertEq(p.callFunction("lookup", op, "no-such.txt"), p.callFunction("lookup", op, "linked/s.txt"),
+            assertEq(call(p, "lookup", op, "no-such.txt"), call(p, "lookup", op, "linked/s.txt"),
                 op + " link");
         }
     }
 
     laterEntryTest() {
         Program p = restricted("allowed:second");
-        string location = p.callFunction("lookup", "location", "denied.Both");
+        string location = call(p, "lookup", "location", "denied.Both");
         assertRegex("/second/$", location, location);
-        assertEq("found", p.callFunction("lookup", "getResource", "denied/Both.class"));
+        assertEq("found", call(p, "lookup", "getResource", "denied/Both.class"));
     }
 
     jarTest() {
@@ -366,19 +453,25 @@ string sub kotlin_compile(string src) {
 
     delegationTest() {
         Program p = restricted();
-        object child = p.callFunction("derived");
-        assertEq("found", p.callFunction("lookup_with", child, "loadClass", "pkg.Ok"));
-        assertRegex("^missing", p.callFunction("lookup_with", child, "loadClass", "denied.Hidden"));
-        assertEq("missing", p.callFunction("lookup_with", child, "getResource", "denied/hidden.txt"));
-        assertEq("missing", p.callFunction("lookup_with", child, "getResourceAsStream", "linked/s.txt"));
+        object child = call(p, "derived");
+        assertEq("found", call(p, "lookup_with", child, "loadClass", "pkg.Ok"));
+        assertRegex("^missing", call(p, "lookup_with", child, "loadClass", "denied.Hidden"));
+        assertEq("missing", call(p, "lookup_with", child, "getResource", "denied/hidden.txt"));
+        assertEq("missing", call(p, "lookup_with", child, "getResourceAsStream", "linked/s.txt"));
     }
 
     subclassTest() {
         # sandboxed code cannot make a class loader: trusted code makes it, and adds an entry under the captured policy
         # of the sandboxed code
         Program p = newProgram(getPolicy());
-        object policy = p.callFunction("capture_policy");
-        object sub_loader = ClasspathLookupProbe::newSubLoader(p.callFunction("own_loader"));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code cannot capture its policy for Java (qore#7832)
+            assertRegex("^INVALID-FUNCTION-ACCESS: " + JniRefused, refusal(p, "capture_policy"),
+                "the restricted code's capture of its policy is refused");
+            return;
+        }
+        object policy = call(p, "capture_policy");
+        object sub_loader = ClasspathLookupProbe::newSubLoader(call(p, "own_loader"));
         assertEq("ok", ClasspathLookupProbe::addUrlUnder(policy, sub_loader, root + "/allowed/"));
         # a different class for each lookup: a class is defined only once by a class loader
         foreach hash<auto> i in ({"op": "loadClass", "cls": "pkg.Ok"}, {"op": "findClass", "cls": "pkg.Ok2"}) {
@@ -395,29 +488,41 @@ string sub kotlin_compile(string src) {
 
     javaThreadTest() {
         Program p = restricted();
-        assertEq("found", p.callFunction("lookup_on_thread", "loadClass", "pkg.Ok"));
-        assertRegex("^missing", p.callFunction("lookup_on_thread", "loadClass", "denied.Hidden"));
-        assertEq("missing", p.callFunction("lookup_on_thread", "getResource", "linked/s.txt"));
+        assertEq("found", call(p, "lookup_on_thread", "loadClass", "pkg.Ok"));
+        assertRegex("^missing", call(p, "lookup_on_thread", "loadClass", "denied.Hidden"));
+        assertEq("missing", call(p, "lookup_on_thread", "getResource", "linked/s.txt"));
         # the JVM resolves the superclass while it defines the class
-        assertEq("found", p.callFunction("lookup_on_thread", "init", "lazy.GoodChild"));
-        string rv = p.callFunction("lookup_on_thread", "init", "lazy.DeniedChild");
+        assertEq("found", call(p, "lookup_on_thread", "init", "lazy.GoodChild"));
+        string rv = call(p, "lookup_on_thread", "init", "lazy.DeniedChild");
         assertRegex("^missing: java.lang.NoClassDefFoundError", rv, rv);
     }
 
     routesTest() {
-        # the class loader's Java API
-        Program p = newProgram(getPolicy());
-        assertEq("ok", p.callFunction("add_path", root + "/allowed"));
-        assertEq("found", p.callFunction("lookup", "loadClass", "pkg.Ok"));
-        assertRegex("^missing", p.callFunction("lookup", "loadClass", "denied.Hidden"));
-        # a wildcard
-        p = newProgram(getPolicy());
-        assertEq("ok", p.callFunction("add_wildcard", root + "/wild", "*.jar"));
-        assertEq("found", p.callFunction("lookup", "loadClass", "jarpkg.InJar"));
-        # the same entry added again keeps its policy
-        p = restricted();
-        assertEq("ok", p.callFunction("add_path", root + "/allowed"));
-        assertRegex("^missing", p.callFunction("lookup", "loadClass", "denied.Hidden"));
+        Program p;
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so the restricted code's Java routes are refused (qore#7832)
+            p = newProgram(getPolicy());
+            assertRegex("^INVALID-FUNCTION-ACCESS: " + JniRefused, refusal(p, "add_path", root + "/allowed"),
+                "the class loader's Java API is refused");
+            assertRegex("^INVALID-FUNCTION-ACCESS: " + JniRefused, refusal(p, "add_wildcard", root + "/wild",
+                "*.jar"), "a wildcard is refused");
+            assertRegex("^missing", call(p, "lookup", "loadClass", "pkg.Ok"), "nothing was added");
+            p = restricted();
+        } else {
+            # the class loader's Java API
+            p = newProgram(getPolicy());
+            assertEq("ok", call(p, "add_path", root + "/allowed"));
+            assertEq("found", call(p, "lookup", "loadClass", "pkg.Ok"));
+            assertRegex("^missing", call(p, "lookup", "loadClass", "denied.Hidden"));
+            # a wildcard
+            p = newProgram(getPolicy());
+            assertEq("ok", call(p, "add_wildcard", root + "/wild", "*.jar"));
+            assertEq("found", call(p, "lookup", "loadClass", "jarpkg.InJar"));
+            # the same entry added again keeps its policy
+            p = restricted();
+            assertEq("ok", call(p, "add_path", root + "/allowed"));
+            assertRegex("^missing", call(p, "lookup", "loadClass", "denied.Hidden"));
+        }
         # the commands that change the classpath of every Program would add an entry with no policy: they are refused
         foreach string cmd in ("global-add-classpath " + root + "/allowed",
                 "global-add-relative-classpath ../allowed") {
@@ -426,27 +531,27 @@ string sub kotlin_compile(string src) {
             assertThrows("JNI-SANDBOX-ERROR", \issuer.parse(), ("%requires jni\n%module-cmd(jni) " + cmd + "\n", "cmd"),
                 cmd);
         }
-        assertRegex("^missing", p.callFunction("lookup", "loadClass", "denied.Hidden"));
+        assertRegex("^missing", call(p, "lookup", "loadClass", "denied.Hidden"));
     }
 
     hostGrantTest() {
         # trusted code adds the entry to the class loader of a sandboxed Program
         Program p = newProgram(getPolicy());
-        assertEq("ok", ClasspathLookupProbe::addPath(p.callFunction("own_loader"), root + "/granted"));
-        assertEq("found", p.callFunction("lookup", "loadClass", "gpkg.Granted"));
+        assertEq("ok", ClasspathLookupProbe::addPath(call(p, "own_loader"), root + "/granted"));
+        assertEq("found", call(p, "lookup", "loadClass", "gpkg.Granted"));
         # an entry of restricted code next to it is still checked
         addClasspath(p, "allowed");
-        assertRegex("^missing", p.callFunction("lookup", "loadClass", "denied.Hidden"));
-        assertEq("found", p.callFunction("lookup", "loadClass", "gpkg.Granted"));
+        assertRegex("^missing", call(p, "lookup", "loadClass", "denied.Hidden"));
+        assertEq("found", call(p, "lookup", "loadClass", "gpkg.Granted"));
     }
 
     twoPoliciesTest() {
         Program a = restricted();
         Program b = newProgram(getPolicy(("other",)));
         addClasspath(b, "other");
-        assertEq("found", b.callFunction("lookup", "loadClass", "opkg.OtherOnly"));
-        assertRegex("^missing", a.callFunction("lookup", "loadClass", "opkg.OtherOnly"));
-        assertRegex("^missing", b.callFunction("lookup", "loadClass", "denied.Hidden"));
+        assertEq("found", call(b, "lookup", "loadClass", "opkg.OtherOnly"));
+        assertRegex("^missing", call(a, "lookup", "loadClass", "opkg.OtherOnly"));
+        assertRegex("^missing", call(b, "lookup", "loadClass", "denied.Hidden"));
     }
 
     kotlinNestedTest() {
@@ -463,10 +568,19 @@ string sub kotlin_compile(string src) {
         wide.setFilesystemDefaultPolicy(False);
         wide.addFilesystemAllowedPath(root + "/allowed", QSEC_READ);
         Program inner = newProgram(wide);
-        assertEq("ok", ClasspathLookupProbe::addPathUnder(inner.callFunction("capture_policy"),
-            p.callFunction("own_loader"), root + "/allowed/denied"));
-        assertEq("unresolved", p.callFunction("kotlin_compile", "class KProbe { fun f(x: NestedK?) = x }\n"));
-        assertEq("compiled", p.callFunction("kotlin_compile", "class KProbe { fun f(x: pkg.Ok?) = x }\n"));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code cannot capture its policy for Java (qore#7832)
+            assertRegex("^INVALID-FUNCTION-ACCESS: " + JniRefused, refusal(inner, "capture_policy"),
+                "the restricted code's capture of its policy is refused");
+            # the compiler copy of a restricted caller is not reached: its compiler is refused too
+            assertRegex("^INVALID-FUNCTION-ACCESS: " + JniRefused, refusal(p, "kotlin_compile",
+                "class KProbe { fun f(x: pkg.Ok?) = x }\n"), "the restricted code's compiler is refused");
+            return;
+        }
+        assertEq("ok", ClasspathLookupProbe::addPathUnder(call(inner, "capture_policy"),
+            call(p, "own_loader"), root + "/allowed/denied"));
+        assertEq("unresolved", call(p, "kotlin_compile", "class KProbe { fun f(x: NestedK?) = x }\n"));
+        assertEq("compiled", call(p, "kotlin_compile", "class KProbe { fun f(x: pkg.Ok?) = x }\n"));
     }
 
     kotlinTest() {
@@ -482,14 +596,22 @@ string sub kotlin_compile(string src) {
 
         Program trusted = newProgram();
         addClasspath(trusted, "allowed");
-        assertEq("compiled", trusted.callFunction("kotlin_compile", Allowed));
-        assertEq("compiled", trusted.callFunction("kotlin_compile", Nested));
-        assertEq("compiled", trusted.callFunction("kotlin_compile", Linked));
+        assertEq("compiled", call(trusted, "kotlin_compile", Allowed));
+        assertEq("compiled", call(trusted, "kotlin_compile", Nested));
+        assertEq("compiled", call(trusted, "kotlin_compile", Linked));
 
         Program p = restricted();
-        assertEq("compiled", p.callFunction("kotlin_compile", Allowed));
-        assertEq("unresolved", p.callFunction("kotlin_compile", Nested));
-        assertEq("unresolved", p.callFunction("kotlin_compile", Linked));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so the restricted code's compiler is refused (qore#7832)
+            foreach string src in (Allowed, Nested, Linked) {
+                assertRegex("^INVALID-FUNCTION-ACCESS: " + JniRefused, refusal(p, "kotlin_compile", src),
+                    "the restricted code's compiler is refused: " + src);
+            }
+            return;
+        }
+        assertEq("compiled", call(p, "kotlin_compile", Allowed));
+        assertEq("unresolved", call(p, "kotlin_compile", Nested));
+        assertEq("unresolved", call(p, "kotlin_compile", Linked));
     }
 
     #! returns the Kotlin compiler and standard library jars, if available

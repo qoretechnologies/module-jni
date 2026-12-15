@@ -186,6 +186,114 @@ class JavaProviderProfileTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn("checksum inventory contains undeclared JARs", result.stderr)
 
+    def test_generated_root_validates_source_without_generated_jar_in_source_tree(self):
+        self.make_jar("example-1.jar")
+        generated_root = self.base / "build-qlib-qmod"
+        generated_jar_dir = generated_root / "ExampleDataProvider" / "jar"
+        generated_jar_dir.mkdir(parents=True)
+        generated_jar = generated_jar_dir / "qore-dataprovider-example.jar"
+        with zipfile.ZipFile(generated_jar, "w") as archive:
+            archive.writestr("fixture", b"generated")
+        self.write_profile("none", ("example-1.jar", generated_jar.name))
+        self.assertFalse((self.jar_dir / generated_jar.name).exists())
+
+        result = self.run_validator("--generated-root", generated_root)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+        generated_jar.unlink()
+        result = self.run_validator("--generated-root", generated_root)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing runtime JAR", result.stderr)
+
+    def test_generated_root_with_reference_root_checks_installed_generated_jar(self):
+        self.make_jar("example-1.jar", marker=b"thirdparty")
+        generated_root = self.base / "build-qlib-qmod"
+        generated_jar_dir = generated_root / "ExampleDataProvider" / "jar"
+        generated_jar_dir.mkdir(parents=True)
+        with zipfile.ZipFile(generated_jar_dir / "qore-dataprovider-example.jar", "w") as archive:
+            archive.writestr("fixture", b"generated")
+
+        installed_root = self.base / "installed"
+        installed_jar_dir = installed_root / "ExampleDataProvider" / "jar"
+        installed_jar_dir.mkdir(parents=True)
+        with zipfile.ZipFile(installed_jar_dir / "example-1.jar", "w") as archive:
+            archive.writestr("fixture", b"thirdparty")
+        with zipfile.ZipFile(installed_jar_dir / "qore-dataprovider-example.jar", "w") as archive:
+            archive.writestr("fixture", b"generated")
+
+        self.write_profile("none", ("example-1.jar", "qore-dataprovider-example.jar"))
+        result = self.run_validator(
+            "--root", installed_root,
+            "--reference-root", self.root,
+            "--generated-root", generated_root)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+        with zipfile.ZipFile(installed_jar_dir / "qore-dataprovider-example.jar", "w") as archive:
+            archive.writestr("fixture", b"tampered")
+        result = self.run_validator(
+            "--root", installed_root,
+            "--reference-root", self.root,
+            "--generated-root", generated_root)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("differs from source", result.stderr)
+
+    def test_substituted_staged_jar_caught_against_independent_binary_root(self):
+        # Matches check-java-logging.sh layout: binary root holds flat qore-dataprovider-*.jar,
+        # while aot_root holds <Provider>/jar/qore-dataprovider-*.jar.
+        self.make_jar("example-1.jar", marker=b"thirdparty")
+        build_dir = self.base / "build"
+        build_dir.mkdir(parents=True)
+        with zipfile.ZipFile(build_dir / "qore-dataprovider-example.jar", "w") as archive:
+            archive.writestr("org/qore/dataprovider/example/Example.class", b"real-example")
+
+        aot_root = build_dir / "qlib-qmod"
+        aot_jar_dir = aot_root / "ExampleDataProvider" / "jar"
+        aot_jar_dir.mkdir(parents=True)
+        with zipfile.ZipFile(aot_jar_dir / "example-1.jar", "w") as archive:
+            archive.writestr("fixture", b"thirdparty")
+        # Substitute another valid provider JAR in the staged AOT directory
+        with zipfile.ZipFile(aot_jar_dir / "qore-dataprovider-example.jar", "w") as archive:
+            archive.writestr("org/qore/dataprovider/jdbc/Jdbc.class", b"substituted-jdbc")
+
+        self.write_profile("none", ("example-1.jar", "qore-dataprovider-example.jar"))
+        result = self.run_validator(
+            "--root", aot_root,
+            "--reference-root", self.root,
+            "--generated-root", build_dir)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("differs from source", result.stderr)
+
+    def test_same_root_and_generated_root_with_reference_root_is_rejected(self):
+        self.make_jar("example-1.jar", marker=b"thirdparty")
+        aot_root = self.base / "qlib-qmod"
+        aot_jar_dir = aot_root / "ExampleDataProvider" / "jar"
+        aot_jar_dir.mkdir(parents=True)
+        with zipfile.ZipFile(aot_jar_dir / "example-1.jar", "w") as archive:
+            archive.writestr("fixture", b"thirdparty")
+        with zipfile.ZipFile(aot_jar_dir / "qore-dataprovider-example.jar", "w") as archive:
+            archive.writestr("fixture", b"generated")
+
+        self.write_profile("none", ("example-1.jar", "qore-dataprovider-example.jar"))
+        result = self.run_validator(
+            "--root", aot_root,
+            "--reference-root", self.root,
+            "--generated-root", aot_root)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("must not be the same directory", result.stderr)
+
+    def test_stale_generated_jar_in_source_tree_is_rejected(self):
+        self.make_jar("example-1.jar", marker=b"thirdparty")
+        self.make_jar("qore-dataprovider-example.jar", marker=b"stale-source")
+        build_dir = self.base / "build"
+        build_dir.mkdir(parents=True)
+        with zipfile.ZipFile(build_dir / "qore-dataprovider-example.jar", "w") as archive:
+            archive.writestr("fixture", b"fresh-build")
+
+        self.write_profile("none", ("example-1.jar", "qore-dataprovider-example.jar"))
+        result = self.run_validator("--generated-root", build_dir)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("must not exist in source tree", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]])

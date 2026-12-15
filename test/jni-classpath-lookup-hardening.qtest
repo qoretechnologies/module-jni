@@ -12,10 +12,19 @@
 %module-cmd(jni) add-relative-classpath qore-jni-test.jar
 %module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
 %module-cmd(jni) import org.qore.jni.test.ClasspathLookupProbe
+%module-cmd(jni) import java.util.concurrent.atomic.AtomicReference
 
 %exec-class JniClasspathLookupHardeningTest
 
 #! The limits of the classpath policy: compiler locations, nested entries, file names and policy changes
+/** A sandbox that restricts the filesystem or the network refuses jni, which enforces neither, to the code that it
+    governs (qore#7832).  With a Qore library that has the uncontrolled API restriction classes, the host takes the
+    class loader of each sandboxed Program before its sandbox is set and makes the Java calls through it: the entries
+    that the host's commands add for the Program are bound to its policy, which the lookups and the compiler copies of
+    the class loader apply.  The calls that only the restricted code can make (a policy that it captures, its own
+    classpath additions and a compiler copy for another Program) assert the refusal.  The cases that run in a child
+    process do the same there (see test/jni-classpath-lookup-child.q).
+*/
 class JniClasspathLookupHardeningTest inherits QUnit::Test {
     public {
         #! the code of a Program that uses its class loader
@@ -67,39 +76,51 @@ object sub derived() {
 
     private {
         string root;
+        #! the class loaders of the sandboxed Programs, by Program ID, which the host uses (qore#7832)
+        hash<string, object> loaders;
     }
 
+    #! the refusal of jni to code that a sandbox restricting the filesystem or the network governs (qore#7832)
+    const JniRefused = "^INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code restricts "
+        "(FILESYSTEM \\(PO_NO_FILESYSTEM\\)(, NETWORK \\(PO_NO_NETWORK\\))?|NETWORK \\(PO_NO_NETWORK\\)), "
+        "which uncontrolled API (function|method) '.*' does not enforce \\(qore#7832\\)$";
+
     constructor() : QUnit::Test("jni classpath lookup limits", "1.0") {
+        # the cases that assert the refusal of jni to the restricted code say so (qore#7832)
+        string refused = hasUncontrolledApiRestrictionClasses()
+            ? " (restricted code refused: uncontrolled API restriction classes)"
+            : "";
         addTestCase("compiler copies go only to a private directory", \copyTargetTest());
-        addTestCase("compiler copies are not made for another Program", \copyOtherProgramTest());
+        addTestCase("compiler copies are not made for another Program" + refused, \copyOtherProgramTest());
         addTestCase("compiler copies are removed when released", \copyReleaseTest());
         addTestCase("the entries visited for a compiler are limited", \copyBudgetTest());
         addTestCase("the outstanding compiler copies are limited", \copyCapTest());
-        addTestCase("the compiler limits apply across a class loader chain", \copyChainTest());
-        addTestCase("closing a class loader removes its copies", \copyCloseTest());
-        addTestCase("a compiler copy applies every policy of nested entries", \copyNestedTest());
-        addTestCase("a class from a later trusted entry with no local file", \laterServedUrlTest());
+        addTestCase("the compiler limits apply across a class loader chain" + refused, \copyChainTest());
+        addTestCase("closing a class loader removes its copies" + refused, \copyCloseTest());
+        addTestCase("a compiler copy applies every policy of nested entries" + refused, \copyNestedTest());
+        addTestCase("a class from a later trusted entry with no local file" + refused, \laterServedUrlTest());
         addTestCase("a copy ended by closing its class loader while it is made", \copyEndedByCloseTest());
-        addTestCase("derived loaders keep the Program's copy budget", \copyDetachedBudgetTest());
-        addTestCase("a failed removal of a copy stays charged and is retried", \copyRemovalErrorTest());
-        addTestCase("a retry only removes the directory it created", \copyRemovalFailureTest());
+        addTestCase("derived loaders keep the Program's copy budget" + refused, \copyDetachedBudgetTest());
+        addTestCase("a failed removal of a copy stays charged and is retried" + refused, \copyRemovalErrorTest());
+        addTestCase("a retry only removes the directory it created" + refused, \copyRemovalFailureTest());
         addTestCase("a copy needs a temporary directory that other users cannot change", \copyTempDirTest());
         addTestCase("the temporary directory is checked when a private directory is reused", \copyTempDirReuseTest());
         addTestCase("a copy needs a temporary directory of the JVM's UID or root", \copyTempDirOwnerTest());
         addTestCase("a private directory that takes no more copies can recover", \copyBlockedTest());
-        addTestCase("a caller restricted only for the network makes no grant of the host", \networkReaddTest());
-        addTestCase("an entry of such a caller below a bound entry keeps its policy", \networkNestedTest());
+        addTestCase("a caller restricted only for the network makes no grant of the host" + refused,
+            \networkReaddTest());
+        addTestCase("an entry of such a caller below a bound entry keeps its policy" + refused, \networkNestedTest());
         addTestCase("a jar whose path holds the separator of a jar URL", \jarSeparatorTest());
         addTestCase("each new Program of a class loader has a budget of its own", \copyProgramSwitchTest());
-        addTestCase("a compile whose Program ends while it runs", \compileProgramEndTest());
+        addTestCase("a compile whose Program ends while it runs" + refused, \compileProgramEndTest());
         addTestCase("the end of a Program ends the copies of its class loaders", \copyProgramEndTest());
         addTestCase("the file name encoding is fixed at startup", \charsetTest());
         addTestCase("a real path that the file name encoding cannot represent", \lossyNameTest());
-        addTestCase("every policy of nested entries applies", \nestedPolicyTest());
+        addTestCase("every policy of nested entries applies" + refused, \nestedPolicyTest());
         addTestCase("a resource name with parent elements gives no signal", \parentElementTest());
         addTestCase("a class with a non-ASCII name from a later entry", \nonAsciiTest());
-        addTestCase("a class from a later jar leaves the jar closed", \laterJarTest());
-        addTestCase("lookups through a parent classpath entry", \parentPathTest());
+        addTestCase("a class from a later jar leaves the jar closed" + refused, \laterJarTest());
+        addTestCase("lookups through a parent classpath entry" + refused, \parentPathTest());
         addTestCase("documented limit: an entry added before a policy applied", \policyLimitTest());
         set_return_value(main());
     }
@@ -232,9 +253,66 @@ object sub derived() {
         Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         p.parse(TenantSource, "tenant");
         if (sm) {
-            p.setSandboxManager(sm);
+            setSandbox(p, sm);
         }
         return p;
+    }
+
+    #! sets the sandbox of the Program; every sandbox of this test restricts the filesystem or the network
+    /** With a Qore library that has the uncontrolled API restriction classes, the host takes the class loader of the
+        Program first, as the Program's code is refused jni then (qore#7832)
+    */
+    private setSandbox(Program p, SandboxManager sm) {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # wrapped again by the host's classes, as the methods of the Program's classes are refused to the host
+            loaders{p.getProgramId()} = (new AtomicReference(p.callFunction("own_loader"))).get();
+        }
+        p.setSandboxManager(sm);
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
+    #! calls a function of the tenant code, or makes the same Java call as the host for a sandboxed Program
+    /** Code that a sandbox restricting the filesystem or the network governs is refused jni (qore#7832); the calls
+        that the host makes through the Program's class loader apply the policy bound to its entries
+    */
+    private auto call(Program p, string func, ...) {
+        *object loader = loaders{p.getProgramId()};
+        if (!loader) {
+            return p.callFunctionArgs(func, argv);
+        }
+        switch (func) {
+            case "own_loader": return loader;
+            case "lookup": return ClasspathLookupProbe::lookup(loader, argv[0], argv[1]);
+            case "lookup_with": return ClasspathLookupProbe::lookup(argv[0], argv[1], argv[2]);
+            case "locations_hold": return ClasspathLookupProbe::locationsHold(argv[0], argv[1], argv[2]);
+            case "hold_copies": return ClasspathLookupProbe::holdCopies(argv[0], argv[1]);
+            case "hold_chain": return ClasspathLookupProbe::holdChain(argv[0], argv[1], argv[2]);
+            case "close_removes": return ClasspathLookupProbe::closeRemovesCopies(argv[0], argv[1]);
+            case "derived": return ClasspathLookupProbe::derived(loader);
+        }
+        throw "TEST-ERROR", sprintf("the host has no form of %y", func);
+    }
+
+    #! asserts that the function of the code of the Program is refused, as jni is refused to it (qore#7832)
+    private assertJniRefused(Program p, string func, list<auto> args, string label) {
+        string rv;
+        try {
+            p.callFunctionArgs(func, args);
+            rv = "called";
+        } catch (hash<ExceptionInfo> ex) {
+            rv = ex.err + ": " + ex.desc;
+        }
+        assertRegex(JniRefused, rv, label + ": refused");
     }
 
     private Program restricted(string classpath = "allowed") {
@@ -249,22 +327,31 @@ object sub derived() {
         assertFalse(ClasspathLookupProbe::hasCallerPathCopy());
         # a copy is ended only through the handle of its compilation, its class loader or its Program
         assertFalse(ClasspathLookupProbe::hasReleaseByPath());
-        assertEq("ok", ClasspathLookupProbe::checkCopy(p.callFunction("own_loader"), root + "/allowed", "pkg/Ok.class",
+        assertEq("ok", ClasspathLookupProbe::checkCopy(call(p, "own_loader"), root + "/allowed", "pkg/Ok.class",
             "denied/Hidden.class", "g.txt"));
     }
 
     copyOtherProgramTest() {
         Program owner = restricted();
         Program other = newProgram(getPolicy());
-        assertEq("no", other.callFunction("locations_hold", owner.callFunction("own_loader"),
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so the other Program's code is refused jni (qore#7832); the host's
+            # calls through the owner's class loader still get a copy
+            assertJniRefused(other, "locations_hold", (call(owner, "own_loader"), root + "/outside/other",
+                "pkg/Ok.class"), "another Program's copy");
+            assertEq("yes", call(owner, "locations_hold", call(owner, "own_loader"), root + "/outside/own",
+                "pkg/Ok.class"), "the host's copy");
+            return;
+        }
+        assertEq("no", call(other, "locations_hold", call(owner, "own_loader"),
             root + "/outside/other", "pkg/Ok.class"));
-        assertEq("yes", owner.callFunction("locations_hold", owner.callFunction("own_loader"),
+        assertEq("yes", call(owner, "locations_hold", call(owner, "own_loader"),
             root + "/outside/own", "pkg/Ok.class"));
     }
 
     copyReleaseTest() {
         Program p = restricted();
-        assertTrue(ClasspathLookupProbe::copiesReleased(p.callFunction("own_loader"), root + "/allowed"));
+        assertTrue(ClasspathLookupProbe::copiesReleased(call(p, "own_loader"), root + "/allowed"));
     }
 
     #! a copy over the limit is refused and leaves nothing, in a process with a temporary directory of its own
@@ -275,40 +362,58 @@ object sub derived() {
     #! the outstanding copies of a Program are limited, and a released copy no longer counts
     copyCapTest() {
         Program p = restricted();
-        object loader = p.callFunction("own_loader");
-        assertEq(MaxOutstandingCopies, p.callFunction("hold_copies", loader, MaxCopiesTried));
-        assertEq(MaxOutstandingCopies, p.callFunction("hold_copies", loader, MaxCopiesTried),
+        object loader = call(p, "own_loader");
+        assertEq(MaxOutstandingCopies, call(p, "hold_copies", loader, MaxCopiesTried));
+        assertEq(MaxOutstandingCopies, call(p, "hold_copies", loader, MaxCopiesTried),
             "released copies do not count");
     }
 
     #! the limits apply across a chain of class loaders of a Program
     copyChainTest() {
         Program p = newProgram(getPolicy(("chain",)));
-        object loader = p.callFunction("own_loader");
+        object loader = call(p, "own_loader");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code is refused the derived class loaders whose entries it
+            # would add (qore#7832)
+            assertJniRefused(p, "hold_chain", (loader, root + "/chain", 1), "the chain of the restricted code");
+            return;
+        }
         ClasspathLookupProbe::setProperty(EntriesProp, "15");
         on_exit ClasspathLookupProbe::setProperty(EntriesProp, NOTHING);
-        assertEq("ok", p.callFunction("hold_chain", loader, root + "/chain", 1));
-        assertEq("refused: IOException", p.callFunction("hold_chain", loader, root + "/chain", 2));
+        assertEq("ok", call(p, "hold_chain", loader, root + "/chain", 1));
+        assertEq("refused: IOException", call(p, "hold_chain", loader, root + "/chain", 2));
     }
 
     #! closing a class loader removes its copies
     copyCloseTest() {
         Program p = newProgram(getPolicy());
-        assertTrue(p.callFunction("close_removes", p.callFunction("own_loader"), root + "/allowed"));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code is refused the derived class loader whose entry it would
+            # add (qore#7832)
+            assertJniRefused(p, "close_removes", (call(p, "own_loader"), root + "/allowed"),
+                "the derived class loader of the restricted code");
+            return;
+        }
+        assertTrue(call(p, "close_removes", call(p, "own_loader"), root + "/allowed"));
     }
 
     #! a compiler copy applies every policy of nested entries
     copyNestedTest() {
         Program outer = newProgram(getPolicy());
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code cannot capture its policy for Java (qore#7832)
+            assertJniRefused(outer, "capture_policy", (), "the capture of the restricted code's policy");
+            return;
+        }
         SandboxManager wide();
         wide.setUncontrolledApiPolicy(True);
         wide.setFilesystemDefaultPolicy(False);
         wide.addFilesystemAllowedPath(root + "/allowed", QSEC_READ);
         Program inner = newProgram(wide);
-        object loader = ClasspathLookupProbe::newSubLoader(outer.callFunction("own_loader"));
-        assertEq("ok", ClasspathLookupProbe::addUrlUnder(outer.callFunction("capture_policy"), loader,
+        object loader = ClasspathLookupProbe::newSubLoader(call(outer, "own_loader"));
+        assertEq("ok", ClasspathLookupProbe::addUrlUnder(call(outer, "capture_policy"), loader,
             root + "/allowed/"));
-        assertEq("ok", ClasspathLookupProbe::addUrlUnder(inner.callFunction("capture_policy"), loader,
+        assertEq("ok", ClasspathLookupProbe::addUrlUnder(call(inner, "capture_policy"), loader,
             root + "/allowed/denied/"));
         assertEq("yes", ClasspathLookupProbe::locationsHold(loader, root + "/outside/nested", "pkg/Ok.class"));
         assertEq("no", ClasspathLookupProbe::locationsHold(loader, root + "/outside/nested2", "Inner.class"));
@@ -318,8 +423,13 @@ object sub derived() {
     #! a class from a later trusted entry that names no local file
     laterServedUrlTest() {
         Program p = newProgram(getPolicy());
-        object policy = p.callFunction("capture_policy");
-        object loader = ClasspathLookupProbe::newSubLoader(p.callFunction("own_loader"));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code cannot capture its policy for Java (qore#7832)
+            assertJniRefused(p, "capture_policy", (), "the capture of the restricted code's policy");
+            return;
+        }
+        object policy = call(p, "capture_policy");
+        object loader = ClasspathLookupProbe::newSubLoader(call(p, "own_loader"));
         assertEq("ok", ClasspathLookupProbe::addUrlUnder(policy, loader, root + "/allowed/"));
         ClasspathLookupProbe::addServedUrl(loader, root + "/jars/src");
         assertEq("/", ClasspathLookupProbe::lookup(loader, "location", "denied.JB"));
@@ -478,16 +588,21 @@ object sub derived() {
 
     nestedPolicyTest() {
         Program outer = newProgram(getPolicy());
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code cannot capture its policy for Java (qore#7832)
+            assertJniRefused(outer, "capture_policy", (), "the capture of the restricted code's policy");
+            return;
+        }
         # a second policy that allows the nested directory
         SandboxManager wide();
         wide.setUncontrolledApiPolicy(True);
         wide.setFilesystemDefaultPolicy(False);
         wide.addFilesystemAllowedPath(root + "/allowed", QSEC_READ);
         Program inner = newProgram(wide);
-        object loader = ClasspathLookupProbe::newSubLoader(outer.callFunction("own_loader"));
-        assertEq("ok", ClasspathLookupProbe::addUrlUnder(outer.callFunction("capture_policy"), loader,
+        object loader = ClasspathLookupProbe::newSubLoader(call(outer, "own_loader"));
+        assertEq("ok", ClasspathLookupProbe::addUrlUnder(call(outer, "capture_policy"), loader,
             root + "/allowed/"));
-        assertEq("ok", ClasspathLookupProbe::addUrlUnder(inner.callFunction("capture_policy"), loader,
+        assertEq("ok", ClasspathLookupProbe::addUrlUnder(call(inner, "capture_policy"), loader,
             root + "/allowed/denied/"));
         assertRegex("^missing", ClasspathLookupProbe::lookup(loader, "findClass", "Inner"));
         assertEq("missing", ClasspathLookupProbe::lookup(loader, "findResource", "Inner.class"));
@@ -497,9 +612,9 @@ object sub derived() {
         Program p = restricted();
         foreach string op in ("getResource", "findResource", "getResources", "findResources",
                 "getResourceAsStream") {
-            assertEq(p.callFunction("lookup", op, "up/../h.txt"), p.callFunction("lookup", op, "up/../g.txt"), op);
+            assertEq(call(p, "lookup", op, "up/../h.txt"), call(p, "lookup", op, "up/../g.txt"), op);
         }
-        assertEq("found", p.callFunction("lookup", "getResource", "pkg/../g.txt"));
+        assertEq("found", call(p, "lookup", "getResource", "pkg/../g.txt"));
     }
 
     nonAsciiTest() {
@@ -512,8 +627,13 @@ object sub derived() {
             testSkip("the open files of the process are not known");
         }
         Program p = newProgram(getPolicy(("allowed", "laterjar")));
-        object policy = p.callFunction("capture_policy");
-        object loader = ClasspathLookupProbe::newSubLoader(p.callFunction("own_loader"));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code cannot capture its policy for Java (qore#7832)
+            assertJniRefused(p, "capture_policy", (), "the capture of the restricted code's policy");
+            return;
+        }
+        object policy = call(p, "capture_policy");
+        object loader = ClasspathLookupProbe::newSubLoader(call(p, "own_loader"));
         assertEq("ok", ClasspathLookupProbe::addUrlUnder(policy, loader, root + "/allowed/"));
         assertEq("ok", ClasspathLookupProbe::addUrlUnder(policy, loader, jar));
         assertEq("found", ClasspathLookupProbe::lookup(loader, "findClass", "denied.JB"));
@@ -523,12 +643,20 @@ object sub derived() {
 
     parentPathTest() {
         Program p = newProgram(getPolicy());
-        object child = p.callFunction("derived");
-        assertEq("ok", p.callFunction("add_parent", child, root + "/allowed"));
-        foreach object loader in (child, p.callFunction("own_loader")) {
-            assertEq("found", p.callFunction("lookup_with", loader, "loadClass", "pkg.Ok"));
-            assertRegex("^missing", p.callFunction("lookup_with", loader, "loadClass", "denied.Hidden"));
-            assertEq("missing", p.callFunction("lookup_with", loader, "getResource", "denied/g.txt"));
+        object child = call(p, "derived");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so its code is refused the parent classpath entry (qore#7832)
+            assertJniRefused(p, "add_parent", (child, root + "/allowed"), "the parent entry of the restricted code");
+            foreach object loader in (child, call(p, "own_loader")) {
+                assertRegex("^missing", call(p, "lookup_with", loader, "loadClass", "pkg.Ok"), "nothing was added");
+            }
+            return;
+        }
+        assertEq("ok", call(p, "add_parent", child, root + "/allowed"));
+        foreach object loader in (child, call(p, "own_loader")) {
+            assertEq("found", call(p, "lookup_with", loader, "loadClass", "pkg.Ok"));
+            assertRegex("^missing", call(p, "lookup_with", loader, "loadClass", "denied.Hidden"));
+            assertEq("missing", call(p, "lookup_with", loader, "getResource", "denied/g.txt"));
         }
     }
 
@@ -540,19 +668,19 @@ object sub derived() {
         Program permissive = newProgram(sm);
         permissive.issueModuleCmd("jni", "add-classpath " + root + "/allowed");
         sm.addFilesystemDeniedPath(root + "/allowed/denied");
-        assertEq("found", permissive.callFunction("lookup", "getResource", "denied/g.txt"));
+        assertEq("found", call(permissive, "lookup", "getResource", "denied/g.txt"));
 
         Program before = newProgram();
         before.issueModuleCmd("jni", "add-classpath " + root + "/allowed");
-        before.setSandboxManager(getPolicy());
-        assertEq("found", before.callFunction("lookup", "getResource", "denied/g.txt"));
+        setSandbox(before, getPolicy());
+        assertEq("found", call(before, "lookup", "getResource", "denied/g.txt"));
 
         # a change to a policy that restricts applies to the next lookup
         SandboxManager changing = getPolicy();
         Program p = newProgram(changing);
         p.issueModuleCmd("jni", "add-classpath " + root + "/allowed");
-        assertEq("found", p.callFunction("lookup", "getResource", "h.txt"));
+        assertEq("found", call(p, "lookup", "getResource", "h.txt"));
         changing.addFilesystemDeniedPath(root + "/allowed/h.txt");
-        assertEq("missing", p.callFunction("lookup", "getResource", "h.txt"));
+        assertEq("missing", call(p, "lookup", "getResource", "h.txt"));
     }
 }

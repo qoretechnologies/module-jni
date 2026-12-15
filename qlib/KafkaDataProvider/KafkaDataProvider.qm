@@ -274,6 +274,40 @@ module KafkaDataProvider {
     - added AsyncAPI 3.0 validation support for producer request values and consumer event values via the
       \c asyncapi, \c validator, and \c asyncapi_channel options; \c validator accepts AsyncAPI schema file data or
       a schema location
+    - <b>Behavior change</b>: the \c ssl.keystore.password and \c sasl.jaas.config options of a KafkaConnection
+      (\c sasl.jaas.config normally holds the password of the client) are declared \c sensitive, so they are masked
+      in user interfaces and logs like the other password options of the connection
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>)
+    - the debug messages of the data providers and the connection (logged by a module parsed with debugging enabled)
+      give the options with the values of sensitive options (also of options named for user information, as
+      \c basic.auth.user.info) and the credentials of URLs and servers masked, and the
+      errors of creating a producer or consumer client give no credentials of its servers (the Java exception, whose
+      cause can give them, is replaced by its details)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the safe URL of a connection, which it gives in its information (\c url and \c url_hash) and its ping
+      results, has the values of URL parameters with a sensitive name masked (as <tt>;password=...</tt> or
+      <tt>?access_token=...</tt>), and the password of user information whose user ends with a percent-encoded
+      \c ":" (<tt>user%3Apass\@host</tt>, which clients decode) is masked; the \c url_hash of the information is
+      made from the safe URL, so it has no password also with the \c with_passwords option (as with the JDBC,
+      Flyway and JMS connections; the \c url of the information with \c with_passwords still has it)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the debug messages of a connection and its data providers mask the password of a server without a scheme
+      that has a \c "://" in its password (as <tt>user:pa://ss\@host:9092</tt>), which they gave in part before,
+      or whose password starts with \c "//" or \c "://" (as <tt>user://pass\@host:9092</tt>), which they gave
+      before, also in the errors of its clients: a server that starts with a name and \c "://" that is not a
+      security protocol (\c PLAINTEXT, \c SSL, \c SASL_PLAINTEXT or \c SASL_SSL) is masked as one without a scheme
+      (a server whose user is one of these names and whose password starts with \c "//" cannot be told from a
+      server with that protocol, and is given so)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the debug messages of a connection and its data providers and the errors of its clients mask a server whose
+      user or password has an \c "@" and whose password has a \c "://" (as
+      <tt>BROKER://user\@domain:pa://ss\@host:9092</tt> or <tt>user:pa\@ss://x\@host:9092</tt>), which they gave
+      in part before: the user information of a server ends at its last \c "@", and the parts of its password
+      that an error gives alone are masked as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the information, the extended information and the ping results of a connection give the servers of its
+      \c bootstrap.servers option with their credentials masked; they gave them as they are before
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section kafkadataprovider_v1_0 KafkaDataProvider v1.0
     - initial release
@@ -286,6 +320,12 @@ public const AppName = "Kafka";
 }
 
 namespace Priv {
+#! The security protocols that a Kafka bootstrap server can start with as its scheme, for the masker (qore#9331)
+/** A server that starts with another name and \c "://" is taken for a user whose password starts with \c "//" (as
+    \c u://pw\@host:9092), whose password the masker finds as it does in a server without a scheme
+*/
+const KafkaServerSchemes = ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL");
+
 #! Refuses a connection whose members that select code differ from the ones recorded when it was created (qore#8326)
 /** The client options of a connection that select the code that the Kafka client loads are its creator's choice, so
     they are fixed when the connection is created: a member changed afterwards, by the host or by code that the

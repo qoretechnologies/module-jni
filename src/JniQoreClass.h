@@ -28,6 +28,7 @@
 
 #include "ql_jni_debug.h"
 
+#include <memory>
 #include <string>
 
 namespace jni {
@@ -69,10 +70,14 @@ public:
         (qore#7984)
     */
     DLLLOCAL virtual QoreClass* copyImport() {
-        JniQoreClass* rv = new JniQoreClass;
+        // owned until it is returned, so that it is not leaked if its members cannot be allocated: it has no private
+        // data yet, which libqore gives it after this call (qore#8872)
+        std::unique_ptr<JniQoreClass> rv(new JniQoreClass);
+        // a test fail point: the members cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(ClassCopyImport);
         rv->jname = jname;
         rv->bin_name = bin_name;
-        return rv;
+        return rv.release();
     }
 
     DLLLOCAL virtual QoreClass* copy() {

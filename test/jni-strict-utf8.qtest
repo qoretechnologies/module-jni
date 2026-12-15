@@ -473,10 +473,17 @@ public class %s {
     #! non-ASCII character in a directory that the sandbox allows was refused or not usable, and a relative entry was
     #! checked against another directory than the JVM resolves it against: the sandbox did not check the
     #! representation of the entry that the JVM uses; see classpath_case() in test/jni-strict-utf8-child.q
+    #!
+    #! the sandbox restricts the filesystem: with a Qore library that has the uncontrolled API restriction classes, the
+    #! Program's own add-classpath command is refused, and the host issues it for the Program, which checks the entry
+    #! against the Program's sandbox in the same way (qore#7832)
     classpathSandboxCheck() {
+        list<string> refused = hasUncontrolledApiRestrictionClasses()
+            ? ("result: the sandboxed Program's own classpath command is refused: OK",)
+            : ();
         string out = runInTempDir("QORE_CHARSET=ISO-8859-1 LC_ALL=en_US.iso88591", "classpath");
         list<string> lines = select out.split("\n"), $1 =~ /^result: /;
-        assertEq((
+        assertEq(refused + (
             "result: classpath entry in an allowed directory: OK",
             "result: classpath entry outside the allowed directory: OK",
             "result: classpath with an allowed and a refused entry: OK",
@@ -488,7 +495,18 @@ public class %s {
         # a classpath entry that the JVM's file name encoding cannot represent exactly is refused
         out = runInTempDir("QORE_CHARSET=UTF-8 LC_ALL=en_US.iso88591", "classpath-unmappable");
         lines = select out.split("\n"), $1 =~ /^result: /;
-        assertEq(("result: classpath entry that the JVM cannot represent: OK",), lines, out);
+        assertEq(refused + ("result: classpath entry that the JVM cannot represent: OK",), lines, out);
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! runs test/jni-strict-utf8-child.q in a new empty directory, which the JVM's user.dir is, and returns its output

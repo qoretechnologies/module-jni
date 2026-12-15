@@ -108,6 +108,9 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
     }
 
     private:internal {
+        #! The URL of the connection, by which the credentials in the errors of the broker client are masked
+        transient *string url;
+
         # private:internal: the parent gives the host's broker connection and session pool, and the listener's
         # connection, session and consumer are authenticated with the host's credentials, so subclasses, which
         # restricted code can declare, cannot read them (qore#7944)
@@ -263,6 +266,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
                 "the provider (%y)", dest_str);
         }
 
+        url = copts.url;
         try {
             # create a dedicated connection and transacted session (not pooled) for the listener
             ConnectionFactory factory = JmsDataProvider::getConnectionFactoryOf(parent_provider, Priv::Token);
@@ -300,10 +304,16 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         } catch (hash<ExceptionInfo> ex) {
             # cleanup on failure
             closeResources();
-            if (ex.arg instanceof object && ex.arg.hasCallableMethod("toString")) {
-                rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
+            # a client can connect when a session is created or the connection is started: its error, and the
+            # message of the Java exception, are given with the URL masked, and the Java exception is replaced by its
+            # details that are not a message (qore#9296)
+            string desc = ex.desc ?? "";
+            *string java_msg = Priv::ConnectionUrlMasker::getArgText(ex, copts.url);
+            if (java_msg) {
+                desc = sprintf("%s: %s", desc, java_msg);
             }
-            rethrow;
+            throw Priv::ConnectionUrlMasker::maskMessage(ex.err ?? "", copts.url),
+                Priv::ConnectionUrlMasker::maskMessage(desc, copts.url), Priv::ConnectionUrlMasker::getArg(ex);
         }
 
         running = True;
@@ -404,11 +414,11 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
                 # a closed session or connection cannot receive again
                 if (isClosedError(ex)) {
                     LoggerWrapper::error("JMS: the consumer is closed; the provider stops: %s",
-                        getErrorString(ex));
+                        getErrorString(ex, url));
                     break;
                 }
                 LoggerWrapper::error("JMS: receive error; receiving again in %d ms: %s", ReceiveErrorDelayMs,
-                    getErrorString(ex));
+                    getErrorString(ex, url));
                 waitBeforeRetry(ReceiveErrorDelayMs);
                 continue;
             }
@@ -421,7 +431,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
                 event_data = JmsTypeMapper::fromJmsMessage(msg);
             } catch (hash<ExceptionInfo> ex) {
                 LoggerWrapper::error("JMS: message %y cannot be converted to an event: %s", getMessageId(msg),
-                    getErrorString(ex));
+                    getErrorString(ex, url));
                 reject(msg);
                 refusals = 0;
                 continue;
@@ -474,7 +484,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
             } catch (hash<ExceptionInfo> ex) {
                 # the message is delivered again, to be rejected again
                 LoggerWrapper::error("JMS: message %y cannot be sent to the dead-letter destination; it will be "
-                    "delivered again: %s", getMessageId(msg), getErrorString(ex));
+                    "delivered again: %s", getMessageId(msg), getErrorString(ex, url));
                 waitBeforeRetry(getDelay(getDeliveryCount(msg, 1)));
                 settle(False);
                 return;
@@ -506,7 +516,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
                 ++settle_error_count;
             }
             LoggerWrapper::error("JMS: cannot %s the transaction of the message; the broker delivers it "
-                "again unless the commit was completed: %s", commit ? "commit" : "roll back", getErrorString(ex));
+                "again unless the commit was completed: %s", commit ? "commit" : "roll back", getErrorString(ex, url));
             if (commit) {
                 # a transaction left open would add the next message to it
                 try {
@@ -591,13 +601,17 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         return ex.desc.typeCode() == NT_STRING && ex.desc =~ /^jakarta\.jms\.IllegalStateException\b/;
     }
 
-    #! Returns a description of an exception, with the Java exception's message, if any
-    private static string getErrorString(hash<ExceptionInfo> ex) {
+    #! Returns a description of an exception, with the Java exception's message, if any, with the URL masked
+    /** @param ex the exception
+        @param url the URL of the connection, by which the credentials in the description are masked (qore#9296)
+    */
+    private static string getErrorString(hash<ExceptionInfo> ex, *string url) {
         string str = sprintf("%s: %s", ex.err, ex.desc);
-        if (ex.arg instanceof object && ex.arg.hasCallableMethod("toString")) {
-            str += sprintf(" (%s)", ex.arg.toString());
+        *string java_msg = Priv::ConnectionUrlMasker::getArgText(ex, url);
+        if (java_msg) {
+            str += sprintf(" (%s)", java_msg);
         }
-        return str;
+        return Priv::ConnectionUrlMasker::maskMessage(str, url);
     }
 
     #! Returns a hash of all supported event types

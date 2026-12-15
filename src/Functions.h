@@ -38,6 +38,7 @@
 #include "InvocationHandler.h"
 #include "Globals.h"
 #include "Jvm.h"
+#include "ql_jni_debug.h"
 
 namespace jni {
 
@@ -50,9 +51,12 @@ public:
     static QoreStringNode* getVersion() {
         Env env;
         jint v = env.getVersion();
-        QoreStringNode *str = new QoreStringNode();
+        // owned until it is returned, so that it is not leaked if it cannot be formatted (qore#8872)
+        SimpleRefHolder<QoreStringNode> str(new QoreStringNode());
+        // a test fail point: the string cannot be formatted
+        DBG_JNI_ALLOC_FAIL_POINT(VersionString);
         str->sprintf("%d.%d", v >> 16, v & 0xFFFF);
-        return str;
+        return str.release();
     }
 
     // 'name' must be in UTF-8 encoding

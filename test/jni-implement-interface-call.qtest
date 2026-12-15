@@ -25,6 +25,16 @@
 %exec-class ImplementInterfaceCallTest
 
 public class ImplementInterfaceCallTest inherits QUnit::Test {
+    public {
+        #! the code of the child Program: an interface method of an implement_interface() object called from Qore
+        const ChildSource = "%requires jni
+string sub t() {
+    object s = implement_interface(new QoreInvocationHandler(auto sub (Jni::java::lang::reflect::Method m,
+        *list<auto> args) { return \"child\"; }), load_class(\"java/util/function/Supplier\"));
+    return s.get();
+}";
+    }
+
     private {
         int runs = 0;
     }
@@ -34,7 +44,12 @@ public class ImplementInterfaceCallTest inherits QUnit::Test {
         addTestCase("a method with an argument and a void method", \argsTest());
         addTestCase("the explicit class loader variant", \classLoaderTest());
         addTestCase("the object is still passed to Java", \passToJavaTest());
-        addTestCase("in a sandboxed child Program", \childProgramTest());
+        # the case asserts the refusal of jni to a child Program that restricts the filesystem where the Qore library
+        # has the uncontrolled API restriction classes, and is named for it (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "in a restricted child Program; one that restricts the filesystem is refused jni (uncontrolled API "
+                "restriction classes)"
+            : "in a sandboxed child Program", \childProgramTest());
         addTestCase("the methods of java.lang.Object", \objectMethodsTest());
         addTestCase("a default method of the interface", \defaultMethodTest());
         addTestCase("an exception raised by the handler", \handlerExceptionTest());
@@ -93,15 +108,38 @@ public class ImplementInterfaceCallTest inherits QUnit::Test {
     }
 
     childProgramTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # PO_NO_FILESYSTEM restricts a class that jni does not enforce, so its uncontrolled APIs are refused when
+            # the code is parsed (qore#7832)
+            Program p(PO_NEW_STYLE | PO_NO_FILESYSTEM);
+            p.loadModule("jni");
+            assertThrows("PARSE-EXCEPTION", "'QoreInvocationHandler::constructor\\(\\)'.*uncontrolled API whose "
+                "module does not enforce the restriction of the calling code: FILESYSTEM", \p.parse(),
+                (ChildSource, "child"),
+                "a child Program that restricts the filesystem is refused");
+            # process and thread control are not restriction classes: a child Program with only those restrictions
+            # still calls the interface method
+            Program r(PO_NEW_STYLE | PO_NO_PROCESS_CONTROL | PO_NO_THREAD_CONTROL);
+            r.loadModule("jni");
+            r.parse(ChildSource, "child");
+            assertEq("child", r.callFunction("t"), "a child Program without process and thread control");
+            return;
+        }
         Program p(PO_NEW_STYLE | PO_NO_FILESYSTEM);
         p.loadModule("jni");
-        p.parse("%requires jni
-string sub t() {
-    object s = implement_interface(new QoreInvocationHandler(auto sub (Jni::java::lang::reflect::Method m,
-        *list<auto> args) { return \"child\"; }), load_class(\"java/util/function/Supplier\"));
-    return s.get();
-}", "child");
+        p.parse(ChildSource, "child");
         assertEq("child", p.callFunction("t"));
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that
+    #! restricted code restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     objectMethodsTest() {

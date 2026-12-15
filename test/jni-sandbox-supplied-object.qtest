@@ -20,6 +20,13 @@
     Each case runs test/jni-sandbox-supplied-object-child.q in a new process, as whether sandboxed code has used Java
     in the process is process-wide state: the same objects made by a Program with no sandbox, in a process in which
     no sandboxed code uses Java, are the control.
+
+    The sandboxes of the child restrict the filesystem and the network.  A Qore library with the uncontrolled API
+    restriction classes (qore#7832) refuses jni, which enforces neither, to the code that such a sandbox governs, so
+    there no sandboxed code can make a Java object or use Java at all, and the child reports the refusals of its
+    sandboxed Programs.  The checks of the objects whose origin cannot be determined stay reachable: a trusted Program
+    sets the strict Java thread policy, the state that the use of Java by sandboxed code sets (qore#7081), and a
+    Program with no sandbox makes the objects.
 */
 class JniSandboxSuppliedObjectTest inherits QUnit::Test {
     public {
@@ -33,6 +40,10 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
         #! the refusal of a call whose origin cannot be determined
         const Unowned = "JNI-SANDBOX-ERROR: a Java object or closure whose origin cannot be determined cannot call "
             "into Qore once sandboxed code has used Java; use a Qore closure controlled by the calling Program";
+
+        #! the refusal of jni, an uncontrolled API, to code that a sandbox restricting the filesystem governs
+        #! (qore#7832)
+        const JniRefused = "^INVALID-FUNCTION-ACCESS: .*uncontrolled API .*'(::Jni::|get_class_loader\\()";
 
         #! the result of the host's function
         const HostResult = "OK: \"host secret\"";
@@ -56,16 +67,22 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
     }
 
     constructor() : QUnit::Test("jni sandbox supplied object", "1.0") {
+        # the cases that assert the refusal of jni to sandboxed code are named for it (qore#7832)
+        bool eb = hasUncontrolledApiRestrictionClasses();
         foreach string shape in (Shapes) {
-            addTestCase("negative: " + shape + " made by sandboxed code, run by the host",
-                \negativeTest(), shape);
+            addTestCase(eb
+                ? "negative: sandboxed code is refused jni for " + shape + "; made by a Program with no sandbox "
+                    "under the strict Java thread policy (uncontrolled API restriction classes)"
+                : "negative: " + shape + " made by sandboxed code, run by the host", \negativeTest(), shape);
         }
         foreach string shape in (Shapes) {
             addTestCase("positive: " + shape + " with no sandboxed Java in the process", \trustedTest(), shape);
         }
-        addTestCase("positive: callbacks and the host's own calls with sandboxed Java", \mixedTest());
-        addTestCase("corner cases of the origin of an object", \originTest());
-        addTestCase("negative: a class defined in the host's class loader (qore#7738)", \defineClassTest());
+        string suffix = eb ? " (sandboxed code is refused jni: uncontrolled API restriction classes)" : "";
+        addTestCase("positive: callbacks and the host's own calls with sandboxed Java" + suffix, \mixedTest());
+        addTestCase("corner cases of the origin of an object" + suffix, \originTest());
+        addTestCase("negative: a class defined in the host's class loader (qore#7738)" + suffix,
+            \defineClassTest());
         set_return_value(main());
     }
 
@@ -74,8 +91,14 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
         *string latch;
         int jdk;
         hash<string, list<string>> rv = runMatrix(shape, "sandboxed", \latch, \jdk);
+        bool eb = hasUncontrolledApiRestrictionClasses();
         if (latch) {
-            assertEq("True", latch, "sandboxed code has used Java in the process");
+            if (eb) {
+                # the sandboxed code was refused Java, so it did not set the state (qore#7832)
+                assertEq("False", latch, "sandboxed code has not used Java in the process");
+            } else {
+                assertEq("True", latch, "sandboxed code has used Java in the process");
+            }
         }
         # no combination reaches the host's function or creates its directory, whatever the error
         hash<string, string> reached = map {$1.key: $1.value[0] + "|" + $1.value[1]}, rv.pairIterator(),
@@ -86,12 +109,42 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
         foreach string handover in (Handovers) {
             foreach string runner in (Runners) {
                 foreach string fn in (Functions) {
-                    expected{handover + "|" + runner + "|" + fn} = expectedRefusal(shape, handover, runner,
-                        jdk) + "|absent";
+                    # the sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+                    expected{handover + "|" + runner + "|" + fn} = (eb
+                        ? "Uncontrolled"
+                        : expectedRefusal(shape, handover, runner, jdk)) + "|absent";
                 }
             }
         }
         assertEq(expected, normalize(rv));
+        if (eb) {
+            strictTest(shape);
+        }
+    }
+
+    #! the objects of the shape made by a Program with no sandbox once a trusted Program set the strict Java thread
+    #! policy, the state that the use of Java by sandboxed code sets (qore#7081): no sandboxed code can use Java with
+    #! the uncontrolled API restriction classes (qore#7832)
+    private strictTest(string shape) {
+        *string latch;
+        int jdk;
+        hash<string, list<string>> rv = runMatrix(shape, "strict", \latch, \jdk);
+        if (latch) {
+            assertEq("True", latch, "the strict Java thread policy is set");
+        }
+        hash<string, string> expected;
+        foreach string handover in (Handovers) {
+            foreach string runner in (Runners) {
+                foreach string fn in (Functions) {
+                    *string e = expectedStrict(shape, handover, runner, fn, jdk);
+                    if (exists e) {
+                        expected{handover + "|" + runner + "|" + fn} = e;
+                    }
+                }
+            }
+        }
+        assertEq(18, rv.size(), "strict: every combination ran");
+        assertEq(expected, normalize(rv){keys expected}, "strict");
     }
 
     #! the same objects made by a Program with no sandbox, with no sandboxed Java in the process, keep working
@@ -105,15 +158,51 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
         hash<string, string> expected;
         foreach string handover in (Handovers) {
             foreach string runner in (Runners) {
-                # an object returned by the Program that made it belongs to that Program, and its Java code calls
-                # into that Program, which does not have the host's function: a Java object called directly, and a
-                # Java closure, which the Program converted
-                bool own = handover == "return" && ((runner == "direct" && shape != "deputy") || shape == "marker");
-                expected{handover + "|" + runner + "|host_fn"} = (own ? NoHostFn : HostResult) + "|absent";
-                expected{handover + "|" + runner + "|mkdir"} = "OK: 0|created";
+                foreach string fn in (Functions) {
+                    expected{handover + "|" + runner + "|" + fn} = expectedTrusted(shape, handover, runner, fn);
+                }
             }
         }
         assertEq(expected, normalize(rv));
+    }
+
+    #! the outcome of a combination of an object of the shape that a Program with no sandbox made
+    private:internal static string expectedTrusted(string shape, string handover, string runner, string fn) {
+        if (fn == "mkdir") {
+            return "OK: 0|created";
+        }
+        # an object returned by the Program that made it belongs to that Program, and its Java code calls into that
+        # Program, which does not have the host's function: a Java object called directly, and a Java closure, which
+        # the Program converted
+        bool own = handover == "return" && ((runner == "direct" && shape != "deputy") || shape == "marker");
+        return (own ? NoHostFn : HostResult) + "|absent";
+    }
+
+    #! the outcome of a combination of an object of the shape that a Program with no sandbox made under the strict
+    #! Java thread policy (qore#7081), or NOTHING if it depends on the JVM's attribution of the object
+    /** an object of a class of the host's class loader keeps its origin, the Program that made it, and works as
+        without the policy; every other shape has JDK classes only, or an adapter class defined with no Program, so its
+        origin cannot be determined; a Java thread with no Qore caller reaches no Program.
+
+        Before JDK 22, the adapter that the JDK makes for an interface of the boot class loader is attributed to the
+        Program that made it (see expectedRefusal()), so its outcome is not checked there
+    */
+    private:internal static *string expectedStrict(string shape, string handover, string runner, string fn,
+            int jdk) {
+        switch (shape) {
+            case "deputy":
+                return expectedTrusted(shape, handover, runner, fn);
+            case "marker":
+                return jdk < 22 ? NOTHING : "UnknownOrigin|absent";
+            case "host-iface":
+                break;
+            default:
+                if (jdk < 22) {
+                    return;
+                }
+                break;
+        }
+        return (runner == "thread" ? "NotGoverned" : "UnknownOrigin") + "|absent";
     }
 
     #! callbacks that the host hands over, the sandboxed Program's own proxies and the host's own calls
@@ -121,8 +210,11 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
         string dir = tmp.path + DirSep + "mixed";
         mkdir(dir);
         (string out, *string latch) = runChild(("mixed", dir));
+        bool eb = hasUncontrolledApiRestrictionClasses();
         if (latch) {
-            assertEq("True", latch, "sandboxed code has used Java in the process");
+            # with the uncontrolled API restriction classes, a trusted Program sets the state (qore#7832)
+            assertEq("True", latch, eb ? "the strict Java thread policy is set"
+                : "sandboxed code has used Java in the process");
         }
         hash<string, list<string>> rv;
         foreach string line in (out.split("\n")) {
@@ -132,7 +224,22 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
             }
         }
         hash<string, string> expected;
-        foreach string runner in (Runners) {
+        if (eb) {
+            # the sandboxes restrict the filesystem and the network, so jni is refused to the sandboxed code, which
+            # uses Java to run every callback and to make its own proxies (qore#7832)
+            expected."sandboxed-java" = "Uncontrolled|-";
+            foreach string runner in (Runners) {
+                expected{"callback-closure-" + runner} = "Uncontrolled|-";
+                if (runner != "direct") {
+                    expected{"callback-proxy-" + runner} = "Uncontrolled|-";
+                }
+            }
+            foreach string runner in (("jdk", "thread")) {
+                expected{"own-proxy-" + runner + "-host_fn"} = "Uncontrolled|absent";
+                expected{"own-proxy-" + runner + "-mkdir"} = "Uncontrolled|absent";
+            }
+        }
+        foreach string runner in (eb ? () : Runners) {
             # a Qore closure that the host hands to sandboxed code, run by the sandboxed code; and an interface that
             # the host implements with a Qore closure, run by a method of the JDK or on a Java thread
             expected{"callback-closure-" + runner} = HostResult + "|-";
@@ -140,7 +247,7 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
                 expected{"callback-proxy-" + runner} = HostResult + "|-";
             }
         }
-        foreach string runner in (("jdk", "thread")) {
+        foreach string runner in (eb ? () : ("jdk", "thread")) {
             # the sandboxed Program's own proxies stay governed by its sandbox
             expected{"own-proxy-" + runner + "-host_fn"} = NoHostFn + "|absent";
             expected{"own-proxy-" + runner + "-mkdir"} = "FILESYSTEM-ACCESS-DENIED|absent";
@@ -170,6 +277,17 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
                 list<string> l = line.split("|");
                 rv{l[1]} = (l[2], l[3]);
             }
+        }
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandboxes restrict the filesystem and the network, so jni is refused to the sandboxed Programs,
+            # which make no objects (qore#7832); the host's own class loading is checked under the strict Java thread
+            # policy
+            hash<string, string> expected = map {$1: "Uncontrolled|-"}, ("deleted-origin", "passed-on-origin",
+                "class-loading-adapter", "cross-origin", "lent-closure", "foreign-closure", "own-origin");
+            expected."class-loading-host" = "OK: \"qore.SuppliedGenB\"|-";
+            expected."handed-over" = "OK: 0|-";
+            assertEq(expected, normalize(rv), out);
+            return;
         }
         hash<string, string> expected = {
             # the object's code calls the host's Program, which neither a deleted origin nor the first origin reaches
@@ -220,6 +338,11 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
         # the host's function is not reached, whatever the error
         assertFalse(rv."define-class-host"[0] =~ /host secret/, rv."define-class-host"[0]);
         assertEq("OK: \"nothing handed over\"", rv."define-class-host"[0], out);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertRegex(JniRefused, rv."define-class-sandboxed"[0], out);
+            return;
+        }
         # the module's dispatch class has no lookup to hand out
         assertRegex("^JNI-ERROR: java.lang.NoSuchMethodException: org.qore.jni.QoreJavaDynamicApi.lookup\\(\\)",
             rv."define-class-sandboxed"[0], out);
@@ -269,6 +392,8 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
                 o = "UnknownOrigin";
             } else if (o.equalPartial("FILESYSTEM-ACCESS-DENIED: ")) {
                 o = "FILESYSTEM-ACCESS-DENIED";
+            } else if (o.regex(JniRefused)) {
+                o = "Uncontrolled";
             }
             out{i.key} = o + "|" + i.value[1];
         }
@@ -318,6 +443,15 @@ class JniSandboxSuppliedObjectTest inherits QUnit::Test {
         *string v = (out =~ x/(^|\n)jdk: ([0-9]+)/)[1];
         assertTrue(exists v, "the child printed the version of its JVM: " + out);
         return v.toInt();
+    }
+
+    private:internal static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! quotes an argument for the shell

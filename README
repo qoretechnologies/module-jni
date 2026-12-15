@@ -32,6 +32,11 @@ for a checkout next to the qore one), whatever directory cmake runs in.
 - A Qore_DIR given with -DQore_DIR=... is never replaced by QORE_GIT_ROOT.
 - cmake -UQore_DIR clears the choice; without QORE_GIT_ROOT, the next configure then
   uses the Qore that find_package() finds (the installed one).
+- The build tree is used as it is, also if it is older than the installed Qore: a
+  QORE_GIT_ROOT that is set in the environment of every shell selects it for every
+  new build directory.  To build against the installed Qore, configure without
+  QORE_GIT_ROOT (env -u QORE_GIT_ROOT cmake ..) or give -DQore_DIR=<prefix>/lib64/cmake/Qore
+  (the configure prints the Qore_DIR that it uses).
 
 macOS
 -----

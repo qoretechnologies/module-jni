@@ -26,6 +26,8 @@
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider
@@ -33,7 +35,7 @@
 %requires OdtDataProvider
 
 # Add classpaths for the test helper - uses OdsDataProvider jars for shared ODF dependencies
-%module-cmd(jni) add-relative-classpath ../qlib/OdtDataProvider/jar/qore-dataprovider-odt.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-odt.jar
 %module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar
 %module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/serializer-2.7.3.jar

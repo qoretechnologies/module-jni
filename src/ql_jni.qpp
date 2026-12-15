@@ -502,6 +502,27 @@ bool conditional_access_supported() [flags=CONSTANT] {
 #endif
 }
 
+//! Returns true if the destructor of a %Qore class can call the methods of a Java subclass on its object
+/** With a %Qore library that has \c QoreClass::setReleasePrivateDataAfterDestructors()
+    (\c _QORE_HAS_RELEASE_PRIVATE_DATA_AFTER_DESTRUCTORS), the Java object of an object of a Java class that extends a
+    %Qore class stays with the object until the destructors of all its classes have run, so that the destructor of the
+    %Qore class can call a method that the Java class overrides; see @ref jni_qore_object_lifecycle_subclasses
+    (qore#8753).  Built with an older %Qore library, the Java object is released before the destructor of the %Qore
+    class runs, and such a call raises an \c OBJECT-ALREADY-DELETED exception.
+
+    @return @ref True if the module was built with a %Qore library that keeps the Java object of such an object until
+    the destructors of its classes have run
+
+    @since jni 3.0
+ */
+bool base_destructor_java_calls_supported() [flags=CONSTANT] {
+#ifdef _QORE_HAS_RELEASE_PRIVATE_DATA_AFTER_DESTRUCTORS
+    return true;
+#else
+    return false;
+#endif
+}
+
 //! Returns true if the module creates the classes named in signatures after the class that names them
 /** With a %Qore library that has pending class types (\c _QORE_HAS_PENDING_CLASS_TYPE), the Java classes named in the
     signatures of the methods, constructors and fields of a class being built are created once the class is complete,
@@ -1177,7 +1198,7 @@ Jni::org::qore::jni::Class define_class(string class_name, binary bytecode) [dom
     }
 }
 
-//! Sets the "save object" callback for %Qore objects created from Java code
+//! Sets the "save object" callback for %Qore objects created from Java code, and returns the callback that it replaces
 /** @par Example:
     @code{.py}
 hash<string, object> object_cache;
@@ -1188,39 +1209,73 @@ code callback = sub (object obj) {
 set_save_object_callback(save_object_callback: callback);
     @endcode
 
+    @par Example of chaining the callback that was set before:
+    @code{.py}
+list<object> my_objects = ();
+*code previous;
+code callback = sub (object obj) {
+    # keeps the objects created while this callback is set, and lets the callback set before save them too
+    my_objects += obj;
+    if (previous) {
+        previous(obj);
+    }
+};
+previous = set_save_object_callback(callback);
+on_exit {
+    # restores the callback set before; the callback returned (and released) here is this one
+    set_save_object_callback(previous);
+}
+    @endcode
+
     @param save_object_callback the callback to save any %Qore objects created in Java code, must take an argument of
-    type @ref object_type "object"
+    type @ref object_type "object"; if @ref nothing, the callback is removed, and the standard thread-local
+    implementation is used again
+
+    @return the callback replaced by this call, or @ref nothing if none was set; the callbacks are swapped atomically,
+    so each call returns the callback that it replaced, also when several threads set the callback at once: a callback
+    that forwards each object to the one returned (that chains it) never drops one that another thread set; setting
+    the callback returned again restores the state from before when the changes are nested (each code restores the
+    callback that it replaced before the code that set that one does, as on one thread): if another thread has set a
+    callback that chains this one meanwhile, setting the callback returned again removes that thread's callback too
 
     Due to the differences in garbage collection approaches between %Qore and Java, %Qore objects must be managed with
     a deterministic life cycle; Java objects have only weak references to %Qore objects due to the lack of
     destructors in Java and the lack of determinism in the JVM for object lifecycle management.
 
     The callback set here will be called any time a %Qore object is created from Java code; if no callback is set,
-    then the standard thread-local implementation is used where %Qore objects are saved in a thread-local hash.
+    then the standard thread-local implementation is used where %Qore objects are saved in a thread-local hash.  It is
+    not called for an object of a Java subclass of a %Qore class that %Qore code creates, whose lifetime the %Qore
+    references to it manage (see @ref jni_qore_object_lifecycle_subclasses)
 
-    The callback replaced by this call is released by it, unless it is running (see below), and an exception raised
-    then (ex: by the destructor of an object that only the callback held) is raised by this call, and the new callback
-    is set nevertheless; the
-    callback set last is released with the jni data of the Program, when the Program is deleted, and an exception
-    raised then is raised to the code that deletes the Program (ex: by \c delete, or at the end of the scope of the
-    Program object) with a %Qore library that reports the errors of the external data of a Program in an exception
-    sink (qore#6786, qore#6917), and reported as an unhandled exception on \c stderr otherwise; the code of
-    the Program cannot run any more at that point, so the destructor of an object of a class of the Program that only
-    the callback holds then raises a \c PROGRAM-ERROR exception
+    The callback replaced by this call is returned, and is released when the value returned is released (at once, if
+    it is discarded), unless it is running (see below).  A call with no Program context, which no call from %Qore code
+    can make (a call from %Qore code always has a Program context), sets the callback of the global context Program;
+    as a defensive measure that fails closed, it returns nothing to its caller, and releases the callback replaced
+    itself.  An exception raised by the release of the callback replaced (ex: by the destructor of an object that only
+    the callback held) is raised to the code that releases it, and the new callback is set nevertheless; the callback
+    set last is released with the jni data of the Program, when the Program is deleted, and an exception raised then is
+    raised to the code that deletes the Program (ex: by \c delete, or at the end of the scope of the Program object)
+    with a %Qore library that reports the errors of the external data of a Program in an exception sink (qore#6786,
+    qore#6917), and reported as an unhandled exception on \c stderr otherwise; the code of the Program cannot run any
+    more at that point, so the destructor of an object of a class of the Program that only the callback holds then
+    raises a \c PROGRAM-ERROR exception
 
     The callback can be replaced or removed while it runs, by the callback itself or by another thread; the running
     callback stays valid until it returns, and is then released; an exception raised by that release is raised to the
     Java code that created the object, even though the callback has already run for the object
 
     @see @ref jni_qore_object_lifecycle_managementguide for more information
+
+    @since %jni 3.0 this function returns the callback that it replaces (qoretechnologies/qore#8753)
 */
-set_save_object_callback(*code save_object_callback) [dom=PROCESS;flags=NAMED_ARGS] {
+*code set_save_object_callback(*code save_object_callback) [dom=PROCESS;flags=NAMED_ARGS] {
     // qore#6789: creating the Program's jni context can fail with a C++ exception, which must not leave the builtin
     try {
         // NOTE: this must be qore_get_call_program_context() and not jni::jni_get_program_context() or jni_get_context()
         // as the caller's program context must be used in all cases; never the shared Program of library code that a
         // sandbox governs, whose callback would get the objects of every caller (qore#7394)
         QoreProgram* pgm = jni_calling_code_program_for_state(qore_get_call_program_context());
+        const bool pgm_found = pgm;
         // holds the global context Program, if the callback is set in it (qore#6829)
         JniContextProgramHolder ctx_holder;
         JniExternalProgramData* jpc = pgm ? JniExternalProgramData::getCreateJniProgramData(pgm)
@@ -1230,7 +1285,15 @@ set_save_object_callback(*code save_object_callback) [dom=PROCESS;flags=NAMED_AR
                 "context");
             return QoreValue();
         }
-        jpc->setSaveObjectCallback(save_object_callback, xsink);
+        // the caller gets the reference to the callback replaced, which it releases (qoretechnologies/qore#8753)
+        ReferenceHolder<ResolvedCallReferenceNode> old(jpc->swapSaveObjectCallback(save_object_callback), xsink);
+        if (!pgm_found) {
+            // a call with no Program context, which no call from Qore code makes (a call from Qore code always has a
+            // Program context), has set the callback of the global context Program; as a defensive measure that
+            // fails closed, nothing is returned to its caller, and the callback replaced is released here
+            return QoreValue();
+        }
+        return old.release();
     } catch (jni::Exception& e) {
         e.convert(xsink);
     }

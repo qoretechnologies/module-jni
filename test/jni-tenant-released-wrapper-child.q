@@ -11,7 +11,11 @@
 # - "uncontrolled": a Program with a sandbox that denies the filesystem but trusts the code with uncontrolled APIs
 #   (SandboxManager::setUncontrolledApiPolicy(), as test/jni-sandbox.qtest models sandboxed code) uses JDK classes to
 #   keep the QoreExceptionWrapper of a Qore exception that its own closure raises, makes Java throw the wrapper back
-#   to Qore, and gets its message again; it prints "tenant: <result>"
+#   to Qore, and gets its message again; it prints "tenant: <result>"; a Qore library with the uncontrolled API
+#   restriction classes refuses jni to it, as the sandbox restricts the filesystem, which jni does not enforce
+#   (qore#7832)
+# - "trusting": the same with a sandbox that trusts the code with uncontrolled APIs and restricts nothing: it allows
+#   the filesystem, the network and binds (a sandbox whose bind policy is not set restricts the network, qore#9158)
 # it then prints "after: <case>"
 
 %modern
@@ -84,6 +88,18 @@ switch (case_name) {
     case "uncontrolled": {
         SandboxManager sm();
         sm.setFilesystemDefaultPolicy(False);
+        call_object_method(sm, "setUncontrolledApiPolicy", True);
+        printf("tenant: %s\n", try_parse(sm, TenantSource));
+        break;
+    }
+
+    case "trusting": {
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         call_object_method(sm, "setUncontrolledApiPolicy", True);
         printf("tenant: %s\n", try_parse(sm, TenantSource));
         break;

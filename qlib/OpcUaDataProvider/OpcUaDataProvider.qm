@@ -87,6 +87,7 @@
 %module-cmd(jni) import org.qore.dataprovider.opcua.AddressSpaceSchema
 %module-cmd(jni) import org.qore.dataprovider.opcua.NodeSet2Importer
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaEndpointSelector
+%module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaDiscovery
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaDataChangeListener
 %module-cmd(jni) import org.qore.dataprovider.opcua.SchemaResolver
 %module-cmd(jni) import org.qore.dataprovider.opcua.ValueCodec
@@ -587,6 +588,56 @@ module OpcUaDataProvider {
     - importNodeSet2() refuses a location of the file system to code restricted from the \c FILESYSTEM functional
       domain that the host lent the data provider to, also a location with options in the location string
       (<a href="https://github.com/qoretechnologies/qore/issues/7811">issue 7811</a>)
+    - the debug messages of a connection and its client (logged by a module parsed with debugging enabled) give the
+      runtime options and the URL with the values of sensitive options and the credentials of the URL masked; the
+      messages that a data provider logs when it connects, reconnects or disconnects, the \c endpoint_url of its
+      connected event and the error of a connect or disconnect that times out give the URL with its credentials
+      masked, as do the errors of a client that refuses the URL or fails to connect and of an endpoint discovery
+      (which the client gives with the URL)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - one deadline of the \c connect_timeout option bounds the discovery of the server's endpoints and the connect
+      of an \c OpcUaConnection (also of its ping); the discovery was made without any bound before, so that a server
+      that acknowledges the client's Hello message and then does not answer held the caller (as the connection
+      monitor) for two minutes; the connection of a discovery that does not complete by the deadline is closed (the
+      option of a data provider bounds the discovery of its client as well);
+      the transport's TCP connect and each of its waits for the server's acknowledgement take half of the option
+      (at most 2147483647 ms), where they took the client's defaults (5 seconds) whatever the option; the client
+      connects asynchronously, so the deadline bounds the connect as well
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - an OPC UA operation that fails with an error that has a timeout in its causes (as the transport's TCP connect
+      timeout) gives its error at once; it was waited for until the deadline before, which then gave
+      \c OPCUA-TIMEOUT-ERROR instead of the error, and the waits for an operation end at its deadline
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the connect and the reconnect of a data provider end at \c connect_timeout (with \c OPCUA-TIMEOUT-ERROR), or
+      at once with the error of a connect that fails; a connect that failed with an error that has a timeout in its
+      causes (as the transport's TCP connect timeout) was retried without end before, using a CPU fully, and the
+      wait for a connect had no deadline of its own; the client of a connect that fails or does not complete in time
+      is disconnected (bounded by \c connect_timeout as well, so that a call ends within about twice the option)
+      and released, so that the next call connects a new client
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the other operations of a data provider (as reads, writes, browsing, method calls and the creation of a
+      subscription) end at \c request_timeout, and the discovery of endpoints at \c connect_timeout (with
+      \c OPCUA-TIMEOUT-ERROR), or at once with the error of an operation that fails; an operation that failed with
+      an error that has a timeout in its causes (as the discovery of the endpoints of an unreachable server) was
+      waited for without end before, using a CPU fully, and the waits had no deadline of their own
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - fixed \c OpcUaConnection::get() with \c connect = @ref True and the ping of the connection, which always
+      failed, also with a server that answers (<tt>METHOD-DOES-NOT-EXIST: no method OpcUaClient::get()</tt>)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - <b>Behavior change</b>: the object that \c OpcUaConnection::get() returns owns its client and disconnects it
+      when it is destroyed (bounded by \c connect_timeout), also a client whose connect failed, so that a client
+      that is taken from the object (as its \c client member) is disconnected when the object is released; the
+      client was left connected or connecting before, so that each ping left a session on the server
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the safe URL of a connection, which it gives in its information (\c url and \c url_hash) and its ping
+      results, has the values of URL parameters with a sensitive name masked (as <tt>;password=...</tt> or
+      <tt>?access_token=...</tt>), and the password of user information whose user ends with a percent-encoded
+      \c ":" (<tt>user%3Apass\@host</tt>, which clients decode) is masked; the \c url_hash of the information is
+      made from the safe URL, so it has no password also with the \c with_passwords option (as with the JDBC,
+      Flyway and JMS connections; the \c url of the information with \c with_passwords still has it)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - added OpcUaServerRuntime::getSessionCount(), which gives the number of the client sessions of the server
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 */
 
 #! contains all public definitions in the OpcUaDataProvider module

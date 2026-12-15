@@ -201,6 +201,15 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
         const NameError = "invalid class name for compilation";
         #! the refusal of a compiler option
         const OptionError = "Java compiler option is not allowed";
+
+        #! the refusal of jni, an uncontrolled API, to code whose sandbox restricts the filesystem or the network
+        #! (qore#7832)
+        const UncontrolledRefused = "^the sandbox that governs the calling code restricts .*which uncontrolled API "
+            "(function|method) '[^']+' does not enforce \\(qore#7832\\)";
+
+        #! the refusal of the add-classpath module command to such code, which sees PO_NO_UNCONTROLLED_APIS (qore#7832)
+        const AddClasspathRefused = "^cannot use the \"add-classpath\" module command, .*the code that issued the "
+            "command has parse options that forbid it";
     }
 
     private {
@@ -219,41 +228,45 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
     }
 
     constructor() : QUnit::Test("jni compiler name validation", "1.0") {
+        # with the uncontrolled API restriction classes, a sandbox that restricts the filesystem or the network is
+        # refused jni, which enforces neither (qore#7832): the cases whose restricted callers are refused are named for
+        # it (refusedName())
         addTestCase("binary name forms", \binaryNameTest());
         addTestCase("the file of a name stays in its directory", \containedTest());
-        addTestCase("Kotlin source names are validated", \kotlinSourceNameTest());
-        addTestCase("Kotlin injected class names are validated", \kotlinInjectedNameTest());
-        addTestCase("Kotlin stub names are validated", \kotlinStubNameTest());
-        addTestCase("legitimate Kotlin names compile", \kotlinLegitimateTest());
-        addTestCase("Kotlin with qore base classes in a restricted Program", \kotlinQoreBaseTest());
-        addTestCase("Java options under a filesystem policy", \javaOptionsRestrictedTest());
-        addTestCase("Java classpath option under a filesystem policy", \javaClasspathTest());
-        addTestCase("Java options without a filesystem policy", \javaOptionsUnrestrictedTest());
-        addTestCase("the parent classpath is checked", \parentClasspathTest());
-        addTestCase("the compiler reads the classpath that was checked", \checkedClasspathTest());
-        addTestCase("a refusal says nothing about a denied file", \deniedSpecialFileTest());
-        addTestCase("annotation processors do not run for restricted code", \processorTest());
-        addTestCase("Kotlin output stays in its directory", \kotlinOutputTest());
-        addTestCase("Java threads with an unknown caller", \javaThreadTest());
-        addTestCase("every class loader route applies the policy", \loaderRoutesTest());
-        addTestCase("Kotlin reads only the files that were checked", \kotlinLocationsTest());
-        addTestCase("archives with a manifest classpath are not given to a compiler", \archiveManifestTest());
-        addTestCase("a module command says nothing about a denied file", \moduleDeniedSpecialTest());
+        addTestCase(refusedName("Kotlin source names are validated"), \kotlinSourceNameTest());
+        addTestCase(refusedName("Kotlin injected class names are validated"), \kotlinInjectedNameTest());
+        addTestCase(refusedName("Kotlin stub names are validated"), \kotlinStubNameTest());
+        addTestCase(refusedName("legitimate Kotlin names compile"), \kotlinLegitimateTest());
+        addTestCase(refusedName("Kotlin with qore base classes in a restricted Program"), \kotlinQoreBaseTest());
+        addTestCase(refusedName("Java options under a filesystem policy"), \javaOptionsRestrictedTest());
+        addTestCase(refusedName("Java classpath option under a filesystem policy"), \javaClasspathTest());
+        addTestCase(refusedName("Java options without a filesystem policy"), \javaOptionsUnrestrictedTest());
+        addTestCase(refusedName("the parent classpath is checked"), \parentClasspathTest());
+        addTestCase(refusedName("the compiler reads the classpath that was checked"), \checkedClasspathTest());
+        addTestCase(refusedName("a refusal says nothing about a denied file"), \deniedSpecialFileTest());
+        addTestCase(refusedName("annotation processors do not run for restricted code"), \processorTest());
+        addTestCase(refusedName("Kotlin output stays in its directory"), \kotlinOutputTest());
+        addTestCase(refusedName("Java threads with an unknown caller"), \javaThreadTest());
+        addTestCase(refusedName("every class loader route applies the policy"), \loaderRoutesTest());
+        addTestCase(refusedName("Kotlin reads only the files that were checked"), \kotlinLocationsTest());
+        addTestCase(refusedName("archives with a manifest classpath are not given to a compiler"),
+            \archiveManifestTest());
+        addTestCase(refusedName("a module command says nothing about a denied file"), \moduleDeniedSpecialTest());
         addTestCase("compiler output names", \outputNamesTest());
-        addTestCase("a trusted Kotlin compile after a tenant used Java", \kotlinAfterGovernedTest());
-        addTestCase("a restricted compile has only its checked locations", \noLocationsTest());
-        addTestCase("a restricted compile loads no services from its classpath", \compilerServiceTest());
-        addTestCase("a denial does not name a resolved path", \deniedTargetTest());
-        addTestCase("a classpath file that is not an archive", \nonArchiveClasspathTest());
-        addTestCase("a wildcard match that cannot be resolved is checked", \unresolvedWildcardTest());
-        addTestCase("the Java compiler checks the files below a directory", \directoryFilesTest());
-        addTestCase("a manifest entry with the form of a directory", \manifestDirectoryFormTest());
-        addTestCase("a manifest directory entry with another host", \manifestOtherHostTest());
-        addTestCase("a sandbox that restricts only the network compiles", \networkOnlyCompileTest());
-        addTestCase("a wildcard link to an archive with another name", \wildcardLinkedArchiveTest());
-        addTestCase("a special file on a classpath, whatever its name", \specialFileTest());
-        addTestCase("an allowed output directory gets no file", \outputDirectoryTest());
-        addTestCase("a special file with no filesystem restriction", \unrestrictedSpecialFileTest());
+        addTestCase(refusedName("a trusted Kotlin compile after a tenant used Java"), \kotlinAfterGovernedTest());
+        addTestCase(refusedName("a restricted compile has only its checked locations"), \noLocationsTest());
+        addTestCase(refusedName("a restricted compile loads no services from its classpath"), \compilerServiceTest());
+        addTestCase(refusedName("a denial does not name a resolved path"), \deniedTargetTest());
+        addTestCase(refusedName("a classpath file that is not an archive"), \nonArchiveClasspathTest());
+        addTestCase(refusedName("a wildcard match that cannot be resolved is checked"), \unresolvedWildcardTest());
+        addTestCase(refusedName("the Java compiler checks the files below a directory"), \directoryFilesTest());
+        addTestCase(refusedName("a manifest entry with the form of a directory"), \manifestDirectoryFormTest());
+        addTestCase(refusedName("a manifest directory entry with another host"), \manifestOtherHostTest());
+        addTestCase(refusedName("a sandbox that restricts only the network compiles"), \networkOnlyCompileTest());
+        addTestCase(refusedName("a wildcard link to an archive with another name"), \wildcardLinkedArchiveTest());
+        addTestCase(refusedName("a special file on a classpath, whatever its name"), \specialFileTest());
+        addTestCase(refusedName("an allowed output directory gets no file"), \outputDirectoryTest());
+        addTestCase(refusedName("a special file with no filesystem restriction"), \unrestrictedSpecialFileTest());
 
         start_dir = getcwd();
         # absolute, as the current directory changes
@@ -309,7 +322,7 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
 
     kotlinSourceNameTest() {
         checkKotlin();
-        Program p = getProgram(True);
+        Program p = kotlinProgram();
         foreach string name in (badNames("source")) {
             hash<auto> rv = p.callFunction("kotlin_compile", {name: "class KProbe"});
             assertRefused(rv, name);
@@ -319,7 +332,7 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
 
     kotlinInjectedNameTest() {
         checkKotlin();
-        Program p = getProgram(True);
+        Program p = kotlinProgram();
         foreach string name in (badNames("injected")) {
             hash<auto> rv = p.callFunction("kotlin_compile", {"KProbe": "class KProbe"}, {name: <cafebabe>});
             assertRefused(rv, name);
@@ -329,7 +342,7 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
 
     kotlinStubNameTest() {
         checkKotlin();
-        Program p = getProgram(True);
+        Program p = kotlinProgram();
         foreach string name in ("qore." + confined + "stub", "qore.a/b", "qore..a", "qore.a.") {
             hash<auto> rv = p.callFunction("kotlin_compile", {"KProbe": "class KProbe"}, NOTHING, name);
             assertRefused(rv, name);
@@ -339,7 +352,7 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
 
     kotlinLegitimateTest() {
         checkKotlin();
-        Program p = getProgram(True);
+        Program p = kotlinProgram();
 
         # the default package, with a nested class
         hash<auto> rv = p.callFunction("kotlin_compile", {"KOuter": "class KOuter { class Inner }"});
@@ -382,7 +395,7 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
 
     kotlinQoreBaseTest() {
         checkKotlin();
-        Program p = getProgram(True);
+        Program p = kotlinProgram();
         hash<auto> rv = p.callFunction("kotlin_compile", {
             "KChild": "import qore.NameTestBase\nclass KChild : NameTestBase() { fun greet() = hello(\"k\") }",
         }, NOTHING, NOTHING, "qore.NameTestBase");
@@ -390,7 +403,24 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
         assertTrue(rv.classes.hasKey("KChild"));
     }
 
+    #! returns a Program that compiles Kotlin, whose sandbox restricts the filesystem
+    /** where such a sandbox is refused jni, the refusal is asserted, and the Program returned has a sandbox that
+        restricts nothing: the names are checked for every caller, also one that a sandbox governs (qore#7832)
+    */
+    private Program kotlinProgram() {
+        if (!hasUncontrolledApiRestrictionClasses()) {
+            return getProgram(True);
+        }
+        assertJniRefused(getProgram(True), "a Kotlin compile in a sandbox that restricts the filesystem");
+        return getProgram(True, NOTHING, True);
+    }
+
     javaOptionsRestrictedTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the options are refused only to a caller whose filesystem access is restricted, which is refused jni
+            assertJniRefused(getProgram(False), "a sandbox that restricts the filesystem");
+            return;
+        }
         Program p = getProgram(False);
         string dir = confined + "java-opts";
 
@@ -441,6 +471,11 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
         string dir = realpath(scratch) + "/parent-cp";
         mkdir(dir, 0700);
 
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False), "a sandbox that denies the path");
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the path");
+            return;
+        }
         Program p = getProgram(False);
         hash<auto> rv = p.callFunction("java_add_parent", dir);
         assertRegex("^refused: .*FILESYSTEM-ACCESS-DENIED", rv.rv, rv.rv);
@@ -468,6 +503,10 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
         ClassLoaderAccessProbe::writeJar(root + "/link/dep.jar", NOTHING, other, compileClass(other));
         symlink(root + "/real/main.jar", root + "/link/main.jar");
 
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, root + "/real"), "a sandbox that allows the jar");
+            return;
+        }
         Program p = getProgram(False, root + "/real");
         string user = getName("ManifestUser");
         hash<auto> rv = p.callFunction("java_compile", ("-cp", root + "/link/main.jar"), user,
@@ -523,6 +562,10 @@ hash<auto> sub kotlin_compile(hash<auto> sources, *hash<auto> injected, *softlis
         mkdir(dir, 0700);
         string fifo = dir + "/special.jar";
         mkfifo(fifo);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False), "a sandbox that denies the file");
+            return;
+        }
         Program p = getProgram(False);
         string user = getName("SpecialUser");
         hash<auto> rv = p.callFunction("java_compile", ("-cp", fifo), user, sprintf("public class %s { }", user));
@@ -559,24 +602,32 @@ public class %s extends AbstractProcessor {
         f.write(name + "\n");
         f.close();
 
-        # restricted code, with no options and with options: the processor on its classpath does not run
-        Program p = getProgram(False, dir);
-        string user = getName("ProcessorUser");
-        hash<auto> rv = p.callFunction("java_add_classpath", "loader", dir, user,
-            sprintf("public class %s { }", user));
-        assertTrue(rv.ok, rv.desc);
-        assertFalse(is_file("processor-ran"), "no options");
-        # JDK 23 and later do not discover processors without this option
-        user = getName("ProcessorUser");
-        rv = p.callFunction("java_compile", ("-proc:full",), user, sprintf("public class %s { }", user));
-        assertFalse(rv.ok);
-        assertRegex(OptionError, rv.desc);
-        assertFalse(is_file("processor-ran"), "the option that enables discovery");
-        p = getProgram(False, dir);
-        user = getName("ProcessorUser");
-        rv = p.callFunction("java_compile", ("-cp", dir), user, sprintf("public class %s { }", user));
-        assertTrue(rv.ok, rv.desc);
-        assertFalse(is_file("processor-ran"), "a classpath option");
+        Program p;
+        string user;
+        hash<auto> rv;
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # restricted code is refused jni, so it cannot run the processor
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the directory");
+            assertFalse(is_file("processor-ran"), "refused");
+        } else {
+            # restricted code, with no options and with options: the processor on its classpath does not run
+            p = getProgram(False, dir);
+            user = getName("ProcessorUser");
+            rv = p.callFunction("java_add_classpath", "loader", dir, user, sprintf("public class %s { }", user));
+            assertTrue(rv.ok, rv.desc);
+            assertFalse(is_file("processor-ran"), "no options");
+            # JDK 23 and later do not discover processors without this option
+            user = getName("ProcessorUser");
+            rv = p.callFunction("java_compile", ("-proc:full",), user, sprintf("public class %s { }", user));
+            assertFalse(rv.ok);
+            assertRegex(OptionError, rv.desc);
+            assertFalse(is_file("processor-ran"), "the option that enables discovery");
+            p = getProgram(False, dir);
+            user = getName("ProcessorUser");
+            rv = p.callFunction("java_compile", ("-cp", dir), user, sprintf("public class %s { }", user));
+            assertTrue(rv.ok, rv.desc);
+            assertFalse(is_file("processor-ran"), "a classpath option");
+        }
 
         # the control: for trusted code, the same processor runs
         p = getProgram(False, NOTHING, NOTHING, False);
@@ -603,12 +654,22 @@ public class %s extends AbstractProcessor {
         hash<string, string> out = runChild("output", tmp, kotlin_jars);
         # whatever the compiler makes of them, no file is left outside of its directory
         assertEq(4, out.size(), sprintf("%y", out));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the tenant's sandbox restricts the filesystem, so the compiles are refused jni before they start
+            map assertRegex("^refused: INVALID-FUNCTION-ACCESS: " + UncontrolledRefused.substr(1), $1.value, $1.key),
+                out.pairIterator();
+        }
         assertEq("", trim(backquote(sprintf("find %s -type f", shellQuote(root)))));
     }
 
     loaderRoutesTest() {
         string dir = realpath(scratch) + "/routes";
         mkdir(dir, 0700);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False), "a sandbox that denies the path");
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the path");
+            return;
+        }
         Program p = getProgram(False);
         assertRegex("^refused: .*FILESYSTEM-ACCESS-DENIED", p.callFunction("add_orig", dir));
         # a subclass of the Program's class loader adds a URL: the Program is reached, and the policy refuses the path
@@ -629,7 +690,12 @@ public class %s extends AbstractProcessor {
         mkdir(dir, 0700);
         writeClass(dir + "/CurrentDirFixture.class", "CurrentDirFixture");
         hash<string, string> out = runChild("no-locations", NOTHING, NOTHING, dir);
-        assertEq("refused", out.restricted);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so the compile is refused jni before it starts
+            assertRegex("^refused: INVALID-FUNCTION-ACCESS: " + UncontrolledRefused.substr(1), out.restricted);
+        } else {
+            assertRegex("^refused: ", out.restricted);
+        }
         # the control: the fixture is found for trusted code
         assertEq("compiled", out.trusted);
     }
@@ -650,10 +716,18 @@ public class %s extends AbstractProcessor {
         f.write(name + "\n");
         f.close();
 
-        Program p = getProgram(False, dir);
-        string user = getName("ServiceUser");
-        hash<auto> rv = p.callFunction("java_add_classpath", "loader", dir, user, sprintf("public class %s { }", user));
-        assertTrue(rv.ok, rv.desc);
+        Program p;
+        string user;
+        hash<auto> rv;
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # restricted code is refused jni, so it cannot load the service
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the directory");
+        } else {
+            p = getProgram(False, dir);
+            user = getName("ServiceUser");
+            rv = p.callFunction("java_add_classpath", "loader", dir, user, sprintf("public class %s { }", user));
+            assertTrue(rv.ok, rv.desc);
+        }
         assertEq(NOTHING, Jni::java::lang::System::getProperty("qore.test.compiler-service"),
             "not loaded for restricted code");
 
@@ -669,6 +743,10 @@ public class %s extends AbstractProcessor {
         string dir = realpath(scratch) + "/non-archive";
         mkdir(dir, 0700);
         ClassLoaderAccessProbe::writeJar(dir + "/classes.dat", "other.jar", NOTHING, NOTHING);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the directory");
+            return;
+        }
         Program p = getProgram(False, dir);
         string user = getName("NonArchiveUser");
         hash<auto> rv = p.callFunction("java_compile", ("-cp", dir + "/classes.dat"), user,
@@ -691,6 +769,14 @@ public class %s extends AbstractProcessor {
         # never opened: each form is refused before anything could block on it
         mkfifo(dir + "/entry.data");
         symlink("entry.data", dir + "/linked.jar");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the directory");
+            foreach string entry in ("entry.data", "linked.jar") {
+                string path = dir + "/" + entry;
+                assertCmdRefused(getProgram(False, dir).callFunction("module_add_classpath", path), path, entry);
+            }
+            return;
+        }
         foreach string entry in ("entry.data", "linked.jar") {
             string path = dir + "/" + entry;
             string user = getName("SpecialNameUser");
@@ -710,6 +796,13 @@ public class %s extends AbstractProcessor {
         string dir = root + "/allowed";
         mkdir(root, 0700);
         mkdir(dir, 0700);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, dir, NOTHING, True, NOTHING, QSEC_READ | QSEC_WRITE | QSEC_CREATE),
+                "a sandbox that allows writing the directory");
+            assertEq("", trim(backquote(sprintf("find %s -mindepth 1 ! -path %s", shellQuote(root), shellQuote(dir)))),
+                "refused");
+            return;
+        }
         # the compiler's file manager has no location for native headers, and annotation processing is off for this
         # caller, so neither option makes a file, in the directory or beside it
         foreach string opt in ("-h", "-s") {
@@ -743,8 +836,13 @@ public class %s extends AbstractProcessor {
         assertRegex("No suitable driver", rv.desc);
         assertNRegex("not a regular file", rv.desc);
 
-        # the control: a sandbox that restricts the filesystem refuses the same classpath
+        # the control: a sandbox that restricts the filesystem refuses the same classpath; where such a sandbox is
+        # refused jni, the module command is refused before the classpath is checked (qore#7832)
         rv = getProgram(False, dir).callFunction("module_add_classpath", classpath);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertCmdRefused(rv, classpath, "a sandbox that restricts the filesystem");
+            return;
+        }
         assertFalse(rv.ok);
         assertEq("JNI-CLASSPATH-ERROR", rv.err, rv.desc);
         assertRegex("not a regular file", rv.desc);
@@ -757,6 +855,11 @@ public class %s extends AbstractProcessor {
         }
         # a match whose target does not exist is checked as a target that exists is
         symlink(root + "/other/absent.jar", root + "/allowed/entry.jar");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, root + "/allowed"), "a sandbox that allows the directory");
+            assertJniRefused(getProgram(False, root), "a sandbox that allows the target's directory");
+            return;
+        }
         Program p = getProgram(False, root + "/allowed");
         string user = getName("UnresolvedUser");
         hash<auto> rv = p.callFunction("java_add_classpath", "loader", root + "/allowed/*.jar", user,
@@ -794,16 +897,22 @@ public class %s extends AbstractProcessor {
             string body = sprintf("%s d;", i.cls);
             # the compiler does not see the package of a file that the policy denies
             string expected = sprintf("package %s does not exist", i.cls.split(".")[0]);
-            string user = getName("DirectoryUser");
-            hash<auto> rv = getProgram(False, root + "/allowed", NOTHING, True, i.denied).callFunction("java_add_classpath",
-                "loader", root + "/allowed", user, sprintf("public class %s { %s }", user, body));
-            assertFalse(rv.ok, i.cls + " through the class loader's location");
-            assertRegex(expected, rv.diag, i.cls + " through the class loader's location");
-            user = getName("DirectoryUser");
-            rv = getProgram(False, root + "/allowed", NOTHING, True, i.denied).callFunction("java_compile",
-                ("-cp", root + "/allowed"), user, sprintf("public class %s { %s }", user, body));
-            assertFalse(rv.ok, i.cls + " through a classpath option");
-            assertRegex(expected, rv.diag, i.cls + " through a classpath option");
+            string user;
+            hash<auto> rv;
+            if (hasUncontrolledApiRestrictionClasses()) {
+                assertJniRefused(getProgram(False, root + "/allowed", NOTHING, True, i.denied), i.cls);
+            } else {
+                user = getName("DirectoryUser");
+                rv = getProgram(False, root + "/allowed", NOTHING, True, i.denied).callFunction("java_add_classpath",
+                    "loader", root + "/allowed", user, sprintf("public class %s { %s }", user, body));
+                assertFalse(rv.ok, i.cls + " through the class loader's location");
+                assertRegex(expected, rv.diag, i.cls + " through the class loader's location");
+                user = getName("DirectoryUser");
+                rv = getProgram(False, root + "/allowed", NOTHING, True, i.denied).callFunction("java_compile",
+                    ("-cp", root + "/allowed"), user, sprintf("public class %s { %s }", user, body));
+                assertFalse(rv.ok, i.cls + " through a classpath option");
+                assertRegex(expected, rv.diag, i.cls + " through a classpath option");
+            }
             # the control: for trusted code, the same class is found
             user = getName("DirectoryUser");
             rv = getProgram(False, NOTHING, NOTHING, False).callFunction("java_compile", ("-cp", root + "/allowed"),
@@ -811,6 +920,9 @@ public class %s extends AbstractProcessor {
             assertTrue(rv.ok, i.cls + ": " + rv.desc);
         }
 
+        if (hasUncontrolledApiRestrictionClasses()) {
+            return;
+        }
         # a file that the policy allows below the directory is found
         f = new File();
         f.open2(root + "/allowed/PlainDep.class", O_CREAT | O_WRONLY | O_TRUNC, 0600);
@@ -829,6 +941,14 @@ public class %s extends AbstractProcessor {
         mkdir(root + "/private-target", 0700);
         symlink(root + "/private-target", root + "/entry");
         Program p = getProgram(False);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the refusals say nothing about the target either
+            hash<auto> rv = p.callFunction("module_add_classpath", root + "/entry");
+            assertCmdRefused(rv, root + "/entry", "the module command");
+            assertNRegex("private-target", rv.desc);
+            assertJniRefused(p, "a compile");
+            return;
+        }
         foreach hash<auto> rv in (p.callFunction("module_add_classpath", root + "/entry"),
                 p.callFunction("java_compile", ("-cp", root + "/entry"), getName("TargetUser"), "public class X { }")) {
             assertFalse(rv.ok);
@@ -863,6 +983,13 @@ public class %s extends AbstractProcessor {
         string dep = getName("NetworkOnlyDep");
         writeClass(dir + "/" + dep + ".class", dep);
         Program p = getProgram(False, NOTHING, True, True, NOTHING, QSEC_READ, False);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the network, which jni does not enforce either; it is refused for the network only
+            assertJniRefused(p, "a sandbox that restricts only the network");
+            hash<auto> rv = compileJava(p, ());
+            assertRegex("restricts NETWORK \\(PO_NO_NETWORK\\), which", rv.desc, "the network only");
+            return;
+        }
         string user = getName("NetworkOnlyUser");
         hash<auto> rv = p.callFunction("java_compile", (), user, sprintf("public class %s { }", user));
         assertTrue(rv.ok, rv.desc);
@@ -890,12 +1017,20 @@ public class %s extends AbstractProcessor {
             ClassLoaderAccessProbe::writeJar(jar, prefix + dir + "/classes/", NOTHING, NOTHING);
             Program p = getProgram(False, dir);
             hash<auto> rv = p.callFunction("module_add_classpath", jar);
+            if (hasUncontrolledApiRestrictionClasses()) {
+                assertCmdRefused(rv, jar, prefix);
+                continue;
+            }
             assertFalse(rv.ok, prefix);
             assertEq("JNI-CLASSPATH-ERROR", rv.err, prefix);
             assertRegex("cannot be checked exactly", rv.desc, prefix);
             assertFalse(p.callFunction("can_load", dep), prefix);
         }
 
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the directory");
+            return;
+        }
         foreach string prefix in ("file://", "file://localhost", "file://LocalHost") {
             string jar = sprintf("%s/local%d.jar", dir, ++counter);
             ClassLoaderAccessProbe::writeJar(jar, prefix + dir + "/classes/", NOTHING, NOTHING);
@@ -929,6 +1064,10 @@ public class %s extends AbstractProcessor {
 
         # an entry with the form of a directory that names a file is refused for a compiler
         ClassLoaderAccessProbe::writeJar(dir + "/file-form.jar", "named.jar/", NOTHING, NOTHING);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the directory");
+            return;
+        }
         Program p = getProgram(False, dir);
         string user = getName("DirectoryFormUser");
         hash<auto> rv = p.callFunction("java_compile", ("-cp", dir + "/file-form.jar"), user,
@@ -963,6 +1102,10 @@ public class %s extends AbstractProcessor {
         # the file has no archive name, and a link with one selects it; its manifest is checked as a jar's
         ClassLoaderAccessProbe::writeJar(dir + "/content.bin", NOTHING, dep, compileClass(dep));
         symlink("content.bin", dir + "/selected.jar");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, dir), "a sandbox that allows the directory");
+            return;
+        }
         Program p = getProgram(False, dir);
         string user = getName("LinkedArchiveUser");
         hash<auto> rv = p.callFunction("java_compile", ("-cp", dir + "/*"), user,
@@ -981,6 +1124,10 @@ public class %s extends AbstractProcessor {
         writeClass(root + "/a/" + hidden + ".class", hidden);
         mkdir(root + "/a!", 0700);
         ClassLoaderAccessProbe::writeJar(root + "/a!/x.jar", NOTHING, NOTHING, NOTHING);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(True, root + "/a!"), "a sandbox that allows the directory");
+            return;
+        }
         Program p = getProgram(True, root + "/a!");
         string name = getName("KLocUser");
         hash<auto> rv = p.callFunction("kotlin_with_path", root + "/a!/x.jar", name,
@@ -1009,6 +1156,10 @@ public class %s extends AbstractProcessor {
         string hidden = getName("HiddenArchiveDep");
         ClassLoaderAccessProbe::writeJar(denied + "/dep.jar", NOTHING, hidden, compileClass(hidden));
         ClassLoaderAccessProbe::writeJar(allowed + "/dep.jar", NOTHING, NOTHING, NOTHING);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False, allowed), "a sandbox that allows the directory");
+            return;
+        }
         foreach string archive in ("main.JAR", "main.zip") {
             ClassLoaderAccessProbe::writeJar(allowed + "/" + archive, "sub/../dep.jar", NOTHING, NOTHING);
             Program p = getProgram(False, allowed);
@@ -1026,6 +1177,11 @@ public class %s extends AbstractProcessor {
         mkfifo(fifo);
         Program p = getProgram(False);
         hash<auto> rv = p.callFunction("module_add_classpath", fifo);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertCmdRefused(rv, fifo, "a sandbox that denies the file");
+            assertNRegex("not a regular file", rv.desc);
+            return;
+        }
         assertFalse(rv.ok);
         assertEq("FILESYSTEM-ACCESS-DENIED", rv.err, rv.desc);
         assertNRegex("not a regular file", rv.desc);
@@ -1043,6 +1199,12 @@ public class %s extends AbstractProcessor {
     kotlinAfterGovernedTest() {
         checkKotlin();
         hash<string, string> out = runChild("kotlin-after", NOTHING, kotlin_jars);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the tenant's sandbox restricts the filesystem, so it is refused Java (qore#7832)
+            assertRegex("^exception: INVALID-FUNCTION-ACCESS: " + UncontrolledRefused.substr(1), out."tenant thread");
+        } else {
+            assertRegex("^ok: ", out."tenant thread");
+        }
         assertEq("compiled", out."host compile");
     }
 
@@ -1062,9 +1224,19 @@ public class %s extends AbstractProcessor {
 
         # after: the caller of a Java thread is not known, unless the policy is captured
         out = runChild("thread-after");
-        map assertRegex("^refused: .*JNI-SANDBOX-ERROR", out{$1}, $1), ("tenant thread", "host thread");
-        assertEq("ok: true", out."tenant captured");
-        assertEq("ok: false", out."host captured");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the tenant's sandbox restricts the filesystem, so it is refused Java (qore#7832); no code that a
+            # restricting sandbox governs has used Java, so a thread of the host is as before, and the strict policy
+            # below gives the state that such use gives
+            map assertRegex("^exception: INVALID-FUNCTION-ACCESS: " + UncontrolledRefused.substr(1), out{$1}, $1),
+                ("tenant thread", "tenant captured");
+            assertEq("ok: false", out."host thread");
+            assertEq("ok: false", out."host captured");
+        } else {
+            map assertRegex("^refused: .*JNI-SANDBOX-ERROR", out{$1}, $1), ("tenant thread", "host thread");
+            assertEq("ok: true", out."tenant captured");
+            assertEq("ok: false", out."host captured");
+        }
 
         # the strict policy applies from the start
         out = runChild("thread-strict");
@@ -1122,9 +1294,21 @@ public class %s extends AbstractProcessor {
         string user = getName("CpUser");
         string src = sprintf("public class %s { %s d; }", user, dep);
 
+        Program p;
+        hash<auto> rv;
+        if (hasUncontrolledApiRestrictionClasses()) {
+            assertJniRefused(getProgram(False), "a sandbox that denies the directory");
+            assertJniRefused(getProgram(False, realpath(dir)), "a sandbox that allows the directory");
+            # without a filesystem policy, the classpath is added as before
+            p = getProgram(False, NOTHING, True);
+            rv = p.callFunction("java_add_classpath", "loader", dir, user, src);
+            assertTrue(rv.ok, rv.desc);
+            return;
+        }
+
         # denied by the policy: the class is not read
-        Program p = getProgram(False);
-        hash<auto> rv = p.callFunction("java_compile", ("-cp", confined + "cp"), user, src);
+        p = getProgram(False);
+        rv = p.callFunction("java_compile", ("-cp", confined + "cp"), user, src);
         assertFalse(rv.ok);
         assertEq("FILESYSTEM-ACCESS-DENIED", rv.err);
         rv = p.callFunction("java_compile", ("--class-path=" + confined + "cp",), user, src);
@@ -1183,6 +1367,13 @@ public class %s extends AbstractProcessor {
         # a sandbox that restricts the network and not the filesystem: the compiler options and classpaths are not
         # restricted
         Program p = getProgram(False, NOTHING, True, True, NOTHING, QSEC_READ, False);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the network, which jni does not enforce either; it is refused for the network only
+            assertJniRefused(p, "a sandbox that restricts only the network");
+            hash<auto> rv = compileJava(p, ());
+            assertRegex("restricts NETWORK \\(PO_NO_NETWORK\\), which", rv.desc, "the network only");
+            return;
+        }
         hash<auto> rv = compileJava(p, ("-Xlint:unchecked", "-cp", dir, "-d", dir));
         assertTrue(rv.ok, rv.desc);
         string user = getName("NetworkRestrictedUser");
@@ -1191,6 +1382,49 @@ public class %s extends AbstractProcessor {
         # the control: this sandbox does restrict the network
         rv = p.callFunction("jdbc_open", dir);
         assertEq("NETWORK-ACCESS-DENIED", rv.err, rv.desc);
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
+    #! returns the name of a test case whose restricted callers are refused jni where the Qore library has the
+    #! uncontrolled API restriction classes, named for that refusal there (qore#7832)
+    private static string refusedName(string name) {
+        return hasUncontrolledApiRestrictionClasses()
+            ? name + "; a sandbox that restricts the filesystem or the network is refused jni (uncontrolled API "
+                "restriction classes)"
+            : name;
+    }
+
+    #! asserts that jni, an uncontrolled API, is refused to the code of the Program, whose sandbox restricts the
+    #! filesystem or the network, which jni does not enforce (qore#7832)
+    /** the compile is refused before the compiler or its policy is reached
+    */
+    private assertJniRefused(Program p, string label) {
+        hash<auto> rv = compileJava(p, ());
+        assertFalse(rv.ok, label + ": refused");
+        assertEq("INVALID-FUNCTION-ACCESS", rv.err, label + ": refused: " + rv.desc);
+        assertRegex(UncontrolledRefused, rv.desc, label + ": refused");
+    }
+
+    #! asserts that the add-classpath module command was refused to sandboxed code, as to code with
+    #! PO_NO_UNCONTROLLED_APIS, before the path was checked (qore#7832)
+    /** the description ends with the command, which has the path as the caller gave it
+    */
+    private assertCmdRefused(hash<auto> rv, string path, string label) {
+        assertFalse(rv.ok, label + ": refused");
+        assertEq("JNI-SANDBOX-ERROR", rv.err, label + ": refused: " + rv.desc);
+        assertRegex(AddClasspathRefused, rv.desc, label + ": refused");
+        assertEq(True, rv.desc.find("module command error from command 'add-classpath " + path) >= 0,
+            label + ": the command: " + rv.desc);
     }
 
     #! returns names that must be refused; none of them can leave the scratch directory
@@ -1224,7 +1458,10 @@ public class %s extends AbstractProcessor {
     }
 
     #! returns a Program; by default its sandbox denies filesystem access and allows uncontrolled APIs, as Java needs
-    /** @param kotlin if the Program compiles Kotlin
+    /** A Qore library with the uncontrolled API restriction classes refuses jni to the code of a sandbox that restricts
+        the filesystem or the network, as jni enforces neither (qore#7832); the cases assert that refusal there.
+
+        @param kotlin if the Program compiles Kotlin
         @param allowed_path a path that the filesystem policy allows reading
         @param open if the sandbox allows all filesystem access
         @param sandboxed if the Program has a sandbox
@@ -1249,8 +1486,12 @@ public class %s extends AbstractProcessor {
             sm.setUncontrolledApiPolicy(True);
             sm.setFilesystemDefaultPolicy(open ?? False);
             if (open && open_network) {
-                # restricts nothing, as a sandbox for interrupts or limits only
+                # restricts nothing, as a sandbox for interrupts or limits only; since qore#9158 a sandbox whose bind
+                # policy is not set restricts the network, so it sets that as well where the Qore library has it
                 sm.setNetworkDefaultPolicy(True);
+                if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+                    call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+                }
             }
             if (allowed_path) {
                 sm.addFilesystemAllowedPath(allowed_path, allowed_mode);

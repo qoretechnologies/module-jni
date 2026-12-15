@@ -18,6 +18,7 @@
 %module-cmd(jni) import org.qore.jni.test.Utf8Boundary
 %module-cmd(jni) import org.qore.jni.test.Utf8Driver
 %module-cmd(jni) import java.lang.System
+%module-cmd(jni) import java.util.concurrent.atomic.AtomicReference
 
 #! "f", a-umlaut, sharp s in ISO-8859-1
 const Latin1 = <66e4df>;
@@ -68,9 +69,75 @@ string sub res() {
 }
 ";
 
+#! the source of a Program whose class loader the host takes before its sandbox is set (qore#7832)
+const LoaderSource = "%requires jni
+%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+object sub own_loader() {
+    return QoreURLClassLoader::getCurrent();
+}
+";
+
+#! the refusal of the add-classpath module command to code that a sandbox restricting the filesystem governs, as jni
+#! does not enforce it (qore#7832)
+const AddClasspathRefused = "^cannot use the \"add-classpath\" module command, which adds to the Program's "
+    "classpath: the code that issued the command has parse options that forbid it \\(0x200000000000, 0x0\\)";
+
+#! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+#! sandbox restricts (qore#7832)
+bool sub has_uncontrolled_api_restriction_classes() {
+    foreach hash<auto> opt in (get_qore_option_list()) {
+        if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+            return opt.value;
+        }
+    }
+    return False;
+}
+
+#! prints whether the sandboxed Program's own add-classpath command is refused, as the sandbox restricts the
+#! filesystem, which jni does not enforce (qore#7832)
+sub classpath_refusal(SandboxManager sm, string classpath) {
+    *string desc;
+    string rc = parse_sandboxed(sm, "%requires jni\n%module-cmd(jni) add-classpath " + classpath + "\n", NOTHING,
+        \desc);
+    result("the sandboxed Program's own classpath command is refused", "JNI-SANDBOX-ERROR: OK",
+        rc + ": " + (regex(desc ?? "", AddClasspathRefused) ? "OK" : (desc ?? "<no description>")));
+}
+
+#! returns the error of the host's add-classpath command for a sandboxed Program, or "parsed: " and the resource
+#! that the host reads through the Program's class loader (or the error of reading it)
+/** The sandbox restricts the filesystem, so the Program's own code is refused jni (qore#7832); the host takes the
+    Program's class loader before the sandbox is set, and the command that it issues for the Program is checked
+    against the Program's sandbox as the JVM uses the entry
+*/
+string sub host_classpath_result(SandboxManager sm, string classpath, *reference<string> desc) {
+    Program p(PO_NEW_STYLE);
+    p.parse(LoaderSource, "jni-strict-utf8-classpath");
+    # wrapped again by the host's classes, as the methods of the Program's classes are refused to the host
+    object loader = (new AtomicReference(p.callFunction("own_loader"))).get();
+    p.setSandboxManager(sm);
+    try {
+        p.issueModuleCmd("jni", "add-classpath " + classpath);
+    } catch (hash<ExceptionInfo> ex) {
+        desc = ex.desc;
+        return ex.err;
+    }
+    try {
+        *object stream = loader.getResourceAsStream("res.txt");
+        return "parsed: " + (stream ? stream.readAllBytes().toString() : "<no resource>");
+    } catch (hash<ExceptionInfo> ex) {
+        return "parsed: " + ex.err;
+    }
+}
+
 #! returns the error of adding the classpath in a sandboxed Program, or "parsed: " and the resource it reads (or the
 #! error of reading it)
+/** With a Qore library that has the uncontrolled API restriction classes, the host adds the classpath for the
+    Program instead (see host_classpath_result())
+*/
 string sub classpath_result(SandboxManager sm, string classpath, *reference<string> desc) {
+    if (has_uncontrolled_api_restriction_classes()) {
+        return host_classpath_result(sm, classpath, \desc);
+    }
     Program p;
     string rc = parse_sandboxed(sm, replace(ClasspathSource, "%PATH%", classpath), \p, \desc);
     if (rc != "parsed") {
@@ -120,7 +187,10 @@ sub remove_res_dirs(list<string> dirs) {
 
 #! classpath entries in the default encoding, with a non-ASCII character, are checked against the sandbox policy as
 #! the JVM uses them
-/** Run with ISO-8859-1 as the default encoding and as the JVM's file name encoding (LC_ALL=en_US.iso88591), in an
+/** The sandbox restricts the filesystem: with a Qore library that has the uncontrolled API restriction classes, the
+    Program's own add-classpath command is refused, and the host issues it for the Program instead (qore#7832)
+
+    Run with ISO-8859-1 as the default encoding and as the JVM's file name encoding (LC_ALL=en_US.iso88591), in an
     empty directory, which is the JVM's \c user.dir
 */
 sub classpath_case() {
@@ -146,6 +216,9 @@ sub classpath_case() {
     if (!sm) {
         printf("result: classpath: skipped (this Qore library cannot allow uncontrolled APIs in a sandbox)\n");
         return;
+    }
+    if (has_uncontrolled_api_restriction_classes()) {
+        classpath_refusal(sm, allowed);
     }
     result("classpath entry in an allowed directory", "parsed: allowed", classpath_result(sm, allowed));
     result("classpath entry outside the allowed directory", "FILESYSTEM-ACCESS-DENIED",
@@ -190,6 +263,9 @@ sub classpath_unmappable_case() {
     if (!sm) {
         printf("result: classpath: skipped (this Qore library cannot allow uncontrolled APIs in a sandbox)\n");
         return;
+    }
+    if (has_uncontrolled_api_restriction_classes()) {
+        classpath_refusal(sm, allowed);
     }
     *string desc;
     string rc = classpath_result(sm, allowed + DirSep + binary_to_string(EmojiUtf8, "UTF-8"), \desc);
