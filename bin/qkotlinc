@@ -5,6 +5,11 @@
     This script wraps the kotlinc compiler to automatically set up the classpath
     for Qore JNI integration, enabling Kotlin code to call Qore APIs.
 
+    The classes of the dynamic imports of the sources (qore.*, qoremod.*, python.* and pythonmod.*, for example
+    import qoremod.CsvUtil.CsvFileIterator or import pythonmod.statistics.`$Functions` as statistics) are generated
+    in a temporary directory on kotlinc's classpath, as qjavac does for Java; at run time Qore's class loader
+    generates them again.
+
     Arguments not explicitly processed by this script are passed directly to kotlinc.
 
     Copyright (C) 2016 - 2026 Qore Technologies, s.r.o.
@@ -16,7 +21,11 @@
 %enable-all-warnings
 
 %requires Util
+%requires FsUtil
 %requires process
+%requires jni
+
+%module-cmd(jni) import org.qore.jni.compiler.QoreDynamicImportStubs
 
 %exec-class QKotlinCompilerCmd
 
@@ -61,6 +70,23 @@ class QKotlinCompilerCmd {
             classpath = qore_jar + (qore_jar ? ":" : "") + classpath;
         } else {
             classpath = qore_jar;
+        }
+
+        # the classes of the dynamic imports of the sources
+        TmpDir stubs_dir("qkotlinc-");
+        int stubs;
+        try {
+            stubs = QoreDynamicImportStubs::writeStubs(stubs_dir.path, kotlin_sources);
+        } catch (hash<ExceptionInfo> ex) {
+            stderr.printf("ERROR: cannot generate the classes of the dynamic imports: %s: %s\n", ex.err, ex.desc);
+            set_return_value(ERR_COMPILATION_FAILURE);
+            return;
+        }
+        if (stubs) {
+            classpath = stubs_dir.path + (classpath ? ":" + classpath : "");
+            if (!quiet) {
+                printf("Generated %d class%s for dynamic imports\n", stubs, stubs == 1 ? "" : "es");
+            }
         }
 
         # Build kotlinc command
@@ -115,8 +141,14 @@ class QKotlinCompilerCmd {
         }
 
         # Try common locations
-        list<string> common_paths = (
+        list<string> common_paths = ();
+        if (ENV.KOTLIN_HOME) {
+            push common_paths, ENV.KOTLIN_HOME + "/bin/kotlinc";
+        }
+        common_paths += (
             "/usr/share/qore/java/kotlin/bin/kotlinc",
+            "/opt/kotlin/bin/kotlinc",
+            "/opt/kotlinc/bin/kotlinc",
             "/usr/bin/kotlinc",
             "/usr/local/bin/kotlinc",
             "/snap/bin/kotlinc",
