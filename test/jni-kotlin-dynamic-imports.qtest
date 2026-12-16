@@ -1,0 +1,368 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# Kotlin code imports Qore modules and Python modules directly, as Java code does: the classes of the imports of
+# qore.*, qoremod.*, python.* and pythonmod.* are generated for the Kotlin compiler (QoreDynamicImportStubs), by
+# QoreKotlinCompiler and by qkotlinc
+
+%modern
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+%requires Util
+%requires FsUtil
+%requires jni
+
+# the python module is in another repository
+%try-module python
+%define NoPython
+%endtry
+
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreDynamicImportStubs
+%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+%module-cmd(jni) import java.lang.System
+
+%exec-class KotlinDynamicImportsTest
+
+class KotlinDynamicImportsTest inherits QUnit::Test {
+    private {
+        # the Kotlin home directory, if available
+        *string kotlin_home;
+
+        const OrdersCsv = "id,region,amount\n1,EU,120\n2,US,340\n3,EU,80\n4,US,210\n";
+
+        # a Kotlin program that imports a Qore module's class directly
+        const OrdersKt = "import org.qore.jni.Hash
+
+// a Qore module's class
+import qoremod.CsvUtil.CsvFileIterator
+
+fun main() {
+    val csv = CsvFileIterator(\"orders.csv\",
+        Hash(mapOf(\"header_names\" to true, \"fields\" to mapOf(\"amount\" to \"int\"))))
+    var total = 0L
+    while (csv.next()) {
+        val row = csv.getValue() as Map<*, *>
+        println(\"${row[\"region\"]} ${row[\"amount\"]}\")
+        total += row[\"amount\"] as Long
+    }
+    println(\"total: $total\")
+}
+";
+
+        # a Kotlin program that imports a Python module's functions through Qore, with an alias
+        const MedianKt = "import pythonmod.statistics.`$Functions` as statistics
+
+fun main() {
+    println(\"median: ${statistics.median(listOf(120, 340, 80, 210))}\")
+}
+";
+    }
+
+    constructor() : Test("Kotlin dynamic imports", "1.0") {
+        kotlin_home = getKotlinHome();
+        addTestCase("import scanning", \scanTest());
+        addTestCase("comments, strings and statements", \scanSyntaxTest());
+        addTestCase("a class already loaded in the process", \alreadyLoadedTest());
+        addTestCase("imports that cannot be resolved", \unresolvedTest());
+        addTestCase("QoreKotlinCompiler", \compilerTest());
+        addTestCase("classes of a Qore module", \moduleStubsTest());
+        addTestCase("star import", \starImportTest());
+        addTestCase("no dynamic imports", \noImportsTest());
+        addTestCase("symbolic link refused", \symlinkTest());
+        addTestCase("classes of a Python module", \pythonStubsTest());
+        addTestCase("qkotlinc compiles and runs a Qore module import", \qkotlincModuleTest());
+        addTestCase("qkotlinc compiles and runs a Python module import", \qkotlincPythonTest());
+        addTestCase("qkotlinc reports an import that does not resolve", \qkotlincMissingTest());
+        set_return_value(main());
+    }
+
+    scanTest() {
+        string src = "package example
+import qore.Qore.Thread.Counter
+import qoremod.CsvUtil.CsvFileIterator;
+import qoremod . CsvUtil . CsvFileWriter
+import pythonmod.statistics.`$Functions` as statistics
+import python.json.`$Functions`
+import qoremod.SqlUtil.*
+import kotlin.collections.List
+import java.util.TreeSet
+import org.qore.jni.Hash
+// import qoremod.CsvUtil.Commented
+val s = \"import qoremod.CsvUtil.InString\"
+";
+        list<string> imports = map $1.toString(), QoreDynamicImportStubs::scanKotlinImports(src);
+        assertEq((
+            "qore.Qore.Thread.Counter",
+            "qoremod.CsvUtil.CsvFileIterator",
+            "qoremod.CsvUtil.CsvFileWriter",
+            "pythonmod.statistics.$Functions",
+            "python.json.$Functions",
+            "qoremod.SqlUtil.*",
+        ), imports);
+        assertTrue(QoreDynamicImportStubs::isDynamicName("qoremod.CsvUtil.CsvFileIterator"));
+        # the root packages are dynamic for star imports only
+        assertEq(("qore.*", "python.*"),
+            map $1.toString(), QoreDynamicImportStubs::scanKotlinImports("import qore.*\nimport python.*\n"
+                "import qore\n"));
+        assertFalse(QoreDynamicImportStubs::isDynamicName("kotlin.collections.List"));
+        assertFalse(QoreDynamicImportStubs::isDynamicName("qoremodx.A"));
+    }
+
+    scanSyntaxTest() {
+        # a byte order mark, several imports on a line, and imports in comments, nested comments and strings
+        string src = "\ufeffimport qoremod.CsvUtil.CsvFileIterator; import qoremod.CsvUtil.CsvFileWriter
+/* a comment
+import qoremod.Missing.InComment
+/* nested */
+import qoremod.Missing.InNestedComment
+*/
+val a = \"\"\"
+import qoremod.Missing.InRawString
+\"\"\"
+val b = \"x\\\"; import qoremod.Missing.InString\"
+val c = '\"'
+import qore.Qore.Thread.Counter
+import pythonmod.statistics.`$Functions`
+";
+        assertEq((
+            "qoremod.CsvUtil.CsvFileIterator",
+            "qoremod.CsvUtil.CsvFileWriter",
+            "qore.Qore.Thread.Counter",
+            "pythonmod.statistics.$Functions",
+        ), map $1.toString(), QoreDynamicImportStubs::scanKotlinImports(src));
+    }
+
+    alreadyLoadedTest() {
+        # classes that a class loader of the process defined before the stubs are written
+        QoreURLClassLoader loader = QoreURLClassLoader::getCurrent();
+        loader.loadClass("qore.Qore.Thread.Counter");
+        loader.loadClass("qoremod.CsvUtil.CsvFileIterator");
+        TmpDir tmp("kt-stubs-");
+        writeStubs(tmp.path, "import qore.Qore.Thread.Counter\nimport qoremod.CsvUtil.CsvFileIterator\n");
+        assertTrue(is_file(tmp.path + "/qore/Qore/Thread/Counter.class"));
+        assertTrue(is_file(tmp.path + "/qoremod/CsvUtil/CsvFileIterator.class"));
+        assertTrue(is_file(tmp.path + "/qoremod/CsvUtil/AbstractCsvIterator.class"));
+    }
+
+    unresolvedTest() {
+        # a module that cannot be loaded, also in a star import, and a class that does not exist generate nothing
+        # and raise no error: the compiler reports what it cannot resolve
+        TmpDir tmp("kt-stubs-");
+        assertEq(0, writeStubs(tmp.path, "import qoremod.NoSuchModuleXyz.*
+import qoremod.NoSuchModuleXyz.Foo
+import pythonmod.no_such_python_module_xyz.*
+import pythonmod.no_such_python_module_xyz.Foo
+import qore.Qore.NoSuchClassXyz
+"));
+        assertEq((), find_all(tmp.path));
+    }
+
+    compilerTest() {
+        if (!kotlin_home) {
+            if (ENV.CI) {
+                throw "KOTLIN-MISSING", "the Kotlin compiler is required in CI";
+            }
+            testSkip("the Kotlin compiler is not available");
+        }
+        QoreURLClassLoader loader = QoreURLClassLoader::getCurrent();
+        loader.addPath(kotlin_home + "/lib/kotlin-compiler.jar");
+        object compiler_class = loader.loadClass("org.qore.jni.compiler.QoreKotlinCompiler");
+        object compiler = compiler_class.getDeclaredConstructor().newInstance();
+        on_exit compiler.close();
+        # a Qore module's class and a backtick-quoted Python import with an alias; a commented-out import of a
+        # module that does not exist is ignored
+        string imports = "import qoremod.CsvUtil.CsvFileIterator\n/* import qoremod.NoSuchModuleXyz.* */\n";
+        string body = "class Reader(path: String) {\n    val it = CsvFileIterator(path)\n}\n";
+%ifndef NoPython
+        imports += "import pythonmod.statistics.`$Functions` as statistics\n";
+        body += "fun median(xs: List<Int>): Any? = statistics.median(xs)\n";
+%endif
+        string src = imports + body;
+        hash<string, binary> rv = compiler.compile({"Reader": src});
+        assertTrue(rv.hasKey("Reader"), sprintf("%y", keys rv));
+        # only the program's own classes are returned
+        assertEq((), select keys rv, $1 =~ /^(qore|qoremod|python|pythonmod)\./);
+        # an import that does not resolve is reported by the compiler
+        assertThrows("JNI-ERROR", "NoSuchClassXyz", \compiler.compile(),
+            {"Missing": "import qoremod.CsvUtil.NoSuchClassXyz\nval x = NoSuchClassXyz::class\n"});
+    }
+
+    moduleStubsTest() {
+        TmpDir tmp("kt-stubs-");
+        int n = writeStubs(tmp.path, "import qoremod.CsvUtil.CsvFileIterator\nfun main() {}\n");
+        # the class, and its parent class, which the compiler needs too
+        assertTrue(is_file(tmp.path + "/qoremod/CsvUtil/CsvFileIterator.class"));
+        assertTrue(is_file(tmp.path + "/qoremod/CsvUtil/AbstractCsvIterator.class"));
+        assertEq(n, (map $1, find_all(tmp.path)).size());
+        # every class written is in a dynamic package
+        foreach string f in (find_all(tmp.path)) {
+            assertRegex("^(qore|qoremod|python|pythonmod)/", f);
+        }
+    }
+
+    starImportTest() {
+        TmpDir tmp("kt-stubs-");
+        writeStubs(tmp.path, "import qoremod.CsvUtil.*\nfun main() {}\n");
+        assertTrue(is_file(tmp.path + "/qoremod/CsvUtil/CsvFileIterator.class"));
+        assertTrue(is_file(tmp.path + "/qoremod/CsvUtil/CsvFileWriter.class"));
+    }
+
+    noImportsTest() {
+        TmpDir tmp("kt-stubs-");
+        assertEq(0, writeStubs(tmp.path, "import kotlin.math.max\nfun main() { println(max(1, 2)) }\n"));
+        assertEq((), find_all(tmp.path));
+        # an import that names no class generates nothing: the compiler reports it
+        assertEq(0, writeStubs(tmp.path, "import qoremod.CsvUtil.NoSuchClass\nfun main() {}\n"));
+    }
+
+    symlinkTest() {
+        TmpDir tmp("kt-stubs-");
+        TmpDir other("kt-stubs-other-");
+        # the file of a class would be written through a symbolic link: nothing is written
+        symlink(other.path, tmp.path + "/qoremod");
+        assertThrows("JNI-ERROR", "symbolic link",
+            \writeStubs(), (tmp.path, "import qoremod.CsvUtil.CsvFileIterator\n"));
+        assertEq((), find_all(other.path));
+    }
+
+    pythonStubsTest() {
+%ifdef NoPython
+        testSkip("the python module is not available");
+%endif
+        TmpDir tmp("kt-stubs-");
+        writeStubs(tmp.path, MedianKt);
+        assertTrue(is_file(tmp.path + "/pythonmod/statistics/$Functions.class"));
+    }
+
+    qkotlincModuleTest() {
+        TmpDir tmp("kt-qkotlinc-");
+        File f();
+        f.open2(tmp.path + "/orders.csv", O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(OrdersCsv);
+        f.close();
+        compile(tmp.path, "Orders.kt", OrdersKt);
+        # only the program's own classes are output; the dynamic classes are generated again where it runs
+        assertEq(("OrdersKt.class",), sort(map $1, find_all(tmp.path + "/out"), $1 =~ /\.class$/));
+        assertEq("EU 120\nUS 340\nEU 80\nUS 210\ntotal: 750\n", run(tmp.path, "OrdersKt"));
+    }
+
+    qkotlincPythonTest() {
+%ifdef NoPython
+        testSkip("the python module is not available");
+%endif
+        TmpDir tmp("kt-qkotlinc-");
+        compile(tmp.path, "Median.kt", MedianKt);
+        assertEq("median: 165.0\n", run(tmp.path, "MedianKt"));
+    }
+
+    qkotlincMissingTest() {
+        TmpDir tmp("kt-qkotlinc-");
+        hash<auto> rv = qkotlinc(tmp.path, "Missing.kt",
+            "import qoremod.CsvUtil.NoSuchClass\nfun main() { println(NoSuchClass::class) }\n");
+        assertEq(1, rv.rc, rv.out);
+        assertRegex("[Uu]nresolved reference.*NoSuchClass", rv.out);
+    }
+
+    #! writes the classes of the dynamic imports of a Kotlin source to a directory
+    private int writeStubs(string dir, string source) {
+        TmpDir src("kt-src-");
+        string file = src.path + "/Source.kt";
+        File f();
+        f.open2(file, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(source);
+        f.close();
+        return QoreDynamicImportStubs::writeStubs(dir, (file,));
+    }
+
+    #! compiles a Kotlin source in \a dir with qkotlinc to dir/out
+    private compile(string dir, string name, string source) {
+        hash<auto> rv = qkotlinc(dir, name, source);
+        assertEq(0, rv.rc, rv.out);
+    }
+
+    #! runs qkotlinc on a Kotlin source in \a dir; returns its exit code and output
+    private hash<auto> qkotlinc(string dir, string name, string source) {
+        if (!kotlin_home) {
+            if (ENV.CI) {
+                throw "KOTLIN-MISSING", "the Kotlin compiler is required in CI";
+            }
+            testSkip("the Kotlin compiler is not available");
+        }
+        File f();
+        f.open2(dir + "/" + name, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(source);
+        f.close();
+        # the module of this build: the child has no module path of its own
+        string module_dir = moduleDir();
+        string cmd = sprintf("cd %s && QORE_MODULE_DIR=%s KOTLIN_HOME=%s %s -b %s -cp %s -d out %s 2>&1",
+            shellQuote(dir), shellQuote(module_dir), shellQuote(kotlin_home), shellQuote(QORE_ARGV[0]),
+            shellQuote(normalize_dir(get_script_dir()) + "/../bin/qkotlinc"),
+            shellQuote(normalize_dir(get_script_dir()) + "/../build/qore-jni.jar"), shellQuote(name));
+        int rc;
+        string out = backquote(cmd, \rc);
+        return {"rc": rc, "out": out};
+    }
+
+    #! runs a compiled Kotlin program with Qore's class loader in the JVM of this process; returns its output
+    private string run(string dir, string cls) {
+        string java = System::getProperty("java.home") + "/bin/java";
+        # the directory of the qore library
+        string libdir = dirname(get_qore_library_info().BinaryModuleDir);
+        # only the program's output is compared: the JVM can write to stderr (ex: "Picked up JAVA_TOOL_OPTIONS")
+        string module_dir = moduleDir();
+        string cmd = sprintf("cd %s && QORE_MODULE_DIR=%s %s -Xshare:off --enable-native-access=ALL-UNNAMED "
+            "-Djava.library.path=%s -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader -cp %s %s "
+            "2> stderr.txt", shellQuote(dir), shellQuote(module_dir),
+            shellQuote(java), shellQuote(libdir),
+            shellQuote(normalize_dir(get_script_dir()) + "/../build/qore-jni.jar:" + kotlin_home
+                + "/lib/kotlin-stdlib.jar:out"),
+            cls);
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, out + ReadOnlyFile::readTextFile(dir + "/stderr.txt"));
+        return out;
+    }
+
+    #! returns the module path for a child process: this build's module first
+    private static string moduleDir() {
+        string dir = normalize_dir(get_script_dir()) + "/../build";
+        return ENV.QORE_MODULE_DIR ? dir + ":" + ENV.QORE_MODULE_DIR : dir;
+    }
+
+    #! returns a string as one word of a shell command
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+
+    #! returns the files below a directory, relative to it
+    private static list<string> find_all(string dir) {
+        list<string> rv = ();
+        Dir d();
+        d.chdir(dir);
+        foreach string f in (d.listFiles()) {
+            push rv, f;
+        }
+        foreach string subdir in (d.listDirs()) {
+            rv += map subdir + "/" + $1, find_all(dir + "/" + subdir);
+        }
+        return rv;
+    }
+
+    #! returns the Kotlin home directory, if the Kotlin compiler is available
+    private static *string getKotlinHome() {
+        list<string> homes = ();
+        if (ENV.KOTLIN_HOME) {
+            push homes, ENV.KOTLIN_HOME;
+        }
+        homes += ("/usr/share/qore/java/kotlin", "/opt/kotlin", "/opt/kotlinc", "/usr/share/kotlin", "/usr/lib/kotlin",
+            "/usr/local/kotlin");
+        foreach string home in (homes) {
+            if (is_executable(home + "/bin/kotlinc") && is_file(home + "/lib/kotlin-stdlib.jar")) {
+                return home;
+            }
+        }
+    }
+}

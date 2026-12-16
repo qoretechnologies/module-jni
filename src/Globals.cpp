@@ -3843,6 +3843,8 @@ static GlobalReference<jclass> getPrimitiveClass(Env& env, const char* wrapperNa
 #include "JavaClassFileManagerImpl.inc"
 #include "JavaClassQoreJavaFileManager.inc"
 #include "JavaClassQoreCompilerPolicy.inc"
+#include "JavaClassQoreDynamicImportStubs.inc"
+#include "JavaClassQoreDynamicImportStubs_DynamicImport.inc"
 
 #include "JavaJarByteBuddy.inc"
 
@@ -3933,6 +3935,11 @@ static ucmap_t ucmap = {
     {"org.qore.jni.compiler.FileManagerImpl", {java_org_qore_jni_FileManagerImpl_class_len, java_org_qore_jni_FileManagerImpl_class}},
     {"org.qore.jni.compiler.QoreJavaFileManager", {java_org_qore_jni_QoreJavaFileManager_class_len, java_org_qore_jni_QoreJavaFileManager_class}},
     {"org.qore.jni.compiler.QoreCompilerPolicy", {java_org_qore_jni_QoreCompilerPolicy_class_len, java_org_qore_jni_QoreCompilerPolicy_class}},
+    {"org.qore.jni.compiler.QoreDynamicImportStubs", {java_org_qore_jni_QoreDynamicImportStubs_class_len,
+        java_org_qore_jni_QoreDynamicImportStubs_class}},
+    {"org.qore.jni.compiler.QoreDynamicImportStubs$DynamicImport",
+        {java_org_qore_jni_QoreDynamicImportStubs_DynamicImport_class_len,
+        java_org_qore_jni_QoreDynamicImportStubs_DynamicImport_class}},
 };
 
 // returns byte[] of class data if found
