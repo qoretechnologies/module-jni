@@ -38,6 +38,11 @@ class Holder {
     }
 }
 
+#! tells whether a sandbox manager governs this code: provenance is captured for the closure only then
+bool sub governed() {
+    return SandboxManager::isSandboxed();
+}
+
 code sub make_plain() {
     return string sub (*object m, *list<auto> args) { return \"called\"; };
 }
@@ -96,6 +101,9 @@ bool sandboxed = (ARGV[2] ?? "1") == "1";
     p.parse(Source, "closure-teardown");
     # the Program takes its execution mode when its code is committed: the mode given to this process
     out("exec mode", sprintf("%d", p.getExecMode()));
+    # the regression cases reach the bug only when the closure captures sandbox provenance, which needs a governing
+    # manager; the parent checks this line so that a sandbox that stops governing the code fails the test
+    out("governed", p.callFunction("governed") ? "True" : "False");
     if (case_name == "closure-object") {
         list = new ArrayList();
         p.callFunction("add_closure", how, list);

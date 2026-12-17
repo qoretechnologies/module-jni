@@ -103,6 +103,8 @@ class JniSandboxedClosureTeardownTest inherits QUnit::Test {
         }
         hash<auto> res = {"rc": rc, "out": out, "label": label, "case": case_name};
         assertEq("deleted", getResult(res, "program"), label + ": " + out);
+        # a sandboxed case tests the bug only if the sandbox governs the code (provenance is captured only then)
+        assertEq(sandboxed ? "True" : "False", getResult(res, "governed"), label + ": governed: " + out);
         # the child runs in the execution mode given to this process
         if (*string exec_mode = execModeOptions()."exec-mode") {
             assertEq(string(ExecModes{exec_mode}), getResult(res, "exec mode"), label + ": exec mode");
