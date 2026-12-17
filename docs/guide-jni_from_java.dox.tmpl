@@ -228,4 +228,42 @@ Object obj = newClassData.cls.getDeclaredConstructor().newInstance();
       ex: @verbatim qjava2jar my-jar.jar source_path -cp some-api.jar:another-api.jar -nowarn @endverbatim
     - The \c qkotlinc helper script can be used to compile Kotlin sources that use Qore APIs; ex
       @verbatim qkotlinc -cp my-jar.jar MySource.kt @endverbatim
+      (see @ref jni_dynamic_imports_kotlin)
+
+    @section jni_dynamic_imports_kotlin Dynamic Imports in Kotlin
+
+    Kotlin code imports %Qore and %Python APIs with the same @ref jni_dynamic_imports "dynamic import statements" as
+    Java code: \c qore, \c qoremod, \c python and \c pythonmod imports, also with \c .* to import every class of a
+    package.  Kotlin quotes a name with a \c $ character in backticks, and can give it an alias:
+    @code{.kotlin}
+import org.qore.jni.Hash
+
+// a Qore module's class, and a Python module's functions through Qore
+import qoremod.CsvUtil.CsvFileIterator
+import pythonmod.statistics.`$Functions` as statistics
+
+fun main() {
+    val csv = CsvFileIterator("orders.csv",
+        Hash(mapOf("header_names" to true, "fields" to mapOf("amount" to "int"))))
+    val amounts = mutableListOf<Any?>()
+    while (csv.next()) {
+        amounts.add((csv.getValue() as Map<*, *>)["amount"])
+    }
+    println("median: ${statistics.median(amounts)}")
+}
+    @endcode
+
+    \c qkotlinc and \c org.qore.jni.compiler.QoreKotlinCompiler generate the classes of these
+    imports, and of their dynamic superclasses and interfaces, for the Kotlin compiler; the compiled program contains
+    only its own classes.  It runs like a Java program that uses dynamic imports (see
+    @ref jni_dynamic_import_classloader), with the Kotlin standard library on the classpath:
+    @verbatim
+qkotlinc -d out Orders.kt
+java -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader \
+    -cp /usr/share/qore/java/qore-jni.jar:$KOTLIN_HOME/lib/kotlin-stdlib.jar:out OrdersKt
+    @endverbatim
+
+    \c qkotlinc runs \c kotlinc from the \c PATH, from \c KOTLIN_HOME or from a common installation directory.  In
+    Kotlin source code, \c kotlin is the package of Kotlin's standard library, so Kotlin code cannot use the
+    \c kotlin and \c kotlinmod dynamic packages.
 */

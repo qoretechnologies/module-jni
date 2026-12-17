@@ -8,6 +8,8 @@
     the QoreURLClassLoader, enabling Kotlin code to use imports like:
         import qore.OMQ.*
         import qore.OMQ.UserApi.*
+        import qoremod.CsvUtil.CsvFileIterator
+        import pythonmod.statistics.`$Functions` as statistics
 
     Copyright (C) 2016 - 2026 Qore Technologies, s.r.o.
 */
@@ -394,65 +396,22 @@ public class QoreKotlinCompiler implements AutoCloseable {
     }
 
     /**
-     * Generate stub classes for dynamic Qore imports found in the source code.
+     * Generate stub classes for the dynamic imports found in the source code.
      *
-     * Scans the source code for imports like "qore.OMQ.*" and generates
-     * minimal stub classes that will allow the Kotlin compiler to proceed.
-     * At runtime, these stubs will be replaced by the actual dynamic classes.
-     *
-     * This method also captures parent classes in the dynamic class hierarchy,
-     * since loading a class like QorusService triggers generation of its
-     * parent classes (e.g., ServiceApi).
+     * Scans the sources for imports of the dynamic packages ({@code qore.}, {@code qoremod.}, {@code python.} and
+     * {@code pythonmod.}, also with backticks, star imports and aliases) and writes the classes that the class loader
+     * generates for them, with their dynamic superclasses and interfaces, so that the Kotlin compiler can resolve
+     * them; see {@link QoreDynamicImportStubs}.  At runtime, the program's class loader generates them again.
      */
     private void generateDynamicStubs(Path stubsDir, Map<String, String> sources)
             throws IOException, QoreKotlinCompilerException {
-        // Track classes we've already written to avoid duplicates
-        java.util.Set<String> writtenClasses = new java.util.HashSet<>();
-
-        // Collect all dynamic imports from source files
-        for (String source : sources.values()) {
-            // Find imports like: import qore.OMQ.UserApi.*
-            java.util.regex.Pattern importPattern = java.util.regex.Pattern.compile(
-                "import\\s+(qore\\.[\\w.]+)(?:\\.\\*)?");
-            java.util.regex.Matcher matcher = importPattern.matcher(source);
-
-            while (matcher.find()) {
-                String importPath = matcher.group(1);
-                // Request the classloader to resolve this class/package
-                // This triggers generation of the dynamic class bytecode
-                try {
-                    // Try to load the class - this will trigger bytecode generation
-                    // for dynamic Qore classes AND their parent classes
-                    Class<?> cls = classLoader.loadClass(importPath);
-                    ensureQoreSupertypesPending(cls);
-                } catch (ClassNotFoundException e) {
-                    // Class might be a package prefix - that's OK
-                }
-            }
-        }
-
-        // Load any additional base classes that were registered
-        loadAdditionalBaseClasses();
-
-        // Now collect ALL pending classes that were generated (including parent classes)
-        // and write them to the stubs directory
-        Map<String, byte[]> allPendingClasses = classLoader.getAllPendingClasses();
+        QoreDynamicImportStubs stubs = new QoreDynamicImportStubs(classLoader);
+        stubs.generate(sources.values(), additionalBaseClasses);
+        Map<String, byte[]> classes = stubs.getStubs();
         // every stub name is checked before the first stub is written
-        for (Map.Entry<String, byte[]> entry : allPendingClasses.entrySet()) {
-            if (entry.getKey().startsWith("qore.") && entry.getValue() != null) {
-                checkNames(java.util.Collections.singleton(entry.getKey()));
-            }
-        }
-        for (Map.Entry<String, byte[]> entry : allPendingClasses.entrySet()) {
-            String className = entry.getKey();
-            // Only write qore.* classes (dynamic imports)
-            if (className.startsWith("qore.") && !writtenClasses.contains(className)) {
-                byte[] bytecode = entry.getValue();
-                if (bytecode != null) {
-                    writeClassFile(stubsDir, className, bytecode);
-                    writtenClasses.add(className);
-                }
-            }
+        checkNames(classes.keySet());
+        for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
+            writeClassFile(stubsDir, entry.getKey(), entry.getValue());
         }
     }
 
@@ -537,95 +496,6 @@ public class QoreKotlinCompiler implements AutoCloseable {
             return Files.write(file, bytecode, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
                 StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
         });
-    }
-
-    /**
-     * Load additional base classes to trigger their bytecode generation.
-     * These classes are loaded to make them available as stubs during compilation.
-     */
-    private void loadAdditionalBaseClasses() {
-        for (String className : additionalBaseClasses) {
-            try {
-                Class<?> cls = classLoader.loadClass(className);
-                ensureQoreSupertypesPending(cls);
-            } catch (ClassNotFoundException e) {
-                // Class not available - that's OK, might not be needed
-            }
-        }
-    }
-
-    /**
-     * Walk the loaded class's superclass and interface chain and ensure that
-     * every transitive {@code qore.*} ancestor's bytecode is present in the
-     * calling classLoader's pendingClasses.
-     *
-     * <p>When a class like {@code qore.OMQ.UserApi.Job.QorusJob} is defined,
-     * the JVM verifier resolves its supertype {@code qore.OMQ.UserApi.Job.JobApi}
-     * via the canonical (target) loader, which generates JobApi's bytecode
-     * into <em>target</em>'s pendingClasses — but not into this loader's.
-     * {@link #generateDynamicStubs} writes only this loader's pendingClasses to
-     * the stubs directory, so without this step JobApi.class is missing from
-     * the Kotlin compile classpath and the compiler reports "Cannot access
-     * 'JobApi' which is a supertype of ...".
-     *
-     * <p>For each {@code qore.*} ancestor (including interfaces, transitively)
-     * whose bytecode is not yet in this loader's pendingClasses, we ask the
-     * ancestor's owning {@link QoreURLClassLoader} for the cached bytecode
-     * via {@code generateByteCode()} (a cache hit at this point) and copy it
-     * into this loader's pendingClasses.
-     */
-    private void ensureQoreSupertypesPending(Class<?> cls) {
-        if (cls == null) {
-            return;
-        }
-        // Walk superclass chain
-        Class<?> sc = cls.getSuperclass();
-        while (sc != null) {
-            if (!ensureSinglePending(sc)) {
-                break;
-            }
-            sc = sc.getSuperclass();
-        }
-        // Walk interfaces (recursively, since interfaces can extend interfaces)
-        for (Class<?> iface : cls.getInterfaces()) {
-            if (ensureSinglePending(iface)) {
-                ensureQoreSupertypesPending(iface);
-            }
-        }
-    }
-
-    /**
-     * If {@code ancestor} is a {@code qore.*} class loaded by a
-     * {@link QoreURLClassLoader} and the calling loader doesn't yet have its
-     * bytecode in pendingClasses, copy the bytecode in.  Returns true if the
-     * caller should keep walking past this ancestor (i.e., it's a Qore-bridged
-     * class), false to stop.
-     */
-    private boolean ensureSinglePending(Class<?> ancestor) {
-        String name = ancestor.getName();
-        if (!name.startsWith("qore.")) {
-            return false;
-        }
-        if (classLoader.hasPendingClass(name)) {
-            return true;
-        }
-        ClassLoader ownerLoader = ancestor.getClassLoader();
-        if (!(ownerLoader instanceof QoreURLClassLoader)) {
-            return true;
-        }
-        QoreURLClassLoader qcl = (QoreURLClassLoader) ownerLoader;
-        try {
-            // generateByteCode() returns the cached bytecode from the owning
-            // loader's pendingClasses (the class is already defined, so this
-            // is a cache lookup, not a regeneration).
-            byte[] bytes = qcl.generateByteCode(name);
-            if (bytes != null) {
-                classLoader.addPendingClass(name, bytes);
-            }
-        } catch (ClassNotFoundException e) {
-            // shouldn't happen for an already-loaded class; ignore and keep walking
-        }
-        return true;
     }
 
     /**

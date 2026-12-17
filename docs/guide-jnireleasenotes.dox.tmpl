@@ -6,6 +6,17 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Kotlin code compiled with \c qkotlinc or \c org.qore.jni.compiler.QoreKotlinCompiler can
+      now use the \c qoremod, \c python and \c pythonmod dynamic imports, names quoted in backticks (such as
+      <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class
+      imports were resolved, by \c QoreKotlinCompiler only, and \c qkotlinc resolved none
+      (<a href="https://github.com/qoretechnologies/qore/issues/9436">issue 9436</a>)
+    - Fixed: a Java class of a %Python module (<tt>pythonmod.</tt><i>module</i><tt>.</tt><i>path</i>) is now found
+      when Java code that uses it runs in a JVM with @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" (see
+      @ref jni_dynamic_import_in_java); the %Python module was imported only when its package was listed, as by the
+      compiler, so the class raised \c NoClassDefFoundError at run time; the python module is also loaded only once
+      when Java threads need it at the same time
+      (<a href="https://github.com/qoretechnologies/qore/issues/9432">qore#9432</a>)
     - Added the opt-in \c source_row read option (default \c False) to @ref ExcelDataProvider::ExcelReadDataProvider
       "ExcelReadDataProvider" / @ref ExcelDataProvider::ExcelWorksheetReadDataProvider
       "ExcelWorksheetReadDataProvider" (\c ExcelDataProvider 1.2) and @ref OdsDataProvider::OdsReadDataProvider
