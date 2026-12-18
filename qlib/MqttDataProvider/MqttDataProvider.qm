@@ -226,9 +226,9 @@ module MqttDataProvider {
     events completes its delivery: an observer can receive one event while or just after \c stopEvents() returns, as
     with a single provider.  When the last provider is released on the client's callback thread (an observer stops
     its events), the client is disconnected by a Java thread, as Paho refuses a disconnect on that thread.  A client
-    with \c auto_reconnect that is released while its connection is lost does not reconnect; if it is released in
-    the handler of its disconnected event, Paho starts its reconnect timer after the release, which no Paho API
-    stops, and its thread keeps the process from exiting (qore#7967).
+    with \c auto_reconnect that is released while its connection is lost does not reconnect, and its reconnect timer
+    is stopped, also when it is released in the handler of its disconnected event, or while a reconnect attempt
+    waits for the broker.
 
     @section mqttdataprovider_manual_acks MQTT Manual Acknowledgments
 
@@ -310,6 +310,11 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
 
+    - fixed a bug where a client with \c auto_reconnect that was released after its connection was lost (also in
+      the handler of its disconnected event, or during a reconnect attempt) left the non-daemon
+      \c "MQTT Reconnect" timer thread of the Paho client waiting forever, which kept the process from exiting:
+      Paho has no API that stops its reconnect cycle, and starts it after the disconnected callback returns; the
+      release now stops the cycle and cancels the timer
     - added the \c manual_acks constructor option, which acknowledges a QoS 1 message only when the observers
       accepted it, so that the broker sends a refused message again when the client reconnects with its session
       (see @ref mqttdataprovider_manual_acks)

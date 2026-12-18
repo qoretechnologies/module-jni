@@ -473,8 +473,10 @@ class MqttSharedClient {
             on_exit lck.unlock();
             l = logger;
         }
+        # the client does not reconnect after the release, and no reconnect timer thread is left behind
+        MqttSharedClient::stopReconnectAndLog(client, opts, l);
         if (!client.isConnected()) {
-            # not connected: an automatic reconnect cycle of the client, if any, is stopped
+            # not connected: a reconnect attempt that is being made, if any, is stopped
             on_exit delete client;
             try {
                 client.disconnectForcibly(0, 0, False);
@@ -486,6 +488,10 @@ class MqttSharedClient {
             } catch (hash<ExceptionInfo> ex) {
                 # the client could not be closed; it is released
             }
+            # again, after the client is closed: a reconnect attempt that had started before the first call installs
+            # Paho's reconnect callback again, and a loss that Paho was handling on another thread can have started
+            # a cycle in the meantime
+            MqttSharedClient::stopReconnectAndLog(client, opts, l);
             return;
         }
         try {
@@ -511,6 +517,66 @@ class MqttSharedClient {
             rethrow;
         }
         delete client;
+    }
+
+    #! Stops the automatic reconnect cycle of a client that is released, also one that Paho would start later
+    /** Paho has no API that stops the cycle: \c disconnectForcibly() and \c close() do not stop it, and the
+        \c "MQTT Reconnect: <client ID>" timer thread of a closed client, which is not a daemon thread, waits forever
+        and keeps the process from exiting.  Paho starts the cycle when the connection is lost, after the client's
+        disconnected callback returns, so for a client released in the handler of its disconnected event, Paho starts
+        it after the release.  So:
+        - the connection options no longer reconnect automatically, so that a reconnect attempt that fails does not
+          schedule another one
+        - Paho's internal reconnect callback, which starts the cycle after the disconnected callback, is removed
+        - the timer of a cycle that was started before is cancelled, which ends its thread once a reconnect attempt
+          that it is making, if any, returns
+
+        Paho's private members are reached with Java reflection (Paho 1.2.5: \c MqttClient.aClient,
+        \c MqttAsyncClient.comms and \c MqttAsyncClient.reconnectTimer).  Paho does not synchronize them with a
+        lock that this code can take, so a loss of the connection that Paho handles on another thread at the same
+        time as the release can still start a cycle after the destructor stops it; the release in the handler of
+        the disconnected event runs on the thread that handles the loss, and is not affected
+
+        @param c the client
+        @param opts the client's connection options, which Paho uses for its reconnect attempts
+    */
+    private:internal static stopReconnect(MqttClient c, MqttConnectionOptions opts) {
+        opts.setAutomaticReconnect(False);
+        object ac = MqttSharedClient::getPrivateField("org/eclipse/paho/mqttv5/client/MqttClient", "aClient", c);
+        object comms = MqttSharedClient::getPrivateField("org/eclipse/paho/mqttv5/client/MqttAsyncClient", "comms",
+            ac);
+        # the callback object of a closed client is released, and with it the reconnect callback
+        if (!comms.isClosed()) {
+            comms.setReconnectCallback(NOTHING);
+        }
+        *object timer = MqttSharedClient::getPrivateField("org/eclipse/paho/mqttv5/client/MqttAsyncClient",
+            "reconnectTimer", ac);
+        if (timer) {
+            timer.cancel();
+        }
+    }
+
+    #! Stops the automatic reconnect cycle of a client that is released; an error is logged, not raised
+    private:internal static stopReconnectAndLog(MqttClient c, MqttConnectionOptions opts, *LoggerInterface l) {
+        try {
+            MqttSharedClient::stopReconnect(c, opts);
+        } catch (hash<ExceptionInfo> ex) {
+            if (l) {
+                try {
+                    l.error("MQTT: Error stopping the automatic reconnect of the client of %y: %s: %s",
+                        Priv::ConnectionUrlMasker::maskUrl(c.getServerURI()), ex.err, ex.desc);
+                } catch (hash<ExceptionInfo> ex1) {
+                    # the error cannot be logged; the client is released
+                }
+            }
+        }
+    }
+
+    #! Returns the value of a private field of a Java object
+    private:internal static auto getPrivateField(string cls, string field, object obj) {
+        auto f = load_class(cls).getDeclaredField(field);
+        f.setAccessible(True);
+        return f.get(obj);
     }
 
     #! Disconnects and releases the client in a Java thread

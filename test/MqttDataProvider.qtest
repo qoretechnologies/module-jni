@@ -19,6 +19,7 @@
 %requires AsyncApi
 %requires Logger
 %requires reflection
+%requires jni
 
 %exec-class MqttDataProviderTest
 
@@ -99,6 +100,13 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("fake broker: a send that releases the client logs a disconnect error",
             \fakeBrokerSendReleaseErrorTest());
         addTestCase("a provider's handler is replaced atomically", \handlerReplacementTest());
+        addTestCase("fake broker: a client released in its disconnected handler leaves no reconnect timer",
+            \fakeBrokerReleaseInDisconnectedTest());
+        addTestCase("fake broker: a client released while its reconnect timer waits ends the timer",
+            \fakeBrokerReleaseWhileReconnectWaitsTest());
+        addTestCase("fake broker: a client released during a reconnect attempt ends the timer",
+            \fakeBrokerReleaseDuringReconnectTest());
+        addTestCase("a client whose connect failed leaves no reconnect timer", \failedConnectNoReconnectTimerTest());
 
         try {
             setupConnection();
@@ -2387,6 +2395,155 @@ components:
         });
     }
 
+    #! Returns the Java threads of the automatic reconnect timer of the client with the given ID
+    /** Paho names the non-daemon thread of its reconnect timer \c "MQTT Reconnect: <client ID>"; a thread that is
+        left behind keeps the process from exiting
+    */
+    static list<object> getReconnectThreads(string client_id) {
+        string name = "MQTT Reconnect: " + client_id;
+        list<object> rv = ();
+        foreach object t in (Jni::java::lang::Thread::getAllStackTraces().keySet().toArray()) {
+            if (t.getName() == name) {
+                rv += t;
+            }
+        }
+        return rv;
+    }
+
+    #! Makes a provider with auto_reconnect of a fake broker, with a logger whose messages the test checks
+    private MqttDataProvider makeReconnectProvider(MqttFakeBroker broker, string client_id, bool auto_reconnect,
+            MqttTestLogAppender log) {
+        Logger logger("mqtt-reconnect-timer", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+        MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "qore/test/reconnect",
+            "auto_reconnect": auto_reconnect});
+        dp.setLogger(logger);
+        return dp;
+    }
+
+    #! Waits until Paho has handled the loss of the connection that the fake broker dropped
+    /** Paho calls the disconnected callback and then starts its reconnect cycle on the thread that detected the loss
+        (its receiver thread, which ends then): once that thread ended, the cycle was started, if Paho starts one
+    */
+    private waitLossHandled(MqttReleaseOnDisconnectedObserver obs) {
+        object t = obs.waitDisconnected();
+        t.join(30000);
+        assertFalse(t.isAlive(), "the thread that handled the loss of the connection ends");
+    }
+
+    #! A client released in the handler of its disconnected event leaves no reconnect timer thread
+    /** Paho starts its reconnect cycle after the disconnected callback returns, so it started it for a client that
+        the handler released, and the timer's non-daemon thread waited forever: the process did not exit.  Also
+        without auto_reconnect, and a second release is a no-op
+    */
+    fakeBrokerReleaseInDisconnectedTest() {
+        foreach bool auto_reconnect in ((True, False)) {
+            string client_id = "QoreTestReconnectTimerHandler" + (auto_reconnect ? "A" : "N");
+            MqttFakeBroker broker(1);
+            MqttTestLogAppender log();
+            {
+                MqttDataProvider dp = makeReconnectProvider(broker, client_id, auto_reconnect, log);
+                MqttReleaseOnDisconnectedObserver obs(dp, True);
+                dp.registerObserver(obs);
+                dp.observersReady();
+                assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+                broker.drop();
+                waitLossHandled(obs);
+                assertEq(1, obs.getReleases(), "the handler released the provider's client");
+                assertEq((), getReconnectThreads(client_id), sprintf("auto_reconnect %y: no reconnect timer thread is "
+                    "left behind", auto_reconnect));
+                # a second release does nothing
+                dp.stopEvents();
+                assertEq((), getReconnectThreads(client_id));
+            }
+            assertEq(0, broker.waitDone(), "the connection is done");
+            assertEq(0, log.count("MQTT: Error"), "no error is logged");
+        }
+    }
+
+    #! A client released after the loss of its connection, while the reconnect timer waits, ends the timer's thread
+    /** Paho's \c disconnectForcibly() and \c close() do not stop the reconnect cycle: the timer's next reconnect
+        attempt failed on the closed client, and its thread waited forever after it.  The CONNACK of a reconnect
+        attempt that the timer makes before the release (on a slow run) is held back, so that the attempt cannot
+        succeed and stop the cycle itself
+    */
+    fakeBrokerReleaseWhileReconnectWaitsTest() {
+        string client_id = "QoreTestReconnectTimerWaits";
+        MqttFakeBroker broker(2);
+        Counter gate = broker.gateConnect(2);
+        MqttTestLogAppender log();
+        {
+            MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+            MqttReleaseOnDisconnectedObserver obs(dp, False);
+            on_exit obs.clear();
+            dp.registerObserver(obs);
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            broker.drop();
+            waitLossHandled(obs);
+            list<object> timers = getReconnectThreads(client_id);
+            assertEq(1, timers.size(), "Paho started its reconnect cycle");
+            # releases the last share of the client
+            dp.stopEvents();
+            timers[0].join(30000);
+            assertFalse(timers[0].isAlive(), "the reconnect timer thread ends when the client is released");
+            assertEq((), getReconnectThreads(client_id));
+            # a second release does nothing
+            dp.stopEvents();
+        }
+        gate.dec();
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(0, log.count("MQTT: Error"), "no error is logged");
+    }
+
+    #! A client released while a reconnect attempt waits for the broker's CONNACK ends the timer's thread, and does
+    #! not reconnect
+    fakeBrokerReleaseDuringReconnectTest() {
+        string client_id = "QoreTestReconnectTimerAttempt";
+        MqttFakeBroker broker(2);
+        # the reconnect attempt's connection waits for its CONNACK until the client is released
+        Counter gate = broker.gateConnect(2);
+        MqttTestLogAppender log();
+        {
+            MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+            MqttReleaseOnDisconnectedObserver obs(dp, False);
+            on_exit obs.clear();
+            dp.registerObserver(obs);
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            broker.drop();
+            waitLossHandled(obs);
+            list<object> timers = getReconnectThreads(client_id);
+            assertEq(1, timers.size(), "Paho started its reconnect cycle");
+            # the CONNECT of the reconnect attempt: the earlier one was skipped by the wait for the SUBSCRIBE
+            assertEq("CONNECT", broker.waitFor("CONNECT"), "the timer makes a reconnect attempt");
+            dp.stopEvents();
+            timers[0].join(30000);
+            assertFalse(timers[0].isAlive(), "the reconnect timer thread ends when the client is released");
+            assertEq((), getReconnectThreads(client_id));
+        }
+        gate.dec();
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq((), getReconnectThreads(client_id), "the released client does not start another reconnect cycle");
+        assertEq(0, log.count("MQTT: Error"), "no error is logged");
+    }
+
+    #! A client with auto_reconnect whose connect failed leaves no reconnect timer thread, also after its release
+    failedConnectNoReconnectTimerTest() {
+        string client_id = "QoreTestReconnectTimerFailed";
+        {
+            MqttDataProvider dp(UnreachableOpts + {"client_id": client_id, "subscription_topic": "qore/test/failed",
+                "auto_reconnect": True});
+            assertThrows("SEND-MESSAGE-ERROR", "Unable to connect to server", \dp.sendMessage(),
+                (MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/failed", "payload": "x", "qos": 0}));
+            assertEq((), getReconnectThreads(client_id), "a failed connect starts no reconnect cycle");
+            dp.stopEvents();
+            # a second release does nothing
+            dp.stopEvents();
+        }
+        assertEq((), getReconnectThreads(client_id), "the released client starts no reconnect cycle");
+    }
+
     private assertDataProviderOptionType(hash<DataProviderOptionInfo> opt, string name) {
         assertEq(1, opt.type.size(), sprintf("option should have one data provider type for %y", name));
         assertEq(name, opt.type[0].getName());
@@ -2402,11 +2559,11 @@ components:
 }
 
 #! A minimal MQTT 5 server for the tests of the shared client's subscribe handling (qore#7967)
-/** It accepts a given number of connections on a port that the OS assigns, grants each connect, and answers each
-    SUBSCRIBE with a SUBACK that has the reason code configured for it (granted QoS 1 by default), optionally only
-    after a gate for it is opened; the packets that it receives are pushed to \c events ("CONNECT", "SUBSCRIBE <n>",
-    "PUBLISH", "PUBACK <id>", "PUBREC <id>", "PUBCOMP <id>", "DISCONNECT"), so that a test waits for them with bounded
-    waits instead of sleeping
+/** It accepts a given number of connections on a port that the OS assigns, grants each connect, optionally only
+    after a gate for its connection is opened, and answers each SUBSCRIBE with a SUBACK that has the reason code
+    configured for it (granted QoS 1 by default), optionally only after a gate for it is opened; the packets that it
+    receives are pushed to \c events ("CONNECT", "SUBSCRIBE <n>", "PUBLISH", "PUBACK <id>", "PUBREC <id>",
+    "PUBCOMP <id>", "DISCONNECT"), so that a test waits for them with bounded waits instead of sleeping
 
     Each connection has a thread that reads its packets and one that sends the packets to it, in the order in which
     they were queued for it: the server's answers and the packets that a test delivers (qore#6398).  A socket
@@ -2438,6 +2595,8 @@ class MqttFakeBroker {
         hash<string, int> sub_rc;
         #! the gate of the SUBACK of a SUBSCRIBE by its number, from 1
         hash<string, Counter> sub_gate;
+        #! the gate of the CONNACK of a connection by its number, from 1
+        hash<string, Counter> connect_gate;
         #! the queues of the packets to send to the accepted connections, which their writer threads send
         list<Queue> outs = ();
         #! the acknowledgments of PUBLISH packets that the server received, in order: "PUBACK <id>", "PUBREC <id>" and
@@ -2476,6 +2635,13 @@ class MqttFakeBroker {
         return sub_gate{n} = new Counter(1);
     }
 
+    #! Closes the gate of the CONNACK of the given connection; returns the gate, which the test opens with dec()
+    Counter gateConnect(int n) {
+        m.lock();
+        on_exit m.unlock();
+        return connect_gate{n} = new Counter(1);
+    }
+
     #! Returns the number of SUBSCRIBE packets received
     int getSubscribes() {
         m.lock();
@@ -2502,6 +2668,11 @@ class MqttFakeBroker {
             m.lock();
             on_exit m.unlock();
             foreach Counter g in (sub_gate.iterator()) {
+                if (g.getCount()) {
+                    g.dec();
+                }
+            }
+            foreach Counter g in (connect_gate.iterator()) {
                 if (g.getCount()) {
                     g.dec();
                 }
@@ -2544,7 +2715,7 @@ class MqttFakeBroker {
                 outs += out;
             }
             serving.inc();
-            background serve(s, out);
+            background serve(s, out, i + 1);
         }
     }
 
@@ -2581,7 +2752,7 @@ class MqttFakeBroker {
     }
 
     #! Reads the packets of a connection, and queues the answers for its writer thread
-    private serve(Socket s, Queue out) {
+    private serve(Socket s, Queue out, int conn) {
         on_exit serving.dec();
         serving.inc();
         background write(s, out);
@@ -2593,10 +2764,20 @@ class MqttFakeBroker {
                 int len = readLength(s);
                 binary body = len ? s.recvBinary(len, 30s) : binary();
                 switch (h & 0xf0) {
-                    case 0x10:
-                        out.push(<2003000000>);
+                    case 0x10: {
                         events.push("CONNECT");
+                        *Counter gate;
+                        {
+                            m.lock();
+                            on_exit m.unlock();
+                            gate = connect_gate{conn};
+                        }
+                        if (gate) {
+                            gate.waitForZero(30s);
+                        }
+                        out.push(<2003000000>);
                         break;
+                    }
                     case 0x80: {
                         int n;
                         *Counter gate;
@@ -2641,6 +2822,52 @@ class MqttFakeBroker {
         } catch (hash<ExceptionInfo> ex) {
             # the client closed the connection
             events.push("CLOSED");
+        }
+    }
+}
+
+#! Records the Java thread of the disconnected event of a provider, and optionally releases the provider's client
+#! in the handler, on the thread that handles the loss of the connection
+class MqttReleaseOnDisconnectedObserver inherits Observer {
+    private {
+        *AbstractFunctionalMqttDataProvider dp;
+        bool release;
+        #! the number of releases made by the handler
+        int releases = 0;
+        #! receives the Java thread of each disconnected event
+        Queue threads();
+    }
+
+    constructor(AbstractFunctionalMqttDataProvider dp, bool release) {
+        self.dp = dp;
+        self.release = release;
+    }
+
+    #! Returns the Java thread that ran the handler of the next disconnected event; waits at most 30 seconds
+    object waitDisconnected() {
+        return threads.get(30s);
+    }
+
+    #! Returns the number of releases made by the handler
+    int getReleases() {
+        return releases;
+    }
+
+    #! Releases the observer's reference to the provider, which references the observer
+    clear() {
+        remove dp;
+    }
+
+    update(string event_id, hash<auto> data) {
+        if (event_id != MqttDataProvider::EVENT_MQTT_DISCONNECTED) {
+            return;
+        }
+        on_exit threads.push(Jni::java::lang::Thread::currentThread());
+        if (release && dp) {
+            on_exit remove dp;
+            # releases the last share of the client
+            dp.stopEvents();
+            ++releases;
         }
     }
 }
