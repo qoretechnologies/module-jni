@@ -129,6 +129,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
             \fakeBrokerRefusedReconnectAttemptTest());
         addTestCase("fake broker: a reconnect attempt whose connect does not complete in time is aborted",
             \fakeBrokerReconnectAttemptTimeoutTest());
+        addTestCase("fake broker: with several server URIs, Paho's connect to the next URI is adopted and aborted",
+            \fakeBrokerReconnectServerUrisTimeoutTest());
         addTestCase("fake broker: a reconnect attempt's failure reported on its thread is handled without the lock",
             \fakeBrokerSyncAttemptFailureTest());
         addTestCase("fake broker: a client that only publishes reconnects", \fakeBrokerPublishOnlyReconnectTest());
@@ -3085,7 +3087,9 @@ components:
     #! attempt reconnects the client
     /** The broker never sends the CONNACK of the first attempt's connection (until the end of the test): Paho has
         no timeout for it, so that the cycle waited forever.  The watchdog of the attempt, after \c connect_timeout
-        (1 second), aborts the connect, and schedules the next attempt with the next delay
+        (1 second), aborts the connect, and schedules the next attempt with the next delay.  The test hook parks the
+        first watchdog until the broker received the attempt's CONNECT, and a later watchdog (of the attempt that
+        reconnects the client) until the connected event, so that it never aborts that attempt, also under load
     */
     fakeBrokerReconnectAttemptTimeoutTest() {
         string client_id = "QoreTestReconnectTimeout";
@@ -3100,13 +3104,12 @@ components:
                 "auto_reconnect": True, "connect_timeout": 1});
             dp.setLogger(logger);
             object reconnector = getReconnector(dp);
-            Queue steps();
-            setReconnectHook(reconnector, sub (string step, auto value) {
-                if (step == "schedule" || step == "timeout") {
-                    steps.push({"step": step, "value": value});
-                }
-            });
-            on_exit setReconnectHook(reconnector, NOTHING);
+            MqttWatchdogParker wp({"timeout": 2});
+            setReconnectHook(reconnector, \wp.hook());
+            on_exit {
+                setReconnectHook(reconnector, NOTHING);
+                wp.openAll();
+            }
             Queue events();
             dp.registerObserver(new MqttConnectionEventsObserver(events));
             dp.observersReady();
@@ -3114,15 +3117,18 @@ components:
             assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id);
             broker.drop();
             assertEq(MqttDataProvider::EVENT_MQTT_DISCONNECTED, events.get(30s).event_id);
-            assertEq({"step": "schedule", "value": 1000}, steps.get(30s));
+            assertEq({"step": "schedule", "value": 1000}, wp.waitStep());
+            assertEq({"step": "timeout", "value": NOTHING}, wp.waitStep(), "the attempt's watchdog runs");
             assertEq("CONNECT", broker.waitFor("CONNECT"), "the first attempt connects");
-            assertEq({"step": "timeout", "value": NOTHING}, steps.get(30s), "the attempt's watchdog runs");
-            assertEq({"step": "schedule", "value": 2000}, steps.get(30s), "the watchdog schedules the next attempt "
+            assertEq(2, broker.getConnections());
+            wp.open("timeout", 0);
+            assertEq({"step": "schedule", "value": 2000}, wp.waitStep(), "the watchdog schedules the next attempt "
                 "with the next delay");
             assertEq("CONNECT", broker.waitFor("CONNECT"), "the next attempt connects");
             hash<auto> ev = events.get(30s);
             assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, ev.event_id, "the next attempt reconnects the client");
             assertTrue(ev.data.reconnect);
+            wp.open("timeout", 1);
             joinReconnectThreads(client_id);
             assertEq((), getReconnectThreads(client_id), "the cycle ended");
             dp.stopEvents();
@@ -3130,6 +3136,86 @@ components:
         assertEq(0, broker.waitDone(), "the connections are done");
         assertEq(3, broker.getConnections());
         assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
+    }
+
+    #! With several server URIs, a connect to the next URI that Paho starts by itself after an aborted connect is
+    #! adopted by the next attempt, whose watchdog aborts it if it does not complete in time
+    /** A \c java.util.logging filter parks Paho's connect thread of the first attempt before it opens its network
+        connection, until the watchdog aborted the connect.  The connect thread then fails, and Paho goes on with the
+        second URI from it; that server never sends its CONNACK.  The test hook parks the next attempt until the
+        second server received the CONNECT: Paho refuses the attempt (connect in progress), which adopts the connect,
+        and its watchdog aborts it.  The attempt after it reconnects the client to the first URI.  Before, the
+        refused attempt was made again later, and Paho's connect to the second URI refused each one, forever.  The
+        test hook parks each watchdog until the test checked the servers, and the watchdog of the attempt that
+        reconnects the client until the connected event
+    */
+    fakeBrokerReconnectServerUrisTimeoutTest() {
+        string client_id = "QoreTestReconnectServerUris";
+        MqttFakeBroker broker(3);
+        MqttFakeBroker broker2(1);
+        MqttTestLogAppender log();
+        Logger logger("mqtt-reconnect-uris", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+        # the second server never sends a CONNACK
+        broker2.gateConnect(1);
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "qore/test/reconnect",
+                "server_uris": (broker.url, broker2.url), "auto_reconnect": True, "connect_timeout": 1});
+            dp.setLogger(logger);
+            object reconnector = getReconnector(dp);
+            MqttWatchdogParker wp({"timeout": 3, "attempt": 3});
+            wp.open("attempt", 0);
+            wp.open("attempt", 2);
+            setReconnectHook(reconnector, \wp.hook());
+            on_exit {
+                setReconnectHook(reconnector, NOTHING);
+                wp.openAll();
+            }
+            Queue events();
+            dp.registerObserver(new MqttConnectionEventsObserver(events));
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id);
+            Queue tcp_parked();
+            Counter tcp_gate(1);
+            PahoLogBarrier tb("org.eclipse.paho.mqttv5.client.internal.TCPNetworkModule", "start", client_id, "start",
+                tcp_parked, tcp_gate, "connect to host");
+            on_exit tb.uninstall();
+            broker.drop();
+            assertEq(MqttDataProvider::EVENT_MQTT_DISCONNECTED, events.get(30s).event_id);
+            assertEq({"step": "schedule", "value": 1000}, wp.waitStep());
+            assertEq({"step": "attempt", "value": NOTHING}, wp.waitStep());
+            assertEq("start", tcp_parked.get(30s), "Paho's connect thread is parked before the network connection");
+            assertEq({"step": "timeout", "value": NOTHING}, wp.waitStep(), "the attempt's watchdog runs");
+            wp.open("timeout", 0);
+            assertEq({"step": "schedule", "value": 2000}, wp.waitStep(), "the watchdog aborted the connect");
+            # Paho's connect thread fails, and Paho goes on with the second URI
+            tcp_gate.dec();
+            assertEq("CONNECT", broker2.waitFor("CONNECT"), "Paho connects to the second URI");
+            wp.open("attempt", 1);
+            assertEq({"step": "attempt", "value": NOTHING}, wp.waitStep());
+            assertEq({"step": "adopt", "value": NOTHING}, wp.waitStep(), "the refused attempt adopts Paho's "
+                "connect");
+            assertEq({"step": "timeout", "value": NOTHING}, wp.waitStep(), "the adopted connect's watchdog runs");
+            wp.open("timeout", 1);
+            assertEq({"step": "schedule", "value": 4000}, wp.waitStep(), "the watchdog aborted the adopted connect");
+            assertEq({"step": "attempt", "value": NOTHING}, wp.waitStep());
+            assertEq("CONNECT", broker.waitFor("CONNECT"), "the next attempt connects to the first URI");
+            hash<auto> ev = events.get(30s);
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, ev.event_id, "the next attempt reconnects the client");
+            assertTrue(ev.data.reconnect);
+            wp.open("timeout", 2);
+            joinReconnectThreads(client_id);
+            assertEq((), getReconnectThreads(client_id), "the cycle ended");
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connections to the first server are done");
+        assertEq(0, broker2.waitDone(), "the connection to the second server is done");
+        assertEq(3, broker.getConnections());
+        assertEq(1, broker2.getConnections());
+        assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
+        assertEq(0, log.count("MQTT: A reconnect attempt of the client could not be started"),
+            "the adopting attempt is not logged as refused");
     }
 
     #! The result of an attempt that Paho reports on the thread that starts its connect is handled without the lock
@@ -3784,6 +3870,80 @@ class MqttReconnectHookBarrier {
         m.lock();
         on_exit m.unlock();
         return after;
+    }
+}
+
+#! The test hook of a reconnect cycle: records the schedule, adopt and parked steps, and parks the given steps
+/** The n-th occurrence of a step with gates parks at its n-th gate (an occurrence after the last gate parks at the
+    last one) until the test opens it
+*/
+class MqttWatchdogParker {
+    private {
+        #! the gates by step
+        hash<string, list<Counter>> gates;
+        #! the occurrences by step
+        hash<string, int> count;
+        Queue steps();
+        Mutex m();
+    }
+
+    #! Parks the given number of occurrences of each step
+    constructor(hash<string, int> parks) {
+        foreach hash<auto> i in (parks.pairIterator()) {
+            list<Counter> l = ();
+            for (int j = 0; j < i.value; ++j) {
+                l += new Counter(1);
+            }
+            gates{i.key} = l;
+        }
+    }
+
+    #! The hook, called by the cycle with a step and an optional value
+    hook(string step, auto value) {
+        *Counter gate;
+        {
+            m.lock();
+            on_exit m.unlock();
+            if (step != "schedule" && step != "adopt" && !gates{step}) {
+                return;
+            }
+            steps.push({"step": step, "value": value});
+            if (gates{step}) {
+                int n = count{step} ?? 0;
+                count{step} = n + 1;
+                gate = gates{step}[min(n, gates{step}.size() - 1)];
+            }
+        }
+        if (gate) {
+            gate.waitForZero(30s);
+        }
+    }
+
+    #! Returns the next step, as a hash with the step and its value; waits at most 30 seconds
+    hash<auto> waitStep() {
+        return steps.get(30s);
+    }
+
+    #! Opens the given gate of a step
+    open(string step, int i) {
+        m.lock();
+        on_exit m.unlock();
+        if (gates{step}[i].getCount()) {
+            gates{step}[i].dec();
+        }
+    }
+
+    #! Opens all gates
+    openAll() {
+        m.lock();
+        on_exit m.unlock();
+        foreach list<Counter> l in (gates.iterator()) {
+            foreach Counter g in (l) {
+                if (g.getCount()) {
+                    g.dec();
+                }
+            }
+        }
     }
 }
 

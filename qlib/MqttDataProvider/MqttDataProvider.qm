@@ -250,7 +250,10 @@ module MqttDataProvider {
     connect to a server that accepts the network connection but never answers would wait forever, also with Paho's
     own automatic reconnect.  A reconnect attempt whose connect is still in progress after \c connect_timeout (30
     seconds by default; no limit if it is 0) is therefore aborted (without a DISCONNECT packet), and the next attempt
-    is made after the next delay.
+    is made after the next delay; for a reconnect attempt, \c connect_timeout bounds the whole connect, including
+    the TLS handshake and the CONNACK.  With several \c server_uris, Paho goes on with the next URI by itself when
+    a connect fails (also after an abort); the next attempt then adopts that connect, which is bounded by
+    \c connect_timeout as well, unless a provider connects the client.
 
     An error of the reconnect cycle ends it: it is reported to the error handlers of the providers that started their
     events (which log it with their loggers), or, if there are none, logged with the client's logger (the logger of
