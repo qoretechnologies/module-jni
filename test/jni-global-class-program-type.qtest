@@ -1,0 +1,109 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# A class of the module's own class map, which no Program owns, never takes a type from the class map of a Program
+# (qore#8887): a Program that defines its own Java class with the name of a JDK class (org/w3c/dom/Document) has its
+# class built while the class's parent interface (org.w3c.dom.Node) is built in the module's class map; the return type
+# of Node::getOwnerDocument() is the module's Document class, not the Program's, which dies with the Program; so is
+# the return type of DOMImplementation::createDocument(), a class that a method of Document names, which is built in
+# the module's class map after the Program's Document is published.
+#
+# The test runs in a process of its own, as org.w3c.dom.Node must not be in the module's class map before the Program
+# defines its Document.  Without the fix, the Program "later" uses the freed class of the deleted Program (run it with
+# valgrind to see the invalid read).
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%exec-class JniGlobalClassProgramTypeTest
+
+class JniGlobalClassProgramTypeTest inherits QUnit::Test {
+    public {
+        #! the parse options of the Programs
+        const PO = PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS;
+
+        #! the code of the Programs that check the return types of methods against the Document class that the Program
+        #! imported
+        const CheckCode = "%requires reflection
+#! the return type of the method \\a meth of the class \\a cls
+Type sub return_type(string cls, string meth) {
+    return Class::forName(cls).getMethod(meth).getVariants()[0].getReturnType();
+}
+string sub return_type_name(string cls, string meth) {
+    return return_type(cls, meth).getPathName();
+}
+#! True if the return type is the Document class of this Program's namespaces
+bool sub return_type_is_document(string cls, string meth) {
+    return return_type(cls, meth).isEqual(new Type(\"*Jni::org::w3c::dom::Document\"));
+}
+";
+
+        #! the classes of the module's class map and their methods that return a Document: Node is built while the
+        #! Program's Document is built; DOMImplementation, which a method of Document names, is built after it
+        const Methods = (
+            ("Jni::org::w3c::dom::Node", "getOwnerDocument"),
+            ("Jni::org::w3c::dom::DOMImplementation", "createDocument"),
+        );
+    }
+
+    constructor() : Test("jni global class program type test", "1.0", \ARGV) {
+        addTestCase("a class of the module's map built while a Program's class is built", \globalTypeTest());
+        set_return_value(main());
+    }
+
+    #! Returns the byte code of the JDK's org.w3c.dom.Document
+    private static binary documentByteCode() {
+        Program p(PO);
+        p.parse("binary sub get() {
+    return Jni::java::lang::ClassLoader::getSystemResourceAsStream(\"org/w3c/dom/Document.class\").readAllBytes();
+}", "bytecode");
+        return p.callFunction("get");
+    }
+
+    #! Checks that the methods of the classes of the module's map return the module's Document class in \a p
+    private checkTypes(Program p) {
+        foreach list<string> m in (Methods) {
+            string label = sprintf("%s::%s()", m[0], m[1]);
+            assertEq("*object<::Jni::org::w3c::dom::Document>", p.callFunction("return_type_name", m[0], m[1]), label);
+            # the module's Document class, which the Program imported, not the class of the Program that defined its
+            # own Document
+            assertTrue(p.callFunction("return_type_is_document", m[0], m[1]), label);
+        }
+    }
+
+    globalTypeTest() {
+        binary bc = documentByteCode();
+
+        # the Program that defines its own org/w3c/dom/Document: its parent interface Node is built in the module's
+        # class map while the Program's class is built
+        Program definer(PO);
+        definer.issueModuleCmd("jni", "define-class org/w3c/dom/Document " + bc.toBase64());
+
+        # another Program that imports Node and Document from the module's class map while the first one is alive
+        Program user(PO);
+        user.issueModuleCmd("jni", "import org.w3c.dom.Node");
+        user.issueModuleCmd("jni", "import org.w3c.dom.Document");
+        user.issueModuleCmd("jni", "import org.w3c.dom.DOMImplementation");
+        user.parse(CheckCode, "user");
+        checkTypes(user);
+
+        # the Program that defined its own Document is deleted with its class
+        delete definer;
+
+        # a new Program imports the classes, whose methods are compared with those of their interfaces when they are
+        # added to the Program; their return types are still the module's Document class
+        Program later(PO);
+        later.issueModuleCmd("jni", "import org.w3c.dom.Node");
+        later.issueModuleCmd("jni", "import org.w3c.dom.Document");
+        later.issueModuleCmd("jni", "import org.w3c.dom.DOMImplementation");
+        later.parse(CheckCode + "sub t() { Jni::org::w3c::dom::Node n; Jni::org::w3c::dom::DOMImplementation d; }",
+            "later");
+        checkTypes(later);
+    }
+}

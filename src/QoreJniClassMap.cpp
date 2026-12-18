@@ -1252,6 +1252,13 @@ Class* QoreJniClassMap::loadClass(Env& env, const char* name, bool& base, JniExt
     return loadProgramClass(env, name, jpc);
 }
 
+Class* QoreJniClassMap::loadBuiltinClass(Env& env, const char* name, bool& base, JniExternalProgramData* jpc) {
+    // as loadClass(), but with no fallback to the class loader of a Program (qore#8887)
+    JniClassLookupContextHelper ctx_helper(env, jpc);
+    base = true;
+    return Functions::loadClass(env, name);
+}
+
 Class* QoreJniClassMap::loadProgramClass(Env& env, const char* name, JniExternalProgramData* jpc) {
     LocalReference<jstring> jname = get_dot_name(env, name).release();
     jvalue jarg;
@@ -3142,14 +3149,21 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
     JniThreadBuildState& st = jni_build_state;
     const bool no_create = jni_type_no_create;
 
+    // a class of the global map never takes a type from the map of a Program: the global map is owned by no
+    // Program, so libqore takes no reference to a class of the Program for it, and the class dies with its Program
+    // (qore#8887); a class of the global map is loaded by the builtin class loader, which loads the types that it
+    // names, so they are found or created in the global map
+    const bool global_build = jni_current_class_build && jni_current_class_build->global;
+    JniExternalProgramData* const type_jpc = global_build ? nullptr : jpc;
+
     // rules 1 to 3: the class maps, and the builds in progress
     auto check_maps = [&] (bool& done) -> PendingClassEntry* {
         done = true;
-        if ((rv.qc = findInternal(jname)) || (jpc && (rv.qc = jpc->findInternal(jname)))) {
+        if ((rv.qc = findInternal(jname)) || (type_jpc && (rv.qc = type_jpc->findInternal(jname)))) {
             rv.or_nothing_type = rv.qc->getOrNothingTypeInfo();
             return nullptr;
         }
-        QoreJniClassMapBase* maps[2] = {this, jpc};
+        QoreJniClassMapBase* maps[2] = {this, type_jpc};
         for (QoreJniClassMapBase* map : maps) {
             if (!map) {
                 continue;
@@ -3181,11 +3195,8 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
             if (no_create) {
                 return nullptr;
             }
-            if (map != this && jni_current_class_build && jni_current_class_build->global) {
-                // a class of a Program named by a class of the global map: created as before, which waits for it
-                done = false;
-                return nullptr;
-            }
+            // the map of a Program is not searched while a class of the global map is built (see type_jpc)
+            assert(map == this || !global_build);
             assert(ip->jc);
             return getCreatePendingClass(*map, jname, ip->partial->getPath(), ip->jc, pgm, cname,
                 map == this ? *default_jns : *jpc->getJniNamespace());
@@ -3224,7 +3235,11 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
     }
 
     bool base;
-    SimpleRefHolder<Class> cls(loadClass(env, jname, base, jpc));
+    // a type of a class of the global map is loaded only by the builtin class loader, which loads the classes that
+    // the Java class itself can name; a type that it cannot load is not loaded by the class loader of a Program,
+    // whose classes the class must not take (qore#8887): the exception is reported by the caller, which uses "auto"
+    SimpleRefHolder<Class> cls(global_build ? loadBuiltinClass(env, jname, base, jpc) : loadClass(env, jname, base,
+        jpc));
 
     if (base) {
         // the fixed substitutions of findCreateQoreClassInBase()
@@ -3244,15 +3259,10 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
             return true;
         }
 #endif
-    } else if (!no_create && jni_current_class_build && jni_current_class_build->global) {
-        // a class of a Program named by a class of the global map: created as before
-        QoreString cstr(cname);
-        rv.qc = findCreateQoreClass(env, cstr, jname, cls.release(), base, pgm);
-        assert(rv.qc);
-        rv.or_nothing_type = rv.qc->getOrNothingTypeInfo();
-        return true;
     }
 
+    // see above
+    assert(base || !global_build);
     QoreString name(cname);
     jni_mangle_inner_class_name(name);
     if (!base) {
@@ -5465,8 +5475,10 @@ const QoreTypeInfo* QoreJniClassMap::getQoreTypeIntern(Env& env, jclass cls, con
     // of re-entering creation (which would copy a half-built class)
     JniQoreClass* qc = findClassOrSelfPartial(*this, jname.c_str());
     if (!qc) {
-        // try to find mapping in Program-specific class map
-        if (jpc) {
+        // try to find mapping in Program-specific class map, but not for a class of the global map, which must
+        // never take a type from the map of a Program (qore#8887)
+        const bool global_build = jni_current_class_build && jni_current_class_build->global;
+        if (jpc && !global_build) {
             assert(static_cast<QoreJniClassMapBase*>(jpc) != static_cast<QoreJniClassMapBase*>(this));
             qc = findClassOrSelfPartial(*jpc, jname.c_str());
         }
@@ -5476,7 +5488,9 @@ const QoreTypeInfo* QoreJniClassMap::getQoreTypeIntern(Env& env, jclass cls, con
                 jname.c_str());
             try {
                 bool base;
-                SimpleRefHolder<Class> cls(loadClass(env, jname.c_str(), base, jpc));
+                // a class of the global map loads its types with the builtin class loader only (see getTypeClass())
+                SimpleRefHolder<Class> cls(global_build ? loadBuiltinClass(env, jname.c_str(), base, jpc)
+                    : loadClass(env, jname.c_str(), base, jpc));
                 qc = findCreateQoreClass(env, cname, jname.c_str(), cls.release(), base, pgm);
                 assert(qc);
             } catch (JniClassCreationCycleException&) {

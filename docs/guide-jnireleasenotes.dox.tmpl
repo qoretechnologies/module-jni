@@ -49,6 +49,11 @@
       a class in such a namespace can use it with no reference to it
       (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
+    - fixed a use of freed memory: a class built in the module's own namespace (ex: a class of the JDK) could take
+      as a type of its methods the class that a Program built with the same Java name (ex: with \c define-class),
+      which was freed with the Program; such a class now takes its types only from the module's own class map, and a
+      type that only the class loader of a Program could load is reported and relaxed to \c auto
+      (<a href="https://github.com/qoretechnologies/qore/issues/8887">issue 8887</a>)
     - @ref Jni::org::qore::jni::set_save_object_callback() "set_save_object_callback()" now returns the callback that
       it replaces (atomically, also when several threads set callbacks at once), so that a callback can forward the
       objects to the one set before and set it again when done; the callback replaced is released when the value
