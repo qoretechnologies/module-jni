@@ -229,22 +229,29 @@ module MqttDataProvider {
 
     @section mqttdataprovider_auto_reconnect MQTT Automatic Reconnect
 
-    With the \c auto_reconnect option, the module reconnects a client whose connection was lost; Paho's own
-    automatic reconnect is not used, as a release of the client cannot stop it reliably (qore#9471), and the
-    \c automaticReconnect flag of the client's connection options is \c False.  After the handlers of the
-    disconnected event, a reconnect cycle waits 1 second before its first reconnect attempt, and doubles the delay
-    after each failed attempt, up to \c max_reconnect_delay (2 minutes by default); a successful attempt ends the
-    cycle, and the connected event reports it with \c reconnect set to \c True (as every connect after the first
-    loss of the connection).  A reconnect does not subscribe the provider's topic filter again: the next provider
-    that starts its events does (see "Child providers and copies share the connection" above).  The cycle
-    runs in a daemon Java thread named <tt>"MQTT Reconnect: <client ID>"</tt>, which does not keep the process from
-    exiting.
+    With the \c auto_reconnect option, the module reconnects the client of a data provider (shared by its child
+    providers and copies) whose connection was lost; Paho's own automatic reconnect is not used for it, as a release
+    of the client cannot stop it reliably (qore#9471), and the \c automaticReconnect flag of the client's connection
+    options is \c False.  After the handlers of the disconnected event, a reconnect cycle waits 1 second before its
+    first reconnect attempt, and doubles the delay after each failed attempt, up to \c max_reconnect_delay (2 minutes
+    by default; unlike Paho's own automatic reconnect, whose doubling could exceed it, the delay is capped at it); a
+    successful attempt ends the cycle, and the connected event reports it with \c reconnect set to \c True (as
+    every connect after the first loss of the connection).  A reconnect does not subscribe the provider's topic
+    filter again: the next provider that starts its events does (see "Child providers and copies share the
+    connection" above).  The cycle runs in a daemon Java thread named <tt>"MQTT Reconnect: <client ID>"</tt>, which
+    does not keep the process from exiting.
 
     When the client is released (its last provider stops its events or is deleted), no reconnect cycle and no
     reconnect attempt starts any more, also when the release runs at the same time as the loss of the connection is
-    handled on another thread, or in a handler of the disconnected event; a reconnect attempt that is in progress is
-    aborted, and if it connected the client before it could be aborted, it closes the client itself; the thread of
-    the cycle ends.
+    handled on another thread, or in a handler of the disconnected event, and the thread of the cycle ends.  The
+    release disconnects a client that a reconnect attempt connected before it, and aborts the connect of an attempt
+    that is in progress, as far as Paho can abort it: a connect whose network connection Paho had not started yet
+    can still complete after the release.  An error of the reconnect cycle ends it, and is logged by the providers
+    that share the client; a later loss of the connection starts a new cycle.
+
+    A client that a connection object returns (\c get() of an MqttConnection), which is not shared with a data
+    provider, uses Paho's own automatic reconnect with the \c auto_reconnect option; its owner disconnects and
+    closes it.
 
     @section mqttdataprovider_manual_acks MQTT Manual Acknowledgments
 
@@ -330,8 +337,8 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       the handler of its disconnected event, during a reconnect attempt, or while the loss was handled on another
       thread) left the non-daemon \c "MQTT Reconnect" timer thread of the Paho client waiting forever, which kept the
       process from exiting: Paho has no API or lock that stops its reconnect cycle reliably, so the module now
-      reconnects the client itself, with the same delays, in a daemon thread that a release always stops (see
-      @ref mqttdataprovider_auto_reconnect)
+      reconnects the client of a data provider itself, with Paho's delays but capped at \c max_reconnect_delay, in a
+      daemon thread that a release always stops (see @ref mqttdataprovider_auto_reconnect)
     - added the \c manual_acks constructor option, which acknowledges a QoS 1 message only when the observers
       accepted it, so that the broker sends a refused message again when the client reconnects with its session
       (see @ref mqttdataprovider_manual_acks)
