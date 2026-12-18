@@ -243,6 +243,18 @@
           "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
           "message": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row"
         },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Include Source Row"
+        },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based sheet row number in each record",
+          "message": "Include the physical 1-based sheet row number in each record"
+        },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number in the sheet — the row number shown in the spreadsheet application, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering restarts at `1` for each sheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the sheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number in the sheet — the row number shown in the spreadsheet application, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering restarts at `1` for each sheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the sheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision)."
+        },
         "app.T0RT.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "Timezone Region"
@@ -638,6 +650,18 @@
         "app.T0RT.action.cmVhZC1kYXRh.option.aWdub3JlX2VtcHR5.desc": {
           "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
           "message": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row"
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Include Source Row"
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based sheet row number in each record",
+          "message": "Include the physical 1-based sheet row number in each record"
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number in the sheet — the row number shown in the spreadsheet application, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering restarts at `1` for each sheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the sheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number in the sheet — the row number shown in the spreadsheet application, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering restarts at `1` for each sheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the sheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision)."
         },
         "app.T0RT.action.cmVhZC1kYXRh.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",

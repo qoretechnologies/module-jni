@@ -17,6 +17,11 @@
     trusted: for code that a sandbox governs, a call from Java into Qore is made only in the Program of the calling code.
     A tenant that a host trusts with uncontrolled APIs, whose Java code made the class loader of the host's Program its
     context, ran Qore code in the host's Program before the change.
+
+    A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces neither the
+    filesystem nor the network, to code that a sandbox restricting either governs, so such a tenant cannot call Java at
+    all there; the case asserts that refusal.  A sandbox that restricts nothing does not make its code sandboxed for
+    jni (qore#7041), so its tenant reaches its own Program and the host's.
 */
 class JniSandboxProgramReachTest inherits QUnit::Test {
     public {
@@ -34,11 +39,21 @@ string sub own() {
 }
 ";
         const NotGoverned = "cannot call into a Qore Program other than the one of the calling code";
+
+        #! the refusal of jni, an uncontrolled API, to code that a sandbox restricting the filesystem governs
+        #! (qore#7832)
+        const JniRefused = "uncontrolled API .*'::Jni::org::qore::jni::test::GovernedProgramProbe::callIn\\(";
     }
 
     constructor() : QUnit::Test("jni sandbox Program reach", "1.0") {
         addTestCase("trusted code reaches its own Program", \trustedTest());
-        addTestCase("sandboxed code cannot reach another Program through Java", \sandboxedTest());
+        # the case that asserts the refusal of jni to a sandbox that restricts the filesystem is named for it
+        # (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "sandboxed code is refused Java (uncontrolled API restriction classes)"
+            : "sandboxed code cannot reach another Program through Java", \sandboxedTest());
+        addTestCase("code that a sandbox restricting nothing governs reaches Programs through Java",
+            \trustingTest());
         set_return_value(main());
     }
 
@@ -54,11 +69,49 @@ string sub own() {
         sm.setUncontrolledApiPolicy(True);
         p.setSandboxManager(sm);
         object host_loader = get_class_loader();
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem and the network, so jni, an uncontrolled API, is refused
+            # (qore#7832)
+            assertThrows("INVALID-FUNCTION-ACCESS", JniRefused, \p.callFunction(), ("reach", host_loader),
+                "another Program: refused");
+            assertThrows("INVALID-FUNCTION-ACCESS", "uncontrolled API .*'get_class_loader\\(\\)'", \p.callFunction(),
+                "own", "own Program: refused");
+            return;
+        }
         string rv = p.callFunction("reach", host_loader);
         assertRegex(NotGoverned, rv, rv);
         # the tenant's own Program is reachable
         string own_rv = p.callFunction("own");
         assertEq("ok: tenant", own_rv, own_rv);
+    }
+
+    #! a sandbox that restricts nothing does not make its code sandboxed for jni (qore#7041)
+    trustingTest() {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(TenantSource, "tenant");
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        # since qore#9158 a sandbox whose bind policy is not set restricts the network, so it sets the bind policy
+        # as well to restrict nothing; a Qore library without the bind policy does not restrict binds
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
+        p.setSandboxManager(sm);
+        string own_rv = p.callFunction("own");
+        assertEq("ok: tenant", own_rv, "own Program");
+        string rv = p.callFunction("reach", get_class_loader());
+        assertEq("ok: host", rv, "another Program");
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 }
 

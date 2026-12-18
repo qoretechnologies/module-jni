@@ -9,6 +9,12 @@
 #
 # The trusted code is modeled by a Program with no sandbox (like a module Program) whose callbacks read a file; the
 # sandboxed code by a Program with a SandboxManager that denies the filesystem.
+#
+# A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces neither the
+# filesystem nor the network, to code that a sandbox restricting either governs, so the trusted code is refused the
+# Java calls that hand its Qore code to Java for the sandboxed code.  There the cases assert that refusal, and the
+# sandbox of the registrant is shown with a sandbox that restricts nothing: the Qore code that Java calls reports that
+# a sandbox governs it.
 
 %modern
 %no-child-restrictions
@@ -34,6 +40,12 @@ class JniSandboxTest inherits QUnit::Test {
     #! the content of the secret file
     const SecretContent = "the secret content";
 
+    #! the path that makes the trusted code report whether a sandbox governs it instead of reading a file
+    const SandboxProbe = "@SANDBOX_PROBE@";
+
+    #! the refusal of jni, an uncontrolled API, to code that a sandbox restricting the filesystem governs (qore#7832)
+    const JniRefused = "uncontrolled API .*'(::Jni::|load_class\\()";
+
     #! the longest a test waits for a callback; it is a guard against a hang, never an expected time
     const CallbackTimeout = 60s;
 
@@ -46,6 +58,10 @@ class JniSandboxTest inherits QUnit::Test {
 %module-cmd(jni) import java.util.concurrent.CountDownLatch
 
 string sub read_file(string path) {
+    # the probe of a sandbox that restricts nothing: whether a sandbox governs the code (qore#7832)
+    if (path == \"@SANDBOX_PROBE@\") {
+        return SandboxManager::isSandboxed() ? \"sandboxed\" : \"unsandboxed\";
+    }
     try {
         return ReadOnlyFile::readTextFile(path);
     } catch (hash<ExceptionInfo> ex) {
@@ -173,14 +189,20 @@ auto sub run(code c, ...) {
 ";
 
     constructor() : QUnit::Test("JniSandboxTest", "1.0", \ARGV) {
+        # the cases that also assert the refusal of jni to a sandbox that restricts the filesystem are named for it
+        # (qore#7832)
+        string eb = hasUncontrolledApiRestrictionClasses()
+            ? "; a sandbox that restricts the filesystem is refused jni (uncontrolled API restriction classes)"
+            : "";
         addTestCase("an unsandboxed registrant's Qore code reads the file on a Java thread", \testUnsandboxed());
-        addTestCase("a proxy called on a Java thread runs under the sandbox of its registrant", \testProxy());
-        addTestCase("a closure called on a Java thread runs under the sandbox of its registrant", \testClosure());
-        addTestCase("a proxy's callback is released under the sandbox of its registrant", \testRelease());
+        addTestCase("a proxy called on a Java thread runs under the sandbox of its registrant" + eb, \testProxy());
+        addTestCase("a closure called on a Java thread runs under the sandbox of its registrant" + eb,
+            \testClosure());
+        addTestCase("a proxy's callback is released under the sandbox of its registrant" + eb, \testRelease());
         addTestCase("a method that Java calls on a Java thread runs under the sandbox of the code that handed the "
-            "object to Java", \testObjectMethod());
+            "object to Java" + eb, \testObjectMethod());
         addTestCase("an object that Java destroys on a Java thread is destroyed under the sandbox of the code that "
-            "handed it to Java", \testObjectDestroy());
+            "handed it to Java" + eb, \testObjectDestroy());
         set_return_value(main());
     }
 
@@ -214,22 +236,37 @@ auto sub run(code c, ...) {
         return u;
     }
 
-    #! returns a sandboxed Program whose manager denies the filesystem
+    #! returns a sandboxed Program whose manager denies the filesystem, or with \a trusting, restricts nothing
     /** qore#5741 run-time refusal of uncontrolled APIs: the trusted code that the sandboxed code calls hands its Qore
         code to Java through the uncontrolled API of the jni module, which the sandbox must allow for the case to reach
         Java; the filesystem policy that the cases test is unchanged (the call is dynamic because the Qore library may
         lack the rule)
+
+        The trusting sandbox allows the filesystem and the network, so it restricts no restriction class of the
+        uncontrolled APIs (qore#7832).  Since qore#9158 a sandbox whose bind policy is not set restricts the network,
+        so it sets the bind policy as well; a Qore library without the bind policy does not restrict binds.
     */
-    private Program getSandboxed() {
+    private Program getSandboxed(bool trusting = False) {
         Program p(PO_NEW_STYLE);
         p.parse(SandboxedSource, "sandboxed");
         SandboxManager sm();
-        sm.setFilesystemDefaultPolicy(False);
+        sm.setFilesystemDefaultPolicy(trusting);
+        if (trusting) {
+            sm.setNetworkDefaultPolicy(True);
+            if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+                call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+            }
+        }
         if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
             call_object_method(sm, "setUncontrolledApiPolicy", True);
         }
         p.setSandboxManager(sm);
         return p;
+    }
+
+    #! asserts that the sandbox that restricts the filesystem refuses jni to the trusted code it governs (qore#7832)
+    private assertJniRefused(Program u, Program p, string name, list<auto> args, string label) {
+        assertThrows("INVALID-FUNCTION-ACCESS", JniRefused, \call(), (u, p, name) + args, label + ": refused");
     }
 
     #! calls a function of the trusted code, directly or from the sandboxed code
@@ -255,28 +292,60 @@ auto sub run(code c, ...) {
         h = call(u, NOTHING, "make_handler", secret, results);
         h.destroy();
         assertEq(SecretContent, results.get(CallbackTimeout), "release");
+
+        # no sandbox governs the callbacks of an unsandboxed registrant
+        h = call(u, NOTHING, "run_proxy_in_java_thread", SandboxProbe, results);
+        assertEq("unsandboxed", results.get(CallbackTimeout), "proxy: no sandbox");
+        h.destroy();
+
+        call(u, NOTHING, "run_closure_in_java_thread", SandboxProbe, results);
+        assertEq("unsandboxed", results.get(CallbackTimeout), "closure: no sandbox");
     }
 
     testProxy() {
         Program u = getTrusted();
-        Program p = getSandboxed();
         Queue results();
-        QoreInvocationHandler h = call(u, p, "run_proxy_in_java_thread", secret, results);
-        assertEq("FILESYSTEM-ACCESS-DENIED", results.get(CallbackTimeout));
+        QoreInvocationHandler h;
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            assertJniRefused(u, getSandboxed(), "run_proxy_in_java_thread", (secret, results),
+                "a sandbox that denies the filesystem");
+        } else {
+            Program p = getSandboxed();
+            h = call(u, p, "run_proxy_in_java_thread", secret, results);
+            assertEq("FILESYSTEM-ACCESS-DENIED", results.get(CallbackTimeout));
+            h.destroy();
+        }
+        # a sandbox that restricts nothing governs the proxy on the Java thread
+        Program t = getSandboxed(True);
+        h = call(u, t, "run_proxy_in_java_thread", SandboxProbe, results);
+        assertEq("sandboxed", results.get(CallbackTimeout), "a sandbox that restricts nothing");
         h.destroy();
     }
 
     testClosure() {
         Program u = getTrusted();
-        Program p = getSandboxed();
         Queue results();
-        call(u, p, "run_closure_in_java_thread", secret, results);
-        assertEq("FILESYSTEM-ACCESS-DENIED", results.get(CallbackTimeout));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            assertJniRefused(u, getSandboxed(), "run_closure_in_java_thread", (secret, results),
+                "a sandbox that denies the filesystem");
+        } else {
+            Program p = getSandboxed();
+            call(u, p, "run_closure_in_java_thread", secret, results);
+            assertEq("FILESYSTEM-ACCESS-DENIED", results.get(CallbackTimeout));
+        }
+        # a sandbox that restricts nothing governs the closure on the Java thread
+        Program t = getSandboxed(True);
+        call(u, t, "run_closure_in_java_thread", SandboxProbe, results);
+        assertEq("sandboxed", results.get(CallbackTimeout), "a sandbox that restricts nothing");
     }
 
     testObjectMethod() {
         Program u = getTrusted();
         Program p = getSandboxed();
+        Program t = getSandboxed(True);
+        bool eb = hasUncontrolledApiRestrictionClasses();
         Queue results();
         foreach string how in (("callMethod", "reflection")) {
             # unsandboxed: the method reads the file
@@ -284,8 +353,17 @@ auto sub run(code c, ...) {
             assertEq(SecretContent, results.get(CallbackTimeout), how + " (unsandboxed)");
             delete r;
             # handed to Java by trusted code for the sandboxed code
-            r = call(u, p, "run_method_in_java_thread", secret, results, how);
-            assertEq("FILESYSTEM-ACCESS-DENIED", results.get(CallbackTimeout), how);
+            if (eb) {
+                # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+                assertJniRefused(u, p, "run_method_in_java_thread", (secret, results, how), how);
+            } else {
+                r = call(u, p, "run_method_in_java_thread", secret, results, how);
+                assertEq("FILESYSTEM-ACCESS-DENIED", results.get(CallbackTimeout), how);
+                delete r;
+            }
+            # a sandbox that restricts nothing governs the method on the Java thread
+            r = call(u, t, "run_method_in_java_thread", SandboxProbe, results, how);
+            assertEq("sandboxed", results.get(CallbackTimeout), how + " (a sandbox that restricts nothing)");
             delete r;
         }
     }
@@ -293,21 +371,35 @@ auto sub run(code c, ...) {
     testObjectDestroy() {
         Program u = getTrusted();
         Program p = getSandboxed();
-        # unsandboxed: the destructor reads the file; handed to Java by trusted code for the sandboxed code: the
-        # destructor runs under the sandbox of the sandboxed code
-        foreach hash<auto> i in (
-                {"label": "unsandboxed", "result": SecretContent},
-                {"label": "sandboxed", "result": "FILESYSTEM-ACCESS-DENIED", "sandbox": p},
-            ) {
+        Program t = getSandboxed(True);
+        bool eb = hasUncontrolledApiRestrictionClasses();
+        if (eb) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832); the object
+            # is destroyed on this thread when it is released
             Queue results();
-            # the object is created by unsandboxed code in both cases, so no sandbox is captured with the object
+            auto r = call(u, NOTHING, "make_destroy_reader", secret, results);
+            assertJniRefused(u, p, "destroy_in_java_thread", (r,), "sandboxed");
+        }
+        # unsandboxed: the destructor reads the file; handed to Java by trusted code for the sandboxed code: the
+        # destructor runs under the sandbox of the sandboxed code; with a sandbox that restricts nothing, the
+        # destructor reports that a sandbox governs it
+        list<hash<auto>> cases = (
+            {"label": "unsandboxed", "result": SecretContent, "path": secret},
+            {"label": "a sandbox that restricts nothing", "result": "sandboxed", "sandbox": t, "path": SandboxProbe},
+        );
+        if (!eb) {
+            cases += {"label": "sandboxed", "result": "FILESYSTEM-ACCESS-DENIED", "sandbox": p, "path": secret};
+        }
+        foreach hash<auto> i in (cases) {
+            Queue results();
+            # the object is created by unsandboxed code in every case, so no sandbox is captured with the object
             # itself: only the sandbox that Java's handle to the object captures when the object is handed to Java
             # can govern its destructor on Java's thread.
             # Java holds only a weak reference to the object, so the test holds a strong reference until Java's thread
             # has destroyed it; otherwise the object would be destroyed on this thread when it is released.  The
             # variable is untyped, as it refers to a deleted object once Java has destroyed it; it is never deleted
             # here
-            auto r = call(u, NOTHING, "make_destroy_reader", secret, results);
+            auto r = call(u, NOTHING, "make_destroy_reader", i.path, results);
             object latch = call(u, i.sandbox, "destroy_in_java_thread", r);
             # Java's thread waits for the latch; count it down also if an assertion fails before the explicit
             # countdown; counting down again has no effect
@@ -328,11 +420,33 @@ auto sub run(code c, ...) {
 
     testRelease() {
         Program u = getTrusted();
-        Program p = getSandboxed();
         Queue results();
-        QoreInvocationHandler h = call(u, p, "make_handler", secret, results);
-        # the handler is released by the unsandboxed code here
+        QoreInvocationHandler h;
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            # the callback is released on this thread when the handler is refused, so its result goes to another queue
+            assertJniRefused(u, getSandboxed(), "make_handler", (secret, new Queue()),
+                "a sandbox that denies the filesystem");
+        } else {
+            Program p = getSandboxed();
+            h = call(u, p, "make_handler", secret, results);
+            # the handler is released by the unsandboxed code here
+            h.destroy();
+            assertEq("FILESYSTEM-ACCESS-DENIED", results.get(CallbackTimeout));
+        }
+        # a sandbox that restricts nothing governs the release, which the unsandboxed code does here
+        Program t = getSandboxed(True);
+        h = call(u, t, "make_handler", SandboxProbe, results);
         h.destroy();
-        assertEq("FILESYSTEM-ACCESS-DENIED", results.get(CallbackTimeout));
+        assertEq("sandboxed", results.get(CallbackTimeout), "a sandbox that restricts nothing");
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 }

@@ -111,6 +111,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                     "type": "string",
                     "desc": "The store password for the key store file. This is optional for client and only needed "
                         "if `ssl.keystore.location` is configured.",
+                    "sensitive": True,
                 },
                 "ssl.keystore.type": <ConnectionOptionInfo>{
                     "display_name": "SSL keystore type",
@@ -261,6 +262,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "the config must be prefixed with listener prefix and SASL mechanism name in lower-case.\n\n"
                         "`listener.name.sasl_ssl.scram-sha-256.sasl.jaas.config=com.example.ScramLoginModule "
                         "required;`",
+                    "sensitive": True,
                 },
                 "sasl.kerberos.service.name": <ConnectionOptionInfo>{
                     "display_name": "SASL Kerberos service name",
@@ -619,6 +621,80 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return rv;
     }
 
+    #! Returns Kafka servers for a debug message with their credentials masked
+    /** @param servers a comma-separated list of servers (\c host:port), as in the \c bootstrap.servers option
+
+        @return \a servers with the credentials of each server masked (qore#9331); a server without a scheme is
+        masked as the user information and host of a URL; the white space around each server is kept
+    */
+    static string maskServers(string servers) {
+        return (map KafkaConnection::maskServer($1), servers.split(",")).join(",");
+    }
+
+    #! Returns a Kafka server for a debug message with its credentials masked
+    private static string maskServer(string server) {
+        *list<*string> m = server =~ x/^(\s*)(.*?)(\s*)$/s;
+        string body = m[1] ?? "";
+        if (!body.val()) {
+            return server;
+        }
+        # a server can have a security protocol as its scheme (as "SASL_SSL://"); a server without one can have
+        # "://" in its password, or a password that starts with "//", which makes its user look like a scheme (as
+        # u://pw\@host:9092) (qore#9331)
+        string masked = Priv::ConnectionUrlMasker::maskServerUri(body, KafkaServerSchemes);
+        return (m[0] ?? "") + masked + (m[2] ?? "");
+    }
+
+    #! Returns options for a debug message with the values of sensitive options and the credentials of URLs and servers
+    #! masked
+    /** @param opts the options
+        @param option_info the option descriptions, which give the options marked sensitive
+
+        @return \a opts as Priv::ConnectionUrlMasker::maskOptions() gives them, with the credentials of the servers of
+        the \c bootstrap.servers, \c bootstrap_servers and \c bootstrap.controllers options masked as well (qore#9331)
+    */
+    static *hash<auto> maskDebugOptions(*hash<auto> opts, *hash<auto> option_info) {
+        *hash<auto> rv = Priv::ConnectionUrlMasker::maskOptions(opts, option_info);
+        foreach string key in ("bootstrap.servers", "bootstrap_servers", "bootstrap.controllers") {
+            auto v = opts{key};
+            if (v.typeCode() == NT_STRING) {
+                rv{key} = KafkaConnection::maskServers(v);
+            } else if (v.typeCode() == NT_LIST && rv{key}.typeCode() == NT_LIST) {
+                # other values are kept as maskOptions() gave them (as is a list that it masked whole)
+                list<auto> masked = rv{key};
+                for (int i = 0; i < v.size(); ++i) {
+                    if (v[i].typeCode() == NT_STRING) {
+                        masked[i] = KafkaConnection::maskServers(v[i]);
+                    }
+                }
+                rv{key} = masked;
+            }
+        }
+        return rv;
+    }
+
+    #! Returns the options of the connection without the values of its sensitive options, and with the credentials of
+    #! its servers masked
+    /** Used for the information (getInfo() without the \c with_passwords option), the extended information and the
+        ping results of the connection: the base implementation removes the options that are declared sensitive and
+        gives the other options as its version of ConnectionProvider does; the servers of the \c bootstrap.servers,
+        \c bootstrap_servers and \c bootstrap.controllers options are masked from their original values as in debug
+        messages (see maskDebugOptions()), also when they have no scheme, so that they are given in the same form with
+        every version of ConnectionProvider (qore#9331)
+
+        @param opts the options of the connection
+
+        @return the options to show
+    */
+    private *hash<auto> getSafeOptions(*hash<auto> opts) {
+        *hash<auto> rv = AbstractConnectionWithInfo::getSafeOptions(opts);
+        # the servers are masked from the original values, as the base implementation can give them masked in a form
+        # of its own; only those that the base kept, so an option declared sensitive stays removed
+        *hash<auto> servers = opts{(map $1, ("bootstrap.servers", "bootstrap_servers", "bootstrap.controllers"),
+            rv.hasKey($1))};
+        return servers ? rv + KafkaConnection::maskDebugOptions(servers) : rv;
+    }
+
     #! Returns options that can be used to create Kafka data providers
     /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
@@ -631,10 +707,30 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             opts."bootstrap.servers" += "," + self.opts.bootstrap_servers.join(",");
         }
         @debug {
+            # the credentials of the URLs are masked (qore#9331)
             LoggerWrapper::debug("KafkaConnection::getKafkaOptions() bootstrap.servers: %y",
-                opts."bootstrap.servers");
+                KafkaConnection::maskServers(opts."bootstrap.servers"));
         }
         return opts;
+    }
+
+    #! Returns the hash of the connection's URL, made from the URL with its credentials masked (qore#9331)
+    /** The URL is checked as by the base class; the hash, which is given as the \c url_hash of the connection's
+        information, has no credential, also in a path parameter or a query parameter of the URL (see
+        \c Priv::ConnectionUrlMasker::parseUrl())
+    */
+    private hash<auto> parseUrl(string url) {
+        AbstractConnectionWithInfo::parseUrl(url);
+        return Priv::ConnectionUrlMasker::parseUrl(url);
+    }
+
+    #! Returns the URL of the connection with its credentials masked (qore#9331)
+    /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
+        password of any user information and the values of the URL parameters with a sensitive name masked (see
+        \c Priv::ConnectionUrlMasker)
+    */
+    private string getSafeUrl(hash<auto> urlh) {
+        return Priv::ConnectionUrlMasker::maskUrl(url);
     }
 
     #! Returns the ConnectionSchemeInfo hash for this object

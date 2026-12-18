@@ -674,6 +674,17 @@ public class GenericServer {
         return port;
     }
 
+    /** Returns the number of the client sessions that the server holds.
+
+        <p>A client that disconnects closes its session; a session that a client leaves open is held until it times
+        out (qore#9331).</p>
+
+        @return the number of the server's current sessions
+    */
+    public int getSessionCount() {
+        return server.getSessionManager().getCurrentSessionCount().intValue();
+    }
+
     /** Returns the materialized schema snapshot with actual server NodeIds. */
     public Hash getSchemaSnapshot() {
         synchronized (schemaSnapshot) {

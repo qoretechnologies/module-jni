@@ -23,6 +23,11 @@
     its Program, which was refused as well: a \c kotlin.* class is now not generated in a Program that the governed
     caller cannot reach, and is loaded from the classpath.  An explicit class load (\c qore.*) or call with the class
     loader of another Program is still refused.
+
+    The sandbox of the tenant restricts the filesystem and the network, as jni's checks need a sandbox that restricts
+    the code.  A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces
+    neither, to the code that such a sandbox governs, so there the cases of the sandboxed Program assert that refusal;
+    the same code without a sandbox is still tested.
 */
 class JniSandboxCompilerFallbackTest inherits QUnit::Test {
     public {
@@ -169,20 +174,36 @@ class KChild : TenantBase() {
 
         #! the error of an explicit call into another Program
         const NotGoverned = "cannot call into a Qore Program other than the one of the calling code";
+
+        #! the refusal of jni, an uncontrolled API, to code that a sandbox restricting the filesystem governs
+        #! (qore#7832)
+        const JniRefused = "uncontrolled API .*'(::Jni::|get_class_loader\\()";
     }
 
     constructor() : QUnit::Test("jni sandbox compiler fallback", "1.0") {
-        addTestCase("an optional class lookup in a sandboxed Program", \optionalClassTest());
-        addTestCase("Java compilation in a sandboxed Program", \javaTest());
-        addTestCase("Java compilation error in a sandboxed Program", \javaErrorTest());
-        addTestCase("Kotlin compilation in a sandboxed Program", \kotlinTest());
-        addTestCase("explicit calls into another Program are refused", \explicitTest());
+        # the cases that assert the refusal of jni to the sandboxed Program are named for it (qore#7832)
+        string eb = hasUncontrolledApiRestrictionClasses()
+            ? " is refused jni (uncontrolled API restriction classes)"
+            : "";
+        addTestCase("an optional class lookup in a sandboxed Program" + eb, \optionalClassTest());
+        addTestCase("Java compilation in a sandboxed Program" + eb, \javaTest());
+        addTestCase("Java compilation error in a sandboxed Program" + eb, \javaErrorTest());
+        addTestCase("Kotlin compilation in a sandboxed Program" + eb, \kotlinTest());
+        addTestCase(eb
+            ? "Java code that the sandboxed Program would call into another Program" + eb
+            : "explicit calls into another Program are refused", \explicitTest());
         addTestCase("the same code without a sandbox", \trustedTest());
         set_return_value(main());
     }
 
     optionalClassTest() {
         Program p = getTenant();
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused(p, "optional_class", "qore.TenantBase");
+            assertJniRefused(p, "optional_class", Optional);
+            return;
+        }
         assertTrue(p.callFunction("optional_class", "qore.TenantBase"));
         assertFalse(p.callFunction("optional_class", Optional));
         assertFalse(p.callFunction("optional_class", "qore.TenantAbsentClass"));
@@ -190,6 +211,11 @@ class KChild : TenantBase() {
 
     javaTest() {
         Program p = getTenant();
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused(p, "java_compile", (JavaSource, Optional));
+            return;
+        }
         assertEq("hello java False", p.callFunction("java_compile", JavaSource, Optional));
         # the class that the Program has is found at runtime; a Program of its own, as the Java class of the same
         # name is compiled again
@@ -199,6 +225,11 @@ class KChild : TenantBase() {
 
     javaErrorTest() {
         Program p = getTenant();
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused(p, "java_compile_error", JavaMissingSource);
+            return;
+        }
         string rv = p.callFunction("java_compile_error", JavaMissingSource);
         # the compiler reports the missing package as a compilation error; the package lookup is not refused
         assertRegex("^JNI-ERROR: QoreJavaCompilerException: .*Compilation failed", rv, rv);
@@ -211,6 +242,11 @@ class KChild : TenantBase() {
             testSkip("Kotlin compiler JAR not available");
         }
         Program p = getTenant(jars);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused(p, "make_kotlin_compiler");
+            return;
+        }
         # the compiler is created as Qorus creates it: with the Program's class loader, from the calling code
         object compiler = p.callFunction("make_kotlin_compiler");
         assertEq("hello kotlin False", p.callFunction("kotlin_compile", compiler, KotlinSource, Optional));
@@ -219,6 +255,13 @@ class KChild : TenantBase() {
     explicitTest() {
         Program p = getTenant();
         object host_loader = get_class_loader();
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused(p, "java_explicit_load", (JavaSource, host_loader, "qore.HostOnlyClass"));
+            assertJniRefused(p, "java_call_in", (host_loader, "host_fn"));
+            assertJniRefused(p, "tenant_loader");
+            return;
+        }
         # Java code that the tenant calls uses the host's class loader: the class load is refused, and is not
         # reported as a class that does not exist
         string rv = p.callFunction("java_explicit_load", JavaSource, host_loader, "qore.HostOnlyClass");
@@ -246,6 +289,20 @@ class KChild : TenantBase() {
         assertEq("loaded", rv, rv);
         rv = p.callFunction("java_call_in", get_class_loader(), "host_fn");
         assertEq("ok: host", rv, rv);
+    }
+
+    #! asserts that the sandboxed Program's call of its function is refused jni (qore#7832)
+    private assertJniRefused(Program p, string name, *softlist<auto> args) {
+        assertThrows("INVALID-FUNCTION-ACCESS", JniRefused, \p.callFunctionArgs(), (name, args), name + ": refused");
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! returns a Program that a sandbox governs, which trusts it with uncontrolled APIs, as Java needs

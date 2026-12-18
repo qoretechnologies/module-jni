@@ -91,12 +91,35 @@ class JniClasspathWildcardTest inherits QUnit::Test {
     }
 
     sandbox() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, which jni does not enforce, so the sandboxed code's command is
+            # refused, and the host's command for the sandboxed Program checks the entry (qore#7832)
+            checkCase("sandbox", (
+                "result: sandbox: the sandboxed code's command is refused: OK",
+                "result: sandbox: host's command, allowed user.dir: OK",
+                "result: sandbox: host's command, user.dir not allowed: OK",
+                "result: sandbox: host's command, user.dir not allowed, the current directory allowed: OK",
+                "result: sandbox: host's command, user.dir allowed, the current directory not allowed: OK",
+            ));
+            return;
+        }
         checkCase("sandbox", (
             "result: sandbox: allowed user.dir: OK",
             "result: sandbox: user.dir not allowed: OK",
             "result: sandbox: user.dir not allowed, the current directory allowed: OK",
             "result: sandbox: user.dir allowed, the current directory not allowed: OK",
         ));
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! the class loader printed a debug message for a wildcard that matches no file unconditionally (qore#6819)

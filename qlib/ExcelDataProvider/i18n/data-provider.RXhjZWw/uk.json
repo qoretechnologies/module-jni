@@ -1274,6 +1274,30 @@
         "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
           "source": "Inspect Excel Template",
           "message": "Перевірити шаблон Excel"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Включити вихідний рядок"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Включити фізичний номер рядка аркуша (з 1) у кожний запис"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Якщо `True`, додає цілочислове поле `source_row` до кожного поверненого запису (і до типу запису провайдера, коли аркуш має заголовки), що містить фізичний номер рядка на аркуші з нумерацією від 1 — номер рядка, який показує Excel, включно з рядками заголовка документа, рядками заголовків стовпців і порожніми рядками (пропущеними або збереженими).  У книзі з кількома аркушами нумерація починається з `1` для кожного аркуша.\n\nЯкщо `False` (за замовчуванням), записи й тип запису залишаються незмінними.\n\nЯкщо вхідні дані вже містять стовпець із назвою `source_row`, або якщо `headers`, `formula_field` чи `error_field` використовує назву `source_row`, провайдер викликає `EXCEL-READ-OPTION-ERROR` замість перезапису або прихованого перейменування стовпця: під час створення об'єкта для колізій у `headers`, `formula_field` та `error_field`, і під час першого виклику `getRecordType()` або читання (`searchRecords()`), коли заголовки читаються з аркуша через `header_names` або `header_cells`.  Перевірка колізій чутлива до регістру, якщо `tolwr` не встановлено в `True` (`Source_Row` без `tolwr` не є колізією)."
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Включити вихідний рядок"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Включити фізичний номер рядка аркуша (з 1) у кожний запис"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Якщо `True`, додає цілочислове поле `source_row` до кожного поверненого запису (і до типу запису провайдера, коли аркуш має заголовки), що містить фізичний номер рядка на аркуші з нумерацією від 1 — номер рядка, який показує Excel, включно з рядками заголовка документа, рядками заголовків стовпців і порожніми рядками (пропущеними або збереженими).  У книзі з кількома аркушами нумерація починається з `1` для кожного аркуша.\n\nЯкщо `False` (за замовчуванням), записи й тип запису залишаються незмінними.\n\nЯкщо вхідні дані вже містять стовпець із назвою `source_row`, або якщо `headers`, `formula_field` чи `error_field` використовує назву `source_row`, провайдер викликає `EXCEL-READ-OPTION-ERROR` замість перезапису або прихованого перейменування стовпця: під час створення об'єкта для колізій у `headers`, `formula_field` та `error_field`, і під час першого виклику `getRecordType()` або читання (`searchRecords()`), коли заголовки читаються з аркуша через `header_names` або `header_cells`.  Перевірка колізій чутлива до регістру, якщо `tolwr` не встановлено в `True` (`Source_Row` без `tolwr` не є колізією)."
         }
       }
     }

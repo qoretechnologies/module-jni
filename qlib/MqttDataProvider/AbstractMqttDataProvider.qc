@@ -329,7 +329,7 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         if (!c.connect()) {
             return False;
         }
-        debug("MQTT: Connected to server %y", c.getClient().getServerURI());
+        debug("MQTT: Connected to server %y", Priv::ConnectionUrlMasker::maskUrl(c.getClient().getServerURI()));
         return True;
     }
 
@@ -380,15 +380,18 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
 
         @param handler the handler, called with the Java method and its arguments
         @param token a token of the module's code
+        @param error_handler reports an error of the client's callback that the handler did not raise, such as an
+        error of the acknowledgment of a message with the \c manual_acks option (qore#6398); called with the error
+        message
 
         @throw MQTT-CLIENT-ERROR the provider has released its client
 
         @see getMqttClientIntern()
     */
-    final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token) {
+    final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token, *code error_handler) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        Priv::MqttHandlerRegistration reg(topic, handler);
+        Priv::MqttHandlerRegistration reg(topic, handler, error_handler);
         # concurrent starts of the provider leave one registration
         cb_lck.lock();
         on_exit cb_lck.unlock();
@@ -492,15 +495,17 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     #! Sets the MQTT client and its connection options for the classes of this module (qore#7866)
     /** @param cinfo the hash that getClient() returns
         @param token a token of the module's code
+        @param manual_acks if the client acknowledges a QoS 1 message when the handlers that were given it accepted
+        it (the \c manual_acks option, qore#6398)
 
         @see getMqttClientIntern()
     */
-    final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token) {
+    final private setMqttClientIntern(hash<auto> cinfo, Priv::CreatorOptions token, bool manual_acks = False) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
         # an earlier client of the provider is released, not deleted, as other providers can share it (qore#7967)
         releaseClient();
-        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts);
+        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts, manual_acks);
     }
 
     #! Releases the provider's share of the MQTT client for the classes of this module (qore#7866)
@@ -561,13 +566,19 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         # (qore#7811)
         @debug {
             if (logger) {
-                logger.debug("AbstractMqttDataProvider::getClient() url: %y client_id: %y", copts.url,
+                # the credentials of the URL are masked, also of one without a scheme (qore#9331)
+                logger.debug("AbstractMqttDataProvider::getClient() url: %y client_id: %y",
+                    exists copts.url ? Priv::ConnectionUrlMasker::maskServerUri(copts.url, MqttClientSchemes) : NOTHING,
                     copts.client_id);
             }
         }
         # create the client object
         MemoryPersistence persistence();
-        MqttClient client = new MqttClient(copts.url, copts.client_id, persistence);
+        # the client's errors give the URL with its credentials (as when it refuses the URL, also one without a scheme)
+        # (qore#9331)
+        MqttClient client = Priv::ConnectionUrlMasker::callServer(MqttClient sub () {
+            return new MqttClient(copts.url, copts.client_id, persistence);
+        }, copts.url, MqttClientSchemes);
 
         # set connection options
         MqttConnectionOptions opts();
@@ -601,7 +612,10 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
             opts.setTopicAliasMaximum(int(copts.topic_alias_maximum));
         }
         if (exists copts.server_uris) {
-            opts.setServerURIs(copts.server_uris);
+            # the client's errors give the URI that it refuses with its credentials, so the URIs are masked in them
+            # (qore#9331)
+            Priv::ConnectionUrlMasker::callServer(sub () { opts.setServerURIs(copts.server_uris); },
+                copts.server_uris, MqttClientSchemes);
         }
         if (exists copts.request_response_info) {
             opts.setRequestResponseInfo(boolean(copts.request_response_info));

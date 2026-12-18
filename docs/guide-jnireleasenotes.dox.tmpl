@@ -6,6 +6,36 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Kotlin code compiled with \c qkotlinc or \c org.qore.jni.compiler.QoreKotlinCompiler can
+      now use the \c qoremod, \c python and \c pythonmod dynamic imports, names quoted in backticks (such as
+      <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class
+      imports were resolved, by \c QoreKotlinCompiler only, and \c qkotlinc resolved none
+      (<a href="https://github.com/qoretechnologies/qore/issues/9436">issue 9436</a>)
+    - Fixed: a Java class of a %Python module (<tt>pythonmod.</tt><i>module</i><tt>.</tt><i>path</i>) is now found
+      when Java code that uses it runs in a JVM with @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" (see
+      @ref jni_dynamic_import_in_java); the %Python module was imported only when its package was listed, as by the
+      compiler, so the class raised \c NoClassDefFoundError at run time; the python module is also loaded only once
+      when Java threads need it at the same time
+      (<a href="https://github.com/qoretechnologies/qore/issues/9432">qore#9432</a>)
+    - Added the opt-in \c source_row read option (default \c False) to @ref ExcelDataProvider::ExcelReadDataProvider
+      "ExcelReadDataProvider" / @ref ExcelDataProvider::ExcelWorksheetReadDataProvider
+      "ExcelWorksheetReadDataProvider" (\c ExcelDataProvider 1.2) and @ref OdsDataProvider::OdsReadDataProvider
+      "OdsReadDataProvider" / @ref OdsDataProvider::OdsWorksheetReadDataProvider "OdsWorksheetReadDataProvider"
+      (\c OdsDataProvider 1.1) to include each record's physical 1-based sheet row number in an integer
+      \c source_row field and record type, refusing collisions with an existing \c source_row column or extra field
+      with \c EXCEL-READ-OPTION-ERROR / \c ODS-READ-OPTION-ERROR
+      (<a href="https://github.com/qoretechnologies/qore/issues/9348">qore#9348</a>)
+    - Fixed: the \c jdbc driver's own reconnect of a lost connection now calls \c qore_dbi_check_reconnect() when
+      available (\c QORE_HAS_DBI_CHECK_RECONNECT), so the reconnect is decided with the sandbox policies in force at
+      that time (including raw datasource and destination policies) and a refused reconnect raises the denial and
+      aborts the datasource
+      (<a href="https://github.com/qoretechnologies/qore/issues/8669">qore#8669</a>)
+    - Fixed: a value made with \c new was leaked when the call after it failed to allocate (\c std::bad_alloc): the
+      string of \c get_version(), the copy of a class imported into another Program, the jni data of a Program that
+      could not be attached to it (also that of a Program given the module's namespace, and that of the module's
+      global context Program), the private data of a new Java object or of an invocation handler that could not be
+      given to its %Qore object, and the namespaces of the module's initialization
+      (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
     - Fixed: a value released from its holder before a call that can fail to allocate was leaked when the allocation
       failed (\c std::bad_alloc): an element of a \c java.util.List or an entry of a \c java.util.Map converted to a
       %Qore list or hash, the list of a column of a JDBC result in the column format (and the lists of the columns
@@ -19,6 +49,40 @@
       a class in such a namespace can use it with no reference to it
       (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
+    - @ref Jni::org::qore::jni::set_save_object_callback() "set_save_object_callback()" now returns the callback that
+      it replaces (atomically, also when several threads set callbacks at once), so that a callback can forward the
+      objects to the one set before and set it again when done; the callback replaced is released when the value
+      returned is released, at once when it is discarded; see @ref jni_qore_object_lifecycle_chaining
+      (<a href="https://github.com/qoretechnologies/qore/issues/8753">issue 8753</a>)
+    - Fixed: an object of a Java or Kotlin class extending a %Qore class that %Qore code created (with \c new or
+      \c Class::newObject()) was two %Qore objects: the one returned, on which the %Qore class's constructor never
+      ran, and one created by the Java constructor and saved in thread-local data (or passed to the save object
+      callback), which Java's \c this referred to; the member initializers of the %Qore class ran on both; and the
+      destructor of the %Qore class never ran, also for objects that Java code created.  An object of a Java class
+      that extends a %Qore class, directly or through other Java classes, is now one %Qore object, on which the %Qore
+      class's member initializers and constructor run once and its destructor when it is destroyed; when %Qore code
+      creates it, the %Qore references to it manage its lifetime, it is not saved, and a failure of the Java
+      constructor leaves no object; copying it raises a \c JNI-ERROR exception instead of returning a copy without
+      its Java object.
+      <b>Behavior change</b>: for an object that %Qore code creates, the %Qore class's constructor runs without
+      arguments before the Java constructor, so a %Qore class whose constructor requires arguments cannot be created
+      this way, and the Java constructor cannot pass arguments to it (\c JNI-ERROR; see qoretechnologies/qore#8874);
+      a Java constructor that calls the constructor of the generated class for an existing %Qore object (with a
+      \c org.qore.jni.QoreJavaObjectPtr argument) cannot construct an object that %Qore code creates (\c JNI-ERROR).
+      <b>Behavior change</b>: Java's \c this of an object that %Qore code creates is the object itself, which only the
+      %Qore references to it keep alive: Java code that keeps \c this (ex: in a field, a static collection or a
+      callback that it registers) and uses it after the %Qore code that created the object has released it gets an
+      \c OBJECT-ALREADY-DELETED exception, where before it used the duplicate object that the Java constructor had
+      created and saved.  This concerns, for example, Qorus interface classes written in Java (services, jobs,
+      workflow steps) that hand \c this to code that runs after the %Qore code that created the object has
+      released it; such code must keep a %Qore reference to the object as long as it uses it; see
+      @ref jni_qore_object_lifecycle_subclasses.
+      With a %Qore library that has \c QoreClass::setReleasePrivateDataAfterDestructors(), the destructor of the
+      %Qore class, which now runs, can call the methods that the Java class overrides; with an older library, such a
+      call raises an exception (\c OBJECT-ALREADY-DELETED, or \c OBJECT-INCOMPATIBLE with older %Qore libraries); the
+      new @ref Jni::org::qore::jni::base_destructor_java_calls_supported() "base_destructor_java_calls_supported()"
+      function tells which.
+      (<a href="https://github.com/qoretechnologies/qore/issues/8753">issue 8753</a>)
     - Fixed: a call took a package-private Java constructor or method whose package is not open to the caller
       whenever it was the best match, and Java raised a \c java.lang.IllegalAccessException, also when a public
       overload matched the call (ex: <tt>f(int)</tt> over <tt>f(Object)</tt> of a class of a named module that does
@@ -106,7 +170,16 @@
       (\c Logger module), with the rendered message, the Java category, the thread, the event time, the context data
       and the exception with its causes; its Java appender, \c qore-log4q.jar, is built only when a Log4j 2 Core jar
       is given at build time (\c LOG4Q_LOG4J_CORE_JAR), and no Log4j binaries are distributed with the module
-      (qore#4090)
+      (qore#4090); code that \c PO_NO_UNCONTROLLED_APIS or a sandbox that refuses uncontrolled APIs restricts can
+      attach its logger to a registration that the host hands it, as the module makes its fixed jni calls in
+      capabilities that it registers when it is loaded (qore#8888); if they cannot be registered, the module fails
+      to load: code under a sandbox that refuses uncontrolled APIs that loads it from outside the module path gets
+      \c INVALID-FUNCTION-ACCESS for \c SandboxManager::createSystemPolicyCall(); the destructor of
+      \c Log4qRegistration detaches the registration without calling close(), so a subclass that overrides
+      close() to add its own cleanup must also do that cleanup in its own destructor; a registration that is still
+      attached when Qore deletes the module at shutdown (one that a module keeps) is left to the jni module's
+      shutdown instead of raising an exception; the module is new in this version, so no behaviour of a 2.x release
+      changes
     - Fixed: a classpath that a child %Program (one created by another %Program) added with \c global-add-classpath
       or \c global-add-relative-classpath was added only to the class loader of its parent %Program, so the other
       root Programs, such as the %Program of a library module that the child %Program loaded first, could not find
@@ -1554,6 +1627,99 @@
       no data and rejecting cell ranges past column \c Z.
     - Fixed @ref mqttdataproviderintro "MqttDataProvider" failing to load because the required Paho
       MQTTv5 common JAR was missing.
+    - Connection options that hold credentials are declared \c sensitive, so they are masked in user interfaces and
+      logs: \c ssl.keystore.password and \c sasl.jaas.config of
+      @ref kafkadataproviderintro "KafkaDataProvider" connections, and \c url (a JDBC or broker URL can hold the user
+      and password) of @ref jdbcdataproviderintro "JdbcDataProvider" and
+      @ref flywaydataproviderintro "FlywayDataProvider" connections and data providers and of
+      @ref jakartajmsdataproviderintro "JakartaJmsDataProvider" data providers.  The test
+      \c test/ConnectionSensitiveOptions.qtest checks every connection scheme and data provider of the module, so that
+      a new credential option cannot be added without the flag
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>).
+    - The credentials in the URL of @ref jdbcdataproviderintro "JdbcDataProvider",
+      @ref flywaydataproviderintro "FlywayDataProvider" and @ref jakartajmsdataproviderintro "JakartaJmsDataProvider"
+      connections (the password of user information and the values of URL properties with credential names) are
+      masked in the safe URL, the connection's information and URL hash, its information as data, its ping results
+      and the errors of the driver, Flyway or the JMS connection factory, with one rule for the three modules (a
+      superset of the sensitive query parameter names of \c HttpServerUtil), also where a credential has a character
+      that ends a value elsewhere, as an \c "@", \c "/", \c "?", \c "=", a quote or a brace, when the URL is given
+      (in other text, a value ends at \c "&", \c ";", \c ")", \c "#" or white space); these errors are raised with
+      their error code masked too, and with a hash of the class name, SQL state and vendor error code of the Java
+      exception as their argument in place of the Java exception, whose message can name the URL; the errors of JMS
+      messages that are sent and the log messages of JMS messages that are received are masked too, but errors
+      raised through objects of an established JDBC or JMS connection, as returned by \c JmsConnection::get(), are
+      not; JDBC URLs can be used again with a Qore whose \c parse_url() refuses a scheme with a \c ":";
+      the test \c test/ConnectionUrlMasking.qtest checks each URL form on each path
+      (<a href="https://github.com/qoretechnologies/qore/issues/9296">issue 9296</a>).
+    - Fixed @ref jdbcdataproviderintro "JdbcDataProvider" and @ref flywaydataproviderintro "FlywayDataProvider"
+      connections with a \c url option (as \c jdbc-dp{url=jdbc:...} and \c flyway{url=jdbc:...}, as documented)
+      never connecting: the driver or Flyway was given the URL of the connection (\c jdbc-dp://... or
+      \c flyway://...), which no driver accepts; they are given the \c url option, and, without it, the URL of the
+      connection, which is then a JDBC URL (a behavior change for a connection whose JDBC URL differs from its
+      \c url option: the \c url option is used); a \c url option that the connection's creator set is a member of the
+      creator, as its URL is; the test \c test/JdbcFlywayConnectionUrl.qtest checks that a driver accepts the URL
+      (<a href="https://github.com/qoretechnologies/qore/issues/9330">issue 9330</a>).
+    - The debug messages of @ref mqttdataproviderintro "MqttDataProvider",
+      @ref busylightdataproviderintro "BusyLightDataProvider", @ref opcuadataproviderintro "OpcUaDataProvider" and
+      @ref kafkadataproviderintro "KafkaDataProvider" connections and data providers (logged by modules parsed with
+      debugging enabled) give their options and URLs with the values of sensitive options and the credentials of URLs
+      masked, as do the messages that MQTT and OPC UA data providers log when they connect or disconnect, their
+      connected events and OPC UA timeout errors, the errors of MQTT and OPC UA clients that refuse the URL or fail
+      to connect, of OPC UA endpoint discovery and of creating Kafka clients, and the errors of
+      @ref cameldataproviderintro "CamelDataProvider" producer requests and the endpoints
+      of its routes are given with the credentials of the endpoint masked, also of a Camel raw value
+      (<tt>RAW(...)</tt>), with the rule of the JDBC, Flyway and JMS modules, of which these modules now have a copy;
+      in all of these modules, the value of an option or parameter named for user information, which holds a user
+      and a password (as \c basicAuthUserInfo of Camel and \c basic.auth.user.info of Kafka clients), or named
+      for a one-time code (as \c verificationCode of Camel), is masked, the password of user information whose
+      user ends with a percent-encoded \c ":" (<tt>user%3Apass\@host</tt>, which clients decode) is masked, the
+      URL and the server URIs of an MQTT client are masked in its errors also without a scheme
+      (<tt>user:pass\@host:port</tt>, also with a \c "://" in the password or a password that starts with \c "//"
+      or \c "://", as a server URI that starts with a scheme that the client does not take is masked as one without
+      a scheme), as are such Kafka bootstrap servers in the debug messages and client errors of the Kafka module,
+      and a masked error keeps the call
+      stack of the code that raised it; the safe URL of MQTT, BusyLight, OPC UA, Kafka and Camel connections, which
+      they give in their information (\c url and \c url_hash) and their ping results, has the values of URL
+      parameters with a sensitive name masked as well (as <tt>;password=...</tt> or <tt>?access_token=...</tt>), as
+      the JDBC, Flyway and JMS connections have, and their \c url_hash, which is made from the safe URL, has no
+      password also with the \c with_passwords option of the information (as with the JDBC, Flyway and JMS
+      connections); the tests \c test/DebugOptionMasking.qtest,
+      \c test/MqttDataProvider.qtest, \c test/OpcUaDataProvider.qtest, \c test/CamelDataProvider.qtest and
+      \c test/ConnectionUrlMasking.qtest check them
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - One deadline of the \c connect_timeout option of @ref opcuadataproviderintro "OpcUaDataProvider" connections
+      bounds the discovery of the server's endpoints that the client makes before it connects and the connect (also
+      of the ping of the connection): the discovery was made without any bound before, so that a server that
+      acknowledges the client's Hello message and then does not answer held the caller (as the connection monitor)
+      for two minutes, and the connection of a discovery that does not complete by the deadline is now closed (the
+      option of a data provider bounds the discovery of its client as well); the
+      transport's TCP connect and each of its waits for the server's acknowledgement take half of the option (at
+      most 2147483647 ms, the largest timeout that the TCP connect of the transport handles), where they took the
+      client's defaults (5 seconds) whatever the option; \c OpcUaConnection::get() with \c connect = @ref True and
+      the ping of the connection, which always failed before (<tt>METHOD-DOES-NOT-EXIST: no method
+      OpcUaClient::get()</tt>), connect; <b>behavior change</b>: the object that \c OpcUaConnection::get() returns
+      owns its client and disconnects it when it is destroyed (bounded by \c connect_timeout), also a client whose
+      connect failed, where the client was left connected or connecting before, so that each ping left a session on
+      the server; \c OpcUaServerRuntime::getSessionCount() gives the number of the client sessions of a server
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - <b>Behavior change</b>: the static method \c AbstractFunctionalOpcUaDataProvider::awaitFuture() of
+      @ref opcuadataproviderintro "OpcUaDataProvider" now has a deadline. It waits for at most the given
+      \c timeout_ms. Without it, or with a value that is not positive, it waits for at most 10 seconds (10000 ms) and
+      then raises \c OPCUA-TIMEOUT-ERROR. Before, it waited without end. It is still static and takes an optional
+      third argument, \c timeout_ms, so subclasses that call it with two arguments from static methods still parse.
+      The requests of a data provider wait for at most the \c request_timeout option
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - A \c connect_timeout option of @ref opcuadataproviderintro "OpcUaDataProvider" connections and data providers
+      that is not positive now gives the default of 10 seconds. This applies to the connect, the discovery of the
+      endpoints, the ping, the transport timeouts and the disconnect. Before, such a value made each connection ping
+      fail at once with \c OPCUA-TIMEOUT-ERROR
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - The errors of MQTT and Kafka clients now mask the password of a server URI such as <tt>u://pw\@host:1883</tt>
+      or <tt>BROKER://pw\@host:9092</tt>, whose scheme is not one of the client's, also when the client gives the
+      password alone, before the host or after a user (as \c pw, <tt>pw\@host</tt> or \c u:pw). Before, only the URI
+      and the password with its leading \c "//" were masked. The JDBC, Flyway, JMS, OPC UA and Camel modules have the
+      same masker
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
 
     @par Build and documentation
 

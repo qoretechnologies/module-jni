@@ -5,6 +5,9 @@
 # a process of its own for test/jni-compiler-name-validation.qtest: the state of Java threads is per process and cannot
 # be undone, and the temporary directory of the JVM is set when the JVM starts
 # usage: <mode> [<Kotlin compiler jar> <Kotlin stdlib jar>]; each result is printed as "result: <label>: <result>"
+#
+# a sandbox that restricts the filesystem is refused jni, which does not enforce it, on a Qore library with the
+# uncontrolled API restriction classes (qore#7832): the results of the tenants then say what refused them
 
 %modern
 %no-child-restrictions
@@ -35,7 +38,7 @@ string sub compile_source(string src) {
         compiler.compile({\"KOutput\": src});
         return \"compiled\";
     } catch (hash<ExceptionInfo> ex) {
-        return \"refused\";
+        return sprintf(\"refused: %s: %s\", ex.err, ex.desc);
     }
 }
 ";
@@ -50,7 +53,7 @@ string sub compile_user(string name) {
         compiler.compile(name, sprintf(\"public class %s { CurrentDirFixture d; }\", name));
         return \"compiled\";
     } catch (hash<ExceptionInfo> ex) {
-        return \"refused\";
+        return sprintf(\"refused: %s: %s\", ex.err, ex.desc);
     }
 }
 ";
@@ -81,6 +84,15 @@ sub result(string label, string value) {
     printf("result: %s: %s\n", label, value);
 }
 
+#! returns the result of a function of the tenant, or "exception: <err>: <desc>" if it raised one
+string sub tenant_call(Program p, string func) {
+    try {
+        return p.callFunction(func);
+    } catch (hash<ExceptionInfo> ex) {
+        return sprintf("exception: %s: %s", ex.err, ex.desc);
+    }
+}
+
 switch (ARGV[0]) {
     case "thread-before": {
         result("thread", ClassLoaderAccessProbe::threadRestrictsFilesystem());
@@ -90,8 +102,8 @@ switch (ARGV[0]) {
     case "thread-after": {
         Program p = make_tenant(TenantSource);
         # the tenant has used Java, and its Java thread does not know its caller
-        result("tenant thread", p.callFunction("tenant_thread"));
-        result("tenant captured", p.callFunction("tenant_captured"));
+        result("tenant thread", tenant_call(p, "tenant_thread"));
+        result("tenant captured", tenant_call(p, "tenant_captured"));
         result("host thread", ClassLoaderAccessProbe::threadRestrictsFilesystem());
         result("host captured", ClassLoaderAccessProbe::threadCapturedRestrictsFilesystem());
         break;
@@ -124,7 +136,7 @@ switch (ARGV[0]) {
         Program::issueModuleCmd("jni", "global-add-classpath " + ARGV[1]);
         Program::issueModuleCmd("jni", "global-add-classpath " + ARGV[2]);
         Program tenant = make_tenant(TenantSource);
-        tenant.callFunction("tenant_thread");
+        result("tenant thread", tenant_call(tenant, "tenant_thread"));
         Program host(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         host.loadModule("jni");
         host.issueModuleCmd("jni", "add-classpath " + get_script_dir() + "/../build/qore-jni-compiler.jar");

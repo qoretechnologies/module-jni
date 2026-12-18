@@ -38,6 +38,7 @@
 #include "Env.h"
 #include "LocalReference.h"
 #include "QoreJniClassMap.h"
+#include "QoreJniPrivateData.h"
 #ifdef DEBUG
 #include "ql_jni_debug.h"
 #endif
@@ -107,6 +108,10 @@ private:
     const std::map<std::string, std::string> entries;
     //! The creator's entries in the default encoding, in the order given, without empty entries
     const std::vector<std::string> order;
+#ifdef DEBUG
+    //! counts the live data, so that a test can see data that is leaked (qore#8872)
+    DbgJniLiveCount<DbgJniCreatorClasspathData> dbg_live;
+#endif
 
     DLLLOCAL virtual ~CreatorClasspathData() = default;
 };
@@ -234,7 +239,8 @@ CreatorClasspath::constructor(softlist<string> entries) [dom=UNCONTROLLED_API,FI
             data->setPolicy(smh.get());
         }
     }
-    self->setPrivate(CID_CREATORCLASSPATH, data.release());
+    // the object takes the data, which is released if it cannot be given to it (qore#8872)
+    jni_set_private_data(*self, CID_CREATORCLASSPATH, data.release(), xsink);
 }
 
 //! Copying is not supported: a copy of a connection shares the object

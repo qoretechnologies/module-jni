@@ -13,6 +13,11 @@
 # module path under the name of a module in the module path (qore#6776), and the sandboxed Programs here use the
 # module, they do not test loading it
 %requires jni
+%module-cmd(jni) import java.lang.ClassLoader
+%module-cmd(jni) import java.lang.Class
+%module-cmd(jni) import java.net.URLClassLoader
+%module-cmd(jni) import java.util.Arrays
+%module-cmd(jni) import java.util.concurrent.atomic.AtomicReference
 
 #! the package of the classes of the test jars
 const Pkg = "org.qore.jni.test.cpman.";
@@ -59,6 +64,9 @@ list<string> sub chain_urls() {
     }
     return rv;
 }
+object sub own_loader() {
+    return Jni::org::qore::jni::get_class_loader();
+}
 bool sub can_load(string cls) {
     try {
         Jni::java::lang::ClassLoader cl = Jni::org::qore::jni::get_class_loader();
@@ -78,6 +86,20 @@ string sub class_location(string cls) {
     }
 }
 ";
+
+#! the class loaders of the sandboxed Programs, by Program ID, which the host inspects (qore#7832)
+hash<string, object> loaders;
+
+#! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+#! sandbox restricts (qore#7832)
+bool sub has_uncontrolled_api_restriction_classes() {
+    foreach hash<auto> opt in (get_qore_option_list()) {
+        if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+            return opt.value;
+        }
+    }
+    return False;
+}
 
 #! prints the result of a check
 sub result(string name, auto expected, auto found) {
@@ -114,13 +136,91 @@ SandboxManager sub get_sandbox(string root, list<string> allowed, list<string> d
 }
 
 #! returns a new Program with the loader source, in the sandbox if given
-Program sub new_program(*SandboxManager sm) {
+/** A sandbox that restricts the filesystem or the network refuses jni to the code that it governs (qore#7832): with a
+    Qore library that has the uncontrolled API restriction classes, such a Program is parsed before its sandbox is
+    set, and the host inspects its class loader, which it takes then; the host's commands for the Program are checked
+    against its sandbox as before
+
+    @param sm the sandbox of the Program, if any
+    @param open True if the sandbox restricts neither the filesystem nor the network, so its code can use jni
+*/
+Program sub new_program(*SandboxManager sm, bool open = False) {
     Program p(PO_NEW_STYLE);
+    if (sm && !open && has_uncontrolled_api_restriction_classes()) {
+        p.parse(LoaderSource, "loader");
+        # wrapped again by the host's classes, as the methods of the Program's classes are refused to the host
+        loaders{p.getProgramId()} = (new AtomicReference(p.callFunction("own_loader"))).get();
+        p.setSandboxManager(sm);
+        return p;
+    }
     if (sm) {
         p.setSandboxManager(sm);
     }
     p.parse(LoaderSource, "loader");
     return p;
+}
+
+#! returns "<err>: <desc>" of parsing the loader source in a new Program in the sandbox, or "parsed"
+string sub sandboxed_parse(SandboxManager sm) {
+    Program p(PO_NEW_STYLE);
+    p.setSandboxManager(sm);
+    try {
+        p.parse(LoaderSource, "loader");
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err + ": " + ex.desc;
+    }
+    return "parsed";
+}
+
+#! the refusal of the "import" module command to code that a sandbox restricting the filesystem or the network
+#! governs (qore#7832)
+const ImportRefused = "^JNI-SANDBOX-ERROR: cannot use the \"import\" module command, which imports Java classes: "
+    "the code that issued the command has parse options that forbid it \\(0x200000000000, 0x0\\)";
+
+#! returns the URLs of the class loaders of the Program, from its own up the chain
+list<string> sub chain_urls(Program p) {
+    *object loader = loaders{p.getProgramId()};
+    if (!loader) {
+        return p.callFunction("chain_urls");
+    }
+    list<string> rv = ();
+    for (*ClassLoader cl = loader; cl; cl = cl.getParent()) {
+        if (cl instanceof URLClassLoader) {
+            string urls = Arrays::toString(cast<URLClassLoader>(cl).getURLs());
+            if (urls != "[]") {
+                rv += urls.substr(1, -1).split(", ");
+            }
+        }
+    }
+    return rv;
+}
+
+#! returns True if the class loader of the Program loads the class
+bool sub can_load(Program p, string cls) {
+    *object loader = loaders{p.getProgramId()};
+    if (!loader) {
+        return p.callFunction("can_load", cls);
+    }
+    try {
+        cast<ClassLoader>(loader).loadClass(cls);
+        return True;
+    } catch (hash<ExceptionInfo> ex) {
+        return False;
+    }
+}
+
+#! returns the location of the class that the class loader of the Program loads, or the error
+string sub class_location(Program p, string cls) {
+    *object loader = loaders{p.getProgramId()};
+    if (!loader) {
+        return p.callFunction("class_location", cls);
+    }
+    try {
+        Class c = cast<ClassLoader>(loader).loadClass(cls);
+        return c.getProtectionDomain().getCodeSource().getLocation().toString();
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err;
+    }
 }
 
 #! issues add-classpath in the Program as trusted code; returns "ok" or the error and its description
@@ -136,7 +236,7 @@ hash<auto> sub add_classpath(Program p, string cp) {
 #! returns the sorted paths, relative to the root, of the jar files under the root in the Program's classpath
 list<string> sub jar_paths(Program p, string root) {
     hash<string, bool> paths;
-    foreach string url in (p.callFunction("chain_urls")) {
+    foreach string url in (chain_urls(p)) {
         *string path = (url =~ x/^jar:file:(.*)!\/$/)[0] ?? (url =~ x/^file:(.*)$/)[0];
         if (!path) {
             continue;
@@ -151,12 +251,12 @@ list<string> sub jar_paths(Program p, string root) {
 
 #! returns True if the Program can load the class of the test jars with the given simple name
 bool sub loads(Program p, string cls) {
-    return p.callFunction("can_load", Pkg + cls);
+    return can_load(p, Pkg + cls);
 }
 
 #! returns the path, relative to the root, of the jar that the Program loads the given class from, or the error
 string sub location(Program p, string root, string cls) {
-    string loc = p.callFunction("class_location", Pkg + cls);
+    string loc = class_location(p, Pkg + cls);
     *string path = (loc =~ x/^file:(.*)$/)[0];
     if (!path) {
         return loc;
@@ -168,6 +268,11 @@ string sub location(Program p, string root, string cls) {
 #! a manifest Class-Path that names a jar that the policy denies refuses the whole classpath
 sub deny_case(string root) {
     SandboxManager sm = get_sandbox(root, ("d",), ("d/lib",));
+    if (has_uncontrolled_api_restriction_classes()) {
+        # the sandbox restricts the filesystem, which jni does not enforce, so its code is refused jni (qore#7832)
+        string rv = sandboxed_parse(sm);
+        result("deny: the sandboxed code's import is refused", True, regex(rv, ImportRefused) ? True : rv);
+    }
     Program p = new_program(sm);
     hash<auto> h = add_classpath(p, root + "/d/cp-ref.jar");
     result("deny: the classpath is refused", "JNI-CLASSPATH-ERROR", h.err);
@@ -427,6 +532,10 @@ SandboxManager sub get_open_sandbox(bool network) {
     call_object_method(sm, "setUncontrolledApiPolicy", True);
     sm.setFilesystemDefaultPolicy(True);
     sm.setNetworkDefaultPolicy(!network);
+    # a sandbox that does not set the bind policy restricts the network (qore#9158)
+    if (!network && sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+        call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+    }
     return sm;
 }
 
@@ -443,15 +552,15 @@ sub callers_case(string root) {
         string dir = jdk.dir;
         string l = "callers: " + jdk.label;
         # a sandbox that restricts neither: added and followed as with no sandbox
-        Program p = new_program(get_open_sandbox(False));
+        Program p = new_program(get_open_sandbox(False), True);
         result(l + ": an open sandbox adds a jar with a Class-Path", "ok", add_classpath(p, dir + "/cp-ref.jar").err);
         result(l + ": the class of the named jar is loaded", True, loads(p, "CpTarget"));
-        p = new_program(get_open_sandbox(False));
+        p = new_program(get_open_sandbox(False), True);
         result(l + ": an open sandbox adds a jar whose Class-Path names a URL", "ok",
             add_classpath(p, dir + "/cp-http.jar").err);
         result(l + ": the class of that jar is loaded", True, loads(p, "CpHttp"));
         # but a special file that the class loader would open is refused for it too
-        p = new_program(get_open_sandbox(False));
+        p = new_program(get_open_sandbox(False), True);
         hash<auto> hs = add_classpath(p, root + "/v/cp-ref.jar");
         result(l + ": an open sandbox is refused a special file that a Class-Path names", "JNI-CLASSPATH-ERROR",
             hs.err);

@@ -1274,6 +1274,30 @@
         "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
           "source": "Inspect Excel Template",
           "message": "Inspeccionar plantilla de Excel"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Incluir fila de origen"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Incluir el número físico de fila basado en 1 de la hoja de cálculo en cada registro"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Si es `True`, añade un campo entero `source_row` a cada registro devuelto (y al tipo de registro del proveedor cuando la hoja de cálculo tiene encabezados) que contiene el número físico de fila basado en 1 en la hoja de cálculo: el número de fila mostrado en Excel, contando filas de título, filas de encabezado y filas en blanco (omitidas o conservadas).  En un libro con varias hojas, la numeración se reinicia en `1` para cada hoja de cálculo.\n\nSi es `False` (el valor predeterminado), los registros y el tipo de registro no cambian.\n\nSi la entrada ya tiene una columna llamada `source_row`, o si `headers`, `formula_field` o `error_field` usan el nombre `source_row`, el proveedor genera `EXCEL-READ-OPTION-ERROR` en lugar de sobrescribir o renombrar silenciosamente la columna: en la construcción para colisiones de `headers`, `formula_field` y `error_field`, y en la primera llamada a `getRecordType()` o lectura (`searchRecords()`) cuando los encabezados se leen de la hoja de cálculo mediante `header_names` o `header_cells`.  La comprobación de colisiones distingue entre mayúsculas y minúsculas a menos que `tolwr` sea `True` (`Source_Row` sin `tolwr` no es una colisión)."
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Incluir fila de origen"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Incluir el número físico de fila basado en 1 de la hoja de cálculo en cada registro"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Si es `True`, añade un campo entero `source_row` a cada registro devuelto (y al tipo de registro del proveedor cuando la hoja de cálculo tiene encabezados) que contiene el número físico de fila basado en 1 en la hoja de cálculo: el número de fila mostrado en Excel, contando filas de título, filas de encabezado y filas en blanco (omitidas o conservadas).  En un libro con varias hojas, la numeración se reinicia en `1` para cada hoja de cálculo.\n\nSi es `False` (el valor predeterminado), los registros y el tipo de registro no cambian.\n\nSi la entrada ya tiene una columna llamada `source_row`, o si `headers`, `formula_field` o `error_field` usan el nombre `source_row`, el proveedor genera `EXCEL-READ-OPTION-ERROR` en lugar de sobrescribir o renombrar silenciosamente la columna: en la construcción para colisiones de `headers`, `formula_field` y `error_field`, y en la primera llamada a `getRecordType()` o lectura (`searchRecords()`) cuando los encabezados se leen de la hoja de cálculo mediante `header_names` o `header_cells`.  La comprobación de colisiones distingue entre mayúsculas y minúsculas a menos que `tolwr` sea `True` (`Source_Row` sin `tolwr` no es una colisión)."
         }
       }
     }

@@ -26,13 +26,15 @@
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider
 %requires jni
 
 # Add classpaths BEFORE module load to share classloader context
-%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/qore-dataprovider-email.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-email.jar
 %module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.3.jar
 %module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/angus-mail-2.0.3.jar
 %module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.3.jar

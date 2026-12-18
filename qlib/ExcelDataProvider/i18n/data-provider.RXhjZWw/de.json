@@ -1274,6 +1274,30 @@
         "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
           "source": "Inspect Excel Template",
           "message": "Excel-Vorlage untersuchen"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Quellzeile einschließen"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Die physische 1-basierte Zeilennummer des Arbeitsblatts in jedem Datensatz einschließen"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Wenn `True`, wird jedem zurückgegebenen Datensatz (und dem Datensatztyp des Anbieters, wenn das Arbeitsblatt Header enthält) ein ganzzahliges Feld `source_row` mit der physischen 1-basierten Zeilennummer im Arbeitsblatt hinzugefügt — der in Excel angezeigten Zeilennummer einschließlich Titelzeilen, Kopfzeilen und Leerzeilen (übersprungen oder beibehalten).  In einer Arbeitsmappe mit mehreren Arbeitsblättern beginnt die Nummerierung für jedes Arbeitsblatt wieder bei `1`.\n\nWenn `False` (Standard), bleiben Datensätze und Datensatztyp unverändert.\n\nWenn die Eingabe bereits eine Spalte namens `source_row` enthält oder `headers`, `formula_field` oder `error_field` den Namen `source_row` verwendet, löst der Anbieter `EXCEL-READ-OPTION-ERROR` aus, statt die Spalte zu überschreiben oder stillschweigend umzubenennen: bei der Konstruktion für Kollisionen in `headers`, `formula_field` und `error_field` sowie beim ersten `getRecordType()`-Aufruf oder Lesevorgang (`searchRecords()`), wenn Header über `header_names` oder `header_cells` aus dem Arbeitsblatt gelesen werden.  Die Kollisionsprüfung unterscheidet zwischen Groß- und Kleinschreibung, sofern `tolwr` nicht `True` ist (`Source_Row` ohne `tolwr` ist keine Kollision)."
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Quellzeile einschließen"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Die physische 1-basierte Zeilennummer des Arbeitsblatts in jedem Datensatz einschließen"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Wenn `True`, wird jedem zurückgegebenen Datensatz (und dem Datensatztyp des Anbieters, wenn das Arbeitsblatt Header enthält) ein ganzzahliges Feld `source_row` mit der physischen 1-basierten Zeilennummer im Arbeitsblatt hinzugefügt — der in Excel angezeigten Zeilennummer einschließlich Titelzeilen, Kopfzeilen und Leerzeilen (übersprungen oder beibehalten).  In einer Arbeitsmappe mit mehreren Arbeitsblättern beginnt die Nummerierung für jedes Arbeitsblatt wieder bei `1`.\n\nWenn `False` (Standard), bleiben Datensätze und Datensatztyp unverändert.\n\nWenn die Eingabe bereits eine Spalte namens `source_row` enthält oder `headers`, `formula_field` oder `error_field` den Namen `source_row` verwendet, löst der Anbieter `EXCEL-READ-OPTION-ERROR` aus, statt die Spalte zu überschreiben oder stillschweigend umzubenennen: bei der Konstruktion für Kollisionen in `headers`, `formula_field` und `error_field` sowie beim ersten `getRecordType()`-Aufruf oder Lesevorgang (`searchRecords()`), wenn Header über `header_names` oder `header_cells` aus dem Arbeitsblatt gelesen werden.  Die Kollisionsprüfung unterscheidet zwischen Groß- und Kleinschreibung, sofern `tolwr` nicht `True` ist (`Source_Row` ohne `tolwr` ist keine Kollision)."
         }
       }
     }

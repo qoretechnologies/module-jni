@@ -1017,6 +1017,16 @@ public class ExcelTestHelper {
         }
     }
 
+    /**
+     * Attempts to mutate an ExcelIterator's headers by appending to the list returned by getHeaders().
+     * Returns true if the iterator's internal headers list was mutated, false if getHeaders() returned a copy.
+     */
+    public static boolean tryMutateHeadersViaGetter(ExcelIterator it, String injected) {
+        java.util.ArrayList<String> h = it.getHeaders();
+        h.add(injected);
+        return it.getHeaders().contains(injected);
+    }
+
     private static void writeEntry(ZipOutputStream zip, String name, String data) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(data.getBytes(StandardCharsets.UTF_8));

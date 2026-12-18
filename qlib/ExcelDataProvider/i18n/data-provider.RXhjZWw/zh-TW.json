@@ -1274,6 +1274,30 @@
         "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
           "source": "Inspect Excel Template",
           "message": "檢查 Excel 範本"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "包含來源列"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "在每筆記錄中包含以 1 為基底的工作表實體列號"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "若為 `True`，會在每筆傳回的記錄中（以及在工作表具有標頭時於提供者的記錄類型中）加入整數欄位 `source_row`，其值為工作表中以 1 為基底的實體列號——即 Excel 中顯示的列號，計入標題列、標頭列與空白列（無論略過或保留）。在多工作表活頁簿中，每個工作表的編號皆會重新從 `1` 開始。\n\n若為 `False`（預設值），記錄與記錄類型保持不變。\n\n若輸入已包含名為 `source_row` 的欄，或 `headers`、`formula_field`、`error_field` 使用 `source_row` 作為名稱，提供者會引發 `EXCEL-READ-OPTION-ERROR`，而非覆寫或靜默重新命名該欄：`headers`、`formula_field` 與 `error_field` 的衝突會在建構時引發，而透過 `header_names` 或 `header_cells` 從工作表讀取標頭時，則會在首次呼叫 `getRecordType()` 或讀取（`searchRecords()`）時引發。除非 `tolwr` 為 `True`，否則衝突檢查區分大小寫（未啟用 `tolwr` 時 `Source_Row` 不構成衝突）。"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "包含來源列"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "在每筆記錄中包含以 1 為基底的工作表實體列號"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "若為 `True`，會在每筆傳回的記錄中（以及在工作表具有標頭時於提供者的記錄類型中）加入整數欄位 `source_row`，其值為工作表中以 1 為基底的實體列號——即 Excel 中顯示的列號，計入標題列、標頭列與空白列（無論略過或保留）。在多工作表活頁簿中，每個工作表的編號皆會重新從 `1` 開始。\n\n若為 `False`（預設值），記錄與記錄類型保持不變。\n\n若輸入已包含名為 `source_row` 的欄，或 `headers`、`formula_field`、`error_field` 使用 `source_row` 作為名稱，提供者會引發 `EXCEL-READ-OPTION-ERROR`，而非覆寫或靜默重新命名該欄：`headers`、`formula_field` 與 `error_field` 的衝突會在建構時引發，而透過 `header_names` 或 `header_cells` 從工作表讀取標頭時，則會在首次呼叫 `getRecordType()` 或讀取（`searchRecords()`）時引發。除非 `tolwr` 為 `True`，否則衝突檢查區分大小寫（未啟用 `tolwr` 時 `Source_Row` 不構成衝突）。"
         }
       }
     }

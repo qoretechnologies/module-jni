@@ -26,6 +26,8 @@
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider
@@ -33,7 +35,7 @@
 %requires PowerPointDataProvider
 
 # Add classpaths for the test helper - uses ExcelDataProvider jars for shared POI dependencies
-%module-cmd(jni) add-relative-classpath ../qlib/PowerPointDataProvider/jar/qore-dataprovider-powerpoint.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-powerpoint.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-5.5.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar
