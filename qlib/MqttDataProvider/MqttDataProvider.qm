@@ -227,6 +227,17 @@ module MqttDataProvider {
     with a single provider.  When the last provider is released on the client's callback thread (an observer stops
     its events), the client is disconnected by a Java thread, as Paho refuses a disconnect on that thread.
 
+    @par Connects that are refused
+    @anchor mqttdataprovider_connect_refused
+    A provider connects its client when it starts its events (\c observersReady()) or sends a message while the
+    client is disconnected.  Such a connect fails at once with \c MQTT-CONNECT-REFUSED, for every client, while
+    Paho's callback thread of the earlier connection still runs a handler of the providers' events (for example a
+    message handler that sends a message after the connection was lost, or another thread that sends then): Paho
+    1.2.5 never completes a connect that starts then, and the connect would wait forever.  With \c auto_reconnect,
+    a connect also fails so while the reconnect aborts a connect, or while Paho's connect thread of an aborted
+    connect is still alive (see @ref mqttdataprovider_auto_reconnect).  The connect can be made again later, for
+    example after the handler returned.
+
     @section mqttdataprovider_auto_reconnect MQTT Automatic Reconnect
 
     With the \c auto_reconnect option, the module reconnects the client of a data provider (shared by its child
@@ -254,16 +265,14 @@ module MqttDataProvider {
     the TLS handshake and the CONNACK.  With several \c server_uris, Paho goes on with the next URI by itself when
     a connect fails (also after an abort); the next attempt then adopts that connect, which is bounded by
     \c connect_timeout as well, and whose result is the attempt's result, unless a provider connects the client.
-    A provider's connect is never aborted by the reconnect.  A provider's connect (a send while the client is
-    disconnected) fails at once with \c MQTT-CONNECT-REFUSED,
-    and can be made again, while the reconnect aborts a connect, while Paho's connect thread of an aborted connect
-    still opens its network connection, and while Paho's callback thread of the earlier connection still runs a
-    handler of the providers' events (Paho 1.2.5 would never complete a connect started then, also one made in that
-    handler); a reconnect attempt is made again after the next delay in the last two cases.  If the CONNACK of an
-    attempt arrives just as it is aborted, the providers see its connected event, but no disconnected event (Paho
-    reports no loss for an abort), and then the connected event of the next attempt.  With several
-    \c server_uris, a connect that fails just as the reconnect aborts it can make Paho's connect to the next URI
-    be aborted before its CONNECT was sent, without this protection (a narrow residual race).
+    A provider's connect is never aborted by the reconnect.  A provider's connect (a send, or the start of its
+    events, while the client is disconnected) fails at once with \c MQTT-CONNECT-REFUSED, and can be made again,
+    while the reconnect aborts a connect, and while Paho's connect thread of an aborted connect still opens its
+    network connection (Paho does not stop it, and it would take over a connect started meanwhile, whose result
+    Paho would never report); a reconnect attempt is made again after the next delay then (see also
+    @ref mqttdataprovider_connect_refused).  If the CONNACK of an attempt arrives just as it is aborted, the
+    providers see its connected event, but no disconnected event (Paho reports no loss for an abort), and then the
+    connected event of the next attempt.
 
     An error of the reconnect cycle ends it: it is reported to the error handlers of the providers that started their
     events (which log it with their loggers), or, if there are none, logged with the client's logger (the logger of
@@ -371,6 +380,10 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       process from exiting: Paho has no API or lock that stops its reconnect cycle reliably, so the module now
       reconnects the client of a data provider itself, with Paho's delays but capped at \c max_reconnect_delay, in a
       daemon thread that a release always stops (see @ref mqttdataprovider_auto_reconnect)
+    - fixed a bug where a connect of a client (a send or the start of events while the client is disconnected)
+      waited forever when it started while Paho's callback thread of the earlier connection still ran a handler of
+      the providers' events, also when the handler itself sent the message: Paho 1.2.5 never completes such a
+      connect, so it now fails at once with \c MQTT-CONNECT-REFUSED (see @ref mqttdataprovider_connect_refused)
     - added the \c manual_acks constructor option, which acknowledges a QoS 1 message only when the observers
       accepted it, so that the broker sends a refused message again when the client reconnects with its session
       (see @ref mqttdataprovider_manual_acks)
