@@ -505,7 +505,10 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         Priv::check_token(token);
         # an earlier client of the provider is released, not deleted, as other providers can share it (qore#7967)
         releaseClient();
-        client = new Priv::MqttSharedClient(cinfo.client, cinfo.opts, manual_acks);
+        Priv::MqttSharedClient c(cinfo.client, cinfo.opts, manual_acks);
+        # the provider's logger logs the errors of the client's automatic reconnect that no error handler receives
+        c.setReleaseLogger(logger);
+        client = c;
     }
 
     #! Releases the provider's share of the MQTT client for the classes of this module (qore#7866)

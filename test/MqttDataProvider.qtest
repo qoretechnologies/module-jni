@@ -121,6 +121,15 @@ public class MqttDataProviderTest inherits QUnit::Test {
             \fakeBrokerReconnectCycleErrorTest());
         addTestCase("fake broker: the reconnect attempts are scheduled with the doubled delays",
             \fakeBrokerReconnectDelaysTest());
+        addTestCase("fake broker: a loss whose reconnect attempt's result Paho dropped starts the cycle again",
+            \fakeBrokerLossAfterConnackTest());
+        addTestCase("fake broker: the result of a superseded reconnect attempt is ignored",
+            \fakeBrokerSupersededAttemptResultTest());
+        addTestCase("fake broker: a reconnect attempt that the client refuses is made again and logged",
+            \fakeBrokerRefusedReconnectAttemptTest());
+        addTestCase("fake broker: a client that only publishes reconnects", \fakeBrokerPublishOnlyReconnectTest());
+        addTestCase("fake broker: an error of the reconnect cycle of a client that only publishes is logged",
+            \fakeBrokerPublishOnlyCycleErrorTest());
 
         try {
             setupConnection();
@@ -2904,6 +2913,254 @@ components:
         assertEq(0, log.count("MQTT: Error"), "no error is logged");
     }
 
+    #! A loss of the connection right after the CONNACK of a reconnect attempt, whose result Paho dropped, starts the
+    #! cycle again
+    /** The broker sends a PUBLISH before the CONNACK of the attempt's connection: an observer parks Paho's callback
+        thread in the provider's message event.  Paho queues the attempt's result (the CONNACK's token) for that
+        thread, and the broker's DISCONNECT makes Paho stop the thread; once Paho waits for it to stop, the observer
+        lets it go on, and it ends without reporting the queued result.  The cycle waited for the result, which never
+        came, so that the client was never reconnected (qore#9471)
+    */
+    fakeBrokerLossAfterConnackTest() {
+        string client_id = "QoreTestReconnectLossAfterConnack";
+        MqttFakeBroker broker(3);
+        MqttTestLogAppender log();
+        # the connection of the attempt: a PUBLISH before its CONNACK, which a gate holds, and a DISCONNECT after it
+        Counter connack = broker.gateConnect(2);
+        broker.setConnectPackets(2, <30170013> + binary("qore/test/reconnect") + <0031>, <e0018b>);
+        {
+            MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+            Queue events();
+            MqttParkingMessageObserver obs(events);
+            on_exit obs.open();
+            dp.registerObserver(obs);
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id);
+            broker.drop();
+            assertEq(MqttDataProvider::EVENT_MQTT_DISCONNECTED, events.get(30s).event_id);
+            # the attempt's connection: Paho's callback thread is parked in the message event
+            assertEq("parked", obs.waitParked(), "the callback thread is parked in the message event");
+            # signals when Paho waits for its callback thread to stop (after the first loss, which stopped the callback
+            # thread of the first connection); the gate is open, so it does not park
+            Queue stopping();
+            PahoLogBarrier sb("org.eclipse.paho.mqttv5.client.internal.CommsCallback", "stop", client_id, "stopping",
+                stopping, new Counter(), "notify workAvailable");
+            on_exit sb.uninstall();
+            # the CONNACK, whose result Paho queues for the parked thread, and the DISCONNECT, whose handling waits
+            # for the thread to stop
+            connack.dec();
+            assertEq("stopping", stopping.get(30s), "Paho stops its callback thread");
+            obs.open();
+            hash<auto> ev = events.get(30s);
+            assertEq(MqttDataProvider::EVENT_MQTT_DISCONNECTED, ev.event_id, "the loss of the attempt's connection");
+            # the cycle starts again, and reconnects the client
+            ev = events.get(30s);
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, ev.event_id, "the client is reconnected");
+            assertTrue(ev.data.reconnect);
+            dp.stopEvents();
+            joinReconnectThreads(client_id);
+            assertEq((), getReconnectThreads(client_id), "no reconnect thread is left after the release");
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(3, broker.getConnections(), "the client reconnected after the second loss");
+        assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
+    }
+
+    #! The result of a reconnect attempt that a later loss of the connection superseded is ignored: the cycle goes on
+    #! with the attempt that the loss scheduled
+    /** The cycle's test hook parks the result of the first attempt, which connected the client; a loss is reported
+        to the cycle then (as when Paho reported the loss of the attempt's connection, and dropped its result), which
+        schedules a new attempt.  The parked result is ignored, and the new attempt runs: it finds the client
+        connected, and ends the cycle.  When the result was handled, it ended the cycle, and the new attempt did not
+        run (and a failed result scheduled an attempt with the next delay, instead of the initial delay)
+    */
+    fakeBrokerSupersededAttemptResultTest() {
+        string client_id = "QoreTestReconnectSuperseded";
+        MqttFakeBroker broker(2);
+        MqttTestLogAppender log();
+        {
+            MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+            object reconnector = getReconnector(dp);
+            MqttReconnectStepRecorder rec("result");
+            setReconnectHook(reconnector, \rec.hook());
+            on_exit {
+                setReconnectHook(reconnector, NOTHING);
+                rec.open();
+            }
+            MqttReleaseOnDisconnectedObserver obs(dp, False);
+            on_exit obs.clear();
+            dp.registerObserver(obs);
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            broker.drop();
+            waitLossHandled(obs);
+            assertTrue(rec.waitParked(), "the first attempt connected the client");
+            # a loss is reported to the cycle while the result of the attempt is parked
+            object shared = Reflection::Class::forName("MqttDataProvider::AbstractMqttDataProvider")
+                .getNormalMember("client").getValue(dp);
+            object dispatcher = Reflection::Class::getClass(shared).getNormalMember("dispatcher").getValue(shared);
+            reconnector.lost(dispatcher);
+            assertEq({"step": "schedule", "value": 1000}, rec.waitStep(), "the loss schedules a new attempt");
+            rec.open();
+            # the parked result is handled (ignored), and the new attempt runs, in either order
+            list<string> steps = (rec.waitStep().step, rec.waitStep().step);
+            assertEq(("attempt", "done"), sort(steps), "the new attempt runs");
+            joinReconnectThreads(client_id);
+            assertEq((), getReconnectThreads(client_id), "the new attempt found the client connected, and ended the "
+                "cycle");
+            assertEq(("attempt", "done", "schedule"), sort(rec.getSteps()), "the new attempt does not connect, and "
+                "no other attempt is scheduled");
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(2, broker.getConnections());
+        assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
+    }
+
+    #! A reconnect attempt that the client refuses to start, as a send connects the client, is made again with the
+    #! next delay, and logged once as a warning
+    /** The cycle's test hook parks the first attempt; a send connects the client then, and the broker holds its
+        CONNACK, so that Paho refuses the attempt's connect (connect in progress).  The next attempt finds the client
+        connected, and ends the cycle
+    */
+    fakeBrokerRefusedReconnectAttemptTest() {
+        string client_id = "QoreTestReconnectRefused";
+        MqttFakeBroker broker(2);
+        MqttTestLogAppender log();
+        Counter connack = broker.gateConnect(2);
+        Counter sent(1);
+        {
+            MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+            # the first send makes the provider's client, and connects it
+            sendTestMessage(dp);
+            assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+            object reconnector = getReconnector(dp);
+            MqttReconnectStepRecorder rec("attempt");
+            setReconnectHook(reconnector, \rec.hook());
+            on_exit {
+                setReconnectHook(reconnector, NOTHING);
+                rec.open();
+                if (connack.getCount()) {
+                    connack.dec();
+                }
+            }
+            broker.drop();
+            rec.waitParked();
+            # a send connects the client, and waits for the CONNACK that the broker holds
+            background MqttDataProviderTest::sendInThread(dp, sent);
+            assertEq("CONNECT", broker.waitFor("CONNECT"), "the send connects the client");
+            rec.open();
+            assertEq({"step": "connect", "value": NOTHING}, rec.waitStep());
+            assertEq({"step": "result", "value": False}, rec.waitStep(), "the attempt's connect is refused");
+            assertEq({"step": "schedule", "value": 2000}, rec.waitStep(), "the attempt is made again with the next "
+                "delay");
+            assertEq({"step": "done", "value": False}, rec.waitStep());
+            connack.dec();
+            assertEq(0, sent.waitForZero(30s), "the send completes");
+            assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+            assertEq({"step": "attempt", "value": NOTHING}, rec.waitStep(), "the next attempt runs");
+            joinReconnectThreads(client_id);
+            assertEq((), getReconnectThreads(client_id), "the next attempt found the client connected, and ended the "
+                "cycle");
+            assertEq(("connect", "result", "schedule", "done", "attempt"), rec.getSteps(),
+                "the next attempt does not connect");
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(2, broker.getConnections());
+        assertEq(1, log.count("MQTT: A reconnect attempt of the client could not be started"),
+            "the refused attempt is logged once");
+        assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
+    }
+
+    #! Publishes a message with the provider, and then decrements the counter
+    static sendInThread(MqttDataProvider dp, Counter sent) {
+        on_exit sent.dec();
+        MqttDataProviderTest::sendTestMessage(dp);
+    }
+
+    #! A client with auto_reconnect whose provider started no events (a client that only publishes) reconnects after
+    #! a loss of the connection, and a send publishes with the reconnected client
+    /** The client's callback, which starts the cycle, is set when the client is made: the providers set it only when
+        they start their events
+    */
+    fakeBrokerPublishOnlyReconnectTest() {
+        string client_id = "QoreTestReconnectPublishOnly";
+        MqttFakeBroker broker(2);
+        MqttTestLogAppender log();
+        {
+            MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+            # the first send makes the provider's client, and connects it
+            sendTestMessage(dp);
+            assertEq("CONNECT", broker.waitFor("CONNECT"));
+            assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+            object reconnector = getReconnector(dp);
+            Queue steps();
+            setReconnectHook(reconnector, sub (string step, auto value) {
+                if (step == "done") {
+                    steps.push(value);
+                }
+            });
+            on_exit setReconnectHook(reconnector, NOTHING);
+            broker.drop();
+            assertEq("CONNECT", broker.waitFor("CONNECT"), "the cycle reconnects the client");
+            assertTrue(steps.get(30s), "the reconnect attempt connected the client");
+            sendTestMessage(dp);
+            assertEq("PUBLISH", broker.waitFor("PUBLISH"), "a send publishes with the reconnected client");
+            assertEq(2, broker.getConnections(), "the send does not connect the client");
+            dp.stopEvents();
+            joinReconnectThreads(client_id);
+            assertEq((), getReconnectThreads(client_id), "no reconnect thread is left after the release");
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(2, broker.getConnections());
+        assertEq(0, log.count("MQTT: Error"), "no error is logged");
+    }
+
+    #! An error of the reconnect cycle of a client whose provider started no events is logged with the provider's
+    #! logger, as no provider's error handler receives it
+    fakeBrokerPublishOnlyCycleErrorTest() {
+        string client_id = "QoreTestReconnectPublishOnlyError";
+        MqttFakeBroker broker(1);
+        Queue logq();
+        MqttTestLogAppender log(logq);
+        {
+            MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+            # the first send makes the provider's client, and connects it
+            sendTestMessage(dp);
+            assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+            object reconnector = getReconnector(dp);
+            setReconnectHook(reconnector, sub (string step, auto value) {
+                if (step == "attempt") {
+                    throw "TEST-RECONNECT-ERROR", "error of the reconnect cycle";
+                }
+            });
+            on_exit setReconnectHook(reconnector, NOTHING);
+            broker.drop();
+            string msg;
+            while (True) {
+                msg = logq.get(30s);
+                if (msg.equalPartial("MQTT: Error")) {
+                    break;
+                }
+            }
+            assertRegex("^MQTT: Error in the automatic reconnect of the client.*TEST-RECONNECT-ERROR", msg);
+            joinReconnectThreads(client_id);
+            assertEq((), getReconnectThreads(client_id), "the cycle ended");
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connection is done");
+        assertEq(1, broker.getConnections());
+        assertEq(1, log.count("MQTT: Error"), "the error of the cycle is logged once");
+    }
+
+    #! Publishes a QoS 0 message with the provider
+    private static sendTestMessage(MqttDataProvider dp) {
+        dp.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {"topic": "qore/test/publish", "payload": "x",
+            "qos": 0});
+    }
+
     private assertDataProviderOptionType(hash<DataProviderOptionInfo> opt, string name) {
         assertEq(1, opt.type.size(), sprintf("option should have one data provider type for %y", name));
         assertEq(name, opt.type[0].getName());
@@ -2957,6 +3214,8 @@ class MqttFakeBroker {
         hash<string, Counter> sub_gate;
         #! the gate of the CONNACK of a connection by its number, from 1
         hash<string, Counter> connect_gate;
+        #! the packets sent before and after the CONNACK of a connection by its number, from 1
+        hash<string, hash<auto>> connect_packets;
         #! the queues of the packets to send to the accepted connections, which their writer threads send
         list<Queue> outs = ();
         #! the acknowledgments of PUBLISH packets that the server received, in order: "PUBACK <id>", "PUBREC <id>" and
@@ -3000,6 +3259,14 @@ class MqttFakeBroker {
         m.lock();
         on_exit m.unlock();
         return connect_gate{n} = new Counter(1);
+    }
+
+    #! Sets the packets that are sent to the given connection before its CONNACK (before its gate, if any, is
+    #! opened) and after it
+    setConnectPackets(int n, *binary before, *binary after) {
+        m.lock();
+        on_exit m.unlock();
+        connect_packets{n} = {"before": before, "after": after};
     }
 
     #! Returns the number of connections accepted
@@ -3134,15 +3401,23 @@ class MqttFakeBroker {
                     case 0x10: {
                         events.push("CONNECT");
                         *Counter gate;
+                        *hash<auto> packets;
                         {
                             m.lock();
                             on_exit m.unlock();
                             gate = connect_gate{conn};
+                            packets = connect_packets{conn};
+                        }
+                        if (packets.before) {
+                            out.push(packets.before);
                         }
                         if (gate) {
                             gate.waitForZero(30s);
                         }
                         out.push(<2003000000>);
+                        if (packets.after) {
+                            out.push(packets.after);
+                        }
                         break;
                     }
                     case 0x80: {
@@ -3256,8 +3531,9 @@ class PahoLogBarrier {
         Counter gate;
     }
 
-    #! Parks a thread at the first log record of the given method for the given client
-    constructor(string logger_name, string method, string client_id, string tag, Queue barrier, Counter gate) {
+    #! Parks a thread at the first log record of the given method for the given client, with the given text if any
+    constructor(string logger_name, string method, string client_id, string tag, Queue barrier, Counter gate,
+            *string text) {
         self.gate = gate;
         logger = load_class("java/util/logging/Logger").getMethod("getLogger", load_class("java/lang/String"))
             .invoke(NOTHING, logger_name);
@@ -3271,7 +3547,9 @@ class PahoLogBarrier {
                     return;
                 }
                 object rec = args[0];
-                if (rec.getSourceMethodName() == method && rec.getMessage().find(client_id) != -1) {
+                string msg = rec.getMessage();
+                if (rec.getSourceMethodName() == method && msg.find(client_id) != -1
+                    && (!text || msg.find(text) != -1)) {
                     {
                         m.lock();
                         on_exit m.unlock();
@@ -3368,6 +3646,117 @@ class MqttReconnectHookBarrier {
         m.lock();
         on_exit m.unlock();
         return after;
+    }
+}
+
+#! The test hook of a reconnect cycle: parks the first step at a point, and records the steps after it
+class MqttReconnectStepRecorder {
+    private {
+        string point;
+        Queue parked();
+        Counter gate(1);
+        bool armed = True;
+        bool recording = False;
+        Queue steps();
+        list<string> all = ();
+        Mutex m();
+    }
+
+    constructor(string point) {
+        self.point = point;
+    }
+
+    #! The hook, called by the cycle with a step and an optional value
+    hook(string step, auto value) {
+        {
+            m.lock();
+            on_exit m.unlock();
+            if (recording) {
+                all += step;
+                steps.push({"step": step, "value": value});
+                return;
+            }
+            if (step != point || !armed) {
+                return;
+            }
+            armed = False;
+            recording = True;
+        }
+        parked.push(value);
+        gate.waitForZero(30s);
+    }
+
+    #! Returns the value of the parked step; waits at most 30 seconds
+    auto waitParked() {
+        return parked.get(30s);
+    }
+
+    #! Returns the next step after the parked one, as a hash with the step and its value; waits at most 30 seconds
+    hash<auto> waitStep() {
+        return steps.get(30s);
+    }
+
+    #! Returns the steps after the parked one
+    list<string> getSteps() {
+        m.lock();
+        on_exit m.unlock();
+        return all;
+    }
+
+    #! Lets the parked thread go on
+    open() {
+        if (gate.getCount()) {
+            gate.dec();
+        }
+    }
+}
+
+#! Records the connected and disconnected events of a provider, and parks the thread of its first message event
+#! until it is opened
+class MqttParkingMessageObserver inherits Observer {
+    private {
+        Queue events;
+        Queue parked();
+        Counter gate(1);
+        bool armed = True;
+        Mutex m();
+    }
+
+    constructor(Queue events) {
+        self.events = events;
+    }
+
+    update(string event_id, hash<auto> data) {
+        if (event_id == MqttDataProvider::EVENT_MQTT_CONNECTED
+            || event_id == MqttDataProvider::EVENT_MQTT_DISCONNECTED) {
+            events.push({"event_id": event_id, "data": data});
+            return;
+        }
+        if (event_id != MqttDataProvider::EVENT_MQTT_MESSAGE) {
+            return;
+        }
+        {
+            m.lock();
+            on_exit m.unlock();
+            if (!armed) {
+                return;
+            }
+            armed = False;
+        }
+        parked.push("parked");
+        gate.waitForZero(30s);
+    }
+
+    #! Waits at most 30 seconds until the thread of a message event is parked
+    string waitParked() {
+        return parked.get(30s);
+    }
+
+    #! Lets the parked thread go on
+    open() {
+        if (gate.getCount()) {
+            gate.dec();
+        }
     }
 }
 
