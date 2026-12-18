@@ -6,6 +6,15 @@
 # For a caller that a sandbox filesystem policy restricts, a manifest Class-Path entry whose path cannot be checked
 # exactly is refused, on every JDK, and nothing of the classpath is read through the class loader (qore#7349).  With no
 # sandbox, or a sandbox that does not restrict the filesystem, classpaths are added as before.
+#
+# A sandbox that restricts the filesystem or the network refuses jni, which enforces neither, to the code that it
+# governs (qore#7832).  With a Qore library that has the uncontrolled API restriction classes, the host takes the class
+# loader of such a Program before its sandbox is set and reads through it, and the host's commands for the Program are
+# checked against its sandbox as before.  The Java routes, the compiler classpath checks and the policy capture of such
+# code assert the refusal, and a refused Java route adds and reads nothing.  The host's command does not apply the
+# location checks of a sandbox that restricts only the network, so those checks of the Java routes cannot be reached
+# with such a library.  A sandbox that restricts nothing also sets the bind policy, as a sandbox without it restricts
+# the network (qore#9158).
 
 %modern
 %no-child-restrictions
@@ -17,6 +26,7 @@
 %module-cmd(jni) import org.qore.jni.test.ClasspathUrlProbe
 %module-cmd(jni) import java.lang.Runtime
 %module-cmd(jni) import java.lang.System
+%module-cmd(jni) import java.util.concurrent.atomic.AtomicReference
 
 %exec-class JniClasspathUrlPathTest
 
@@ -55,6 +65,9 @@ class JniClasspathUrlPathTest inherits QUnit::Test {
         #! the code of the Programs under test
         const ProgramSource = "%requires jni
 %module-cmd(jni) import org.qore.jni.test.ClasspathUrlProbe
+object sub own_loader() {
+    return Jni::org::qore::jni::get_class_loader();
+}
 list<string> sub read_all() {
     return Jni::org::qore::jni::test::ClasspathUrlProbe::reads(Jni::org::qore::jni::get_class_loader());
 }
@@ -86,6 +99,16 @@ list<string> sub compiler_classpath_paths(string classpath) {
     return Jni::org::qore::jni::test::ClasspathUrlProbe::compilerClasspathPaths(classpath);
 }
 ";
+
+        #! the refusal of jni to code that a sandbox restricting the filesystem or the network governs (qore#7832)
+        const JniRefused = "^INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code restricts "
+            "(FILESYSTEM \\(PO_NO_FILESYSTEM\\)(, NETWORK \\(PO_NO_NETWORK\\))?|NETWORK \\(PO_NO_NETWORK\\)), "
+            "which uncontrolled API (function|method) '.*' does not enforce \\(qore#7832\\)$";
+
+        #! the refusal of the "add-classpath" module command to code that a sandbox restricting the filesystem or the
+        #! network governs (qore#7832)
+        const AddClasspathRefused = "^cannot use the \"add-classpath\" module command, which adds to the Program's "
+            "classpath: the code that issued the command has parse options that forbid it \\(0x200000000000, 0x0\\)";
 
         #! the refusal for a caller whose sandbox restricts only the network
         const OtherLocation = "names another location";
@@ -208,6 +231,10 @@ list<string> sub compiler_classpath_paths(string classpath) {
         bool utf8_names;
         #! a counter for the case directories
         int counter = 0;
+        #! the class loaders of the restricted Programs, by Program ID, which the host uses (qore#7832)
+        hash<string, object> loaders;
+        #! the restricted Programs whose Java route was refused jni, by Program ID (qore#7832)
+        hash<string, bool> java_refused;
     }
 
     constructor() : QUnit::Test("JNI manifest Class-Path entry paths under a sandbox", "1.0") {
@@ -218,36 +245,41 @@ list<string> sub compiler_classpath_paths(string classpath) {
         on_exit {
             remove_tree(scratch);
         }
+        # the cases that assert the refusal of jni to restricted code for some of their checks say so (qore#7832)
+        string refused = hasUncontrolledApiRestrictionClasses()
+            ? " (restricted code refused: uncontrolled API restriction classes)"
+            : "";
         addTestCase("an entry whose path is exact is followed", \exactTest());
         addTestCase("an entry whose path cannot be checked exactly is refused", \inexactTest());
         addTestCase("the same through a nested manifest", \nestedTest());
-        addTestCase("the same when sandboxed code adds the classpath", \sandboxedIssuerTest());
+        addTestCase("the same when sandboxed code adds the classpath" + refused, \sandboxedIssuerTest());
         addTestCase("an entry with another authority is refused before it is used", \otherAuthorityTest());
         addTestCase("an entry with the local host as its authority is followed", \localAuthorityTest());
         addTestCase("a classpath with no sandbox is unchanged", \unsandboxedTest());
         addTestCase("a sandbox with no filesystem restriction", \permissiveTest());
-        addTestCase("the Java routes apply the same rule", \javaRoutesTest());
-        addTestCase("network only: an archive with any name is added", \networkArchiveNameTest());
-        addTestCase("network only: a path that does not exist", \networkLaterPathTest());
-        addTestCase("network only: a path that cannot be read", \networkUnreadableTest());
-        addTestCase("network only: an entry inside an archive", \networkInnerEntryTest());
-        addTestCase("network only: nested manifests on every Java route", \networkNestedRoutesTest());
-        addTestCase("network only: the bound on manifest entries", \networkBoundTest());
-        addTestCase("network only: manifest cycles and deep nesting", \networkCycleTest());
-        addTestCase("network only: the JDK's class path URL check disabled", \networkUrlCheckDisabledTest());
-        addTestCase("network only: an unverified JDK", \networkUnverifiedJdkTest());
-        addTestCase("the compiler classpath check for a caller with no filesystem restriction",
+        addTestCase("the Java routes apply the same rule" + refused, \javaRoutesTest());
+        addTestCase("network only: an archive with any name is added" + refused, \networkArchiveNameTest());
+        addTestCase("network only: a path that does not exist" + refused, \networkLaterPathTest());
+        addTestCase("network only: a path that cannot be read" + refused, \networkUnreadableTest());
+        addTestCase("network only: an entry inside an archive" + refused, \networkInnerEntryTest());
+        addTestCase("network only: nested manifests on every Java route" + refused, \networkNestedRoutesTest());
+        addTestCase("network only: the bound on manifest entries" + refused, \networkBoundTest());
+        addTestCase("network only: manifest cycles and deep nesting" + refused, \networkCycleTest());
+        addTestCase("network only: the JDK's class path URL check disabled" + refused, \networkUrlCheckDisabledTest());
+        addTestCase("network only: an unverified JDK" + refused, \networkUnverifiedJdkTest());
+        addTestCase("the compiler classpath check for a caller with no filesystem restriction" + refused,
             \compilerClasspathTrustedTest());
         addTestCase("the compiler classpath: a caller that restricts nothing", \compilerClasspathOpenTest());
-        addTestCase("the compiler classpath: a caller that restricts only the network",
+        addTestCase("the compiler classpath: a caller that restricts only the network" + refused,
             \compilerClasspathNetworkTest());
-        addTestCase("the compiler classpath: a caller that restricts the filesystem",
+        addTestCase("the compiler classpath: a caller that restricts the filesystem" + refused,
             \compilerClasspathFilesystemTest());
-        addTestCase("network only: addPathOrig takes one path", \networkOnePathTest());
-        addTestCase("network only: a URL with the local host is added", \networkLocalUrlTest());
-        addTestCase("network only: a manifest entry that the loader ignores is ignored", \networkIgnoredEntryTest());
-        addTestCase("network only: an archive with a jar index is added", \networkJarIndexTest());
-        addTestCase("the network restriction of a captured policy", \capturedPolicyTest());
+        addTestCase("network only: addPathOrig takes one path" + refused, \networkOnePathTest());
+        addTestCase("network only: a URL with the local host is added" + refused, \networkLocalUrlTest());
+        addTestCase("network only: a manifest entry that the loader ignores is ignored" + refused,
+            \networkIgnoredEntryTest());
+        addTestCase("network only: an archive with a jar index is added" + refused, \networkJarIndexTest());
+        addTestCase("the network restriction of a captured policy" + refused, \capturedPolicyTest());
         set_return_value(main());
     }
 
@@ -283,15 +315,105 @@ list<string> sub compiler_classpath_paths(string classpath) {
     }
 
     #! returns a Program with the code under test, in the sandbox if one is given
-    private Program newProgram(*SandboxManager sm) {
+    /** @param sm the sandbox of the Program, if any
+        @param open True if the sandbox restricts neither the filesystem nor the network, so its code can use jni
+
+        With a Qore library that has the uncontrolled API restriction classes, a Program whose sandbox restricts is
+        parsed before its sandbox is set, and the host takes its class loader then (qore#7832)
+    */
+    private Program newProgram(*SandboxManager sm, bool open = False) {
         Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         p.loadModule("jni");
         p.issueModuleCmd("jni", "add-classpath " + script_dir + "/qore-jni-test.jar");
+        if (sm && !open && hasUncontrolledApiRestrictionClasses()) {
+            p.parse(ProgramSource, "classpath-url");
+            # wrapped again by the host's classes, as the methods of the Program's classes are refused to the host
+            loaders{p.getProgramId()} = (new AtomicReference(p.callFunction("own_loader"))).get();
+            p.setSandboxManager(sm);
+            return p;
+        }
         if (sm) {
             p.setSandboxManager(sm);
         }
         p.parse(ProgramSource, "classpath-url");
         return p;
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
+    #! returns True if jni is refused to the code of the Program (qore#7832)
+    private bool refused(Program p) {
+        return exists loaders{p.getProgramId()};
+    }
+
+    #! returns the markers read through the class loader of the Program, by its code or, if it is refused jni, the host
+    private list<string> readAll(Program p) {
+        *object loader = loaders{p.getProgramId()};
+        return loader ? ClasspathUrlProbe::reads(loader) : p.callFunction("read_all");
+    }
+
+    #! returns "<err>: <desc>" of the refusal of a function of the code of the Program, or "called"
+    private static string refusal(Program p, string func, list<auto> args) {
+        try {
+            p.callFunctionArgs(func, args);
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err + ": " + ex.desc;
+        }
+        return "called";
+    }
+
+    #! asserts that the code of the Program is refused the function, as jni is refused to it (qore#7832)
+    private assertJniRefused(Program p, string func, list<auto> args, string label) {
+        assertRegex(JniRefused, refusal(p, func, args), label + ": refused");
+    }
+
+    #! adds a path to the class loader of the Program by a Java route of its code; returns "ok" or "refused: <error>"
+    /** If jni is refused to the code of the Program (qore#7832), the refusal of its route is asserted, nothing is
+        added, and NOTHING is returned: the Java routes of code that a sandbox restricting the network governs are not
+        reached
+    */
+    private *string javaAdd(Program p, string route, string path, *string label) {
+        label = label ?? route;
+        if (!refused(p)) {
+            return p.callFunction("java_add", route, path);
+        }
+        assertJniRefused(p, "java_add", (route, path), label + ": the Java route of the restricted code");
+        java_refused{p.getProgramId()} = True;
+    }
+
+    #! asserts that a Java route of the code of the Program refuses the path, or is refused jni (qore#7832)
+    private routeRefused(Program p, string route, string path, string regex, *string label) {
+        *string rv = javaAdd(p, route, path, label);
+        if (exists rv) {
+            assertRegex(regex, rv, label ?? route);
+        }
+    }
+
+    #! asserts that a Java route of the code of the Program adds the path, or is refused jni (qore#7832)
+    private routeAdded(Program p, string route, string path, *string label) {
+        *string rv = javaAdd(p, route, path, label);
+        if (exists rv) {
+            assertEq("ok", rv, label ?? route);
+        }
+    }
+
+    #! asserts that the markers are read through the classpath, or nothing if the Java route that would have added
+    #! it was refused jni (qore#7832)
+    private assertAllowedRead(Program p, string label = "") {
+        if (java_refused{p.getProgramId()}) {
+            assertNothingRead(p, label + ": nothing was added");
+        } else {
+            assertEq((Allowed, Allowed, Allowed, Allowed), readAll(p), label);
+        }
     }
 
     #! returns a Program in a sandbox that allows reading only the given paths and this test's classes
@@ -301,6 +423,10 @@ list<string> sub compiler_classpath_paths(string classpath) {
         sm.setFilesystemDefaultPolicy(False);
         if (open_network) {
             sm.setNetworkDefaultPolicy(True);
+            # a sandbox that does not set the bind policy restricts the network (qore#9158)
+            if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+                call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+            }
         }
         foreach string path in (allowed) {
             sm.addFilesystemAllowedPath(path, QSEC_READ);
@@ -321,8 +447,12 @@ list<string> sub compiler_classpath_paths(string classpath) {
         sm.setFilesystemDefaultPolicy(True);
         if (open_network) {
             sm.setNetworkDefaultPolicy(True);
+            # a sandbox that does not set the bind policy restricts the network (qore#9158)
+            if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+                call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+            }
         }
-        return newProgram(sm);
+        return newProgram(sm, open_network);
     }
 
     #! adds a classpath as the trusted host
@@ -341,7 +471,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
 
     #! asserts that nothing was read through the classpath
     private assertNothingRead(Program p, string label) {
-        assertEq(("none", "none", "none", "none"), p.callFunction("read_all"), label);
+        assertEq(("none", "none", "none", "none"), readAll(p), label);
     }
 
     #! asserts that a classpath was refused and that nothing of it can be read
@@ -362,7 +492,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
             hash<auto> rv = hostAdd(p, x + "/main/main.jar");
             if (verified()) {
                 assertEq("ok", rv.err, c.label + ": " + rv.desc);
-                assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), c.label);
+                assertAllowedRead(p, c.label);
             } else {
                 assertEq("JNI-CLASSPATH-ERROR", rv.err, c.label);
                 assertRegex("unverified JDK version", rv.desc, c.label);
@@ -392,13 +522,27 @@ list<string> sub compiler_classpath_paths(string classpath) {
         hash<auto> rv = hostAdd(p, x + "/main/top.jar");
         if (verified()) {
             assertEq("ok", rv.err, rv.desc);
-            assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"));
+            assertAllowedRead(p);
         } else {
             assertEq("JNI-CLASSPATH-ERROR", rv.err);
         }
     }
 
     sandboxedIssuerTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, which jni does not enforce, so the command of the sandboxed code is
+            # refused before the classpath is checked, and nothing is read (qore#7832); the host's commands for such a
+            # Program are checked in the other cases
+            foreach hash<ClasspathUrlCase> c in (InexactCases + OtherAuthorityCases + ExactCases[0]) {
+                string x = makeCase(c);
+                Program p = getProgram(allowedPaths(x, c));
+                hash<auto> rv = p.callFunction("add_classpath", x + "/main/main.jar");
+                assertEq("JNI-SANDBOX-ERROR", rv.err, c.label + ": the sandboxed code's command is refused");
+                assertRegex(AddClasspathRefused, rv.desc, c.label + ": the refusal");
+                assertNothingRead(p, c.label);
+            }
+            return;
+        }
         foreach hash<ClasspathUrlCase> c in (InexactCases + OtherAuthorityCases) {
             string x = makeCase(c);
             Program p = getProgram(allowedPaths(x, c));
@@ -410,7 +554,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
         hash<auto> rv = p.callFunction("add_classpath", x + "/main/main.jar");
         if (verified()) {
             assertEq("ok", rv.err, rv.desc);
-            assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"));
+            assertAllowedRead(p);
         } else {
             assertEq("JNI-CLASSPATH-ERROR", rv.err);
         }
@@ -432,7 +576,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
             hash<auto> rv = hostAdd(p, x + "/main/main.jar");
             if (verified()) {
                 assertEq("ok", rv.err, c.label + ": " + rv.desc);
-                assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), c.label);
+                assertAllowedRead(p, c.label);
             } else {
                 assertEq("JNI-CLASSPATH-ERROR", rv.err, c.label);
                 assertRegex("unverified JDK version", rv.desc, c.label);
@@ -445,7 +589,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
             string x = makeCase(c);
             Program p = newProgram();
             assertEq("ok", hostAdd(p, x + "/main/main.jar").err, c.label);
-            assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), c.label);
+            assertAllowedRead(p, c.label);
         }
         foreach hash<ClasspathUrlCase> c in (InexactCases) {
             string x = makeCase(c);
@@ -453,7 +597,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
             assertEq("ok", hostAdd(p, x + "/main/main.jar").err, c.label);
             # as the JDK's own class loader reads the same archive
             list<string> expected = ClasspathUrlProbe::plainReads(x + "/main/main.jar");
-            assertEq(expected, p.callFunction("read_all"), c.label);
+            assertEq(expected, readAll(p), c.label);
         }
     }
 
@@ -468,7 +612,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
                 assertNRegex("cannot be checked exactly", rv.desc, label);
                 if (verified()) {
                     assertEq("ok", rv.err, label + ": " + rv.desc);
-                    assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), label);
+                    assertAllowedRead(p, label);
                 }
             }
             # a directory and an archive with no manifest Class-Path, which are followed on every JDK
@@ -478,7 +622,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
                 string label = sprintf("%s: no manifest entry: %s", mode, c.target);
                 hash<auto> rv = hostAdd(p, x + "/" + c.target);
                 assertEq("ok", rv.err, label + ": " + rv.desc);
-                assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), label);
+                assertAllowedRead(p, label);
             }
             foreach hash<ClasspathUrlCase> c in (InexactCases + OtherAuthorityCases) {
                 string x = makeCase(c);
@@ -514,7 +658,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
                     # as a read could open a connection
                     if (!other_authority) {
                         list<string> expected = ClasspathUrlProbe::plainReads(x + "/main/main.jar");
-                        assertEq(expected, p.callFunction("read_all"), label);
+                        assertEq(expected, readAll(p), label);
                     }
                 }
             }
@@ -534,25 +678,25 @@ list<string> sub compiler_classpath_paths(string classpath) {
                 # a caller that restricts only the network: refused before the class loader can use the entry
                 x = makeCase(other);
                 p = getPermissiveProgram(False);
-                assertRegex(refused, p.callFunction("java_add", route, x + "/main/main.jar"), route + ": " + other.label);
+                routeRefused(p, route, x + "/main/main.jar", refused, route + ": " + other.label);
                 assertNothingRead(p, route + ": " + other.label);
 
                 # a caller that restricts nothing is not affected; the entry with another authority is not read
                 x = makeCase(other);
                 p = getPermissiveProgram(True);
-                assertEq("ok", p.callFunction("java_add", route, x + "/main/main.jar"), route + ": " + other.label);
+                routeAdded(p, route, x + "/main/main.jar", route + ": " + other.label);
             }
 
             # the positive control of a caller that restricts only the network, on every JDK
             x = makeCase(exact);
             p = getPermissiveProgram(False);
-            assertEq("ok", p.callFunction("java_add", route, x + "/main/main.jar"), route);
-            assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), route);
+            routeAdded(p, route, x + "/main/main.jar", route);
+            assertAllowedRead(p, route);
 
             x = makeCase(exact);
             p = getPermissiveProgram(True);
-            assertEq("ok", p.callFunction("java_add", route, x + "/main/main.jar"), route);
-            assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), route);
+            routeAdded(p, route, x + "/main/main.jar", route);
+            assertAllowedRead(p, route);
         }
     }
 
@@ -566,8 +710,8 @@ list<string> sub compiler_classpath_paths(string classpath) {
     #! asserts that a caller that restricts only the network adds a path by a route, and reads the marker through it
     private assertNetworkOnlyReads(string route, string path, string label) {
         Program p = getPermissiveProgram(False);
-        assertEq("ok", p.callFunction("java_add", route, path), label);
-        assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), label);
+        routeAdded(p, route, path, label);
+        assertAllowedRead(p, label);
     }
 
     networkArchiveNameTest() {
@@ -581,7 +725,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
         string x = newDir();
         string path = x + "/later.jar";
         Program p = getPermissiveProgram(False);
-        assertRegex("^refused: .*" + UncheckedLocation, p.callFunction("java_add", "addPathOrig", path));
+        routeRefused(p, "addPathOrig", path, "^refused: .*" + UncheckedLocation);
         ClasspathUrlProbe::writeMarkerJar(path, Allowed);
         assertNothingRead(p, "a missing archive that appears later");
 
@@ -589,7 +733,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
         x = newDir();
         ClasspathUrlProbe::writeManifestJar(x + "/main.jar", "later.jar");
         p = getPermissiveProgram(False);
-        assertRegex("^refused: .*" + UncheckedLocation, p.callFunction("java_add", "addPath", x + "/main.jar"));
+        routeRefused(p, "addPath", x + "/main.jar", "^refused: .*" + UncheckedLocation);
         ClasspathUrlProbe::writeMarkerJar(x + "/later.jar", Allowed);
         assertNothingRead(p, "a missing archive that a manifest names");
 
@@ -597,17 +741,17 @@ list<string> sub compiler_classpath_paths(string classpath) {
         x = newDir();
         p = getPermissiveProgram(False);
         string url = "file:" + ClasspathUrlProbe::encodedPath(x) + "/later/";
-        assertEq("ok", p.callFunction("java_add", "addURLString", url));
+        routeAdded(p, "addURLString", url);
         ClasspathUrlProbe::writeMarkerDir(x + "/later", Allowed);
-        assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), "a directory that appears later");
+        assertAllowedRead(p, "a directory that appears later");
 
         # the same when a manifest names it
         x = newDir();
         ClasspathUrlProbe::writeManifestJar(x + "/main.jar", "later/");
         p = getPermissiveProgram(False);
-        assertEq("ok", p.callFunction("java_add", "addPath", x + "/main.jar"));
+        routeAdded(p, "addPath", x + "/main.jar");
         ClasspathUrlProbe::writeMarkerDir(x + "/later", Allowed);
-        assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), "a named directory");
+        assertAllowedRead(p, "a named directory");
 
         # an existing directory, with no trailing slash in the path
         x = newDir();
@@ -620,10 +764,10 @@ list<string> sub compiler_classpath_paths(string classpath) {
         string x = newDir();
         mkfifo(x + "/fifo.jar");
         Program p = getPermissiveProgram(False);
-        assertRegex("^refused: .*" + UncheckedLocation, p.callFunction("java_add", "addPathOrig", x + "/fifo.jar"));
+        routeRefused(p, "addPathOrig", x + "/fifo.jar", "^refused: .*" + UncheckedLocation);
         ClasspathUrlProbe::writeManifestJar(x + "/main.jar", "fifo.jar");
         p = getPermissiveProgram(False);
-        assertRegex("^refused: .*" + UncheckedLocation, p.callFunction("java_add", "addPath", x + "/main.jar"));
+        routeRefused(p, "addPath", x + "/main.jar", "^refused: .*" + UncheckedLocation);
 
         # a regular file that is confirmed not to be an archive has no entries
         x = newDir();
@@ -632,7 +776,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
         f.write("not an archive\n");
         f.close();
         p = getPermissiveProgram(False);
-        assertEq("ok", p.callFunction("java_add", "addPathOrig", x + "/text.jar"));
+        routeAdded(p, "addPathOrig", x + "/text.jar");
         assertNothingRead(p, "a file that is not an archive");
 
         # a file that cannot be read; root can read any file
@@ -642,8 +786,8 @@ list<string> sub compiler_classpath_paths(string classpath) {
             chmod(x + "/secret.jar", 0);
             on_exit chmod(x + "/secret.jar", 0600);
             p = getPermissiveProgram(False);
-            assertRegex("^refused: .*" + UncheckedLocation, p.callFunction("java_add", "addPathOrig",
-                x + "/secret.jar"));
+            routeRefused(p, "addPathOrig",
+                x + "/secret.jar", "^refused: .*" + UncheckedLocation);
         }
     }
 
@@ -652,7 +796,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
         ClasspathUrlProbe::writeMarkerJar(x + "/dep.jar", Allowed);
         string url = "jar:file:" + ClasspathUrlProbe::encodedPath(x) + "/dep.jar!/sub/";
         Program p = getPermissiveProgram(False);
-        assertRegex("^refused: .*" + UncheckedLocation, p.callFunction("java_add", "addURLString", url));
+        routeRefused(p, "addURLString", url, "^refused: .*" + UncheckedLocation);
         assertNothingRead(p, "an entry inside an archive");
 
         # an archive named in the form of a directory inside a jar URL, whose manifest names another location
@@ -662,7 +806,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
             + ClasspathUrlProbe::encodedPath(x) + "/dep.jar");
         url = "jar:file:" + ClasspathUrlProbe::encodedPath(x) + "/main.jar/!/";
         p = getPermissiveProgram(False);
-        assertRegex("^refused: .*" + UncheckedLocation, p.callFunction("java_add", "addURLString", url));
+        routeRefused(p, "addURLString", url, "^refused: .*" + UncheckedLocation);
         assertNothingRead(p, "an archive in the form of a directory");
     }
 
@@ -672,13 +816,13 @@ list<string> sub compiler_classpath_paths(string classpath) {
         foreach string route in (JavaRoutes) {
             string x = makeCase(other);
             Program p = getPermissiveProgram(False);
-            assertRegex("^refused: .*" + OtherLocation, p.callFunction("java_add", route, x + "/main/top.jar"), route);
+            routeRefused(p, route, x + "/main/top.jar", "^refused: .*" + OtherLocation, route);
             assertNothingRead(p, route);
 
             x = makeCase(exact);
             p = getPermissiveProgram(False);
-            assertEq("ok", p.callFunction("java_add", route, x + "/main/top.jar"), route);
-            assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"), route);
+            routeAdded(p, route, x + "/main/top.jar", route);
+            assertAllowedRead(p, route);
         }
     }
 
@@ -691,7 +835,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
 
         ClasspathUrlProbe::writeManifestJar(x + "/over.jar", (entries + "dep.jar").join(" "));
         Program p = getPermissiveProgram(False);
-        assertRegex("^refused: .*" + UncheckedLocation, p.callFunction("java_add", "addPath", x + "/over.jar"));
+        routeRefused(p, "addPath", x + "/over.jar", "^refused: .*" + UncheckedLocation);
         assertNothingRead(p, "more entries than the bound");
     }
 
@@ -714,7 +858,7 @@ list<string> sub compiler_classpath_paths(string classpath) {
             }
             if (other) {
                 Program p = getPermissiveProgram(False);
-                assertRegex("^refused: .*" + OtherLocation, p.callFunction("java_add", "addPath", x + "/n0.jar"));
+                routeRefused(p, "addPath", x + "/n0.jar", "^refused: .*" + OtherLocation);
                 assertNothingRead(p, "a deep chain to another location");
             } else {
                 assertNetworkOnlyReads("addPath", x + "/n0.jar", "a deep chain");
@@ -737,12 +881,23 @@ list<string> sub compiler_classpath_paths(string classpath) {
         ClasspathUrlProbe::writeManifestJar(x + "/main.jar", "http://example.invalid/x.jar dep.jar");
         Jni::java::lang::System::setProperty(prop, "true");
         Program p = getPermissiveProgram(False);
-        assertRegex("^refused: .*" + OtherLocation, p.callFunction("java_add", "addPath", x + "/main.jar"));
+        routeRefused(p, "addPath", x + "/main.jar", "^refused: .*" + OtherLocation);
         assertNothingRead(p, "an entry that is not a file when the JDK follows it");
     }
 
     networkUnverifiedJdkTest() {
         hash<ClasspathUrlCase> exact = ExactCases[0];
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the network, so the restricted code's routes are refused, on an unverified JDK too
+            # (qore#7832)
+            foreach string route in (JavaRoutes) {
+                string x = makeCase(exact);
+                Program p = getPermissiveProgram(False);
+                assertJniRefused(p, "java_add_unverified", (route, x + "/main/main.jar"), route);
+                assertNothingRead(p, route);
+            }
+            return;
+        }
         # what the JDK follows is not assumed: an entry that is not a file is refused, as when the JDK follows it
         # (qore#7364); first, as the classpaths that the routes add are shared; the jar that the manifest names is in a
         # directory of its own, so that a wildcard selects only the jar with the manifest
@@ -761,14 +916,14 @@ list<string> sub compiler_classpath_paths(string classpath) {
             string x = makeCase(exact);
             Program p = getPermissiveProgram(False);
             assertEq("ok", p.callFunction("java_add_unverified", route, x + "/main/main.jar"), route);
-            assertEq(ClasspathUrlProbe::plainReads(x + "/main/main.jar"), p.callFunction("read_all"), route);
+            assertEq(ClasspathUrlProbe::plainReads(x + "/main/main.jar"), readAll(p), route);
         }
         # an archive with no manifest Class-Path is not affected
         string x = newDir();
         ClasspathUrlProbe::writeMarkerJar(x + "/dep.jar", Allowed);
         Program p = getPermissiveProgram(False);
         assertEq("ok", p.callFunction("java_add_unverified", "addPath", x + "/dep.jar"));
-        assertEq((Allowed, Allowed, Allowed, Allowed), p.callFunction("read_all"));
+        assertAllowedRead(p);
     }
 
     compilerClasspathTrustedTest() {
@@ -776,12 +931,22 @@ list<string> sub compiler_classpath_paths(string classpath) {
         hash<ClasspathUrlCase> inexact = InexactCases[0];
         string x = makeCase(inexact);
         string jar = x + "/main/main.jar";
-        foreach Program p in ((newProgram(), getPermissiveProgram(True), getPermissiveProgram(False))) {
+        # the sandbox of the restricted callers restricts the filesystem or the network, so their compiler classpath
+        # check is refused (qore#7832)
+        bool eb = hasUncontrolledApiRestrictionClasses();
+        list<Program> open = eb ? (newProgram(), getPermissiveProgram(True))
+            : (newProgram(), getPermissiveProgram(True), getPermissiveProgram(False));
+        foreach Program p in (open) {
             assertEq("ok: 1", p.callFunction("compiler_classpath", jar));
         }
         # and it still applies to one
         Program restricted = getProgram(allowedPaths(x, inexact));
-        assertRegex("cannot be checked exactly", restricted.callFunction("compiler_classpath", jar));
+        if (eb) {
+            assertJniRefused(getPermissiveProgram(False), "compiler_classpath", (jar,), "restricts only the network");
+            assertJniRefused(restricted, "compiler_classpath", (jar,), "restricts the filesystem");
+        } else {
+            assertRegex("cannot be checked exactly", restricted.callFunction("compiler_classpath", jar));
+        }
 
         # the checks of what a compiler could read differently are for a caller whose filesystem access is restricted
         x = newDir();
@@ -791,22 +956,31 @@ list<string> sub compiler_classpath_paths(string classpath) {
         f.open2(x + "/text.bin", O_CREAT | O_WRONLY | O_TRUNC, 0600);
         f.write("not an archive\n");
         f.close();
-        foreach Program p in ((newProgram(), getPermissiveProgram(True), getPermissiveProgram(False))) {
+        foreach Program p in (open) {
             assertEq("ok: 1", p.callFunction("compiler_classpath", x + "/differs.jar"));
             assertEq("ok: 1", p.callFunction("compiler_classpath", x + "/text.bin"));
             # an archive with no manifest Class-Path
             assertEq("ok: 1", p.callFunction("compiler_classpath", x + "/dep.jar"));
         }
         restricted = getProgram((x,));
-        assertRegex("a compiler could resolve", restricted.callFunction("compiler_classpath", x + "/differs.jar"));
-        assertRegex("does not have a .jar or .zip name", restricted.callFunction("compiler_classpath",
-            x + "/text.bin"));
-        assertEq("ok: 1", restricted.callFunction("compiler_classpath", x + "/dep.jar"));
+        if (eb) {
+            assertJniRefused(restricted, "compiler_classpath", (x + "/differs.jar",), "restricts the filesystem");
+        } else {
+            assertRegex("a compiler could resolve", restricted.callFunction("compiler_classpath",
+                x + "/differs.jar"));
+            assertRegex("does not have a .jar or .zip name", restricted.callFunction("compiler_classpath",
+                x + "/text.bin"));
+            assertEq("ok: 1", restricted.callFunction("compiler_classpath", x + "/dep.jar"));
+        }
 
         # a caller that restricts the network still gets the location rule; the entry is not read
         x = makeCase(OtherAuthorityCases[0]);
         jar = x + "/main/main.jar";
-        assertRegex(OtherLocation, getPermissiveProgram(False).callFunction("compiler_classpath", jar));
+        if (eb) {
+            assertJniRefused(getPermissiveProgram(False), "compiler_classpath", (jar,), "restricts only the network");
+        } else {
+            assertRegex(OtherLocation, getPermissiveProgram(False).callFunction("compiler_classpath", jar));
+        }
         assertEq("ok: 1", getPermissiveProgram(True).callFunction("compiler_classpath", jar));
         assertEq("ok: 1", newProgram().callFunction("compiler_classpath", jar));
     }
@@ -839,6 +1013,14 @@ list<string> sub compiler_classpath_paths(string classpath) {
     compilerClasspathNetworkTest() {
         string x = makeCompilerCases();
         Program p = getPermissiveProgram(False);
+        if (refused(p)) {
+            # the sandbox restricts the network, so the caller's compiler classpath checks are refused (qore#7832)
+            assertJniRefused(p, "compiler_classpath", (x + "/plain.jar",), "compiler_classpath");
+            assertJniRefused(p, "compiler_classpath_unverified", (x + "/plain.jar",), "compiler_classpath_unverified");
+            assertJniRefused(p, "compiler_classpath_paths", (x + "/plain.jar" + PathSep + x + "/dep.jar",),
+                "compiler_classpath_paths");
+            return;
+        }
         # as the class loader ignores it, and with no jar index support to follow
         foreach string name in ("nonfile.jar", "indexed.jar", "plain.jar") {
             assertEq("ok: 1", p.callFunction("compiler_classpath", x + "/" + name), name);
@@ -868,6 +1050,12 @@ list<string> sub compiler_classpath_paths(string classpath) {
     compilerClasspathFilesystemTest() {
         string x = makeCompilerCases();
         Program p = getProgram((x,));
+        if (refused(p)) {
+            # the sandbox restricts the filesystem, so the caller's compiler classpath checks are refused (qore#7832)
+            assertJniRefused(p, "compiler_classpath", (x + "/nonfile.jar",), "compiler_classpath");
+            assertJniRefused(p, "compiler_classpath_unverified", (x + "/plain.jar",), "compiler_classpath_unverified");
+            return;
+        }
         assertRegex("is not a file", p.callFunction("compiler_classpath", x + "/nonfile.jar"));
         assertRegex("cannot be checked exactly", p.callFunction("compiler_classpath", x + "/undecodable.jar"));
         assertRegex("not a regular file", p.callFunction("compiler_classpath", x + "/special.jar"));
@@ -909,10 +1097,18 @@ list<string> sub compiler_classpath_paths(string classpath) {
     }
 
     capturedPolicyTest() {
-        assertTrue(getPermissiveProgram(False).callFunction("captured_network"), "restricts only the network");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # a sandbox that restricts the filesystem or the network refuses its code the capture (qore#7832)
+            assertJniRefused(getPermissiveProgram(False), "captured_network", (), "restricts only the network");
+            assertJniRefused(getProgram((scratch,), True), "captured_network", (), "restricts only the filesystem");
+            assertJniRefused(getProgram((scratch,)), "captured_network", (), "restricts both");
+        } else {
+            assertTrue(getPermissiveProgram(False).callFunction("captured_network"), "restricts only the network");
+            assertFalse(getProgram((scratch,), True).callFunction("captured_network"),
+                "restricts only the filesystem");
+            assertTrue(getProgram((scratch,)).callFunction("captured_network"), "restricts both");
+        }
         assertFalse(getPermissiveProgram(True).callFunction("captured_network"), "restricts nothing");
-        assertFalse(getProgram((scratch,), True).callFunction("captured_network"), "restricts only the filesystem");
-        assertTrue(getProgram((scratch,)).callFunction("captured_network"), "restricts both");
         assertFalse(newProgram().callFunction("captured_network"), "no sandbox");
     }
 }

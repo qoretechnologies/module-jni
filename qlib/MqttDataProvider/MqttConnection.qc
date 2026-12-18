@@ -183,6 +183,25 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
         return tags ? (tags{DTT_FromLocation} ?? False) : False;
     }
 
+    #! Returns the hash of the connection's URL, made from the URL with its credentials masked (qore#9331)
+    /** The URL is checked as by the base class; the hash, which is given as the \c url_hash of the connection's
+        information, has no credential, also in a path parameter or a query parameter of the URL (see
+        \c Priv::ConnectionUrlMasker::parseUrl())
+    */
+    private hash<auto> parseUrl(string url) {
+        AbstractConnectionWithInfo::parseUrl(url);
+        return Priv::ConnectionUrlMasker::parseUrl(url);
+    }
+
+    #! Returns the URL of the connection with its credentials masked (qore#9331)
+    /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
+        password of any user information and the values of the URL parameters with a sensitive name masked (see
+        \c Priv::ConnectionUrlMasker)
+    */
+    private string getSafeUrl(hash<auto> urlh) {
+        return Priv::ConnectionUrlMasker::maskUrl(url);
+    }
+
     #! Returns the ConnectionSchemeInfo hash for this object
     private hash<ConnectionSchemeInfo> getConnectionSchemeInfoImpl() {
         return ConnectionScheme;
@@ -201,6 +220,52 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
         children_can_support_messages = True;
     }
 
+    #! Returns options for a debug message, with the values of sensitive options and the credentials of URLs masked
+    /** @param opts the options
+        @param option_info the descriptions of the options, whose \c sensitive flags mark sensitive options
+
+        @return a copy of \a opts for a debug message, with its credentials masked (qore#9331); the URL and the
+        server URIs are masked as server URIs, also when they have no scheme
+    */
+    private static *hash<auto> getMaskedDebugOptions(*hash<auto> opts, *hash<auto> option_info) {
+        *hash<auto> rv = Priv::ConnectionUrlMasker::maskOptions(opts, option_info);
+        foreach string key in (("url", "server_uris")) {
+            # an option marked sensitive stays masked as a whole
+            if (option_info{key}.sensitive) {
+                continue;
+            }
+            if (opts{key}.typeCode() == NT_STRING) {
+                rv{key} = Priv::ConnectionUrlMasker::maskServerUri(opts{key}, MqttClientSchemes);
+            } else if (opts{key}.typeCode() == NT_LIST && rv{key}.typeCode() == NT_LIST) {
+                rv{key} = map $1.typeCode() == NT_STRING
+                    ? Priv::ConnectionUrlMasker::maskServerUri($1, MqttClientSchemes)
+                    : rv{key}[$#], opts{key};
+            }
+        }
+        return rv;
+    }
+
+    #! Returns the options of the connection without the values of its sensitive options, and with the credentials of
+    #! its URL and server URIs masked
+    /** Used for the information (getInfo() without the \c with_passwords option), the extended information and the
+        ping results of the connection: the base implementation removes the options that are declared sensitive and
+        gives the other options as its version of ConnectionProvider does; the \c url and \c server_uris options are
+        server URIs, whose credentials are masked from their original values as in debug messages (see
+        getMaskedDebugOptions()), also when they have no scheme, so that they are given in the same form with every
+        version of ConnectionProvider (qore#9331)
+
+        @param opts the options of the connection
+
+        @return the options to show
+    */
+    private *hash<auto> getSafeOptions(*hash<auto> opts) {
+        *hash<auto> rv = AbstractConnectionWithInfo::getSafeOptions(opts);
+        # the server URIs are masked from the original values, as the base implementation can give them masked in a
+        # form of its own; only those that the base kept, so an option declared sensitive stays removed
+        *hash<auto> uris = opts{(map $1, ("url", "server_uris"), rv.hasKey($1))};
+        return uris ? rv + MqttConnection::getMaskedDebugOptions(uris) : rv;
+    }
+
     #! this method must return the connection object corresponding to the object's configuration
     /** @param connect if @ref True "True" then the connection should be returned connected (and if possible a
         round-trip "ping" of the server should be made)
@@ -210,16 +275,21 @@ public class MqttConnection inherits ConnectionProvider::AbstractConnectionWithI
     */
     private MqttConnectionWrapper getImpl(bool connect = True, *hash<auto> rtopts) {
         @debug {
-            LoggerWrapper::debug("MqttConnection::getImpl() connect: %y rtopts: %y", connect, rtopts);
+            # the values of sensitive options and the credentials of URLs are masked (qore#9331)
+            LoggerWrapper::debug("MqttConnection::getImpl() connect: %y rtopts: %y", connect,
+                MqttConnection::getMaskedDebugOptions(rtopts, ConnectionScheme.options));
         }
         # ConnectionProvider confines the members and runtime options for code that the host lent the connection to
         # the members of the creator and only runtime options that cannot change the target for code that the host
         # lent the connection to, also when a subclass calls this method directly (qore#7811)
         MqttConnection src = cast<MqttConnection>(getLentTargetSource(rtopts));
-        hash<auto> copts = MqttDataProvider::getClient(src.orig_opts + {"url": src.real_url} + rtopts, logger,
-            Priv::Token);
+        hash<auto> opts = src.orig_opts + {"url": src.real_url} + rtopts;
+        hash<auto> copts = MqttDataProvider::getClient(opts, logger, Priv::Token);
         if (connect) {
-            copts.client.connect(copts.opts);
+            # the errors of the connection can give the URL and the server URIs with their credentials (qore#9331)
+            Priv::ConnectionUrlMasker::callServer(sub () {
+                copts.client.connect(copts.opts);
+            }, (opts.url,) + opts.server_uris, MqttClientSchemes);
         }
         return new MqttConnectionWrapper(copts.client, copts.opts);
     }

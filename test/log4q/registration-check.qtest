@@ -84,7 +84,8 @@ string sub register(object obj) {
             },
             NoUncontrolled: {
                 "getClass() override": "^parse: ILLEGAL-CLASS-DEFINITION: class 'Fake' inherits functionality from "
-                    "base classes that is restricted by current parse options$",
+                    "base classes that is restricted by current parse options; functional domain: UNCONTROLLED_API "
+                    "\\(restricted by PO_NO_UNCONTROLLED_APIS\\)$",
                 "define_class()": "^parse: PARSE-EXCEPTION: parse options do not allow access to builtin function "
                     "'define_class\\(\\)'; functional domain: UNCONTROLLED_API",
                 "QoreJavaCompiler": "^parse: ILLEGAL-CLASS-INSTANTIATION: parse options do not allow access to the "

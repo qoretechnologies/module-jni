@@ -359,6 +359,14 @@ class JniUncontrolledFunctionsTest inherits QUnit::Test {
             testSkip("the Qore library has no uncontrolled-API policy of sandboxes");
         }
         call_object_method(sm, "setUncontrolledApiPolicy", True);
+        # a sandbox that restricts files or the network refuses jni, which enforces neither, so a sandbox that trusts
+        # the code opens both (qore#7832); a sandbox whose bind policy is not set restricts the network, so it sets
+        # that as well where the Qore library has it (qore#9158)
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         Program p(PO_NEW_STYLE);
         p.setSandboxManager(sm);
         p.parse("auto sub through(code c) { return c(); }\n", "jni-uncontrolled-functions-trusting");

@@ -538,6 +538,7 @@ set(OPCUA_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/NodeSet2Importer.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/GenericServer.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/OpcUaEndpointSelector.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/OpcUaDiscovery.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/OpcUaDataChangeListener.java
 )
 
@@ -1105,6 +1106,7 @@ add_java_compiler_source(org/qore/jni/compiler/QoreJavaCompilerException.java $S
 add_java_compiler_source(org/qore/jni/compiler/QoreJavaFileManager.java)
 add_java_compiler_source(org/qore/jni/compiler/CompilerOutput.java)
 add_java_compiler_source(org/qore/jni/compiler/QoreCompilerPolicy.java)
+add_java_compiler_source(org/qore/jni/compiler/QoreDynamicImportStubs.java $DynamicImport)
 if (HAVE_KOTLIN_COMPILER)
     add_java_compiler_source(org/qore/jni/compiler/QoreKotlinCompiler.java 1 2)
     add_java_compiler_source(org/qore/jni/compiler/QoreKotlinCompilerException.java)
@@ -1971,6 +1973,16 @@ if(TARGET qore-log4q)
         ${_log4q_module_env} ${QORE_EXECUTABLE} -DLOG4Q_TEST_AOT
         ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/forwarding.qtest)
     set_tests_properties(log4q_forwarding PROPERTIES TIMEOUT 60)
+    # the sandbox cases with the AOT-compiled module (qore#8888)
+    add_test(NAME log4q_sandboxed COMMAND ${CMAKE_COMMAND} -E env "QORE_JNI_CLASSPATH=${_log4q_cp}"
+        ${_log4q_module_env} ${QORE_EXECUTABLE} --enable-debug -DLOG4Q_TEST_AOT
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/sandboxed.qtest)
+    set_tests_properties(log4q_sandboxed PROPERTIES TIMEOUT 120)
+    # registrations still attached when the process ends, with the AOT-compiled module (qore#8888)
+    add_test(NAME log4q_shutdown COMMAND ${CMAKE_COMMAND} -E env "QORE_JNI_CLASSPATH=${_log4q_cp}"
+        ${_log4q_module_env} ${QORE_EXECUTABLE} --enable-debug -DLOG4Q_TEST_AOT
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/shutdown.qtest)
+    set_tests_properties(log4q_shutdown PROPERTIES TIMEOUT 300)
 endif()
 add_test(NAME java_public_method_access COMMAND ${Java_JAVA_EXECUTABLE}
     -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar

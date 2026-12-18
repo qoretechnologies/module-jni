@@ -41,10 +41,12 @@
 #include "JavaSandbox.h"
 #include "ql_jni_debug.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <set>
 #include <thread>
 #include <unordered_map>
@@ -2237,28 +2239,82 @@ static int load_module(Env& env, Env::GetStringUtfChars& mod_str, QoreProgram* p
 
 typedef int (*python_module_import_t)(ExceptionSink* xsink, QoreProgram* pgm, const char* module,
     const char* symbol);
-static python_module_import_t python_module_import = nullptr;
+//! the python module's import function, set once the module is loaded (see load_python_module())
+static std::atomic<python_module_import_t> python_module_import_ptr{nullptr};
+//! serializes the loading of the python module, which Java threads can do at the same time
+static std::mutex python_module_load_lock;
+
+// calls the python module's import function; load_python_module() must have succeeded first
+static int python_module_import(ExceptionSink* xsink, QoreProgram* pgm, const char* module, const char* symbol) {
+    python_module_import_t f = python_module_import_ptr.load(std::memory_order_acquire);
+    assert(f);
+    return f(xsink, pgm, module, symbol);
+}
 
 // throws a Java exception and return -1 on failure
+/** The module is loaded once: threads that need it at the same time wait for the first one, and the import function
+    is published only once it is resolved.  The lock cannot be held against Python's GIL: the only work done with it
+    that can take time is the loading of the python module when it is not loaded, and then no thread holds the GIL;
+    when the module is loaded already (ex: with \c %requires), loading it again only finds it.
+*/
 int load_python_module(Env& env, QoreProgram* pgm) {
-    static bool python_loaded = false;
+    if (python_module_import_ptr.load(std::memory_order_acquire)) {
+        return 0;
+    }
 
-    if (!python_loaded) {
-        ExceptionSink xsink;
-        if (ModuleManager::runTimeLoadModule("python", pgm, &xsink)) {
+    std::lock_guard<std::mutex> guard(python_module_load_lock);
+    if (python_module_import_ptr.load(std::memory_order_relaxed)) {
+        return 0;
+    }
+    ExceptionSink xsink;
+    if (ModuleManager::runTimeLoadModule("python", pgm, &xsink)) {
+        QoreToJava::wrapException(env, xsink);
+        return -1;
+    }
+    printd(5, "load_python_module() python module loaded\n");
+
+    python_module_import_t f = (python_module_import_t)dlsym(RTLD_DEFAULT, "python_module_import");
+    if (!f) {
+        jni_throw_runtime_exception(*env, "python_module_import() symbol not found");
+        return -1;
+    }
+    printd(5, "load_python_module() python_module_import symbol resolved\n");
+    python_module_import_ptr.store(f, std::memory_order_release);
+    return 0;
+}
+
+// Imports the Python module of the class of a pythonmod.<module>.<path> Java name into the Program
+/** @param pymod the first segment of the module (after \c pythonmod.)
+    @param qpath the rest of the name as a Qore path (\c "::" separators): the module's further segments and the class
+
+    The module is everything between \c pythonmod. and the last segment, as for the listing of a package (see
+    qore_url_classloader_get_classes_in_namespace()): \c pythonmod.json.encoder.JSONEncoder imports \c json.encoder.
+
+    @return 0 for OK, -1 if a Java exception was raised
+*/
+static int import_python_module_for_class(Env& env, QoreProgram* pgm, const char* pymod, const QoreString& qpath) {
+    QoreString lang_path(pymod);
+    qore_offset_t last = qpath.rfind("::");
+    if (last > 0) {
+        lang_path.concat('.');
+        lang_path.concat(qpath.c_str(), last);
+        lang_path.replaceAll("::", ".");
+    }
+
+    ExceptionSink xsink;
+    try {
+        if (load_python_module(env, pgm)) {
+            return -1;
+        }
+        printd(5, "import_python_module_for_class() python import path: '%s'\n", lang_path.c_str());
+        if (python_module_import(&xsink, pgm, lang_path.c_str(), nullptr)) {
             QoreToJava::wrapException(env, xsink);
             return -1;
         }
-        printd(5, "load_python_module() python module loaded\n");
-
-        python_module_import = (python_module_import_t)dlsym(RTLD_DEFAULT, "python_module_import");
-        if (!python_module_import) {
-            jni_throw_runtime_exception(*env, "python_module_import() symbol not found");
-            return -1;
-        }
-        printd(5, "load_python_module() python_module_import symbol resolved\n");
-
-        python_loaded = true;
+    } catch (AbstractException& e) {
+        e.convert(&xsink);
+        QoreToJava::wrapException(env, xsink);
+        return -1;
     }
     return 0;
 }
@@ -2325,6 +2381,19 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         if (class_ptr && !JniIssuedClassHelper::isIssued(reinterpret_cast<const void*>(class_ptr), pgm)) {
             jni_throw_runtime_exception(*env, "a Qore class pointer can only be given by the jni module's own code");
             return nullptr;
+        }
+        // the Python module of a pythonmod.<module>.<path> class is imported into the Program first, as the listing
+        // of its package imports it: Java code that loads the class without listing its package (code compiled in
+        // another process, run by a JVM with QoreURLClassLoader) would otherwise not find it.  As in the listing, it
+        // is imported before this function takes the Program's parse lock, as Python code runs while it is imported
+        // (a module command or a compile in the Program that generates the class can hold that lock already, as for
+        // the listing)
+        if (python && module) {
+            Env::GetStringUtfChars pymod(env, module);
+            pymod.name("module name", "module names");
+            if (import_python_module_for_class(env, java_pgm.get(), pymod.c_str(), qpath)) {
+                return nullptr;
+            }
         }
         // the parse lock is taken immediately after: when the Program is current and not entered, it is what keeps
         // the Program from being torn down while its definitions are read; it is re-entrant, and the byte code
@@ -2832,7 +2901,7 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
 
     if (python) {
         try {
-            if (!python_module_import && load_python_module(env, pgm)) {
+            if (load_python_module(env, pgm)) {
                 return nullptr;
             }
             printd(5, "qore_url_classloader_get_classes_in_namespace() python import path: '%s'\n", lang_path.c_str());
@@ -3774,6 +3843,8 @@ static GlobalReference<jclass> getPrimitiveClass(Env& env, const char* wrapperNa
 #include "JavaClassFileManagerImpl.inc"
 #include "JavaClassQoreJavaFileManager.inc"
 #include "JavaClassQoreCompilerPolicy.inc"
+#include "JavaClassQoreDynamicImportStubs.inc"
+#include "JavaClassQoreDynamicImportStubs_DynamicImport.inc"
 
 #include "JavaJarByteBuddy.inc"
 
@@ -3864,6 +3935,11 @@ static ucmap_t ucmap = {
     {"org.qore.jni.compiler.FileManagerImpl", {java_org_qore_jni_FileManagerImpl_class_len, java_org_qore_jni_FileManagerImpl_class}},
     {"org.qore.jni.compiler.QoreJavaFileManager", {java_org_qore_jni_QoreJavaFileManager_class_len, java_org_qore_jni_QoreJavaFileManager_class}},
     {"org.qore.jni.compiler.QoreCompilerPolicy", {java_org_qore_jni_QoreCompilerPolicy_class_len, java_org_qore_jni_QoreCompilerPolicy_class}},
+    {"org.qore.jni.compiler.QoreDynamicImportStubs", {java_org_qore_jni_QoreDynamicImportStubs_class_len,
+        java_org_qore_jni_QoreDynamicImportStubs_class}},
+    {"org.qore.jni.compiler.QoreDynamicImportStubs$DynamicImport",
+        {java_org_qore_jni_QoreDynamicImportStubs_DynamicImport_class_len,
+        java_org_qore_jni_QoreDynamicImportStubs_DynamicImport_class}},
 };
 
 // returns byte[] of class data if found

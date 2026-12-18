@@ -21,6 +21,12 @@
 
     Code that a sandbox governs still cannot reach another Program: through a class that it defines, nor through the
     Java code that runs during a module command that trusted code issues to its Program.
+
+    A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces neither the
+    filesystem nor the network, to code that a sandbox restricting either governs, so the code of a Program whose
+    sandbox restricts I/O is refused the define-class module command itself; the cases assert that refusal there.  The
+    module commands that trusted code issues into such a Program are not governed by its sandbox and are still checked.
+    Since qore#9158 a sandbox whose bind policy is not set restricts the network, so the sandboxes set the bind policy.
 */
 class JniSandboxTrustedDefineClassTest inherits QUnit::Test {
     public {
@@ -119,6 +125,11 @@ sub store(string own, string host) {
         #! a sandbox that restricts I/O but allows uncontrolled APIs: its code is governed (qore#7023)
         const SbRestricting = "a sandbox that restricts I/O and allows uncontrolled APIs";
         const SbRefusing = "a sandbox that refuses uncontrolled APIs";
+
+        #! the refusal of the define-class module command to code that a sandbox restricting the filesystem governs
+        #! (qore#7832)
+        const DefineClassRefused = "^JNI-SANDBOX-ERROR: cannot use the \"define-class\" module command, which defines "
+            "a Java class: the code that issued the command has parse options that forbid it";
     }
 
     private {
@@ -130,7 +141,12 @@ sub store(string own, string host) {
         addTestCase("trusted define-class into a committed Program", \committedTest());
         addTestCase("trusted define-class into a Program with code pending", \pendingTest());
         addTestCase("sandboxed code defines a class of its own Program", \tenantOwnTest());
-        addTestCase("negative: sandboxed code cannot define a class of another Program", \tenantOtherTest());
+        # the case that asserts the refusal of jni to a sandbox that restricts the filesystem is named for it
+        # (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "negative: sandboxed code cannot define a class of another Program; a sandbox that restricts I/O is "
+                "refused define-class (uncontrolled API restriction classes)"
+            : "negative: sandboxed code cannot define a class of another Program", \tenantOtherTest());
         addTestCase("negative: sandboxed code cannot issue define-class", \tenantRefusedTest());
         addTestCase("negative: Java code run by a trusted module command reaches only the target Program",
             \initProbeTest());
@@ -180,7 +196,12 @@ sub store(string own, string host) {
         # the superclass is not found: the parent class loader, whose Program is the host's, is not asked
         Program p = getTarget(SbRestricting, False, False);
         string rv = parse(p, src);
-        assertRegex("NoClassDefFoundError: qore/HostOnlyBase", rv, SbRestricting + ": " + rv);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            assertRegex(DefineClassRefused, rv, SbRestricting + ": refused: " + rv);
+        } else {
+            assertRegex("NoClassDefFoundError: qore/HostOnlyBase", rv, SbRestricting + ": " + rv);
+        }
         # a command that trusted code issues acts for the target Program only: the host's class is not found either
         foreach string sb in (SbRestricting, SbRefusing) {
             p = getTarget(sb, False);
@@ -282,6 +303,11 @@ sub store(string own, string host) {
             # a sandbox that restricts nothing does not make its code sandboxed (qore#7023)
             sm.setFilesystemDefaultPolicy(sb != SbRestricting);
             sm.setNetworkDefaultPolicy(True);
+            # since qore#9158 a sandbox whose bind policy is not set restricts the network; a Qore library without the
+            # bind policy does not restrict binds
+            if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+                call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+            }
             sm.setUncontrolledApiPolicy(sb == SbTrusting || sb == SbRestricting);
             p.setSandboxManager(sm);
         }
@@ -297,6 +323,15 @@ sub store(string own, string host) {
             p.setGlobalVarValue("HostLoader", get_class_loader());
         }
         return p;
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! issues a jni module command into the Program; returns "OK" or the exception

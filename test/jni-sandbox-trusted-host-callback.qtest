@@ -15,10 +15,23 @@
 #! A trusted host with a permissive sandbox manager on every Program (qorus#1088)
 /** The trusted manager restricts nothing and is attached before the jni module is loaded.  The test cases run in
     order: the first ones run before any restricting sandbox has used Java in the process, the later ones after.
+
+    A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces neither the
+    filesystem nor the network, to code that a sandbox restricting either governs, so no restricting sandbox can use
+    Java there: the tenant cases assert that refusal, and the jni module's strict Java thread policy (qore#7081) sets
+    the state that the use of Java by a restricting sandbox sets, so that the later cases still run after it.  Since
+    qore#9158 a sandbox whose bind policy is not set restricts the network, so the trusted manager sets it as well.
 */
 class JniSandboxTrustedHostCallback inherits QUnit::Test {
     public {
         const NotGoverned = "cannot call into a Qore Program other than the one of the calling code";
+
+        #! the refusal of jni, an uncontrolled API, to code that a sandbox restricting the filesystem governs
+        #! (qore#7832)
+        const JniRefusedDesc = "uncontrolled API .*'(::Jni::|get_class_loader\\()";
+
+        #! the refusal of jni as the result of attempt() (qore#7832)
+        const JniRefused = "^ERR: INVALID-FUNCTION-ACCESS: .*" + JniRefusedDesc;
 
         const SvcSource = "package q1088;
 import org.qore.jni.QoreJavaApi;
@@ -110,15 +123,22 @@ string sub own() {
         addTestCase("before: A get_class_loader compiler in Program", \caseA2());
         addTestCase("before: A compiler object called directly", \caseA3());
         addTestCase("before: A compiler object via callFunction", \caseA4());
-        addTestCase("restricting sandbox uses Java", \poison());
+        # the cases that assert the refusal of jni to a sandbox that restricts the filesystem are named for it
+        # (qore#7832)
+        bool eb = hasUncontrolledApiRestrictionClasses();
+        addTestCase(eb
+            ? "a restricting sandbox is refused Java (uncontrolled API restriction classes); the strict Java thread "
+                "policy sets the state of its use"
+            : "restricting sandbox uses Java", \poison());
         addTestCase("after: B direct call into Java service", \caseB());
         addTestCase("after: B via call_object_method_args", \caseBArgs());
         addTestCase("after: A no-arg compiler in Program", \caseA1());
         addTestCase("after: A get_class_loader compiler in Program", \caseA2());
         addTestCase("after: A compiler object called directly", \caseA3());
         addTestCase("after: A compiler object via callFunction", \caseA4());
-        addTestCase("negative: restricted cannot reach the host", \negHost());
-        addTestCase("negative: restricted cannot reach another tenant", \negTenant());
+        string refused = eb ? " (refused jni: uncontrolled API restriction classes)" : "";
+        addTestCase("negative: restricted cannot reach the host" + refused, \negHost());
+        addTestCase("negative: restricted cannot reach another tenant" + refused, \negTenant());
         addTestCase("negative: a sandbox that refuses uncontrolled APIs cannot use jni", \negExactPolicy());
         set_return_value(main());
     }
@@ -170,6 +190,16 @@ string sub own() {
 
     poison() {
         Program t = getTenant();
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            string rv = attempt(string sub () { return t.callFunction("own"); });
+            assertRegex(JniRefused, rv, "a restricting sandbox's own Java call is refused: " + rv);
+            # no restricting sandbox can use Java: the strict policy sets the state that its use sets (qore#7081)
+            Program s(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            s.loadModule("jni");
+            s.issueModuleCmd("jni", "set-java-thread-policy strict");
+            return;
+        }
         # a restricting sandbox's own Java call: this marks governed Java as used in the process
         assertEq("ok: tenant", attempt(string sub () { return t.callFunction("own"); }));
     }
@@ -177,6 +207,14 @@ string sub own() {
     negHost() {
         Program t = getTenant();
         string rv = attempt(string sub () { return t.callFunction("reach", get_class_loader(), "host_fn"); });
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832) before jni's
+            # own refusal of the host's Program
+            assertRegex(JniRefused, rv, "the call into the host is refused: " + rv);
+            rv = attempt(string sub () { return t.callFunction("own"); });
+            assertRegex(JniRefused, rv, "the tenant's own call is refused: " + rv);
+            return;
+        }
         assertRegex(NotGoverned, rv, rv);
         assertEq("ok: tenant", attempt(string sub () { return t.callFunction("own"); }));
     }
@@ -184,6 +222,20 @@ string sub own() {
     negTenant() {
         Program t = getTenant();
         Program other = getTenant();
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832): the other
+            # tenant cannot get its class loader to hand out
+            assertThrows("INVALID-FUNCTION-ACCESS", JniRefusedDesc, \other.callFunction(), "tenant_loader",
+                "the other tenant's class loader is refused");
+            # a class loader of another tenant taken before its sandbox is attached: the call into it is refused
+            # jni before jni's own refusal of the other Program
+            Program before = getTenant(False);
+            object loader = before.callFunction("tenant_loader");
+            before.setSandboxManager(getTenantManager());
+            string rv = attempt(string sub () { return t.callFunction("reach", loader, "tenant_fn"); });
+            assertRegex(JniRefused, rv, "the call into another tenant is refused: " + rv);
+            return;
+        }
         object loader = other.callFunction("tenant_loader");
         string rv = attempt(string sub () { return t.callFunction("reach", loader, "tenant_fn"); });
         assertRegex(NotGoverned, rv, rv);
@@ -222,8 +274,22 @@ string sub own() {
         SandboxManager sm();
         sm.setFilesystemDefaultPolicy(True);
         sm.setNetworkDefaultPolicy(True);
+        # since qore#9158 a sandbox whose bind policy is not set restricts the network; a Qore library without the
+        # bind policy does not restrict binds
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         sm.setUncontrolledApiPolicy(True);
         return sm;
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! a trusted Program: its manager is attached before the jni module is loaded
@@ -298,21 +364,29 @@ string sub own() {
         return p;
     }
 
-    #! a Program that a restricting sandbox governs; attached after the setup, which reads the jars
-    private static Program getTenant() {
+    #! a Program that a restricting sandbox governs; attached after the setup, which reads the jars, unless
+    #! \a sandbox is False
+    private static Program getTenant(bool sandbox = True) {
         Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         p.loadModule("jni");
         p.issueModuleCmd("jni", "add-classpath " + get_script_dir() + "/qore-jni-test.jar");
         p.issueModuleCmd("jni", "import org.qore.jni.test.GovernedProgramProbe");
         p.parse(TenantSource + "object sub tenant_loader() { return get_class_loader(); }\n", "tenant");
+        if (sandbox) {
+            p.setSandboxManager(getTenantManager());
+        }
+        return p;
+    }
+
+    #! the restricting manager of a tenant
+    private static SandboxManager getTenantManager() {
         SandboxManager sm();
         sm.setFilesystemDefaultPolicy(False);
         sm.setNetworkDefaultPolicy(True);
         sm.blockPrivateNetworks();
         # a tenant that can call Java at all: without this, the jni module refuses it
         sm.setUncontrolledApiPolicy(True);
-        p.setSandboxManager(sm);
-        return p;
+        return sm;
     }
 
     private static string getBuildDir() {

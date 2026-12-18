@@ -135,6 +135,18 @@ module BusyLightDataProvider {
       callers (\c APP-SANDBOX-ACCESS-DENIED); the module requires \c DataProvider 3.12 or later
     - added source-owned connection option catalogs in all twelve standard locales; unchanged inherited
       presentation keeps its original producer identity, including HTTP/REST options and allowed values
+    - the debug messages of a connection and its data provider (logged by a module parsed with debugging enabled)
+      give the data provider options and the URL with the values of sensitive options and the credentials of the URL
+      masked
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the safe URL of a connection (as of an MQTT connection, whose rule it inherits), which it gives in its
+      information (\c url and \c url_hash) and its ping results, has the values of URL parameters with a
+      sensitive name masked (as <tt>;password=...</tt> or <tt>?access_token=...</tt>), and the password of user
+      information whose user ends with a percent-encoded \c ":" (<tt>user%3Apass\@host</tt>, which clients decode)
+      is masked; the \c url_hash of the information is made from the safe URL, so it has no password also with the
+      \c with_passwords option (as with the JDBC, Flyway and JMS connections; the \c url of the information with
+      \c with_passwords still has it)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
 
     @section BusyLightDataProvider_v1_0 BusyLightDataProvider v1.0
     - initial release

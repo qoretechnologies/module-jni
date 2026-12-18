@@ -15,7 +15,12 @@
 
 class ProvenanceTest inherits QUnit::Test {
     constructor() : QUnit::Test("JNI callback provenance", "1.0", \ARGV) {
-        addTestCase("a returned foreign callback retains its creation policy", \testProvenance());
+        # the case asserts the refusal of jni to a sandbox that restricts the filesystem where the Qore library has
+        # the uncontrolled API restriction classes, and is named for it (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "a sandbox that restricts the filesystem is refused a foreign callback (uncontrolled API restriction "
+                "classes)"
+            : "a returned foreign callback retains its creation policy", \testProvenance());
         set_return_value(main());
     }
 
@@ -37,8 +42,21 @@ class ProvenanceTest inherits QUnit::Test {
         }
         sandbox.setSandboxManager(sm);
         code trusted = Callbacks::readingClosure(reader);
-        code restricted = sandbox.callFunction("make", reader);
         assertEq("allowed", trusted());
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, which jni does not enforce, so jni, an uncontrolled API, is
+            # refused to the sandboxed factory before it can create a callback (qore#7832)
+            assertThrows("INVALID-FUNCTION-ACCESS", "uncontrolled API .*'::Jni::org::qore::jni::test::Callbacks::"
+                "readingClosure\\(", \sandbox.callFunction(), ("make", reader), "the sandboxed factory is refused");
+            # the trusted callback still works in a worker thread
+            Queue results();
+            ThreadPool pool(1);
+            on_exit pool.stopWait();
+            pool.submit(sub () { results.push(trusted()); });
+            assertEq("allowed", results.get(10s), "the trusted callback in a worker thread");
+            return;
+        }
+        code restricted = sandbox.callFunction("make", reader);
         assertEq("FILESYSTEM-ACCESS-DENIED", restricted());
         Queue results();
         ThreadPool pool(1);
@@ -47,5 +65,16 @@ class ProvenanceTest inherits QUnit::Test {
         assertEq("FILESYSTEM-ACCESS-DENIED", results.get(10s));
         pool.submit(sub () { results.push(trusted()); });
         assertEq("allowed", results.get(10s), "worker reuse restores the previous context");
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 }

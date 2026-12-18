@@ -240,6 +240,23 @@ components:
             "the connection was created; the members of a connection that select the code that it loads are fixed "
             "when it is created: create a new connection for other values";
 
+        #! the refusal of the "add-classpath" module command to code that a sandbox restricting the filesystem
+        #! governs (qore#7832)
+        const AddClasspathRefused = "^JNI-SANDBOX-ERROR: cannot use the \"add-classpath\" module command, which "
+            "adds to the Program's classpath: the code that issued the command has parse options that forbid it";
+
+        #! the refusal of a lent connection's classpath to code that a sandbox restricting the filesystem governs
+        const CpAddRefused = "^INVALID-FUNCTION-ACCESS: .*uncontrolled API .*'::Jni::org::qore::jni::CreatorClasspath::"
+            "add\\(";
+
+        #! the refusal of a CreatorClasspath object to code that a sandbox restricting the filesystem governs (the
+        #! description)
+        const CpNewRefused = "uncontrolled API .*'::Jni::org::qore::jni::CreatorClasspath::constructor\\(";
+
+        #! the refusal of the Access iterator to code that a sandbox restricting the filesystem governs
+        const AccessRefused = "^INVALID-FUNCTION-ACCESS: .*uncontrolled API .*'::Jni::org::qore::dataprovider::"
+            "access::AccessIterator::getTableNames\\(";
+
         #! the refusal of a JDBC or Flyway data provider that restricted code creates itself
         const CreatorRefused = "^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot "
             "create a (jdbc-dp|flyway) data provider itself";
@@ -582,10 +599,19 @@ string sub kafka_own_client_config(object conn) {
         addTestCase("restricted callers keep what does not name a path", \restrictedAllowedTest());
         addTestCase("the temporary file of an Access database given as data by restricted code",
             \restrictedAccessTempFileTest());
-        addTestCase("sandbox policy refuses the classpath and request files", \sandboxTest());
+        # the cases that assert the refusal of jni to a sandbox that restricts the filesystem are named for it
+        # (qore#7832)
+        bool refused = hasUncontrolledApiRestrictionClasses();
+        addTestCase(refused
+            ? "a sandbox that restricts the filesystem is refused jni classpaths and Access data; its policy refuses "
+                "request files (uncontrolled API restriction classes)"
+            : "sandbox policy refuses the classpath and request files", \sandboxTest());
         addTestCase("unrestricted callers use every path option and request location", \unrestrictedTest());
         addTestCase("lent providers and connections keep the host's paths", \lentHostPathTest());
-        addTestCase("the classpath of a lent connection is judged by its creator's sandbox policy",
+        addTestCase(refused
+            ? "a borrower or creator whose sandbox restricts the filesystem is refused a connection's classpath "
+                "(uncontrolled API restriction classes)"
+            : "the classpath of a lent connection is judged by its creator's sandbox policy",
             \lentClasspathPolicyTest());
         addTestCase("the classpath member of a connection is fixed at creation", \classpathMemberFixedTest());
         addTestCase("the members of a connection that select code are fixed at creation", \codeMemberFixedTest());
@@ -593,7 +619,10 @@ string sub kafka_own_client_config(object conn) {
             \classpathSnapshotTest());
         addTestCase("a borrower restricted from uncontrolled APIs is refused its own jdbc classpath and URL",
             \lentJdbcOwnClassOptionTest());
-        addTestCase("CreatorClasspath adds only its creator's entries, under its creator's policy",
+        addTestCase(refused
+            ? "CreatorClasspath adds only its creator's entries; code whose sandbox restricts the filesystem is "
+                "refused it (uncontrolled API restriction classes)"
+            : "CreatorClasspath adds only its creator's entries, under its creator's policy",
             \creatorClasspathTest());
         addTestCase("the copies of check_request_location() are the same", \requestLocationCopiesTest());
         addTestCase("flyway migration from a directory location", \flywayMigrateTest());
@@ -1699,10 +1728,10 @@ auto sub attack(object o) { return XKafka::f(o); }
         int refused = markerCount("Refused");
         Program p = getProgram(0, sm);
         string rv = p.callFunction("jdbc", jarOf("Refused"), classOf("Refused"));
-        assertRegex("^FILESYSTEM-ACCESS-DENIED: .*not allowed by the sandbox filesystem policy", rv,
+        assertRegex(sandboxedOwn("^FILESYSTEM-ACCESS-DENIED: .*not allowed by the sandbox filesystem policy"), rv,
             "trusting sandbox: jdbc classpath");
         rv = p.callFunction("jms", jarOf("Refused"), classOf("Refused"));
-        assertRegex("^FILESYSTEM-ACCESS-DENIED: .*not allowed by the sandbox filesystem policy", rv,
+        assertRegex(sandboxedOwn("^FILESYSTEM-ACCESS-DENIED: .*not allowed by the sandbox filesystem policy"), rv,
             "trusting sandbox: jms provider_classpath");
         rv = p.callFunction("ods_list", ods);
         assertRegex("^FILESYSTEM-ACCESS-DENIED: .*not permitted by security policy", rv,
@@ -1720,6 +1749,14 @@ auto sub attack(object o) { return XKafka::f(o); }
         sm.addFilesystemAllowedPath(tmp_location(), QSEC_READ | QSEC_WRITE | QSEC_CREATE | QSEC_DELETE);
         p = getProgram(0, sm);
         rv = p.callFunction("tables_of", access);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            assertRegex(AccessRefused, rv, "trusting sandbox: lent access data, temporary location allowed: "
+                "refused");
+            assertRegex(AccessRefused, p.callFunction("access_tables", ReadOnlyFile::readBinaryFile(accdb)),
+                "trusting sandbox: own access data, temporary location allowed: refused");
+            return;
+        }
         assertRegex("^ok: ", rv, "trusting sandbox: lent access data, temporary location allowed");
         assertTrue(rv =~ /"Users"/, "trusting sandbox: lent access data: the tables: " + rv);
         rv = p.callFunction("access_tables", ReadOnlyFile::readBinaryFile(accdb));
@@ -1867,22 +1904,25 @@ auto sub attack(object o) { return XKafka::f(o); }
             "classpath": jarOf("JdbcLentSandboxed"), "driver_class": classOf("JdbcLentSandboxed")});
         JmsConnection jms("c", "c", "jms://x", {}, {"provider_classpath": jarOf("JmsLentSandboxed"),
             "connection_factory_class": classOf("JmsLentSandboxed")});
-        assertRegex(no_driver, sandboxed.callFunction("conn_get", jdbc), "sandboxed: lent jdbc connection with the "
-            "host's classpath");
-        assertEq(1, markerCount("JdbcLentSandboxed"), "jdbc: the host's jar's class ran for the sandboxed borrower");
-        assertRegex(no_driver, sandboxed.callFunction("get_dp", jdbc, {}), "sandboxed: lent jdbc connection data "
-            "provider with the host's classpath");
-        assertRegex(no_setter, sandboxed.callFunction("conn_get", jms), "sandboxed: lent jms connection with the "
-            "host's classpath");
-        assertEq(1, markerCount("JmsLentSandboxed"), "jms: the host's jar's class ran for the sandboxed borrower");
-        assertRegex(no_setter, sandboxed.callFunction("get_dp", jms, {}), "sandboxed: lent jms connection data "
-            "provider with the host's classpath");
+        # the sandbox restricts the filesystem, so the host's classes do not run for the borrower (qore#7832)
+        int ran = hasUncontrolledApiRestrictionClasses() ? 0 : 1;
+        assertRegex(sandboxedAdd(no_driver), sandboxed.callFunction("conn_get", jdbc), "sandboxed: lent jdbc "
+            "connection with the host's classpath");
+        assertEq(ran, markerCount("JdbcLentSandboxed"), "jdbc: the host's jar's class ran for the sandboxed "
+            "borrower");
+        assertRegex(sandboxedAdd(no_driver), sandboxed.callFunction("get_dp", jdbc, {}), "sandboxed: lent jdbc "
+            "connection data provider with the host's classpath");
+        assertRegex(sandboxedAdd(no_setter), sandboxed.callFunction("conn_get", jms), "sandboxed: lent jms "
+            "connection with the host's classpath");
+        assertEq(ran, markerCount("JmsLentSandboxed"), "jms: the host's jar's class ran for the sandboxed borrower");
+        assertRegex(sandboxedAdd(no_setter), sandboxed.callFunction("get_dp", jms, {}), "sandboxed: lent jms "
+            "connection data provider with the host's classpath");
 
         # the host's entries with an empty entry and spaces, as the options can give them
         JdbcConnection jdbc_spaced("c", "c", "jdbc:qore-provider-path-none://x", {}, {"user": "u", "password": "p",
             "classpath": " " + jarOf("JdbcLentSandboxed") + " ,, ", "driver_class": classOf("JdbcLentSandboxed")});
-        assertRegex(no_driver, sandboxed.callFunction("get_dp", jdbc_spaced, {}), "sandboxed: lent jdbc connection "
-            "data provider with spaces in the host's classpath");
+        assertRegex(sandboxedAdd(no_driver), sandboxed.callFunction("get_dp", jdbc_spaced, {}), "sandboxed: lent "
+            "jdbc connection data provider with spaces in the host's classpath");
 
         # the host and the borrowers that only parse options restrict use the same connections (code restricted from
         # the UNCONTROLLED_API domain only with a ConnectionProvider module that records the classes of a connection's
@@ -1901,10 +1941,10 @@ auto sub attack(object o) { return XKafka::f(o); }
         # a connection that the host deserialized is the host's
         JdbcConnection jdbc_copy = Serializable::deserialize(Serializable::serialize(jdbc));
         JmsConnection jms_copy = Serializable::deserialize(Serializable::serialize(jms));
-        assertRegex(no_driver, sandboxed.callFunction("get_dp", jdbc_copy, {}), "sandboxed: lent deserialized jdbc "
-            "connection data provider with the host's classpath");
-        assertRegex(no_setter, sandboxed.callFunction("get_dp", jms_copy, {}), "sandboxed: lent deserialized jms "
-            "connection data provider with the host's classpath");
+        assertRegex(sandboxedAdd(no_driver), sandboxed.callFunction("get_dp", jdbc_copy, {}), "sandboxed: lent "
+            "deserialized jdbc connection data provider with the host's classpath");
+        assertRegex(sandboxedAdd(no_setter), sandboxed.callFunction("get_dp", jms_copy, {}), "sandboxed: lent "
+            "deserialized jms connection data provider with the host's classpath");
 
         # the classes, loaded once in the class loader of each module, did not run again
         assertEq(1, markerCount("JdbcLentSandboxed"), "jdbc: the host's jar's class did not run again");
@@ -1913,18 +1953,18 @@ auto sub attack(object o) { return XKafka::f(o); }
         # a classpath that the borrower gives itself is judged by the borrower's own policy, also beside the host's
         # entries
         int refused = markerCount("Refused");
-        assertRegex(denied, sandboxed.callFunction("get_dp", jdbc, {"classpath": jarOf("Refused"),
+        assertRegex(sandboxedOwn(denied), sandboxed.callFunction("get_dp", jdbc, {"classpath": jarOf("Refused"),
             "driver_class": classOf("Refused")}), "sandboxed: its own classpath for a lent jdbc connection's data "
             "provider");
-        assertRegex(denied, sandboxed.callFunction("get_dp", jdbc, {"classpath": jarOf("JdbcLentSandboxed") + ","
-            + jarOf("Refused")}), "sandboxed: the host's and its own classpath for a lent jdbc connection's data "
-            "provider");
-        assertRegex(denied, sandboxed.callFunction("conn_get", jdbc, {"classpath": jarOf("Refused")}),
+        assertRegex(sandboxedAdd(denied), sandboxed.callFunction("get_dp", jdbc, {"classpath":
+            jarOf("JdbcLentSandboxed") + "," + jarOf("Refused")}), "sandboxed: the host's and its own classpath for a "
+            "lent jdbc connection's data provider");
+        assertRegex(sandboxedOwn(denied), sandboxed.callFunction("conn_get", jdbc, {"classpath": jarOf("Refused")}),
             "sandboxed: its own classpath for a lent jdbc connection's runtime options");
-        assertRegex(denied, sandboxed.callFunction("get_dp", jms, {"provider_classpath": jarOf("Refused")}),
-            "sandboxed: its own provider classpath for a lent jms connection's data provider");
-        assertRegex(denied, sandboxed.callFunction("conn_get", jms, {"provider_classpath": jarOf("Refused")}),
-            "sandboxed: its own provider classpath for a lent jms connection's runtime options");
+        assertRegex(sandboxedOwn(denied), sandboxed.callFunction("get_dp", jms, {"provider_classpath":
+            jarOf("Refused")}), "sandboxed: its own provider classpath for a lent jms connection's data provider");
+        assertRegex(sandboxedOwn(denied), sandboxed.callFunction("conn_get", jms, {"provider_classpath":
+            jarOf("Refused")}), "sandboxed: its own provider classpath for a lent jms connection's runtime options");
         # a classpath member that the borrower changes is refused, as the classpath is fixed at creation (see
         # classpathMemberFixedTest())
         assertRegex(ClasspathChanged, sandboxed.callFunction("member_dp", new JdbcConnection("c", "c",
@@ -1939,6 +1979,16 @@ auto sub attack(object o) { return XKafka::f(o); }
 
         # a connection that sandboxed code created is judged by its creator's policy, also for the host and for an
         # unrestricted borrower, and for the sandboxed code itself
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            assertThrows("INVALID-FUNCTION-ACCESS", CpNewRefused, \sandboxed.callFunction(), ("new_jdbc_conn",
+                jarOf("JdbcCreatorDenied"), classOf("JdbcCreatorDenied")), "sandboxed: creates a jdbc connection");
+            assertThrows("INVALID-FUNCTION-ACCESS", CpNewRefused, \sandboxed.callFunction(), ("new_jms_conn",
+                jarOf("JmsCreatorDenied"), classOf("JmsCreatorDenied")), "sandboxed: creates a jms connection");
+            assertEq(0, markerCount("JdbcCreatorDenied"), "jdbc: the jar of the refused creator did not run");
+            assertEq(0, markerCount("JmsCreatorDenied"), "jms: the jar of the refused creator did not run");
+            return;
+        }
         object own_jdbc = sandboxed.callFunction("new_jdbc_conn", jarOf("JdbcCreatorDenied"),
             classOf("JdbcCreatorDenied"));
         object own_jms = sandboxed.callFunction("new_jms_conn", jarOf("JmsCreatorDenied"),
@@ -1975,6 +2025,9 @@ auto sub attack(object o) { return XKafka::f(o); }
         string no_driver = "^JNI-ERROR: java.sql.SQLException: No suitable driver";
         string no_setter = "^JMS-CONNECTION-ERROR: cannot set URL on connection factory class";
         Program sandboxed = getProgram(0, getJarDenyingSandbox());
+        # what the sandboxed borrower gets where the lent connection's classpath is added for it
+        string sb_driver = sandboxedAdd(no_driver);
+        string sb_setter = sandboxedAdd(no_setter);
         Program unrestricted = getProgram(0);
         int refused = markerCount("Refused");
         code jdbc_conn = JdbcConnection sub () {
@@ -1996,10 +2049,10 @@ auto sub attack(object o) { return XKafka::f(o); }
             JdbcConnection jdbc = jdbc_conn();
             jdbc.opts.classpath = jarOf("JdbcLent");
             assertRegex(no_driver, hostGet(jdbc), "host: jdbc classpath member set to the same value");
-            assertRegex(no_driver, sandboxed.callFunction("member_get", jdbc, "opts", "classpath", jarOf("JdbcLent")),
+            assertRegex(sb_driver, sandboxed.callFunction("member_get", jdbc, "opts", "classpath", jarOf("JdbcLent")),
                 "sandboxed: lent jdbc classpath member set to the same value");
             JmsConnection jms = jms_conn();
-            assertRegex(no_setter, sandboxed.callFunction("member_get", jms, "orig_opts", "provider_classpath",
+            assertRegex(sb_setter, sandboxed.callFunction("member_get", jms, "orig_opts", "provider_classpath",
                 jarOf("JmsLent")), "sandboxed: lent jms provider_classpath member set to the same value");
         }
 
@@ -2048,14 +2101,14 @@ auto sub attack(object o) { return XKafka::f(o); }
                 "connection whose provider_classpath member the host changed before lending it");
 
             JdbcConnection jdbc_after = jdbc_conn();
-            assertRegex(no_driver, sandboxed.callFunction("conn_get", jdbc_after), "sandboxed: lent jdbc connection "
+            assertRegex(sb_driver, sandboxed.callFunction("conn_get", jdbc_after), "sandboxed: lent jdbc connection "
                 "before the host changes it");
             jdbc_after.opts.classpath = jarOf("JdbcLent") + "," + jarOf("Refused");
             assertRegex(ClasspathChanged, sandboxed.callFunction("conn_get", jdbc_after), "sandboxed: a lent jdbc "
                 "connection whose classpath member the host changed after lending it");
             assertRegex(ClasspathChanged, hostGet(jdbc_after), "host: its jdbc connection changed after lending it");
             JmsConnection jms_after = jms_conn();
-            assertRegex(no_setter, sandboxed.callFunction("get_dp", jms_after, {}), "sandboxed: lent jms connection "
+            assertRegex(sb_setter, sandboxed.callFunction("get_dp", jms_after, {}), "sandboxed: lent jms connection "
                 "before the host changes it");
             jms_after.orig_opts.provider_classpath = jarOf("JmsLent") + "," + jarOf("Refused");
             assertRegex(ClasspathChanged, sandboxed.callFunction("conn_get", jms_after), "sandboxed: a lent jms "
@@ -2077,6 +2130,9 @@ auto sub attack(object o) { return XKafka::f(o); }
         string no_driver = "^JNI-ERROR: java.sql.SQLException: No suitable driver";
         string no_setter = "^JMS-CONNECTION-ERROR: cannot set URL on connection factory class";
         Program sandboxed = getProgram(0, getJarDenyingSandbox());
+        # what the sandboxed borrower gets where the lent connection's classpath is added for it
+        string sb_driver = sandboxedAdd(no_driver);
+        string sb_setter = sandboxedAdd(no_setter);
         Program unrestricted = getProgram(0);
         int refused = markerCount("Refused");
         code jdbc_conn = JdbcConnection sub () {
@@ -2097,11 +2153,11 @@ auto sub attack(object o) { return XKafka::f(o); }
             jdbc.opts.driver_class = classOf("JdbcLent");
             jdbc.url = "jdbc:qore-provider-path-none://x";
             assertRegex(no_driver, hostGet(jdbc), "host: jdbc members set to the same values");
-            assertRegex(no_driver, sandboxed.callFunction("member_get", jdbc, "opts", "driver_class",
+            assertRegex(sb_driver, sandboxed.callFunction("member_get", jdbc, "opts", "driver_class",
                 classOf("JdbcLent")), "sandboxed: lent jdbc driver_class member set to the same value");
             JmsConnection jms = jms_conn();
             assertRegex(no_setter, hostGet(jms), "host: its own jms connection");
-            assertRegex(no_setter, sandboxed.callFunction("member_get", jms, "orig_opts", "connection_factory_class",
+            assertRegex(sb_setter, sandboxed.callFunction("member_get", jms, "orig_opts", "connection_factory_class",
                 classOf("JmsLent")), "sandboxed: lent jms connection_factory_class member set to the same value");
         }
 
@@ -2152,13 +2208,13 @@ auto sub attack(object o) { return XKafka::f(o); }
             assertRegex(OptionChanged, hostGet(jms), "host: its own changed jms URL");
 
             JdbcConnection jdbc_after = jdbc_conn();
-            assertRegex(no_driver, sandboxed.callFunction("conn_get", jdbc_after), "sandboxed: lent jdbc connection "
+            assertRegex(sb_driver, sandboxed.callFunction("conn_get", jdbc_after), "sandboxed: lent jdbc connection "
                 "before the host changes it");
             jdbc_after.opts.driver_class = other_class;
             assertRegex(OptionChanged, sandboxed.callFunction("conn_get", jdbc_after), "sandboxed: a lent jdbc "
                 "connection whose driver_class member the host changed after lending it");
             JmsConnection jms_after = jms_conn();
-            assertRegex(no_setter, sandboxed.callFunction("conn_get", jms_after), "sandboxed: lent jms connection "
+            assertRegex(sb_setter, sandboxed.callFunction("conn_get", jms_after), "sandboxed: lent jms connection "
                 "before the host changes it");
             jms_after.url = "jms://changed";
             assertRegex(OptionChanged, sandboxed.callFunction("conn_get", jms_after), "sandboxed: a lent jms "
@@ -2187,6 +2243,9 @@ auto sub attack(object o) { return XKafka::f(o); }
         string no_driver = "^JNI-ERROR: java.sql.SQLException: No suitable driver";
         string no_setter = "^JMS-CONNECTION-ERROR: cannot set URL on connection factory class";
         Program sandboxed = getProgram(0, getJarDenyingSandbox());
+        # what the sandboxed borrower gets where the lent connection's classpath is added for it
+        string sb_driver = sandboxedAdd(no_driver);
+        string sb_setter = sandboxedAdd(no_setter);
         int refused = markerCount("Refused");
 
         # runs the call with a gate that changes the given member of the connection between the check and the use
@@ -2220,11 +2279,11 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertRegex(no_driver, with_gate(jdbc, "opts", jdbc_change, string sub () { return hostGet(jdbc); }),
             "host: jdbc connection whose member changes between the check and the use");
         jdbc = jdbc_conn();
-        assertRegex(no_driver, with_gate(jdbc, "opts", jdbc_change,
+        assertRegex(sb_driver, with_gate(jdbc, "opts", jdbc_change,
             string sub () { return sandboxed.callFunction("conn_get", jdbc); }),
             "sandboxed: lent jdbc connection whose member changes between the check and the use");
         jdbc = jdbc_conn();
-        assertRegex(no_driver, with_gate(jdbc, "opts", jdbc_change,
+        assertRegex(sb_driver, with_gate(jdbc, "opts", jdbc_change,
             string sub () { return sandboxed.callFunction("get_dp", jdbc, {}); }),
             "sandboxed: lent jdbc connection data provider whose member changes between the check and the use");
 
@@ -2232,11 +2291,11 @@ auto sub attack(object o) { return XKafka::f(o); }
         assertRegex(no_setter, with_gate(jms, "orig_opts", jms_change, string sub () { return hostGet(jms); }),
             "host: jms connection whose member changes between the check and the use");
         jms = jms_conn();
-        assertRegex(no_setter, with_gate(jms, "orig_opts", jms_change,
+        assertRegex(sb_setter, with_gate(jms, "orig_opts", jms_change,
             string sub () { return sandboxed.callFunction("conn_get", jms); }),
             "sandboxed: lent jms connection whose member changes between the check and the use");
         jms = jms_conn();
-        assertRegex(no_setter, with_gate(jms, "orig_opts", jms_change,
+        assertRegex(sb_setter, with_gate(jms, "orig_opts", jms_change,
             string sub () { return sandboxed.callFunction("get_dp", jms, {}); }),
             "sandboxed: lent jms connection data provider whose member changes between the check and the use");
 
@@ -2324,26 +2383,39 @@ auto sub attack(object o) { return XKafka::f(o); }
             "class loader of the Program that created it", unrestricted.callFunction("cp_add", cp, jar),
             "unrestricted: the creator's object in another Program");
         Program sandboxed = getProgram(0, getJarDenyingSandbox(), CpOwnAddCode);
-        assertRegex("^JNI-SANDBOX-ERROR: the classpath entries of a CreatorClasspath object are added only to the "
-            "class loader of the Program that created it", sandboxed.callFunction("cp_add", cp, jar),
+        assertRegex(sandboxedAdd("^JNI-SANDBOX-ERROR: the classpath entries of a CreatorClasspath object are added "
+            "only to the class loader of the Program that created it"), sandboxed.callFunction("cp_add", cp, jar),
             "sandboxed: the creator's object in another Program");
 
         # code that creates an object records its own policy
-        assertRegex("^FILESYSTEM-ACCESS-DENIED: the classpath entry '.*' is not allowed by the sandbox filesystem "
-            "policy", sandboxed.callFunction("cp_own_add", other), "sandboxed: its own object and entry");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+            assertRegex("^INVALID-FUNCTION-ACCESS: .*" + CpNewRefused, sandboxed.callFunction("cp_own_add",
+                other), "sandboxed: its own object and entry");
+            assertThrows("INVALID-FUNCTION-ACCESS", CpNewRefused, \sandboxed.callFunction(), ("cp_new",
+                "$QORE_JNI_TEST_CREATOR_CP/jni-provider-path-refused.jar"), "sandboxed: creates an object");
+        } else {
+            assertRegex("^FILESYSTEM-ACCESS-DENIED: the classpath entry '.*' is not allowed by the sandbox "
+                "filesystem policy", sandboxed.callFunction("cp_own_add", other), "sandboxed: its own object and "
+                "entry");
+        }
         assertEq("ok: \"added\"", unrestricted.callFunction("cp_own_add", other), "unrestricted: its own object "
             "and entry");
 
         # environment variables are substituted when the object is created: a later value of the variable (here a
         # directory that the creator's policy allows) does not change the entry
-        string var = "QORE_JNI_TEST_CREATOR_CP_" + getpid();
-        setenv(var, jar_dir);
-        object env_cp = sandboxed.callFunction("cp_new", "$" + var + "/jni-provider-path-refused.jar");
-        setenv(var, normalize_dir(script_dir + "/../qlib"));
-        string rv = sandboxed.callFunction("cp_add", env_cp, "$" + var + "/jni-provider-path-refused.jar");
-        unsetenv(var);
-        assertRegex("^FILESYSTEM-ACCESS-DENIED: the classpath entry '" + jar_dir + "/jni-provider-path-refused.jar' "
-            "is not allowed by the sandbox filesystem policy", rv, "sandboxed: the entry as substituted at creation");
+        # (the sandbox restricts the filesystem, so jni refuses it the object, as asserted above; qore#7832)
+        if (!hasUncontrolledApiRestrictionClasses()) {
+            string var = "QORE_JNI_TEST_CREATOR_CP_" + getpid();
+            setenv(var, jar_dir);
+            object env_cp = sandboxed.callFunction("cp_new", "$" + var + "/jni-provider-path-refused.jar");
+            setenv(var, normalize_dir(script_dir + "/../qlib"));
+            string rv = sandboxed.callFunction("cp_add", env_cp, "$" + var + "/jni-provider-path-refused.jar");
+            unsetenv(var);
+            assertRegex("^FILESYSTEM-ACCESS-DENIED: the classpath entry '" + jar_dir
+                + "/jni-provider-path-refused.jar' is not allowed by the sandbox filesystem policy", rv,
+                "sandboxed: the entry as substituted at creation");
+        }
 
         # code that a sandbox does not trust with uncontrolled APIs cannot create one
         SandboxManager untrusted();
@@ -2384,6 +2456,30 @@ auto sub attack(object o) { return XKafka::f(o); }
             assertEq(copies.JdbcDataProvider, copies.JakartaJmsDataProvider, "the copies of " + f.name + "() are the "
                 "same");
         }
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
+    #! Returns the result that the borrower that getJarDenyingSandbox() governs gets where a lent connection's
+    #! classpath is added for it
+    private static string sandboxedAdd(string expected) {
+        # the sandbox restricts the filesystem, so jni, an uncontrolled API, is refused (qore#7832)
+        return hasUncontrolledApiRestrictionClasses() ? CpAddRefused : expected;
+    }
+
+    #! Returns the result that the borrower that getJarDenyingSandbox() governs gets for a classpath of its own
+    private static string sandboxedOwn(string expected) {
+        # the sandbox restricts the filesystem, so jni refuses its "add-classpath" command (qore#7832)
+        return hasUncontrolledApiRestrictionClasses() ? AddClasspathRefused : expected;
     }
 
     #! Returns a sandbox that trusts the code with uncontrolled APIs and denies the file system by default

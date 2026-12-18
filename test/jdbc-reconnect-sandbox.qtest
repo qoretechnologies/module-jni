@@ -45,10 +45,16 @@ class JdbcReconnectSandboxTest inherits QUnit::Test {
     }
 
     #! Creates an allow-all SandboxManager that trusts uncontrolled APIs and allows raw datasources
+    /** A sandbox that restricts the filesystem or the network refuses jni, which enforces neither (qore#7832), and a
+        sandbox that does not set the bind policy restricts the network (qore#9158), so the bind policy is set too
+    */
     private static SandboxManager allowing() {
         SandboxManager sm();
         sm.setRawDatasourcePolicy(True);
         sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         sm.setFilesystemDefaultPolicy(True);
         if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
             call_object_method(sm, "setUncontrolledApiPolicy", True);

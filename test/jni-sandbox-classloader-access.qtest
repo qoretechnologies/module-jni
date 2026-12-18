@@ -19,6 +19,11 @@
 #! Class loader operations are checked against the class loader that they change (qoretechnologies/qore#7131)
 /** The first test case runs before any sandboxed code has used Java, as the attribution of the classes of other class
     loaders depends on it.
+
+    The jni module checks only code that a sandbox restricting the filesystem, the network or uncontrolled APIs
+    governs.  A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces
+    neither the filesystem nor the network, to all such code, so there the tenant's Java calls are refused before
+    jni's checks run.  The cases then assert that refusal and keep every check of trusted code.
 */
 class JniSandboxClassLoaderAccessTest inherits QUnit::Test {
     public {
@@ -80,6 +85,10 @@ string sub compile_error(object compiler) {
 }
 ";
         const NotGoverned = "JNI-ERROR.*cannot call into a Qore Program other than the one of the calling code";
+
+        #! the refusal of jni, an uncontrolled API, to code that a sandbox restricting the filesystem governs
+        #! (qore#7832)
+        const JniRefused = "uncontrolled API .*'(::Jni::|get_class_loader\\()";
     }
 
     private {
@@ -89,13 +98,17 @@ string sub compile_error(object compiler) {
 
     constructor() : QUnit::Test("jni sandbox class loader access", "1.0") {
         host_loader = get_class_loader();
+        # the cases that assert the refusal of jni to the tenant are named for it (qore#7832)
+        string eb = hasUncontrolledApiRestrictionClasses()
+            ? " (the tenant is refused jni: uncontrolled API restriction classes)"
+            : "";
         addTestCase("trusted code only", \trustedOnlyTest());
-        addTestCase("parent classpath", \parentPathTest());
-        addTestCase("shared class registry", \sharedRegistryTest());
-        addTestCase("class loaders of no Program", \foreignLoaderTest());
-        addTestCase("other class loader state", \loaderStateTest());
-        addTestCase("a refused constructor", \refusedConstructorTest());
-        addTestCase("a compiler's own resources", \compilerResourcesTest());
+        addTestCase("parent classpath" + eb, \parentPathTest());
+        addTestCase("shared class registry" + eb, \sharedRegistryTest());
+        addTestCase("class loaders of no Program" + eb, \foreignLoaderTest());
+        addTestCase("other class loader state" + eb, \loaderStateTest());
+        addTestCase("a refused constructor" + eb, \refusedConstructorTest());
+        addTestCase("a compiler's own resources" + eb, \compilerResourcesTest());
         addTestCase("no code of a subclass runs in the cleanup check", \subclassCodeTest());
         addTestCase("a Program pointer that changes during the cleanup", \pointerChangeTest());
         set_return_value(main());
@@ -117,6 +130,21 @@ string sub compile_error(object compiler) {
         assertRegex("^refused: .*" + NotGoverned, rv, rv);
     }
 
+    #! asserts that the tenant's call of a tenant function is refused jni (qore#7832)
+    private assertJniRefused(string name, *softlist<auto> args) {
+        assertThrows("INVALID-FUNCTION-ACCESS", JniRefused, \getTenant().callFunctionArgs(), (name, args),
+            name + ": refused");
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
     #! a process with trusted code only is not affected; runs before sandboxed code has used Java
     trustedOnlyTest() {
         assertNothing(tenant);
@@ -128,10 +156,16 @@ string sub compile_error(object compiler) {
 
     parentPathTest() {
         string denied = normalize_dir(get_script_dir() + "/java");
-        object own = getTenant().callFunction("own_loader");
-        assertFalse(ClassLoaderAccessProbe::parentHasPath(own, denied));
-        assertRefused(getTenant().callFunction("add_parent", denied));
-        assertFalse(ClassLoaderAccessProbe::parentHasPath(own, denied));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the tenant's sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused("own_loader");
+            assertJniRefused("add_parent", denied);
+        } else {
+            object own = getTenant().callFunction("own_loader");
+            assertFalse(ClassLoaderAccessProbe::parentHasPath(own, denied));
+            assertRefused(getTenant().callFunction("add_parent", denied));
+            assertFalse(ClassLoaderAccessProbe::parentHasPath(own, denied));
+        }
 
         # trusted code changes the classpath of the parent of its own class loader
         string allowed = normalize_dir(get_script_dir() + "/docker_test");
@@ -143,13 +177,24 @@ string sub compile_error(object compiler) {
     sharedRegistryTest() {
         # sandboxed code cannot name a class loader as the owner, neither another Program's nor its own, as the
         # registry is process-wide
-        assertRefused(getTenant().callFunction("register_loader", host_loader));
-        assertRefused(getTenant().callFunction("register_own"));
+        bool eb = hasUncontrolledApiRestrictionClasses();
+        if (eb) {
+            # the tenant's sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused("register_loader", host_loader);
+            assertJniRefused("register_own");
+        } else {
+            assertRefused(getTenant().callFunction("register_loader", host_loader));
+            assertRefused(getTenant().callFunction("register_own"));
+        }
 
         # a class that trusted code shares is not defined in its owner with the bytes of sandboxed code
         string rv = ClassLoaderAccessProbe::registerShared(host_loader);
         assertEq("ok: registered", rv, rv);
-        assertRefused(getTenant().callFunction("define_own"));
+        if (eb) {
+            assertJniRefused("define_own");
+        } else {
+            assertRefused(getTenant().callFunction("define_own"));
+        }
 
         # the owner defines the class
         rv = ClassLoaderAccessProbe::defineShared(host_loader);
@@ -158,8 +203,17 @@ string sub compile_error(object compiler) {
 
     foreignLoaderTest() {
         # the class of a class loader that sandboxed code created below the host's is not the host's code
-        auto call = getTenant().callFunction("foreign_call", host_loader);
-        assertRefused(ClassLoaderAccessProbe::runCall(call));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the tenant's sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused("foreign_call", host_loader);
+            # no sandboxed code could use Java: the strict policy sets the state that its use sets (qore#7081)
+            Program s(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            s.loadModule("jni");
+            s.issueModuleCmd("jni", "set-java-thread-policy strict");
+        } else {
+            auto call = getTenant().callFunction("foreign_call", host_loader);
+            assertRefused(ClassLoaderAccessProbe::runCall(call));
+        }
 
         # nor is one that trusted code creates, once sandboxed code has used Java
         assertRefused(ClassLoaderAccessProbe::runCall(ClassLoaderAccessProbe::newForeignCall(host_loader)));
@@ -170,13 +224,21 @@ string sub compile_error(object compiler) {
 
     refusedConstructorTest() {
         # each public constructor
+        bool eb = hasUncontrolledApiRestrictionClasses();
         for (int ctor = 0; ctor < 3; ++ctor) {
-            string rv = getTenant().callFunction("try_recording", ctor, host_loader);
-            # no object of the refused constructor can define classes that count as the host's
-            auto call = getTenant().callFunction("recorded_call");
-            *string host_rv = call ? ClassLoaderAccessProbe::runCall(call) : NOTHING;
-            assertEq(NOTHING, host_rv);
-            assertRegex("^refused: .*" + NotGoverned + ".* \\| recorded=false context-unchanged=true$", rv, rv);
+            string rv;
+            if (eb) {
+                # the tenant's sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+                assertJniRefused("try_recording", (ctor, host_loader));
+                assertJniRefused("recorded_call");
+            } else {
+                rv = getTenant().callFunction("try_recording", ctor, host_loader);
+                # no object of the refused constructor can define classes that count as the host's
+                auto call = getTenant().callFunction("recorded_call");
+                *string host_rv = call ? ClassLoaderAccessProbe::runCall(call) : NOTHING;
+                assertEq(NOTHING, host_rv);
+                assertRegex("^refused: .*" + NotGoverned + ".* \\| recorded=false context-unchanged=true$", rv, rv);
+            }
 
             # trusted code can use it
             rv = ClassLoaderAccessProbe::tryRecordingLoader(ctor, host_loader);
@@ -202,7 +264,20 @@ string sub compile_error(object compiler) {
         # the pointer changes to another Program: refused, and nothing is cleared
         object loader = ClassLoaderAccessProbe::newDerived(host_loader);
         ClassLoaderAccessProbe::addCompilationEntry(loader);
-        object tenant_loader = getTenant().callFunction("own_loader");
+        object tenant_loader;
+        *Program other;
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the tenant is refused jni (qore#7832): the class loader of another tenant is taken before its sandbox
+            # is set
+            other = new Program(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            other.parse(TenantSource, "other tenant");
+            tenant_loader = other.callFunction("own_loader");
+            SandboxManager sm();
+            sm.setUncontrolledApiPolicy(True);
+            other.setSandboxManager(sm);
+        } else {
+            tenant_loader = getTenant().callFunction("own_loader");
+        }
         call_function(SetHook, ClassLoaderAccessProbe::newPointerChangeHook(loader, tenant_loader.getPtr(), False));
         string rv = ClassLoaderAccessProbe::clearCompilationCache(loader);
         assertRegex("^refused: .*JNI-ERROR", rv, rv);
@@ -221,19 +296,31 @@ string sub compile_error(object compiler) {
         QoreJavaCompiler compiler(host_loader, NOTHING);
         on_exit compiler.close();
 
-        # the error of a compilation is not replaced by a refusal of its cleanup
-        string rv = getTenant().callFunction("compile_error", compiler);
-        assertRegex("Compilation failed", rv, rv);
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the tenant's sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            string rv = getTenant().callFunction("compile_error", compiler);
+            assertRegex("^INVALID-FUNCTION-ACCESS: .*" + JniRefused, rv, "compile: refused");
+            # a refused close leaves the compiler open for its owner
+            rv = getTenant().callFunction("close_compiler", compiler);
+            assertRegex("^refused: INVALID-FUNCTION-ACCESS: .*" + JniRefused, rv, "close: refused");
+            assertFalse(compiler.isClosed());
+            assertJniRefused("close_with_proxy", compiler);
+            assertFalse(compiler.isClosed());
+        } else {
+            # the error of a compilation is not replaced by a refusal of its cleanup
+            string rv = getTenant().callFunction("compile_error", compiler);
+            assertRegex("Compilation failed", rv, rv);
 
-        # a refused close leaves the compiler open for its owner
-        rv = getTenant().callFunction("close_compiler", compiler);
-        assertRegex("^refused: .*" + NotGoverned, rv, rv);
-        assertFalse(compiler.isClosed());
+            # a refused close leaves the compiler open for its owner
+            rv = getTenant().callFunction("close_compiler", compiler);
+            assertRegex("^refused: .*" + NotGoverned, rv, rv);
+            assertFalse(compiler.isClosed());
 
-        # also on a thread of its own, with no class of the sandboxed Program on the stack
-        rv = getTenant().callFunction("close_with_proxy", compiler);
-        assertRegex("^refused: .*" + NotGoverned, rv, rv);
-        assertFalse(compiler.isClosed());
+            # also on a thread of its own, with no class of the sandboxed Program on the stack
+            rv = getTenant().callFunction("close_with_proxy", compiler);
+            assertRegex("^refused: .*" + NotGoverned, rv, rv);
+            assertFalse(compiler.isClosed());
+        }
 
         # the owner closes it
         compiler.close();
@@ -242,9 +329,16 @@ string sub compile_error(object compiler) {
 
     loaderStateTest() {
         object victim = ClassLoaderAccessProbe::newDerived(host_loader);
-        assertRefused(getTenant().callFunction("close_loader", victim));
-        assertRefused(getTenant().callFunction("clear_loader", victim));
-        assertRefused(getTenant().callFunction("assert_loader", victim));
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the tenant's sandbox restricts the filesystem and the network, so jni is refused (qore#7832)
+            assertJniRefused("close_loader", victim);
+            assertJniRefused("clear_loader", victim);
+            assertJniRefused("assert_loader", victim);
+        } else {
+            assertRefused(getTenant().callFunction("close_loader", victim));
+            assertRefused(getTenant().callFunction("clear_loader", victim));
+            assertRefused(getTenant().callFunction("assert_loader", victim));
+        }
 
         # the Program's own code can do so
         string rv = ClassLoaderAccessProbe::clearCompilationCache(victim);

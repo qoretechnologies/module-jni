@@ -31,7 +31,7 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
         #! the classes: each sets its own system property in its static initializer
         const Classes = ("Sandboxed", "NoUncontrolled", "Trusted", "TypeSandboxed", "TypeNoUncontrolled",
             "RefSandboxed", "FieldSandboxed", "FieldNoUncontrolled", "CallerSandboxed", "CreatorSandboxed",
-            "CreatorTrusting", "TrustingSandbox", "LibUser");
+            "CreatorTrusting", "CreatorDeleted", "CreatorDeletedSandboxed", "TrustingSandbox", "LibUser");
 
         #! the package of the class that the library module names
         const LibPkg = "org.qore.test8238lib";
@@ -64,6 +64,10 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
             \trustingSandboxTest());
         addTestCase("positive: code in a Program that the code of a trusting sandbox created initializes the class",
             \creatorTrustingTest());
+        addTestCase("positive: code in a Program whose trusting creator was deleted initializes the class",
+            \creatorDeletedTest());
+        addTestCase("negative: code in a Program whose untrusting creator was deleted runs no Java code",
+            \creatorDeletedSandboxedTest());
         addTestCase("positive: a library module that a Program without uncontrolled APIs loads first names classes",
             \libraryModuleTest());
         set_return_value(main());
@@ -179,18 +183,62 @@ class JniClassHandlerStaticInitTest inherits QUnit::Test {
     creatorTrustingTest() {
         SandboxManager sm();
         sm.setUncontrolledApiPolicy(True);
-        Program p = createdBy(sm);
+        # the creator stays alive until the case ends; a deleted creator whose sandboxes all trusted its code does
+        # not restrict the Program it created either (qore#9373): that is creatorDeletedTest(), and a deleted
+        # creator whose sandbox did not trust its code is creatorDeletedSandboxedTest()
+        Program tenant;
+        Program p = createdBy(sm, \tenant);
         assertNothing(parse(p, "CreatorTrusting"));
         assertEq("ran", System::getProperty(property("CreatorTrusting")));
+        assertTrue(tenant.getProgramId() > 0, "the creator is alive");
+    }
+
+    creatorDeletedTest() {
+        # the creator's sandbox trusts its code and restricts nothing: it allows files, the network and binds (where
+        # the Qore library has the bind policy, as a sandbox whose bind policy is not set restricts the network,
+        # qore#9158), so only the deletion of the creator decides
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
+        Program tenant;
+        Program p = createdBy(sm, \tenant);
+        # the creator is deleted: a deleted Program whose sandboxes all trusted its code does not make the work that
+        # continues it restricted (qore#9373), so the class is found and its static initializer runs, as while the
+        # creator existed
+        delete tenant;
+        assertNothing(parse(p, "CreatorDeleted"));
+        assertEq("ran", System::getProperty(property("CreatorDeleted")), "static initializer ran after the creator "
+            "was deleted");
+    }
+
+    creatorDeletedSandboxedTest() {
+        # the creator's sandbox does not trust its code: once the creator is deleted, the Program that it created
+        # stays restricted (qore#9373: a deleted Program counts as trusted only if all of its sandboxes trusted its
+        # code), so the class is not found and its static initializer does not run
+        Program tenant;
+        Program p = createdBy(new SandboxManager(), \tenant);
+        delete tenant;
+        *hash<ExceptionInfo> ex = parse(p, "CreatorDeletedSandboxed");
+        assertNothing(System::getProperty(property("CreatorDeletedSandboxed")), "static initializer ran after the "
+            "untrusting creator was deleted");
+        assertEq("PARSE-EXCEPTION", ex.err);
+        assertRegex("cannot resolve call 'Jni::org::qore::test8238::CreatorDeletedSandboxed::f\\(\\)'", ex.desc);
     }
 
     #! returns a Program that the code of a Program with the sandbox given creates; the host gave its creator the
     #! package
-    private Program createdBy(SandboxManager sm) {
+    /** @param creator if given, set to the creator, so that the caller can keep it alive
+    */
+    private Program createdBy(SandboxManager sm, *reference<Program> creator) {
         Program tenant(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
         setup(tenant);
         tenant.setSandboxManager(sm);
         tenant.parse("Program sub make() { return new Program(PO_NEW_STYLE); }", "tenant");
+        creator = tenant;
         return tenant.callFunction("make");
     }
 

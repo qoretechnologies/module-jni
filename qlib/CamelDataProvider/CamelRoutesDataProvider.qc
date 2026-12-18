@@ -53,7 +53,7 @@ public class CamelRoutesDataProvider inherits DataProvider::AbstractDataProvider
             "endpoint_uri": {
                 "display_name": "Endpoint URI",
                 "short_desc": "The route endpoint URI",
-                "desc": "The endpoint URI that the route consumes from",
+                "desc": "The endpoint URI that the route consumes from, with its credentials masked",
                 "type": AbstractDataProviderTypeMap."*string",
             },
             "status": {
@@ -108,7 +108,10 @@ public class CamelRoutesDataProvider inherits DataProvider::AbstractDataProvider
     */
     private AbstractDataProviderRecordIterator searchRecordsImpl(*hash<auto> where_cond,
             *hash<auto> search_options) {
-        auto records = ctx.getRoutes();
+        # the endpoint of a route can have credentials: they are masked (qore#9331)
+        auto records = map $1 + {
+            "endpoint_uri": exists $1.endpoint_uri ? Priv::ConnectionUrlMasker::maskUrl($1.endpoint_uri) : NOTHING,
+        }, ctx.getRoutes();
         return new DefaultRecordIterator(new ListIterator(records), where_cond, search_options,
             getRecordType());
     }
