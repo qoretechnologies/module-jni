@@ -7,8 +7,10 @@
     @section jni_3_0_0 jni Module Version 3.0.0
 
     - Fixed: an MqttDataProvider client with \c auto_reconnect that was released after its connection was lost
-      (also in the handler of its disconnected event, or during a reconnect attempt) no longer leaves the Paho
-      client's non-daemon \c "MQTT Reconnect" timer thread waiting forever, which kept the process from exiting
+      (also in the handler of its disconnected event, during a reconnect attempt, or while the loss was handled on
+      another thread) no longer leaves the Paho client's non-daemon \c "MQTT Reconnect" timer thread waiting
+      forever, which kept the process from exiting: the module reconnects the client itself, with the same delays,
+      in a daemon thread that a release always stops
     - Kotlin code compiled with \c qkotlinc or \c org.qore.jni.compiler.QoreKotlinCompiler can
       now use the \c qoremod, \c python and \c pythonmod dynamic imports, names quoted in backticks (such as
       <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class

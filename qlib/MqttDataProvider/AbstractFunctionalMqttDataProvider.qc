@@ -84,8 +84,9 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                     "the event that the connection is lost\n"
                     "- If set to `True`, in the event that the connection is lost, the client will attempt to "
                         "reconnect to the server. It will initially wait 1 second before it attempts to reconnect, "
-                        "for every failed reconnect attempt, the delay will double until it is at 2 minutes at "
-                        "which point the delay will stay at 2 minutes",
+                        "for every failed reconnect attempt, the delay will double until it is at "
+                        "`max_reconnect_delay` (2 minutes by default) at which point the delay will stay there; "
+                        "a client that is released does not reconnect",
             },
             "manual_acks": <DataProviderOptionInfo>{
                 "display_name": "Manual acknowledgments",

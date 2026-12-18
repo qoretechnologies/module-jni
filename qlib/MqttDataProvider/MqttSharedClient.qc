@@ -104,6 +104,311 @@ class MqttHandlerRegistration {
     }
 }
 
+#! The automatic reconnect cycle of a shared MQTT client with the \c auto_reconnect option (qore#9471)
+/** The module reconnects the client itself; Paho's own automatic reconnect is never enabled.  Paho 1.2.5 starts its
+    reconnect cycle on the thread that handles the loss of the connection, after the client's disconnected callback,
+    with a reconnect callback that captured the option when the client connected: a release on another thread can
+    run completely in between (it cannot retract the callback once Paho called it), and the cycle then creates a
+    non-daemon \c "MQTT Reconnect" timer thread after the release, which waits forever and keeps the process from
+    exiting.  Paho has no lock that serializes the start of its cycle with a shutdown.
+
+    Here the start of a cycle (lost()), the start of each reconnect attempt, and the release (close()) are
+    serialized by this object's lock and its \c closed flag, so that the release always wins:
+    - lost() starts no cycle after the release
+    - an attempt checks the flag and starts the connect under the lock: an attempt started before the release is
+      connecting when the release aborts the client's connect (\c disconnectForcibly() and \c close(), after
+      close()), and none starts after it; an attempt that connected the client after all closes it itself
+    - the release shuts down the executor of the cycle, which removes its scheduled attempt, so its thread ends
+
+    An attempt uses Paho's asynchronous connect, as Paho's own reconnect does, so no thread waits for it: Paho can
+    leave the token of a connect that a forced disconnect aborted without a result (\c ClientComms.handleOldTokens()
+    keeps only one connect or disconnect token to notify), and a thread that waited for it would wait forever.
+
+    The cycle waits 1 second before its first attempt, and doubles the delay after each failed attempt, up to the
+    client's \c max_reconnect_delay (as Paho does); a successful attempt ends the cycle.  The thread of the cycle,
+    named \c "MQTT Reconnect: <client ID>" as Paho's, is a daemon thread, which does not keep the process from
+    exiting.  A Java thread is used, as the module loads in Programs that may not start threads
+    (\c PO_NO_THREAD_CONTROL).
+
+    A connect after the first loss that started a cycle is reported as a reconnect in the connected event, as Paho
+    did with its automatic reconnect.  As with Paho's automatic reconnect, the subscriptions are not made again by
+    the reconnect: the next provider that starts its events subscribes again (see MqttCallbackDispatcher).
+
+    Paho's asynchronous client is reached with Java reflection (Paho 1.2.5: \c MqttClient.aClient), and held with a
+    Java weak reference: the client's callback calls the dispatcher, which holds this object, so a strong reference
+    would make a cycle of global references that keeps the client alive.
+*/
+class MqttReconnector {
+    #! The delay before the first reconnect attempt of a cycle, in milliseconds
+    const InitialDelay = 1000;
+
+    private:internal {
+        #! Paho's asynchronous client of the client, held weakly
+        WeakReference async_ref;
+
+        #! The connection options of the client, with Paho's automatic reconnect disabled
+        MqttConnectionOptions opts;
+
+        #! The name of the thread of the cycle
+        string thread_name;
+
+        #! The maximum delay between the reconnect attempts, in milliseconds
+        int max_delay;
+
+        #! The delay before the next reconnect attempt, in milliseconds
+        int delay = InitialDelay;
+
+        #! Set when the client is released: no cycle and no attempt is started after that
+        bool closed = False;
+
+        #! Set by the first loss of the connection that starts a cycle: the connects after it are reconnects
+        bool reconnecting = False;
+
+        #! The number of losses of the connection, so that an attempt that succeeded detects a loss of its connection
+        int losses = 0;
+
+        #! The executor of the running cycle, if any
+        *object executor;
+
+        #! The task of the cycle, which starts a reconnect attempt
+        *Runnable task;
+
+        #! The dispatcher of the client's callbacks while a cycle runs, which reports an error of the cycle
+        *MqttCallbackDispatcher reporter;
+
+        #! A test hook, called by the thread of the cycle: \c "attempt" before an attempt takes the lock and checks if
+        #! the client was released, \c "connect" with the lock held, before the attempt connects
+        /** Not an API: only trusted code can set it, with the reflection module (test/MqttDataProvider.qtest uses it
+            to release the client while an attempt starts); it must not wait for a release at \c "connect"
+        */
+        *code reconnect_hook;
+
+        #! Serializes the start of a cycle, the start of the attempts and the release; recursive, as Paho can report
+        #! the failure of a connect on the thread that starts it
+        Gate lck();
+    }
+
+    #! Creates the object for the given client and its options; Paho's automatic reconnect is disabled in the options
+    /** @throw an error of the reflection that reaches Paho's asynchronous client
+    */
+    constructor(MqttClient client, MqttConnectionOptions opts) {
+        auto f = load_class("org/eclipse/paho/mqttv5/client/MqttClient").getDeclaredField("aClient");
+        f.setAccessible(True);
+        async_ref = new WeakReference(f.get(client));
+        self.opts = opts;
+        max_delay = opts.getMaxReconnectDelay();
+        thread_name = "MQTT Reconnect: " + client.getClientId();
+        opts.setAutomaticReconnect(False);
+    }
+
+    #! Returns @ref True if a loss of the connection started a cycle: a connect after it is a reconnect
+    bool isReconnecting() {
+        lck.enter();
+        on_exit lck.exit();
+        return reconnecting;
+    }
+
+    #! Returns the delay after a failed reconnect attempt: doubled, up to the maximum delay
+    /** As Paho, a delay that reached the maximum delay is not increased, and a maximum delay below the initial delay
+        keeps the initial delay; unlike Paho, a doubled delay does not exceed the maximum delay
+    */
+    static int getNextDelay(int delay, int max_delay) {
+        return delay < max_delay ? min(delay * 2, max_delay) : delay;
+    }
+
+    #! Starts a reconnect cycle after the connection was lost; called after the client's disconnected callback
+    /** No cycle is started after the release; if a cycle runs, it reconnects the client
+
+        @param reporter the dispatcher of the client's callbacks, which reports an error of the cycle
+    */
+    lost(MqttCallbackDispatcher reporter) {
+        lck.enter();
+        on_exit lck.exit();
+        if (closed) {
+            return;
+        }
+        reconnecting = True;
+        ++losses;
+        if (executor) {
+            return;
+        }
+        string name = thread_name;
+        object tf = implement_interface(new QoreInvocationHandler(
+            auto sub (Method m, *list<auto> args) {
+                if (m.getName() != "newThread") {
+                    return;
+                }
+                auto t = new Jni::java::lang::Thread(args[0], name);
+                t.setDaemon(True);
+                return t;
+            }), load_class("java/util/concurrent/ThreadFactory"));
+        ScheduledThreadPoolExecutor ex(1, tf);
+        # the release removes the scheduled attempt
+        ex.setExecuteExistingDelayedTasksAfterShutdownPolicy(False);
+        ex.setRemoveOnCancelPolicy(True);
+        Runnable t = cast<Runnable>(implement_interface(new QoreInvocationHandler(
+            sub (Method m, *list<auto> args) {
+                if (m.getName() == "run") {
+                    attempt();
+                }
+            }), load_class("java/lang/Runnable")));
+        try {
+            ex.schedule(t, InitialDelay, TimeUnit::MILLISECONDS);
+        } catch (hash<ExceptionInfo> err) {
+            ex.shutdown();
+            rethrow;
+        }
+        delay = InitialDelay;
+        executor = ex;
+        task = t;
+        self.reporter = reporter;
+    }
+
+    #! Stops the cycle when the client is released; no cycle and no attempt is started after this call
+    /** An attempt that was started before is connecting the client then, and the release aborts it
+    */
+    close() {
+        lck.enter();
+        on_exit lck.exit();
+        closed = True;
+        endCycle();
+    }
+
+    #! Ends the cycle; called with the lock held
+    /** @return the dispatcher that reports an error of the cycle, if any
+    */
+    private:internal *MqttCallbackDispatcher endCycle() {
+        *MqttCallbackDispatcher r = remove reporter;
+        remove task;
+        *object ex = remove executor;
+        if (ex) {
+            # the scheduled attempt is removed, and the thread ends when it is idle
+            ex.shutdown();
+        }
+        return r;
+    }
+
+    #! Starts a reconnect attempt; runs in the thread of the cycle
+    private:internal attempt() {
+        if (reconnect_hook) {
+            reconnect_hook("attempt");
+        }
+        # an error of the cycle, which ends it, and the dispatcher that reports it
+        *hash<ExceptionInfo> err;
+        *MqttCallbackDispatcher r;
+        {
+            lck.enter();
+            on_exit lck.exit();
+            if (closed) {
+                return;
+            }
+            *object ac;
+            int attempt_losses;
+            try {
+                *object c = async_ref.get();
+                # a client that is connected (by a provider) or that Java collected ends the cycle
+                if (!c || c.isConnected()) {
+                    endCycle();
+                    return;
+                }
+                ac = c;
+                attempt_losses = losses;
+                if (reconnect_hook) {
+                    reconnect_hook("connect");
+                }
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex;
+                r = endCycle();
+            }
+            if (!err) {
+                # the connect is started with the lock held, so that a release after this point finds the client
+                # connecting, and aborts the connect
+                MqttReconnector rc = self;
+                object listener = implement_interface(new QoreInvocationHandler(
+                    sub (Method m, *list<auto> args) {
+                        switch (m.getName()) {
+                            case "onSuccess":
+                                rc.attemptDone(ac, True, attempt_losses);
+                                break;
+                            case "onFailure":
+                                rc.attemptDone(ac, False, attempt_losses);
+                                break;
+                        }
+                    }), load_class("org/eclipse/paho/mqttv5/client/MqttActionListener"));
+                try {
+                    ac.connect(opts, NOTHING, listener);
+                } catch (hash<ExceptionInfo> ex) {
+                    # the connect was refused; Paho calls no listener then
+                    attemptDone(ac, False, attempt_losses);
+                }
+                return;
+            }
+        }
+        MqttReconnector::reportError(r, err);
+    }
+
+    #! Records the result of a reconnect attempt; called by Paho, or after a connect that Paho refused
+    /** @param ac Paho's asynchronous client
+        @param ok @ref True if the attempt connected the client
+        @param attempt_losses the number of losses of the connection when the attempt started
+    */
+    private:internal attemptDone(object ac, bool ok, int attempt_losses) {
+        *hash<ExceptionInfo> err;
+        *MqttCallbackDispatcher r;
+        {
+            lck.enter();
+            on_exit lck.exit();
+            if (closed) {
+                if (!ok) {
+                    return;
+                }
+                # the client was released while the attempt connected it: the attempt closes it below
+            } else {
+                # a successful attempt ends the cycle, unless the new connection was lost meanwhile
+                if (ok && attempt_losses == losses) {
+                    endCycle();
+                    return;
+                }
+                delay = ok ? InitialDelay : getNextDelay(delay, max_delay);
+                try {
+                    executor.schedule(task, delay, TimeUnit::MILLISECONDS);
+                    return;
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex;
+                    r = endCycle();
+                }
+            }
+        }
+        if (err) {
+            MqttReconnector::reportError(r, err);
+            return;
+        }
+        try {
+            ac.disconnectForcibly(0, 0, False);
+        } catch (hash<ExceptionInfo> ex) {
+            # the client is closed below
+        }
+        try {
+            ac.close();
+        } catch (hash<ExceptionInfo> ex) {
+            # the client was closed by the release
+        }
+    }
+
+    #! Reports an error that ended the cycle to the providers' handlers; called without the lock
+    private:internal static reportError(*MqttCallbackDispatcher r, hash<ExceptionInfo> ex) {
+        if (!r) {
+            return;
+        }
+        try {
+            r.reportError(sprintf("MQTT: Error in the automatic reconnect of the client; it does not reconnect until "
+                "a provider connects it: %s: %s", ex.err, ex.desc));
+        } catch (hash<ExceptionInfo> ex1) {
+            # the error cannot be reported; the thread of the cycle has no caller
+        }
+    }
+}
+
 #! Calls the callback handlers of the providers that share an MQTT client, and counts their subscriptions (qore#7967)
 /** The Paho client has one callback, which calls this object: each message is given to the handlers whose
     subscription topic filter it matches, and the client's other callbacks (connected, disconnected) to all handlers,
@@ -129,11 +434,14 @@ class MqttCallbackDispatcher {
     #! Creates the dispatcher
     /** @param manual_client the client, if it acknowledges messages manually (the \c manual_acks option): the
         dispatcher acknowledges a QoS 1 message when all the handlers that were given it accepted it (qore#6398)
+        @param reconnector the automatic reconnect cycle of the client, if it has the \c auto_reconnect option
+        (qore#9471)
     */
-    constructor(*MqttClient manual_client) {
+    constructor(*MqttClient manual_client, *MqttReconnector reconnector) {
         if (manual_client) {
             ack_client = new WeakReference(manual_client);
         }
+        self.reconnector = reconnector;
     }
 
     private:internal {
@@ -142,6 +450,9 @@ class MqttCallbackDispatcher {
             would make a cycle of global references that keeps the client alive
         */
         *WeakReference ack_client;
+
+        #! The automatic reconnect cycle of the client, with the \c auto_reconnect option (qore#9471)
+        *MqttReconnector reconnector;
 
         #! The registered handlers: the registration's unique hash -> the registration
         hash<string, MqttHandlerRegistration> handlers;
@@ -335,6 +646,11 @@ class MqttCallbackDispatcher {
     */
     dispatch(Method method, *list<auto> args) {
         string name = method.getName();
+        # a connect after a loss that started the automatic reconnect cycle is a reconnect, as with Paho's own
+        # automatic reconnect, which the module does not use (qore#9471)
+        if (name == "connectComplete" && !args[0] && reconnector && reconnector.isReconnecting()) {
+            args[0] = True;
+        }
         list<MqttHandlerRegistration> regs;
         {
             lck.lock();
@@ -374,6 +690,33 @@ class MqttCallbackDispatcher {
         }
         if (ack_client && name == "messageArrived" && called && !failed) {
             acknowledge(args[0], args[1], called);
+        }
+        # the automatic reconnect cycle starts after the handlers of the disconnected event, as with Paho's own
+        # automatic reconnect; it does not start if a handler released the client (qore#9471)
+        if (reconnector && name == "disconnected") {
+            try {
+                reconnector.lost(self);
+            } catch (hash<ExceptionInfo> ex) {
+                reportError(sprintf("MQTT: Error starting the automatic reconnect of the client; it does not "
+                    "reconnect until a provider connects it: %s: %s", ex.err, ex.desc));
+            }
+        }
+    }
+
+    #! Reports an error of the client to the registered handlers
+    reportError(string msg) {
+        list<MqttHandlerRegistration> regs;
+        {
+            lck.lock();
+            on_exit lck.unlock();
+            regs = handlers.values() ?? ();
+        }
+        foreach MqttHandlerRegistration reg in (regs) {
+            try {
+                reg.reportError(msg);
+            } catch (hash<ExceptionInfo> ex) {
+                # the error cannot be reported to this handler; the others receive it
+            }
         }
     }
 
@@ -431,6 +774,9 @@ class MqttSharedClient {
         #! Calls the callback handlers of the providers
         MqttCallbackDispatcher dispatcher;
 
+        #! The automatic reconnect cycle of the client, with the \c auto_reconnect option (qore#9471)
+        *MqttReconnector reconnector;
+
         #! The callback set on the client, which calls the dispatcher; set when the first handler is registered
         auto callback;
 
@@ -452,13 +798,24 @@ class MqttSharedClient {
     }
 
     #! Creates the object with the client and its connection options
+    /** With the \c auto_reconnect option, the module reconnects the client itself (MqttReconnector), and Paho's own
+        automatic reconnect is disabled in the options, as a release cannot stop it reliably (qore#9471); the client's
+        callback is set at once then, as the reconnect cycle starts from its disconnected callback, also for a client
+        whose providers do not start their events
+    */
     constructor(MqttClient client, MqttConnectionOptions opts, bool manual_acks) {
         if (manual_acks) {
             client.setManualAcks(True);
         }
-        dispatcher = new MqttCallbackDispatcher(manual_acks ? client : NOTHING);
+        if (opts.isAutomaticReconnect()) {
+            reconnector = new MqttReconnector(client, opts);
+        }
+        dispatcher = new MqttCallbackDispatcher(manual_acks ? client : NOTHING, reconnector);
         self.client = client;
         self.opts = opts;
+        if (reconnector) {
+            setCallback();
+        }
     }
 
     #! Disconnects the client if it is connected; called when the last provider that shares it releases it
@@ -473,10 +830,24 @@ class MqttSharedClient {
             on_exit lck.unlock();
             l = logger;
         }
-        # the client does not reconnect after the release, and no reconnect timer thread is left behind
-        MqttSharedClient::stopReconnectAndLog(client, opts, l);
-        if (!client.isConnected()) {
-            # not connected: a reconnect attempt that is being made, if any, is stopped
+        # no reconnect cycle and no reconnect attempt is started after this, and the thread of a cycle ends
+        # (qore#9471)
+        if (reconnector) {
+            try {
+                reconnector.close();
+            } catch (hash<ExceptionInfo> ex) {
+                MqttSharedClient::logReleaseError(client, l, "stopping the automatic reconnect of the client", ex);
+            }
+        }
+        bool connected;
+        try {
+            connected = client.isConnected();
+        } catch (hash<ExceptionInfo> ex) {
+            # the client is closed below
+        }
+        if (!connected) {
+            # not connected: a reconnect attempt that is being made, if any, is aborted; each step is made also if
+            # another one failed
             on_exit delete client;
             try {
                 client.disconnectForcibly(0, 0, False);
@@ -488,10 +859,6 @@ class MqttSharedClient {
             } catch (hash<ExceptionInfo> ex) {
                 # the client could not be closed; it is released
             }
-            # again, after the client is closed: a reconnect attempt that had started before the first call installs
-            # Paho's reconnect callback again, and a loss that Paho was handling on another thread can have started
-            # a cycle in the meantime
-            MqttSharedClient::stopReconnectAndLog(client, opts, l);
             return;
         }
         try {
@@ -519,64 +886,17 @@ class MqttSharedClient {
         delete client;
     }
 
-    #! Stops the automatic reconnect cycle of a client that is released, also one that Paho would start later
-    /** Paho has no API that stops the cycle: \c disconnectForcibly() and \c close() do not stop it, and the
-        \c "MQTT Reconnect: <client ID>" timer thread of a closed client, which is not a daemon thread, waits forever
-        and keeps the process from exiting.  Paho starts the cycle when the connection is lost, after the client's
-        disconnected callback returns, so for a client released in the handler of its disconnected event, Paho starts
-        it after the release.  So:
-        - the connection options no longer reconnect automatically, so that a reconnect attempt that fails does not
-          schedule another one
-        - Paho's internal reconnect callback, which starts the cycle after the disconnected callback, is removed
-        - the timer of a cycle that was started before is cancelled, which ends its thread once a reconnect attempt
-          that it is making, if any, returns
-
-        Paho's private members are reached with Java reflection (Paho 1.2.5: \c MqttClient.aClient,
-        \c MqttAsyncClient.comms and \c MqttAsyncClient.reconnectTimer).  Paho does not synchronize them with a
-        lock that this code can take, so a loss of the connection that Paho handles on another thread at the same
-        time as the release can still start a cycle after the destructor stops it; the release in the handler of
-        the disconnected event runs on the thread that handles the loss, and is not affected
-
-        @param c the client
-        @param opts the client's connection options, which Paho uses for its reconnect attempts
-    */
-    private:internal static stopReconnect(MqttClient c, MqttConnectionOptions opts) {
-        opts.setAutomaticReconnect(False);
-        object ac = MqttSharedClient::getPrivateField("org/eclipse/paho/mqttv5/client/MqttClient", "aClient", c);
-        object comms = MqttSharedClient::getPrivateField("org/eclipse/paho/mqttv5/client/MqttAsyncClient", "comms",
-            ac);
-        # the callback object of a closed client is released, and with it the reconnect callback
-        if (!comms.isClosed()) {
-            comms.setReconnectCallback(NOTHING);
+    #! Logs an error of the release of the client; an error of the logger is not raised
+    private:internal static logReleaseError(MqttClient c, *LoggerInterface l, string what, hash<ExceptionInfo> ex) {
+        if (!l) {
+            return;
         }
-        *object timer = MqttSharedClient::getPrivateField("org/eclipse/paho/mqttv5/client/MqttAsyncClient",
-            "reconnectTimer", ac);
-        if (timer) {
-            timer.cancel();
-        }
-    }
-
-    #! Stops the automatic reconnect cycle of a client that is released; an error is logged, not raised
-    private:internal static stopReconnectAndLog(MqttClient c, MqttConnectionOptions opts, *LoggerInterface l) {
         try {
-            MqttSharedClient::stopReconnect(c, opts);
-        } catch (hash<ExceptionInfo> ex) {
-            if (l) {
-                try {
-                    l.error("MQTT: Error stopping the automatic reconnect of the client of %y: %s: %s",
-                        Priv::ConnectionUrlMasker::maskUrl(c.getServerURI()), ex.err, ex.desc);
-                } catch (hash<ExceptionInfo> ex1) {
-                    # the error cannot be logged; the client is released
-                }
-            }
+            l.error("MQTT: Error %s of %y: %s: %s", what, Priv::ConnectionUrlMasker::maskUrl(c.getServerURI()),
+                ex.err, ex.desc);
+        } catch (hash<ExceptionInfo> ex1) {
+            # the error cannot be logged; the client is released
         }
-    }
-
-    #! Returns the value of a private field of a Java object
-    private:internal static auto getPrivateField(string cls, string field, object obj) {
-        auto f = load_class(cls).getDeclaredField(field);
-        f.setAccessible(True);
-        return f.get(obj);
     }
 
     #! Disconnects and releases the client in a Java thread
@@ -666,17 +986,20 @@ class MqttSharedClient {
         @param old the provider's earlier handler, which is replaced atomically
     */
     registerHandler(MqttHandlerRegistration reg, *MqttHandlerRegistration old) {
-        {
-            lck.lock();
-            on_exit lck.unlock();
-            if (!exists callback) {
-                lang::Class cb_cls = load_class("org/eclipse/paho/mqttv5/client/MqttCallback");
-                callback = cast<MqttCallback>(implement_interface(new QoreInvocationHandler(
-                    \dispatcher.dispatch()), cb_cls));
-                client.setCallback(callback);
-            }
-        }
+        setCallback();
         dispatcher.register(reg, old);
+    }
+
+    #! Sets the client's callback, which calls the dispatcher, unless it is set
+    private:internal setCallback() {
+        lck.lock();
+        on_exit lck.unlock();
+        if (!exists callback) {
+            lang::Class cb_cls = load_class("org/eclipse/paho/mqttv5/client/MqttCallback");
+            callback = cast<MqttCallback>(implement_interface(new QoreInvocationHandler(
+                \dispatcher.dispatch()), cb_cls));
+            client.setCallback(callback);
+        }
     }
 
     #! Subscribes the connection to a provider's topic filter, unless it is subscribed already
