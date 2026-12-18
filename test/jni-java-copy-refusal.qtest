@@ -1,0 +1,129 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+/*  Copyright 2026 Qore Technologies, s.r.o.
+
+    qore#8814: copy() of an object of a Java class that does not extend a Qore class must raise JNI-ERROR (the Java
+    object cannot be copied) instead of returning a copy without a Java object, whose first Java call then raises
+    OBJECT-INCOMPATIBLE.  Java subclasses of Qore classes are covered by jni-qore-subclass-lifecycle.qtest (qore#8753).
+*/
+
+%modern
+%requires QUnit
+%requires jni
+
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import java.util.concurrent.atomic.AtomicInteger
+%module-cmd(jni) import java.lang.StringBuilder
+
+%exec-class JniJavaCopyRefusalTest
+
+public class JniJavaCopyRefusalTest inherits QUnit::Test {
+    constructor() : Test("JniJavaCopyRefusalTest", "1.0", \ARGV) {
+        addTestCase("imported class", \importedClassTest());
+        addTestCase("interface return", \interfaceReturnTest());
+        addTestCase("per-Program class", \perProgramTest());
+        addTestCase("Java superclass and Qore subclass", \inheritanceTest());
+        addTestCase("ordinary Qore wrapper copy (control)", \wrapperControlTest());
+        set_return_value(main());
+    }
+
+    # asserts that copying o is refused and that o still works afterwards
+    private assertCopyRefused(object o, string java_name, string label) {
+        assertEq(java_name, o.getClass().getName(), label + ": Java class");
+        string name = o.className();
+        int hc = o.hashCode();
+        *hash<ExceptionInfo> ex;
+        *string copied;
+        try {
+            object c = o.copy();
+            copied = c.className();
+        } catch (hash<ExceptionInfo> e) {
+            ex = e;
+        }
+        assertEq(NOTHING, copied, label + ": copy() must not return an object");
+        assertEq("JNI-ERROR", ex.err, label + ": error");
+        assertRegex("^cannot copy an object of Java class '" + name + "'", ex.desc, label + ": description");
+        # the original keeps its Java object
+        assertEq(hc, o.hashCode(), label + ": original after the refused copy");
+    }
+
+    importedClassTest() {
+        ArrayList l();
+        l.add("a");
+        assertCopyRefused(l, "java.util.ArrayList", "ArrayList");
+        assertEq(1, l.size(), "ArrayList: contents after the refused copy");
+        assertCopyRefused(new AtomicInteger(5), "java.util.concurrent.atomic.AtomicInteger", "AtomicInteger");
+    }
+
+    interfaceReturnTest() {
+        ArrayList l();
+        l.add("a");
+        # iterator() is declared to return the interface java.util.Iterator; the object gets the Qore class of its
+        # runtime class java.util.ArrayList$Itr (observed with the module before the fix)
+        object it = l.iterator();
+        assertEq("ArrayList__Itr", it.className(), "runtime class of the interface return");
+        assertCopyRefused(it, "java.util.ArrayList$Itr", "Iterator return");
+        assertTrue(it.hasNext(), "iterator usable after the refused copy");
+    }
+
+    perProgramTest() {
+        # each Program gets its own copy of the imported Java class (QoreJniClassMap::addClassToProgram()); the
+        # refusal must hold in each of them
+        string code = "%new-style\n%requires jni\n%module-cmd(jni) import java.util.ArrayList\n"
+            "hash<auto> sub t() { ArrayList l(); l.add(1); try { object c = l.copy(); "
+            "return {\"copied\": c.className()}; } catch (hash<ExceptionInfo> ex) { "
+            "return {\"err\": ex.err, \"desc\": ex.desc, \"size\": l.size()}; } }\n";
+        for (int i = 0; i < 2; ++i) {
+            Program p(PO_NEW_STYLE);
+            p.parse(code, "copy-" + i);
+            hash<auto> rv = p.callFunction("t");
+            assertEq(NOTHING, rv.copied, sprintf("Program %d: no copy", i));
+            assertEq("JNI-ERROR", rv.err, sprintf("Program %d: error", i));
+            assertRegex("^cannot copy an object of Java class 'ArrayList'", rv.desc, sprintf("Program %d: desc", i));
+            assertEq(1, rv.size, sprintf("Program %d: original after the refused copy", i));
+        }
+    }
+
+    inheritanceTest() {
+        # a Java class with a Java superclass (the copy method of the base class runs first and refuses)
+        object sb = new StringBuilder("abc");
+        assertCopyRefused(sb, "java.lang.StringBuilder", "StringBuilder");
+        # a Qore class that inherits a Java class: the base class copy method refuses before the Qore class copies
+        QoreList q();
+        q.add("x");
+        *hash<ExceptionInfo> ex;
+        try {
+            QoreList c = q.copy();
+        } catch (hash<ExceptionInfo> e) {
+            ex = e;
+        }
+        assertEq("JNI-ERROR", ex.err, "Qore subclass of a Java class: error");
+        assertRegex("^cannot copy an object of Java class 'ArrayList'", ex.desc, "Qore subclass: description");
+        assertEq(1, q.size(), "Qore subclass: original after the refused copy");
+    }
+
+    wrapperControlTest() {
+        # control: an ordinary Qore object holding a Java object as a member is still copied (the copy shares the
+        # same Java object, as for any object member); only copies of the Java object itself are refused
+        JavaHolder h();
+        JavaHolder c = h.copy();
+        assertEq("JavaHolder", c.className(), "wrapper copied");
+        assertTrue(c.l == h.l, "the copy shares the same Java object");
+        c.l.add("b");
+        assertEq(2, h.l.size(), "the shared Java object is changed through the copy");
+    }
+}
+
+class QoreList inherits ArrayList {
+}
+
+class JavaHolder {
+    public {
+        ArrayList l();
+    }
+
+    constructor() {
+        l.add("a");
+    }
+}

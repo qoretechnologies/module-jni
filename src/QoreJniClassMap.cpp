@@ -3696,6 +3696,12 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
         // partial via the marker; cross-thread creators block on class_create_cond.
         addSuperClasses(qc, jc, jpath, pgm, jpc);
 
+        // a Java object cannot be copied: a class that has no copy method yet (the class of a Java class that extends
+        // a Qore class has one) gets the refusal (qore#8814)
+        if (!qc->hasCopy()) {
+            qc->setCopy(nullptr, exec_java_copy);
+        }
+
         // initialize now that all parents are set up; this must happen before
         // populateQoreClass() which can trigger recursive class loading via type
         // resolution — without this, a recursively-loaded class that has this class
@@ -3934,6 +3940,18 @@ static void exec_java_subclass_copy(const QoreClass& thisclass, const void* ptr,
         AbstractPrivateData* private_data, RuntimeConfig& rc, ExceptionSink* xsink) {
     xsink->raiseException("JNI-ERROR", "cannot copy an object of Java class '%s', which extends a Qore class: its Java "
         "object cannot be copied", thisclass.getName());
+}
+
+//! The copy method of every other Qore class of a Java class (qore#8814)
+/** A Java object cannot be copied by Qore, and without a copy method Qore makes a copy of the object with no Java
+    object behind it, which raises OBJECT-INCOMPATIBLE in every call of a Java method: the copy fails closed instead,
+    as for a Java class that extends a Qore class (see exec_java_subclass_copy()); the copy is destroyed as any object
+    whose copy failed and no object is returned
+*/
+static void exec_java_copy(const QoreClass& thisclass, const void* ptr, QoreObject* self, QoreObject* old,
+        AbstractPrivateData* private_data, RuntimeConfig& rc, ExceptionSink* xsink) {
+    xsink->raiseException("JNI-ERROR", "cannot copy an object of Java class '%s': its Java object cannot be copied",
+        thisclass.getName());
 }
 
 void QoreJniClassMap::addSuperClasses(JniQoreClass* qc, Class* jc, const char* jpath, QoreProgram* pgm,
