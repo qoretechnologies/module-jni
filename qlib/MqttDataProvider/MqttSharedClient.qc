@@ -150,29 +150,49 @@ class MqttHandlerRegistration {
     bound a slow handshake either).  If the attempt's connect is still in progress then, the watchdog aborts it as
     the release does (forced disconnect without a DISCONNECT packet, without closing the client), and schedules the
     next attempt with the next delay.  An abort during the CONNACK wait (the common case) neither makes Paho go on
-    with the next server URI nor reports a result (Paho drops the connect's token).  With several server URIs
-    (\c server_uris), Paho goes on with the next URI itself when a connect fails, also when its connect thread
-    fails after the abort; the failure of each URI's connect reaches only Paho's own connect listener, and the
-    attempt's listener hears only the result of the last connect of the URI list.  Paho's connect to the next URI
-    is not the attempt's any more, and it refuses the next attempt (connect in progress): an attempt that is refused
-    so while the client is still connecting and no provider connects it adopts that connect, so that its watchdog
-    bounds it, and the result that Paho reports to the listener of the attempt that started the first connect is
-    the adopting attempt's result (a success ends the cycle, and a failure schedules the next attempt with the next
-    delay).  An attempt that is refused while a provider connects the client is made again with the next delay.
-    The watchdog never aborts a provider's connect: it aborts a connect only if no provider connects the client,
-    which it checks with the lock of the providers' connects held until the abort is done (Paho never reports the
-    result of a connect that a forced disconnect aborted, and a provider would wait for it forever); a provider's
-    connect that starts in the meantime waits until the abort is done.  A message handler on Paho's callback thread
-    of a connection that is still waiting for its CONNACK must therefore not connect the client.
+    with the next server URI nor reports a result (Paho drops the connect's token).  An abort before the CONNECT was
+    sent (while Paho's connect thread opens the network connection or makes the TLS handshake) does not stop Paho's
+    connect thread: it goes on, fails (Paho completes the connect's token with an error), and Paho then goes on with
+    the next server URI or reports the failure; until then, no connect is started (a provider's connect is refused
+    with \c MQTT-CONNECT-REFUSED, and an attempt is made again with the next delay), as the thread would tear down
+    or take over a connect started in the meantime, whose result Paho would then never report.  With several server
+    URIs (\c server_uris), Paho goes on with the next URI itself when a connect fails; the failure of each URI's
+    connect reaches only Paho's own connect listener, and the attempt's listener hears only the result of the last
+    connect of the URI list.  Paho's connect to the next URI after an aborted connect is not the attempt's any more,
+    and it refuses the next attempt (connect in progress): an attempt that is refused so while the client is still
+    connecting and no provider connects it adopts that connect, so that its watchdog bounds it, and the result that
+    Paho reports to the listener of the attempt that started the first connect is the adopting attempt's result (a
+    success ends the cycle, and a failure schedules the next attempt with the next delay).  An attempt that is
+    refused while a provider connects the client is made again with the next delay.
 
-    The abort runs without the lock, as Paho's abort waits for its callback thread, which can be reporting a result.
-    A release at the same time either closes the client after the abort (Paho defers the close of a client that is
-    disconnecting), or closes it before the abort, which then fails or returns early: either way the client is
-    released, its threads are stopped, and nothing refers to it any more, so this is harmless.  If the CONNACK of
-    the attempt arrives between the watchdog's check that the client is not connected and the abort, the abort
-    closes the connection that just came up without a DISCONNECT packet (the broker publishes the client's Will
-    message); the providers see the connected and then the disconnected event, and the loss starts the cycle again
-    with the initial delay.
+    The watchdog never aborts a provider's connect: it checks that no provider connects the client and that the
+    client is connecting, and flags the abort, with the lock of the providers' connects held; the abort itself
+    runs without any lock.  A provider's connect that starts while the abort is flagged is refused at once with
+    \c MQTT-CONNECT-REFUSED (in that window Paho itself refuses a connect as in progress or disconnecting), and
+    can be made again; a connect that is refused so never waits.  The lock of the providers' connects is the
+    innermost lock: while it is held, no other lock is taken, no user code runs, and Paho is only asked about its
+    connection state, which takes only Paho's own state lock (never held while Paho calls out or waits).  Paho
+    1.2.5's abort does not wait for its threads (it only flags its callback, receiver and sender threads to stop),
+    and it reports no loss for a forced disconnect, so no handler of the providers' events runs on the watchdog's
+    thread during the abort.
+
+    A connect is not started while Paho's callback thread of the earlier connection still runs a callback (for
+    example a handler of a provider's message or connected event that runs when the connection is lost or aborted):
+    Paho 1.2.5's connect then waits forever for a callback thread that it does not start, and a connect made on the
+    callback thread itself would wait for its own callback.  A provider's connect is refused with
+    \c MQTT-CONNECT-REFUSED then, and an attempt is made again with the next delay.
+
+    A release at the same time as an abort either closes the client after the abort (Paho defers the close of a
+    client that is disconnecting), or closes it before the abort, which then fails or returns early: either way the
+    client is released, its threads are stopped, and nothing refers to it any more, so this is harmless.  If the
+    CONNACK of the attempt arrives between the watchdog's check that the client is connecting and the abort, the
+    abort closes the connection that just came up without a DISCONNECT packet (the broker publishes the client's Will
+    message); Paho reports no loss for it, so the providers see the connected event, and then the connected event of
+    the next attempt, which the watchdog schedules with the next delay.
+
+    A residual race remains with several server URIs: if a connect fails between the watchdog's check and its abort,
+    and Paho's connect to the next URI starts in that window, the abort hits that connect before its CONNECT was
+    sent, without the protection above.
 
     The result of an attempt that Paho reports on the thread that starts the connect (when it fails to start the
     connect in a way that it reports to the listener) is handled after the lock is released, so that the result's
@@ -205,6 +225,88 @@ class MqttHandlerRegistration {
     holds its listener, which holds this object strongly, until it reports the result (or until Java collects the
     client with a token that Paho never completes).
 */
+#! Reads the state of the connection of a Paho client with Java reflection (Paho 1.2.5); holds no client
+/** Paho 1.2.5 does not publish the states that the module needs to keep a connect from hanging forever:
+    - whether the client's callback thread of an earlier connection still runs a callback: \c CommsCallback.start()
+      of a new connect then sees a thread that is not stopped yet, starts none, and waits forever for a running one,
+      so the connect never completes (also when the connect is made on that callback thread)
+    - whether the connect in progress sent its CONNECT: before that, Paho's connect thread (\c ConnectBG) opens the
+      network connection, and a forced disconnect does not stop it; it goes on later, and tears down or takes over a
+      connect that started in the meantime, whose result Paho then never reports
+*/
+class MqttPahoComms {
+    private:internal {
+        object a_client_f;
+        object comms_f;
+        object callback_f;
+        object token_store_f;
+        object current_f;
+        object target_f;
+        object internal_tok_f;
+        object sent_f;
+    }
+
+    #! Makes the reflection objects
+    /** @throw an error of the reflection
+    */
+    constructor() {
+        a_client_f = field("org/eclipse/paho/mqttv5/client/MqttClient", "aClient");
+        comms_f = field("org/eclipse/paho/mqttv5/client/MqttAsyncClient", "comms");
+        callback_f = field("org/eclipse/paho/mqttv5/client/internal/ClientComms", "callback");
+        token_store_f = field("org/eclipse/paho/mqttv5/client/internal/ClientComms", "tokenStore");
+        current_f = field("org/eclipse/paho/mqttv5/client/internal/CommsCallback", "current_state");
+        target_f = field("org/eclipse/paho/mqttv5/client/internal/CommsCallback", "target_state");
+        internal_tok_f = field("org/eclipse/paho/mqttv5/client/MqttToken", "internalTok");
+        sent_f = field("org/eclipse/paho/mqttv5/client/internal/Token", "sent");
+    }
+
+    #! Returns the asynchronous client of a client
+    object getAsyncClient(MqttClient client) {
+        return a_client_f.get(client);
+    }
+
+    #! Returns @ref True if the asynchronous client is connecting
+    bool isConnecting(object ac) {
+        return comms_f.get(ac).isConnecting();
+    }
+
+    #! Returns @ref True if the client's callback thread of an earlier connection still runs a callback
+    /** A connect started now would never complete; the state ends when the callback returns
+    */
+    bool isCallbackStopping(object ac) {
+        *object cb = callback_f.get(comms_f.get(ac));
+        if (!cb) {
+            return False;
+        }
+        return current_f.get(cb).name() != "STOPPED" && target_f.get(cb).name() == "STOPPED";
+    }
+
+    #! Returns the token of the connect in progress if its CONNECT was not sent yet (Paho's connect thread is alive)
+    *object getUnsentConnectToken(object ac) {
+        # Paho drops the token store when the client is closed
+        *object store = token_store_f.get(comms_f.get(ac));
+        *object tok = store ? store.getToken("Con") : NOTHING;
+        if (tok && !isSent(tok)) {
+            return tok;
+        }
+    }
+
+    #! Returns @ref True if the CONNECT of a connect's token was sent, or if Paho completed the token
+    /** Paho flags a token as sent when it completes it, also with an error (a failed token is never flagged as
+        complete)
+    */
+    bool isSent(object token) {
+        return sent_f.get(internal_tok_f.get(token));
+    }
+
+    #! Returns an accessible field
+    private:internal static object field(string cls, string name) {
+        object f = load_class(cls).getDeclaredField(name);
+        f.setAccessible(True);
+        return f;
+    }
+}
+
 class MqttReconnector {
     #! The delay before the first reconnect attempt of a cycle, in milliseconds
     const InitialDelay = 1000;
@@ -272,7 +374,7 @@ class MqttReconnector {
         *bool sync_result;
 
         #! The \c comms field of Paho's asynchronous client, which tells if a connect is in progress
-        object comms_field;
+        MqttPahoComms paho();
 
         #! The number of connects of providers in progress
         int provider_connects = 0;
@@ -285,7 +387,20 @@ class MqttReconnector {
         #! adopted; 0 if none
         int chain_aid = 0;
 
-        #! Serializes the changes of \c provider_connects
+        #! Set while the watchdog aborts a connect: a provider's connect is refused meanwhile
+        bool aborting = False;
+
+        #! The token of a connect that the watchdog aborted before Paho's connect thread sent its CONNECT: the thread
+        #! goes on, and a connect is refused until it ended (Paho then completes the token with an error)
+        *object stale_token;
+
+        #! Serializes \c provider_connects, \c aborting and \c stale_token
+        /** The innermost lock of the object: while it is held, no other lock of the module is taken, no user code
+            runs, and Paho is only read: its fields, and whether the client is connecting, which takes only Paho's
+            connection-state lock, which Paho never holds while it calls out or waits.  So it can be taken with any
+            other lock held, on any thread, and no lock order depends on the thread that takes it (the attempts take
+            it with the object's lock held)
+        */
         Mutex pc_lck();
 
         #! A test hook, called with a step and an optional value
@@ -321,11 +436,7 @@ class MqttReconnector {
     /** @throw an error of the reflection that reaches Paho's asynchronous client
     */
     constructor(MqttClient client, MqttConnectionOptions opts) {
-        auto f = load_class("org/eclipse/paho/mqttv5/client/MqttClient").getDeclaredField("aClient");
-        f.setAccessible(True);
-        comms_field = load_class("org/eclipse/paho/mqttv5/client/MqttAsyncClient").getDeclaredField("comms");
-        comms_field.setAccessible(True);
-        async_ref = new WeakReference(f.get(client));
+        async_ref = new WeakReference(paho.getAsyncClient(client));
         self.opts = opts;
         max_delay = opts.getMaxReconnectDelay();
         timeout_ms = opts.getConnectionTimeout() * 1000;
@@ -474,7 +585,7 @@ class MqttReconnector {
 
     #! Returns @ref True if Paho's asynchronous client is connecting
     private:internal bool isConnecting(object ac) {
-        return comms_field.get(ac).isConnecting();
+        return paho.isConnecting(ac);
     }
 
     #! Ends the cycle; called with the lock held
@@ -556,6 +667,11 @@ class MqttReconnector {
             sync_tid = gettid();
             remove sync_result;
             try {
+                # a connect that Paho would never complete is not started
+                *string why = connectBlocker(ac);
+                if (why) {
+                    throw "MQTT-CONNECT-REFUSED", why;
+                }
                 ac.connect(opts, NOTHING, listener);
             } catch (hash<ExceptionInfo> ex) {
                 # the connect was refused; Paho calls no listener then
@@ -571,13 +687,20 @@ class MqttReconnector {
                 }
                 return;
             }
+            if (refused && reconnect_hook) {
+                reconnect_hook("refused");
+            }
             # a connect in progress that no provider makes is Paho's connect to the next server URI after a connect
             # of an earlier attempt failed or was aborted: the attempt adopts it, so that its watchdog bounds it, and
             # its result, which Paho reports to the listener of the attempt that started the first connect, is the
-            # attempt's result
-            if (refused && timeout_ms > 0 && last_started_aid && !providerConnects()
-                && refused.arg instanceof MqttException
+            # attempt's result.  The client is still connecting when the attempt adopts the connect: a connect that
+            # ended since it refused the attempt reported its result already, so the attempt is made again
+            if (refused && timeout_ms > 0 && !providerConnects() && refused.arg instanceof MqttException
                 && cast<MqttException>(refused.arg).getReasonCode() == ConnectInProgress && isConnecting(ac)) {
+                # the connect is attributed to the chain of the last attempt of the cycle that started a connect,
+                # which is the only source of a connect in progress that no provider makes; a result that does not
+                # come from that chain (or no such attempt: chain_aid 0) is not routed, and the attempt's watchdog
+                # bounds the attempt then
                 chain_aid = last_started_aid;
                 if (reconnect_hook) {
                     reconnect_hook("adopt");
@@ -654,15 +777,16 @@ class MqttReconnector {
 
     #! Aborts an attempt whose connect did not complete within the connection timeout, and schedules the next one;
     #! runs in the thread of the cycle
-    /** The attempt is over first, so that the result that Paho reports for the aborted connect is ignored.  The
-        connect is aborted as the release aborts a connect (without closing the client), without the object's lock:
-        Paho's abort waits for its callback thread, which can be reporting the result.  A connect is aborted only if
-        the client is connecting and no provider connects it, which is checked with the lock of the providers'
-        connects held until the abort is done, so that no provider's connect starts in between: Paho never reports
-        the result of a connect that a forced disconnect aborted, and the provider would wait for it forever.  An
-        attempt that connected the client in the meantime ends the cycle.  If the CONNACK arrives between the check
-        that the client is not connected and the abort, the abort closes that connection without a DISCONNECT packet
-        (the broker publishes the client's Will message), and its loss starts the cycle again
+    /** The attempt is over first, so that the result that Paho reports for the aborted connect is ignored.  A
+        connect is aborted only if the client is connecting and no provider connects it: the check flags the abort
+        with the lock of the providers' connects held, so that a provider's connect that starts until the abort is
+        done is refused (Paho never reports the result of a connect that a forced disconnect aborted, and the
+        provider would wait for it forever); the abort runs without any lock.  The token of a connect whose CONNECT
+        was not sent is kept: Paho's connect thread outlives the abort, and no connect is started until Paho
+        completed the token.  An attempt that connected the client in the meantime ends the cycle.  If the CONNACK
+        arrives between the check and the abort, the abort closes that connection without a DISCONNECT packet (the
+        broker publishes the client's Will message); Paho reports no loss for it, and the next attempt reconnects
+        the client
 
         @param aid the number of the attempt
     */
@@ -695,17 +819,32 @@ class MqttReconnector {
             ac = a;
             gen = generation;
         }
+        # the check and the start of the abort are atomic for the providers' connects: one that starts after the
+        # check is refused until the abort is done; no lock is held during the abort, which waits for Paho's callback
+        # thread, which runs the handlers of the providers' events
+        bool abort;
         {
-            # attempt() takes pc_lck with the object's lock held, but it runs on this thread, so no thread waits for
-            # pc_lck while it holds the object's lock when this thread holds pc_lck
             pc_lck.lock();
             on_exit pc_lck.unlock();
             if (!provider_connects && isConnecting(ac)) {
-                try {
-                    ac.disconnectForcibly(0, 0, False);
-                } catch (hash<ExceptionInfo> ex) {
-                    # the client was released and closed in the meantime, or the connect ended
-                }
+                abort = aborting = True;
+                # Paho's connect thread outlives an abort before it sent the CONNECT
+                stale_token = paho.getUnsentConnectToken(ac) ?? stale_token;
+            }
+        }
+        if (abort) {
+            on_exit {
+                pc_lck.lock();
+                aborting = False;
+                pc_lck.unlock();
+            }
+            if (reconnect_hook) {
+                reconnect_hook("abort");
+            }
+            try {
+                ac.disconnectForcibly(0, 0, False);
+            } catch (hash<ExceptionInfo> ex) {
+                # the client was released and closed in the meantime, or the connect ended
             }
         }
         lck.enter();
@@ -722,6 +861,31 @@ class MqttReconnector {
         scheduleAttempt(delay);
     }
 
+    #! Returns why a connect cannot be started now, if it cannot
+    private:internal *string connectBlocker(object ac) {
+        if (paho.isCallbackStopping(ac)) {
+            return "Paho's callback thread of the earlier connection still runs a callback; Paho would never complete "
+                "a connect started now";
+        }
+        pc_lck.lock();
+        on_exit pc_lck.unlock();
+        return connectBlockerIntern();
+    }
+
+    #! Returns why a connect cannot be started now because of an abort, if it cannot; called with pc_lck held
+    private:internal *string connectBlockerIntern() {
+        if (aborting) {
+            return "the automatic reconnect is aborting a reconnect attempt's connect that did not complete within "
+                "the connection timeout";
+        }
+        if (stale_token) {
+            if (!paho.isSent(stale_token)) {
+                return "Paho's connect thread of an aborted reconnect attempt is still opening its network connection";
+            }
+            remove stale_token;
+        }
+    }
+
     #! Returns the number of connects of providers in progress
     private:internal int providerConnects() {
         pc_lck.lock();
@@ -731,13 +895,23 @@ class MqttReconnector {
 
     #! Records that a provider connects the client, or that its connect ended
     /** A connect in progress that refuses an attempt is adopted by the attempt only if no provider connects the
-        client
+        client, and the watchdog aborts a connect only if no provider connects the client
+
+        @throw MQTT-CONNECT-REFUSED the watchdog is aborting a reconnect attempt's connect; the connect can be made
+        again
     */
     providerConnecting(bool connecting) {
         # not the object's lock, which an attempt holds while it starts its connect in Paho
         pc_lck.lock();
         on_exit pc_lck.unlock();
         if (connecting) {
+            # Paho refuses a connect in this window as well (connect in progress, or disconnecting); a provider's
+            # connect that started now would be aborted, and Paho would never report its result
+            *string why = connectBlockerIntern();
+            if (why) {
+                throw "MQTT-CONNECT-REFUSED", "the client cannot connect now: " + why + "; the connect can be made "
+                    "again";
+            }
             ++provider_connects;
         } else {
             --provider_connects;
@@ -1188,6 +1362,9 @@ class MqttSharedClient {
 
         #! Serializes setting the callback and the logger
         Mutex lck();
+
+        #! Reads the state of the client's connection
+        MqttPahoComms paho();
     }
 
     #! Creates the object with the client and its connection options
@@ -1365,6 +1542,12 @@ class MqttSharedClient {
         on_exit connect_lck.unlock();
         if (client.isConnected()) {
             return False;
+        }
+        # Paho would never complete the connect (the caller can be the callback thread itself)
+        if (paho.isCallbackStopping(paho.getAsyncClient(client))) {
+            throw "MQTT-CONNECT-REFUSED", "the client cannot connect now: Paho's callback thread of the earlier "
+                "connection still runs a callback (a handler of the providers' events), and Paho would never "
+                "complete a connect started before it returns; the connect can be made again";
         }
         # the connection changes: a claim made from now on is not covered by a subscription of the earlier one
         int conn_epoch = dispatcher.connecting();
