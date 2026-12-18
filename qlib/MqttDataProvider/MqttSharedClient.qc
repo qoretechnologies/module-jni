@@ -128,16 +128,34 @@ class MqttHandlerRegistration {
     - the result of an attempt after the release is ignored: the release is the only code that disconnects or closes
       the client (one that the attempt connected before the release is disconnected by it; closing it here too
       would race the release's disconnect, which Paho can then leave waiting forever)
-    - the release shuts down the executor of the cycle, which removes its scheduled attempt, so its thread ends
+    - the release shuts down the executor of the cycle, which removes its scheduled attempt and watchdog, so its
+      thread ends
 
-    Each loss of the connection (re)starts the cycle with the initial delay, as Paho did, and supersedes an attempt
-    that is in progress (an attempt generation): a loss proves that the attempt is over, but Paho can drop its
-    result (the token of a CONNACK that was queued for the callback thread when the connection was lost again is
-    not reported), so the cycle does not wait for it; a result of a superseded attempt is ignored.  An error of the
-    cycle (in its task, or in the handling of a result) ends the cycle, and is reported to the error handlers of
-    the providers that started their events, or, if there are none, logged with the client's logger; a later loss
-    of the connection starts a new cycle.  A connect that Paho refuses to start (for example, while a provider
-    connects the client) is retried with the next delay, and logged once per cycle as a warning.
+    Each loss of the connection (re)starts the cycle with the initial delay (Paho also starts its cycle on each loss,
+    but with the delay that its last cycle reached, when a connect outside of its cycle connected the client), and
+    supersedes an attempt that is in progress (an attempt generation): a loss proves that the attempt is over, but Paho
+    can drop its result (the token of a CONNACK that was queued for the callback thread when the connection was lost
+    again is not reported), so the cycle does not wait for it; a result of a superseded attempt is ignored.  An error of
+    the cycle (in its task, or in the handling of a result) ends the cycle, and is reported to the error handlers of the
+    providers that started their events, or, if there are none, logged with the client's logger; a later loss of the
+    connection starts a new cycle.  A connect that Paho refuses to start (for example, while a provider connects the
+    client) is retried with the next delay, and logged as a warning once after each loss of the connection.
+
+    Paho has no timeout for the CONNACK of a connect (its connection timeout covers only the network connection,
+    and its pings start after the CONNACK), so a connect to a server that accepts the network connection but never
+    answers waits forever, also with Paho's own reconnect.  Each attempt therefore has a watchdog after the client's
+    connection timeout (\c connect_timeout, 30 seconds by default; none if it is 0): if the attempt's connect is
+    still in progress then, the watchdog supersedes the attempt, aborts its connect as the release does (forced
+    disconnect without a DISCONNECT packet, without closing the client), and schedules the next attempt with the
+    next delay.  The abort runs without the lock, as Paho's abort waits for its callback thread, which can be
+    reporting a result: a release at the same time closes the client after the abort (Paho defers the close of a
+    client that is disconnecting), or before it, and the abort of a closed client fails, which is ignored.  With
+    several server URIs (\c server_uris), Paho can go on with the next URI itself after the abort; the next attempt
+    is then refused while that connect is in progress.
+
+    The result of an attempt that Paho reports on the thread that starts the connect (when it fails to start the
+    connect in a way that it reports to the listener) is handled after the lock is released, so that the result's
+    handling, and the report of an error, run without the lock.
 
     An attempt uses Paho's asynchronous connect, as Paho's own reconnect does, so no thread waits for it: Paho can
     leave the token of a connect that a forced disconnect aborted without a result (\c ClientComms.handleOldTokens()
@@ -147,9 +165,10 @@ class MqttHandlerRegistration {
     client's \c max_reconnect_delay; unlike Paho, whose doubling can exceed \c max_reconnect_delay, the delay is
     capped at it (see getNextDelay()).  A successful attempt ends the cycle.  The thread of the cycle, named
     \c "MQTT Reconnect: <client ID>" as Paho's, is a daemon thread, which does not keep the process from exiting;
-    Paho's threads of a connection that the cycle made (receiver, sender, callback) are created from it, and are
-    daemon threads as well.  A Java thread is used, as the module loads in Programs that may not start threads
-    (\c PO_NO_THREAD_CONTROL).
+    Paho's receiver, sender and callback threads of a connection that the cycle made are created from it, and are
+    daemon threads as well; Paho's \c "MQTT Ping" timer thread, which it creates on the CONNACK of each connection,
+    is not, but Paho cancels it when the connection is shut down (also by the release), so it ends.  A Java thread
+    is used, as the module loads in Programs that may not start threads (\c PO_NO_THREAD_CONTROL).
 
     The release checks if the client is connected before it disconnects it: a CONNACK of an attempt that arrives
     in between makes it close a connection that is established without a DISCONNECT packet, so the broker publishes
@@ -161,10 +180,9 @@ class MqttHandlerRegistration {
 
     Paho's asynchronous client is reached with Java reflection (Paho 1.2.5: \c MqttClient.aClient), and held with a
     Java weak reference: the client's callback calls the dispatcher, which holds this object, so a strong reference
-    would make a cycle of global references that keeps the client alive.  While an attempt is in progress, its
-    listener, which Paho holds until it reports the result, holds Paho's asynchronous client and this object
-    strongly; the cycle is broken when Paho reports the result, or when Java collects the client with a token that
-    Paho never completes.
+    would make a cycle of global references that keeps the client alive.  While an attempt is in progress, Paho
+    holds its listener, which holds this object strongly, until it reports the result (or until Java collects the
+    client with a token that Paho never completes).
 */
 class MqttReconnector {
     #! The delay before the first reconnect attempt of a cycle, in milliseconds
@@ -211,8 +229,23 @@ class MqttReconnector {
         #! The client's logger: logs an error of the cycle that no provider's error handler receives
         *LoggerInterface logger;
 
-        #! If a refused connect was logged in the running cycle
+        #! If a refused connect was logged since the last loss of the connection
         bool refused_logged = False;
+
+        #! The number of the attempt whose connect is in progress, which its watchdog aborts; 0 if none
+        int attempt_id = 0;
+
+        #! The number of the last attempt whose connect was started
+        int attempt_seq = 0;
+
+        #! The timeout of an attempt's connect, in milliseconds: the client's connection timeout; 0: none
+        int timeout_ms;
+
+        #! The thread that starts a connect, while it starts it: a result that Paho reports on it is deferred
+        int sync_tid = 0;
+
+        #! The result of an attempt that Paho reported on the thread that starts its connect
+        *bool sync_result;
 
         #! A test hook, called with a step and an optional value
         /** The steps:
@@ -222,12 +255,13 @@ class MqttReconnector {
             - \c "connect": with the lock held, after an attempt checked if the client was released, before it
               connects (the test of a release before an attempt checks that no attempt reaches it after the
               release)
-            - \c "result": before the result of an attempt is handled; the value is @ref True if the attempt
-              connected the client.  Normally called without the lock, by the thread that reports the result (Paho's
-              callback thread or connect thread); with the lock held when Paho refused to start the connect and
-              reported its failure on the thread that starts it
-            - \c "done": when the result of an attempt was handled, without the lock (unless \c "result" was called
-              with it)
+            - \c "result": without the lock, before the result of an attempt is handled; the value is @ref True if
+              the attempt connected the client.  Called by the thread that reports the result (Paho's callback
+              thread or connect thread), or by the thread of the cycle when Paho refused to start the connect, or
+              reported its result on the thread that starts it
+            - \c "done": without the lock, when the result of an attempt was handled
+            - \c "timeout": by the thread of the cycle, before the watchdog of an attempt takes the lock and checks if
+              the attempt's connect is still in progress
 
             Not an API: only trusted code can set it, with the reflection module (test/MqttDataProvider.qtest uses it
             to release the client while an attempt starts or reports its result); it must not wait for a release when
@@ -249,6 +283,7 @@ class MqttReconnector {
         async_ref = new WeakReference(f.get(client));
         self.opts = opts;
         max_delay = opts.getMaxReconnectDelay();
+        timeout_ms = opts.getConnectionTimeout() * 1000;
         thread_name = "MQTT Reconnect: " + client.getClientId();
         opts.setAutomaticReconnect(False);
     }
@@ -294,6 +329,9 @@ class MqttReconnector {
             }
             reconnecting = True;
             ++generation;
+            attempt_id = 0;
+            # a refused attempt is logged once after each loss
+            refused_logged = False;
             try {
                 if (!executor) {
                     string name = thread_name;
@@ -311,7 +349,6 @@ class MqttReconnector {
                     ex.setExecuteExistingDelayedTasksAfterShutdownPolicy(False);
                     ex.setRemoveOnCancelPolicy(True);
                     executor = ex;
-                    refused_logged = False;
                 }
                 self.reporter = reporter;
                 delay = InitialDelay;
@@ -328,12 +365,14 @@ class MqttReconnector {
     }
 
     #! Stops the cycle when the client is released; no cycle and no attempt is started after this call
-    /** An attempt that was started before is connecting the client then, and the release aborts it
+    /** An attempt that was started before is connecting the client then, and the release aborts it.  The client's
+        logger is dropped, so that the client's callback, which Java holds, does not keep it
     */
     close() {
         lck.enter();
         on_exit lck.exit();
         closed = True;
+        remove logger;
         endCycle();
     }
 
@@ -365,6 +404,29 @@ class MqttReconnector {
         }
     }
 
+    #! Schedules the watchdog of the attempt that was started; called with the lock held and a running cycle
+    /** Paho has no timeout for the CONNACK of a connect: its connection timeout covers only the network connection,
+        so that a connect to a server that accepts the connection but never answers waits forever
+
+        @param aid the number of the attempt
+    */
+    private:internal scheduleWatchdog(int aid) {
+        MqttReconnector rc = self;
+        # an error of the task, which the executor would ignore, ends the cycle and is reported
+        Runnable t = cast<Runnable>(implement_interface(new QoreInvocationHandler(
+            sub (Method m, *list<auto> args) {
+                if (m.getName() == "run") {
+                    try {
+                        rc.attemptTimedOut(aid);
+                    } catch (hash<ExceptionInfo> ex) {
+                        # the watchdog changes the generation, so its error ends the running cycle
+                        rc.cycleFailed(ex);
+                    }
+                }
+            }), load_class("java/lang/Runnable")));
+        executor.schedule(t, timeout_ms, TimeUnit::MILLISECONDS);
+    }
+
     #! Ends the cycle; called with the lock held
     /** A result of an attempt of the cycle is ignored after this
 
@@ -374,11 +436,12 @@ class MqttReconnector {
     */
     private:internal *MqttCallbackDispatcher endCycle(*MqttCallbackDispatcher r) {
         ++generation;
+        attempt_id = 0;
         r = (remove reporter) ?? r;
         remove pending;
         *object ex = remove executor;
         if (ex) {
-            # the scheduled attempt is removed, and the thread ends when it is idle
+            # the scheduled attempt and watchdog are removed, and the thread ends when it is idle
             ex.shutdown();
         }
         return r;
@@ -395,6 +458,7 @@ class MqttReconnector {
         }
         int gen;
         *hash<ExceptionInfo> refused;
+        *bool sync_ok;
         bool log_refused;
         *LoggerInterface l;
         {
@@ -414,13 +478,18 @@ class MqttReconnector {
             if (reconnect_hook) {
                 reconnect_hook("connect");
             }
-            # the listener holds Paho's client and this object until Paho reports the result; an error of the
-            # handling of the result, which Paho would ignore, ends the cycle and is reported
+            # the listener holds this object until Paho reports the result; an error of the handling of the result,
+            # which Paho would ignore, ends the cycle and is reported
             MqttReconnector rc = self;
             object listener = implement_interface(new QoreInvocationHandler(
                 sub (Method m, *list<auto> args) {
                     string name = m.getName();
                     if (name != "onSuccess" && name != "onFailure") {
+                        return;
+                    }
+                    # a result that Paho reports on the thread that starts the connect is handled after the lock is
+                    # released
+                    if (rc.deferSyncResult(name == "onSuccess")) {
                         return;
                     }
                     try {
@@ -431,16 +500,29 @@ class MqttReconnector {
                 }), load_class("org/eclipse/paho/mqttv5/client/MqttActionListener"));
             # the connect is started with the lock held, so that a release after this point finds the client
             # connecting, and aborts the connect
+            sync_tid = gettid();
+            remove sync_result;
             try {
                 ac.connect(opts, NOTHING, listener);
-                return;
             } catch (hash<ExceptionInfo> ex) {
                 # the connect was refused; Paho calls no listener then
                 refused = ex;
             }
-            log_refused = !refused_logged;
-            refused_logged = True;
-            l = logger;
+            sync_tid = 0;
+            sync_ok = remove sync_result;
+            if (!refused && !exists sync_ok) {
+                # the connect is in progress
+                attempt_id = ++attempt_seq;
+                if (timeout_ms > 0) {
+                    scheduleWatchdog(attempt_id);
+                }
+                return;
+            }
+            if (refused) {
+                log_refused = !refused_logged;
+                refused_logged = True;
+                l = logger;
+            }
         }
         if (log_refused && l) {
             try {
@@ -450,13 +532,26 @@ class MqttReconnector {
                 # the warning cannot be logged; the attempt is made again
             }
         }
-        attemptDone(False, gen);
+        attemptDone(sync_ok ?? False, gen);
+    }
+
+    #! Records the result of an attempt that Paho reports on the thread that starts its connect
+    /** @return @ref True if the result was recorded: the attempt handles it after it released the lock
+    */
+    private:internal bool deferSyncResult(bool ok) {
+        lck.enter();
+        on_exit lck.exit();
+        if (!sync_tid || sync_tid != gettid()) {
+            return False;
+        }
+        sync_result = ok;
+        return True;
     }
 
     #! Records the result of a reconnect attempt; called by Paho, or after a connect that Paho refused
     /** The result of an attempt after the release is ignored: the release disconnects a client that the attempt
-        connected before it; so is the result of an attempt that a loss of the connection or the end of the cycle
-        superseded
+        connected before it; so is the result of an attempt that a loss of the connection, its watchdog or the end of
+        the cycle superseded.  Called without the lock
 
         @param ok @ref True if the attempt connected the client
         @param gen the attempt generation when the attempt started
@@ -473,6 +568,8 @@ class MqttReconnector {
         if (closed || gen != generation) {
             return;
         }
+        # the attempt is over, so its watchdog does nothing
+        attempt_id = 0;
         # a successful attempt ends the cycle
         if (ok) {
             endCycle();
@@ -482,20 +579,65 @@ class MqttReconnector {
         scheduleAttempt(delay);
     }
 
+    #! Aborts an attempt whose connect did not complete within the connection timeout, and schedules the next one;
+    #! runs in the thread of the cycle
+    /** The attempt is superseded first, so that its result is ignored; its connect is aborted as the release aborts
+        a connect (without closing the client), without the lock: Paho's abort waits for its callback thread, which
+        can be reporting the result.  An attempt that connected the client in the meantime ends the cycle instead
+
+        @param aid the number of the attempt
+    */
+    private:internal attemptTimedOut(int aid) {
+        if (reconnect_hook) {
+            reconnect_hook("timeout");
+        }
+        object ac;
+        int gen;
+        {
+            lck.enter();
+            on_exit lck.exit();
+            if (closed || aid != attempt_id) {
+                return;
+            }
+            *object a = async_ref.get();
+            if (!a || a.isConnected()) {
+                endCycle();
+                return;
+            }
+            attempt_id = 0;
+            gen = ++generation;
+            ac = a;
+        }
+        try {
+            ac.disconnectForcibly(0, 0, False);
+        } catch (hash<ExceptionInfo> ex) {
+            # the client was released and closed in the meantime, or the connect ended; the next attempt (if any)
+            # handles the client's state
+        }
+        lck.enter();
+        on_exit lck.exit();
+        # nothing is scheduled after the release, a loss of the connection or the end of the cycle
+        if (closed || gen != generation) {
+            return;
+        }
+        delay = getNextDelay(delay, max_delay);
+        scheduleAttempt(delay);
+    }
+
     #! Ends the cycle after an error, which is reported; no error is raised
-    /** A later loss of the connection starts a new cycle
+    /** A later loss of the connection starts a new cycle.  Called without the lock
 
         @param ex the error
         @param gen the attempt generation of the task or the attempt that raised the error: an error of a superseded
-        one does not end the cycle
+        one does not end the cycle; if not given, the error ends the running cycle
     */
-    private:internal cycleFailed(hash<ExceptionInfo> ex, int gen) {
+    private:internal cycleFailed(hash<ExceptionInfo> ex, *int gen) {
         *MqttCallbackDispatcher r;
         *LoggerInterface l;
         try {
             lck.enter();
             on_exit lck.exit();
-            if (closed || gen != generation) {
+            if (closed || (exists gen && gen != generation)) {
                 return;
             }
             r = endCycle();
@@ -907,7 +1049,8 @@ class MqttSharedClient {
         #! The automatic reconnect cycle of the client, with the \c auto_reconnect option (qore#9471)
         *MqttReconnector reconnector;
 
-        #! The callback set on the client, which calls the dispatcher; set when the first handler is registered
+        #! The callback set on the client, which calls the dispatcher; set when the first handler is registered, or
+        #! when the client is made with \c auto_reconnect (the cycle starts from its disconnected callback)
         auto callback;
 
         #! The logger of the provider that released the client or set its logger last, for the disconnect message

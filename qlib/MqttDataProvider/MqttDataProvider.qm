@@ -241,14 +241,23 @@ module MqttDataProvider {
     provider started its events (a client that only publishes).  A reconnect does not subscribe the provider's topic
     filter again: the next provider that starts its events does (see "Child providers and copies share the
     connection" above).  The cycle runs in a daemon Java thread named <tt>"MQTT Reconnect: <client ID>"</tt>, which
-    does not keep the process from exiting; so do Paho's threads of a connection that the cycle made, which are
-    created from it (unlike those of a connection that a provider made).
+    does not keep the process from exiting; so do Paho's receiver, sender and callback threads of a connection that
+    the cycle made, which are created from it (unlike those of a connection that a provider made).  Paho's
+    <tt>"MQTT Ping"</tt> timer thread of a connection is not a daemon thread, but Paho ends it when the connection
+    is shut down, also by the release of the client.
+
+    Paho has no timeout for the CONNACK of a connect (\c connect_timeout covers only the network connection), so a
+    connect to a server that accepts the network connection but never answers would wait forever, also with Paho's
+    own automatic reconnect.  A reconnect attempt whose connect is still in progress after \c connect_timeout (30
+    seconds by default; no limit if it is 0) is therefore aborted (without a DISCONNECT packet), and the next attempt
+    is made after the next delay.
 
     An error of the reconnect cycle ends it: it is reported to the error handlers of the providers that started their
     events (which log it with their loggers), or, if there are none, logged with the client's logger (the logger of
     the provider that set its logger last); a later loss of the connection, after the client is connected again,
     starts a new cycle.  A reconnect attempt that the client refuses to start (for example, while a provider
-    connects it) is made again after the next delay, and is logged as a warning once per cycle.
+    connects it) is made again after the next delay, and is logged as a warning once after each loss of the
+    connection.
 
     When the client is released (its last provider stops its events or is deleted), no reconnect cycle and no
     reconnect attempt starts any more, also when the release runs at the same time as the loss of the connection is

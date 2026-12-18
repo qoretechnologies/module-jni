@@ -127,6 +127,10 @@ public class MqttDataProviderTest inherits QUnit::Test {
             \fakeBrokerSupersededAttemptResultTest());
         addTestCase("fake broker: a reconnect attempt that the client refuses is made again and logged",
             \fakeBrokerRefusedReconnectAttemptTest());
+        addTestCase("fake broker: a reconnect attempt whose connect does not complete in time is aborted",
+            \fakeBrokerReconnectAttemptTimeoutTest());
+        addTestCase("fake broker: a reconnect attempt's failure reported on its thread is handled without the lock",
+            \fakeBrokerSyncAttemptFailureTest());
         addTestCase("fake broker: a client that only publishes reconnects", \fakeBrokerPublishOnlyReconnectTest());
         addTestCase("fake broker: an error of the reconnect cycle of a client that only publishes is logged",
             \fakeBrokerPublishOnlyCycleErrorTest());
@@ -2986,7 +2990,7 @@ components:
             setReconnectHook(reconnector, \rec.hook());
             on_exit {
                 setReconnectHook(reconnector, NOTHING);
-                rec.open();
+                rec.openAll();
             }
             MqttReleaseOnDisconnectedObserver obs(dp, False);
             on_exit obs.clear();
@@ -3021,8 +3025,8 @@ components:
     #! A reconnect attempt that the client refuses to start, as a send connects the client, is made again with the
     #! next delay, and logged once as a warning
     /** The cycle's test hook parks the first attempt; a send connects the client then, and the broker holds its
-        CONNACK, so that Paho refuses the attempt's connect (connect in progress).  The next attempt finds the client
-        connected, and ends the cycle
+        CONNACK, so that Paho refuses the attempt's connect (connect in progress).  The hook parks the next attempt
+        until the send completed: it finds the client connected, and ends the cycle
     */
     fakeBrokerRefusedReconnectAttemptTest() {
         string client_id = "QoreTestReconnectRefused";
@@ -3036,11 +3040,11 @@ components:
             sendTestMessage(dp);
             assertEq("PUBLISH", broker.waitFor("PUBLISH"));
             object reconnector = getReconnector(dp);
-            MqttReconnectStepRecorder rec("attempt");
+            MqttReconnectStepRecorder rec("attempt", 2);
             setReconnectHook(reconnector, \rec.hook());
             on_exit {
                 setReconnectHook(reconnector, NOTHING);
-                rec.open();
+                rec.openAll();
                 if (connack.getCount()) {
                     connack.dec();
                 }
@@ -3057,8 +3061,11 @@ components:
                 "delay");
             assertEq({"step": "done", "value": False}, rec.waitStep());
             connack.dec();
+            # the next attempt is parked until the send completed, so that it finds the client connected
+            rec.waitParked();
             assertEq(0, sent.waitForZero(30s), "the send completes");
             assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+            rec.open();
             assertEq({"step": "attempt", "value": NOTHING}, rec.waitStep(), "the next attempt runs");
             joinReconnectThreads(client_id);
             assertEq((), getReconnectThreads(client_id), "the next attempt found the client connected, and ended the "
@@ -3071,6 +3078,137 @@ components:
         assertEq(2, broker.getConnections());
         assertEq(1, log.count("MQTT: A reconnect attempt of the client could not be started"),
             "the refused attempt is logged once");
+        assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
+    }
+
+    #! A reconnect attempt whose connect is still in progress after the connection timeout is aborted, and the next
+    #! attempt reconnects the client
+    /** The broker never sends the CONNACK of the first attempt's connection (until the end of the test): Paho has
+        no timeout for it, so that the cycle waited forever.  The watchdog of the attempt, after \c connect_timeout
+        (1 second), aborts the connect, and schedules the next attempt with the next delay
+    */
+    fakeBrokerReconnectAttemptTimeoutTest() {
+        string client_id = "QoreTestReconnectTimeout";
+        MqttFakeBroker broker(3);
+        MqttTestLogAppender log();
+        Logger logger("mqtt-reconnect-timeout", LoggerLevel::getLevelDebug());
+        logger.addAppender(log);
+        # the first attempt's connection gets no CONNACK
+        broker.gateConnect(2);
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "qore/test/reconnect",
+                "auto_reconnect": True, "connect_timeout": 1});
+            dp.setLogger(logger);
+            object reconnector = getReconnector(dp);
+            Queue steps();
+            setReconnectHook(reconnector, sub (string step, auto value) {
+                if (step == "schedule" || step == "timeout") {
+                    steps.push({"step": step, "value": value});
+                }
+            });
+            on_exit setReconnectHook(reconnector, NOTHING);
+            Queue events();
+            dp.registerObserver(new MqttConnectionEventsObserver(events));
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id);
+            broker.drop();
+            assertEq(MqttDataProvider::EVENT_MQTT_DISCONNECTED, events.get(30s).event_id);
+            assertEq({"step": "schedule", "value": 1000}, steps.get(30s));
+            assertEq("CONNECT", broker.waitFor("CONNECT"), "the first attempt connects");
+            assertEq({"step": "timeout", "value": NOTHING}, steps.get(30s), "the attempt's watchdog runs");
+            assertEq({"step": "schedule", "value": 2000}, steps.get(30s), "the watchdog schedules the next attempt "
+                "with the next delay");
+            assertEq("CONNECT", broker.waitFor("CONNECT"), "the next attempt connects");
+            hash<auto> ev = events.get(30s);
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, ev.event_id, "the next attempt reconnects the client");
+            assertTrue(ev.data.reconnect);
+            joinReconnectThreads(client_id);
+            assertEq((), getReconnectThreads(client_id), "the cycle ended");
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(3, broker.getConnections());
+        assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
+    }
+
+    #! The result of an attempt that Paho reports on the thread that starts its connect is handled without the lock
+    /** A \c java.util.logging filter parks the attempt's thread in Paho's connect, after Paho checked the client's
+        state; a send connects the client then, and the broker holds its CONNACK, so that Paho fails to start the
+        attempt's connect, and reports the failure to the listener on the attempt's thread, which holds the lock.
+        The result is handled after the lock was released: the attempt is made again with the next delay.  The test
+        hook parks the next attempt until the send completed
+    */
+    fakeBrokerSyncAttemptFailureTest() {
+        string client_id = "QoreTestReconnectSyncFailure";
+        MqttFakeBroker broker(2);
+        MqttTestLogAppender log();
+        Counter connack = broker.gateConnect(2);
+        Counter sent(1);
+        Queue paho_parked();
+        Counter paho_gate(1);
+        {
+            MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+            # the first send makes the provider's client, and connects it
+            sendTestMessage(dp);
+            assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+            object reconnector = getReconnector(dp);
+            Gate lck = Reflection::Class::getClass(reconnector).getNormalMember("lck").getValue(reconnector);
+            Queue steps();
+            Counter attempt_gate(1);
+            int attempts = 0;
+            setReconnectHook(reconnector, sub (string step, auto value) {
+                if (step == "result") {
+                    steps.push({"step": step, "value": value, "locked": lck.numInside()});
+                    return;
+                }
+                steps.push({"step": step, "value": value});
+                # the next attempt waits until the send completed
+                if (step == "attempt" && ++attempts == 2) {
+                    attempt_gate.waitForZero(30s);
+                }
+            });
+            PahoLogBarrier pb("org.eclipse.paho.mqttv5.client.MqttAsyncClient", "connect", client_id, "connect",
+                paho_parked, paho_gate, "cleanStart=");
+            on_exit {
+                pb.uninstall();
+                setReconnectHook(reconnector, NOTHING);
+                if (attempt_gate.getCount()) {
+                    attempt_gate.dec();
+                }
+                if (connack.getCount()) {
+                    connack.dec();
+                }
+            }
+            broker.drop();
+            assertEq("connect", paho_parked.get(30s), "the attempt's thread is parked in Paho's connect");
+            # a send connects the client, and waits for the CONNACK that the broker holds
+            background MqttDataProviderTest::sendInThread(dp, sent);
+            assertEq("CONNECT", broker.waitFor("CONNECT"), "the send connects the client");
+            paho_gate.dec();
+            assertEq({"step": "schedule", "value": 1000}, steps.get(30s));
+            assertEq({"step": "attempt", "value": NOTHING}, steps.get(30s));
+            assertEq({"step": "connect", "value": NOTHING}, steps.get(30s));
+            assertEq({"step": "result", "value": False, "locked": 0}, steps.get(30s), "the failure that Paho reports "
+                "on the attempt's thread is handled without the lock");
+            assertEq({"step": "schedule", "value": 2000}, steps.get(30s), "the attempt is made again with the next "
+                "delay");
+            assertEq({"step": "done", "value": False}, steps.get(30s));
+            connack.dec();
+            assertEq(0, sent.waitForZero(30s), "the send completes");
+            assertEq("PUBLISH", broker.waitFor("PUBLISH"));
+            attempt_gate.dec();
+            assertEq({"step": "attempt", "value": NOTHING}, steps.get(30s), "the next attempt runs");
+            joinReconnectThreads(client_id);
+            assertEq((), getReconnectThreads(client_id), "the next attempt found the client connected, and ended the "
+                "cycle");
+            assertEq(0, steps.size(), "the next attempt does not connect");
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(2, broker.getConnections());
+        assertEq(0, log.count("MQTT: A reconnect attempt of the client could not be started"),
+            "Paho reported the failure to the listener: the attempt was not refused");
         assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
     }
 
@@ -3649,64 +3787,84 @@ class MqttReconnectHookBarrier {
     }
 }
 
-#! The test hook of a reconnect cycle: parks the first step at a point, and records the steps after it
+#! The test hook of a reconnect cycle: parks the first steps at a point, and records the steps after the first one
 class MqttReconnectStepRecorder {
     private {
         string point;
+        #! the gates of the parks, in order
+        list<Counter> gates = ();
+        #! the number of parks so far, and of the gates opened
+        int parked_n = 0;
+        int opened_n = 0;
         Queue parked();
-        Counter gate(1);
-        bool armed = True;
         bool recording = False;
         Queue steps();
         list<string> all = ();
         Mutex m();
     }
 
-    constructor(string point) {
+    #! Parks the thread at the first given number of steps at the point
+    constructor(string point, int parks = 1) {
         self.point = point;
+        for (int i = 0; i < parks; ++i) {
+            gates += new Counter(1);
+        }
     }
 
     #! The hook, called by the cycle with a step and an optional value
     hook(string step, auto value) {
+        *Counter gate;
         {
             m.lock();
             on_exit m.unlock();
             if (recording) {
                 all += step;
                 steps.push({"step": step, "value": value});
-                return;
             }
-            if (step != point || !armed) {
-                return;
+            if (step == point && parked_n < gates.size()) {
+                gate = gates[parked_n++];
+                recording = True;
             }
-            armed = False;
-            recording = True;
         }
-        parked.push(value);
-        gate.waitForZero(30s);
+        if (gate) {
+            parked.push(value);
+            gate.waitForZero(30s);
+        }
     }
 
-    #! Returns the value of the parked step; waits at most 30 seconds
+    #! Returns the value of the next parked step; waits at most 30 seconds
     auto waitParked() {
         return parked.get(30s);
     }
 
-    #! Returns the next step after the parked one, as a hash with the step and its value; waits at most 30 seconds
+    #! Returns the next step after the first parked one, as a hash with the step and its value; waits at most 30
+    #! seconds
     hash<auto> waitStep() {
         return steps.get(30s);
     }
 
-    #! Returns the steps after the parked one
+    #! Returns the steps after the first parked one
     list<string> getSteps() {
         m.lock();
         on_exit m.unlock();
         return all;
     }
 
-    #! Lets the parked thread go on
+    #! Lets the next parked thread go on (in the order of the parks)
     open() {
-        if (gate.getCount()) {
-            gate.dec();
+        m.lock();
+        on_exit m.unlock();
+        if (opened_n < gates.size()) {
+            gates[opened_n++].dec();
+        }
+    }
+
+    #! Lets all parked threads go on, also those that park later
+    openAll() {
+        m.lock();
+        on_exit m.unlock();
+        while (opened_n < gates.size()) {
+            gates[opened_n++].dec();
         }
     }
 }
