@@ -26,6 +26,10 @@
 */
 class JniQoreSubclassLifecycleTest inherits QUnit::Test {
     public {
+        #! the end of the error of a copy of an object of a Java class that extends a Qore class (qore#8753): the
+        #! whole text is compared, so that it is not confused with the error of another Java class (qore#8814)
+        const CopyError = ", which extends a Qore class: its Java object cannot be copied";
+
         #! the Java test classes
         const JavaSources = {
             "JavaChild": "public class JavaChild extends qore.Base {
@@ -1518,7 +1522,7 @@ hash<auto> sub ctor_over_case(string how) {
         foreach hash<auto> h in ({"how": "new", "class": "JavaChild"}, {"how": "c-new", "class": "JavaC"},
                 {"how": "gc-new", "class": "JavaGC"}) {
             hash<auto> rv = p.callFunction("copy_case", h.how);
-            assertRegex("^JNI-ERROR: cannot copy an object of Java class '" + h."class" + "'", rv.err, h.how);
+            assertEq("JNI-ERROR: cannot copy an object of Java class '" + h."class" + "'" + CopyError, rv.err, h.how);
             assertEq(("Base copy", "Base destructor"), rv.after_copy, h.how);
             # the original object is not affected
             assertEq(h.how == "new" ? "java" : "javac", rv.name, h.how);
@@ -1527,14 +1531,14 @@ hash<auto> sub ctor_over_case(string how) {
         }
         # an object that Java creates is saved: it is destroyed when it is released
         hash<auto> rv = p.callFunction("copy_case", "java");
-        assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaChild'", rv.err, rv.err);
+        assertEq("JNI-ERROR: cannot copy an object of Java class 'JavaChild'" + CopyError, rv.err, rv.err);
         assertEq(("Base copy", "Base destructor"), rv.after_copy);
         assertEq("java", rv.name);
         assertEq((), rv.after_scope);
         assertEq(("Base destructor", "sentinel base"), rv.after_clear);
         # a Qore subclass of the grandchild
         rv = p.callFunction("copy_case", "qgc");
-        assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaGC'", rv.err, rv.err);
+        assertEq("JNI-ERROR: cannot copy an object of Java class 'JavaGC'" + CopyError, rv.err, rv.err);
         assertEq(("Base copy", "QGC destructor", "Base destructor"), rv.after_copy);
         assertEq("qgc", rv.name);
         assertEq(("QGC destructor", "Base destructor", "sentinel base"), rv.after_scope);
@@ -1717,7 +1721,8 @@ hash<auto> sub ctor_over_case(string how) {
         assertEq(2, rv.count);
         assertEq(2, rv.java_count);
         assertEq(0, rv.saved);
-        assertRegex("^JNI-ERROR: cannot copy an object of Java class 'JavaCounter'", rv.copy_err, rv.copy_err);
+        assertEq("JNI-ERROR: cannot copy an object of Java class 'JavaCounter'" + CopyError, rv.copy_err,
+            rv.copy_err);
         assertEq(2, rv.count_after_copy);
         # the constructor of the builtin class has run without arguments for an object that Qore code creates
         assertRegex("^JNI-ERROR: cannot pass arguments to the constructor of Qore class 'Counter' from the "

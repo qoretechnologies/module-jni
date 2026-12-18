@@ -47,6 +47,15 @@ qclass JavaArray [arg=Array* array; ns=Jni::org::qore::jni; vparent=Object; flag
 private:internal JavaArray::constructor() {
 }
 
+//! Copying is not supported: the Java object of the array cannot be copied (qore#8814)
+/**
+    @throw JNI-ERROR always thrown
+ */
+JavaArray::copy() {
+    xsink->raiseException("JNI-ERROR", "cannot copy an object of class '%s': its Java object cannot be copied",
+        "JavaArray");
+}
+
 //! Returns the class of the object.
 /**
     @return the class of the object
