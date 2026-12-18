@@ -14,8 +14,9 @@
       loss of the connection starts the reconnect again (also a loss right after a reconnect attempt's CONNACK,
       whose result Paho can drop), a client that only publishes is reconnected as well, a reconnect attempt whose
       connect does not complete within \c connect_timeout is aborted (Paho has no CONNACK timeout; with several
-      \c server_uris, also Paho's own connect to the next URI, which the next attempt adopts), and an error of
-      the reconnect that no provider's error handler receives is logged with the client's logger
+      \c server_uris, also Paho's own connect to the next URI, which the next attempt adopts; a provider's connect
+      is never aborted), and an error of the reconnect that no provider's error handler receives is logged with
+      the client's logger
     - Kotlin code compiled with \c qkotlinc or \c org.qore.jni.compiler.QoreKotlinCompiler can
       now use the \c qoremod, \c python and \c pythonmod dynamic imports, names quoted in backticks (such as
       <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class

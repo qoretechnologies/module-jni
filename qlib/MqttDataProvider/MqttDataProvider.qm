@@ -253,7 +253,8 @@ module MqttDataProvider {
     is made after the next delay; for a reconnect attempt, \c connect_timeout bounds the whole connect, including
     the TLS handshake and the CONNACK.  With several \c server_uris, Paho goes on with the next URI by itself when
     a connect fails (also after an abort); the next attempt then adopts that connect, which is bounded by
-    \c connect_timeout as well, unless a provider connects the client.
+    \c connect_timeout as well, and whose result is the attempt's result, unless a provider connects the client.
+    A provider's connect is never aborted by the reconnect (a send while the client is disconnected connects it).
 
     An error of the reconnect cycle ends it: it is reported to the error handlers of the providers that started their
     events (which log it with their loggers), or, if there are none, logged with the client's logger (the logger of
