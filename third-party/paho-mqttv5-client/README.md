@@ -25,12 +25,19 @@ it instead of the release jar.
    acknowledgment that it makes then (a manual `messageArrivedComplete()`, or Paho's automatic QoS 1 PUBACK after
    `messageArrived()` returns) must not go out on the new connection, where the message ID can name another message.
 
+4. In Paho 1.2.5, an acknowledgment that is made while the client is disconnected (after `ClientState.disconnected()`
+   cleared the pending flows, and before the next connection's CONNACK) is queued, and stops the next connect:
+   `ClientState.get()` returns `null` while the client is not connected and the first pending flow is not a CONNECT,
+   so the next connection's `CommsSender` ends before it reports that it runs, and `CommsSender.start()` waits
+   forever in `while (!isRunning())` on the connect thread (`MQTT Con: <client id>`); the CONNECT is never sent.
+   This happens when a handler returns after the connection was lost and before the next connect starts.
+
 No Paho release has a fix. 1.2.5 is the latest release, and upstream `master` (commit 9c742c1d, 2024-01-19) has the
 same `CommsCallback.start()` and `ConnectBG.start()`.
 
 ## The patch
 
-`paho-1.2.5-qore.patch` changes `CommsCallback.java` and `ClientComms.java`:
+`paho-1.2.5-qore.patch` changes `CommsCallback.java`, `ClientState.java` and `ClientComms.java`:
 
 - Each `CommsCallback.start()` increments a generation. A callback thread runs only while its own generation is the
   current one.
@@ -47,12 +54,19 @@ same `CommsCallback.start()` and `ConnectBG.start()`.
   local), and an acknowledgment made on a callback thread (the automatic QoS 1 PUBACK, or a manual
   `messageArrivedComplete()` for QoS 1 or 2) checks that the thread's generation is still the current one, and
   queues the acknowledgment, with a lock held that `start()` also holds while it increments the generation; a stale
-  acknowledgment is not sent (logged at `FINE`). This is enough because the next connection's CONNACK, which
-  replaces the queued acknowledgments (`ClientState.restoreInflightMessages()`), is processed only after `start()`
-  for that connection, which comes before its CONNECT is sent: an acknowledgment queued before the generation
-  changed is either sent on its own connection or dropped, never sent on the next one. The check is not made for a
-  `messageArrivedComplete()` call on another thread, which acknowledges on the current connection as upstream does.
-  The lock is held for no wait (an acknowledgment is only queued), and is taken with no other lock held.
+  acknowledgment is not sent (logged at `FINE`). The next connection's `start()` comes before its CONNECT is sent,
+  so an acknowledgment made on the callback thread of an earlier connection is never queued once the next
+  connection can be connected. The check is not made for a `messageArrivedComplete()` call on another thread,
+  which acknowledges on the current connection as upstream does. The lock is held for no wait (an acknowledgment
+  is only queued), and is taken with no other lock held.
+- A manual acknowledgment (`messageArrivedComplete()`, on any thread) is queued only while the client is connected
+  (`ClientState.sendAckIfConnected()`); otherwise it is not sent (logged at `FINE`). The check and the queueing are
+  made with the queue lock held, and `ClientState.disconnected()` clears the connected flag with that lock held
+  before it clears the pending flows, so a manual acknowledgment is either queued before the pending flows of its
+  connection are cleared, or not queued at all: it never stops the next connect (problem 4). Together with the
+  generation check, a manual acknowledgment of an earlier connection is never sent on a later one. Upstream would
+  not send an acknowledgment queued while disconnected either: the next CONNACK replaces the pending flows
+  (`ClientState.restoreInflightMessages()`).
 - `start()` no longer takes the queue lock with the lifecycle lock held, as an earlier thread can hold the queue lock
   while it reads its state.
 - A `stop()` between `start()` and the moment the new thread runs stops that thread as well (it ends as soon as it
@@ -60,6 +74,14 @@ same `CommsCallback.start()` and `ConnectBG.start()`.
   which left a callback thread running.
 - `ConnectBG.start()` creates the connect thread with its name (`new Thread(this, threadName)`), so it can be found
   by its name as soon as it exists. With an executor service, the thread is still named when the task runs.
+
+### Known limitation
+
+Paho's automatic QoS 1 PUBACK (without manual acknowledgments) is still queued when `messageArrived()` returns
+while the client is disconnected (`CommsCallback.handleMessage()`), and then stops the next connect as in problem 4;
+`CommsSender.start()` still waits without a bound for a sender that ended. Paho 1.2.5 has the same problem. The
+MqttDataProvider module uses manual acknowledgments for QoS 1 messages only with its `manual_acks` option;
+otherwise Paho acknowledges a QoS 1 message itself.
 
 ## Provenance
 
@@ -74,7 +96,7 @@ same `CommsCallback.start()` and `ConnectBG.start()`.
   upstream `pom.xml`), with `-1.8 -g`. Compiled that way, all 125 classes of the unpatched tag have the same code,
   line number and local variable tables as the classes in the release jar. Their bytes differ only in the order of
   their constant pools, which the Eclipse signing process rewrote (pack200 conditioning).
-- Patched jar sha256: `aaabc9b394aa49e3b12e0182dd25d18590ba2ff77cd3f618f697ee667c51c9bb`.
+- Patched jar sha256: `f23c6426096bea85506a16dd0ff28c922e94302391f83c8182236011d7915462`.
 
 ## How the jar is made
 
@@ -82,9 +104,10 @@ same `CommsCallback.start()` and `ConnectBG.start()`.
 download that fails the check is deleted, never cached). It compiles the upstream source with and without the
 patch, with ECJ 3.21.0 (`-1.8 -g`), and copies the release jar with these changes:
 
-- The classes whose compiled bytes differ are replaced: the patched `CommsCallback` and `ClientComms$ConnectBG`
-  classes, and the classes of the same source files whose code is unchanged, but whose line number tables changed
-  (`CommsCallback$State`, `ClientComms` and its other nested classes), so that all of them match the patched source.
+- The classes whose compiled bytes differ are replaced: the patched `CommsCallback`, `ClientState` and
+  `ClientComms$ConnectBG` classes, and the classes of the same source files whose code is unchanged, but whose line
+  number tables changed (`CommsCallback$State`, `ClientComms` and its other nested classes), so that all of them
+  match the patched source.
 - `CommsCallback$1.class` (the patch's `Runnable`) is added.
 - The Eclipse signature (`META-INF/ECLIPSE_.SF`, `META-INF/ECLIPSE_.RSA`) and the per-entry digests of the manifest
   are removed, as they no longer verify.

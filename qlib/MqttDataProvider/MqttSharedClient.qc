@@ -124,7 +124,9 @@ class MqttHandlerRegistration {
     \c third-party/paho-mqttv5-client in the module's source): a connect that starts while the client's callback
     thread of the earlier connection still runs a handler starts a new callback thread (Paho 1.2.5 waited forever
     then), a message is acknowledged only on the connection that it came from (an acknowledgment made on the
-    callback thread of an earlier connection is not sent), and a connect thread is named when it is created (Paho
+    callback thread of an earlier connection is not sent), a manual acknowledgment is not queued while the client
+    is disconnected (Paho 1.2.5 queued it, and the next connect then never completed), and a connect thread is
+    named when it is created (Paho
     1.2.5 named it when it ran, so a thread that did not run yet could not be found by its name)
 */
 class MqttPahoComms {
@@ -1212,7 +1214,9 @@ class MqttCallbackDispatcher {
         called, and PUBCOMP when the broker sends PUBREL; Paho's messageArrivedComplete() would send another PUBCOMP
         for it, without a PUBREL.
 
-        The handlers of a message can return after the connection was lost and the client connected again (the
+        The handlers of a message can return after the connection was lost.  While the client is disconnected, the
+        bundled Paho client does not queue the acknowledgment (in Paho 1.2.5, a queued acknowledgment made the next
+        connect wait forever).  The handlers can also return after the client connected again (the
         bundled Paho client starts a new callback thread for the new connection while the earlier one still runs a
         handler).  The bundled Paho client does not acknowledge such a message on the new connection, where its
         packet identifier can name another message: an acknowledgment made on the callback thread of an earlier
@@ -1308,7 +1312,8 @@ class MqttCallbackDispatcher {
         and logs it only at its \c FINE level, so the error would be lost
 
         Called on the client's callback thread that dispatched the message: the bundled Paho client does not send the
-        acknowledgment if that thread belongs to an earlier connection (see dispatch())
+        acknowledgment if that thread belongs to an earlier connection, or while the client is disconnected (see
+        dispatch())
     */
     private:internal acknowledge(string topic, MqttMessage message, list<MqttHandlerRegistration> called) {
         # Paho acknowledged a QoS 2 message when it arrived; a QoS 0 message has no acknowledgment

@@ -61,8 +61,9 @@ third-party/paho-mqttv5-client/paho-1.2.5-qore.patch of the Qore jni module
 (https://github.com/qoretechnologies/module-jni) changes are compiled from the upstream v1.2.5 source
 (commit 570ed6eeaba81b0865821fed6de0d36142fedfde) with that patch: a connect that starts while the callback
 thread of the earlier connection is still finishing a callback starts a new callback thread, a message is
-acknowledged only on its own connection, and Paho's connect thread is named when it is created.  The Eclipse signature was removed.  All other members are unchanged.  The
-source code of this version is the upstream source with that patch; see
+acknowledged only on its own connection, a manual acknowledgment is made only while the client is connected,
+and Paho's connect thread is named when it is created.  The Eclipse signature was removed.  All other members
+are unchanged.  The source code of this version is the upstream source with that patch; see
 third-party/paho-mqttv5-client/README.md in the module's source.
 """
 

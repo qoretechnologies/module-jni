@@ -145,6 +145,17 @@ public class MqttDataProviderTest inherits QUnit::Test {
             "next attempt's connection", \fakeBrokerManualAckAfterAbortTest());
         addTestCase("fake broker: with manual_acks, a message of the live connection is acknowledged after a late "
             "loss of the earlier connection", \fakeBrokerManualAckLateDisconnectedTest());
+        addTestCase("fake broker: with manual_acks, a message whose handler returns while the client is disconnected "
+            "is not acknowledged, and a send connects the client", sub () { fakeBrokerAckWhileDisconnectedTest(False,
+            1); });
+        addTestCase("fake broker: with manual_acks, a message whose handler returns while the client is disconnected "
+            "is not acknowledged, and the automatic reconnect connects the client", sub () {
+            fakeBrokerAckWhileDisconnectedTest(True, 1); });
+        addTestCase("fake broker: with manual_acks, a QoS 0 message whose handler returns while the client is "
+            "disconnected; a send connects the client", sub () { fakeBrokerAckWhileDisconnectedTest(False, 0); });
+        addTestCase("fake broker: with manual_acks, a QoS 0 message whose handler returns while the client is "
+            "disconnected; the automatic reconnect connects the client", sub () {
+            fakeBrokerAckWhileDisconnectedTest(True, 0); });
         addTestCase("fake broker: a provider's connect between the watchdog's check and abort is refused",
             \fakeBrokerWatchdogAbortWindowTest());
         addTestCase("fake broker: an attempt does not adopt a connect that ended after it refused the attempt",
@@ -3875,17 +3886,108 @@ components:
             }
             assertTrue(disconnected, "the loss of the earlier connection is dispatched while the handler is parked");
             obs.open();
-            obs.getThread().join(30000);
             assertEq("sent", sent.get(30s), "the send connected the client again");
-            assertEq("PUBLISH", broker.waitFor("PUB"), "the send's message");
-            # the acknowledgment was queued before this message
+            # the send's message can reach the broker before or after the acknowledgment of the parked message
+            list<string> pubs = (broker.waitFor("PUB"), broker.waitFor("PUB"));
+            assertEq(("PUBACK 1", "PUBLISH"), sort(pubs), "the message of the live connection is acknowledged, and "
+                "the send's message is sent");
             sendTestMessage(dp);
-            assertEq("PUBACK 1", broker.waitFor("PUB"), "the message of the live connection is acknowledged");
             assertEq("PUBLISH", broker.waitFor("PUB"));
             dp.stopEvents();
         }
         assertEq(0, broker.waitDone(), "the connections are done");
         assertEq(("PUBACK 1",), broker.getAcks(), "the message of the live connection is acknowledged once");
+    }
+
+    #! With manual_acks, a message whose handler returns after the loss of its connection, before the client
+    #! connects again, is not acknowledged, and the client connects again
+    /** The handler of a message parks Paho's callback thread; the broker drops the connection, and the handler
+        returns after the loss was dispatched, before the client connects again (with \c auto_reconnect, the
+        reconnect cycle is parked before its delay).  An acknowledgment queued then was never sent, and stopped the
+        next connect: Paho's sender of the next connection ended at once on the queued acknowledgment, and Paho's
+        connect thread waited forever for it to run, so the CONNECT was never sent.  The bundled Paho client does
+        not queue a manual acknowledgment while the client is disconnected.  A QoS 0 message, which has no
+        acknowledgment, is the control (reported in review of qore#9471)
+
+        @param auto_reconnect if the automatic reconnect connects the client again; otherwise a send does
+        @param qos the QoS of the message
+    */
+    fakeBrokerAckWhileDisconnectedTest(bool auto_reconnect, int qos) {
+        string client_id = sprintf("QoreTestAckWhileDisconnected%s%d", auto_reconnect ? "Auto" : "", qos);
+        MqttFakeBroker broker(2);
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "t",
+                "subscription_qos": 1, "manual_acks": True, "auto_reconnect": auto_reconnect});
+            Queue events();
+            MqttParkingMessageObserver obs(events);
+            dp.registerObserver(obs);
+            *MqttWatchdogParker wp;
+            *object reconnector;
+            if (auto_reconnect) {
+                wp = new MqttWatchdogParker({"schedule": 1});
+                reconnector = getReconnector(dp);
+            }
+            # Paho's log of the acknowledgment that it does not queue
+            Queue dropped();
+            PahoLogBarrier dropped_log("org.eclipse.paho.mqttv5.client.internal.CommsCallback",
+                "messageArrivedComplete", client_id, "dropped", dropped, new Counter(), "not sent: the client is "
+                "disconnected");
+            on_exit {
+                dropped_log.uninstall();
+                if (reconnector) {
+                    setReconnectHook(reconnector, NOTHING);
+                    wp.openAll();
+                }
+                obs.open();
+            }
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id);
+            if (reconnector) {
+                setReconnectHook(reconnector, \wp.hook());
+            }
+            # a message with packet identifier 1
+            broker.deliver(qos ? <320700017400010031> : <30050001740031>);
+            assertEq("parked", obs.waitParked(), "the handler of the message parks the callback thread");
+            broker.drop();
+            assertEq(MqttDataProvider::EVENT_MQTT_DISCONNECTED, events.get(30s).event_id);
+            if (wp) {
+                assertEq("schedule", wp.waitStep().step, "the reconnect cycle is parked before its delay");
+            }
+            # the handler returns; the callback thread of the lost connection ends when it is done with the message
+            obs.open();
+            obs.getThread().join(30000);
+            assertFalse(obs.getThread().isAlive(), "the callback thread of the lost connection ended");
+            if (wp) {
+                wp.openAll();
+            } else {
+                background sub () {
+                    try {
+                        MqttDataProviderTest::sendTestMessage(dp);
+                    } catch (hash<ExceptionInfo> ex) {
+                        printf("%s: %s\n", ex.err, ex.desc);
+                    }
+                }();
+            }
+            assertEq("CONNECT", broker.waitFor("CONNECT"), "the client sends its CONNECT on a new connection");
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id, "the client connected again");
+            # the log record was pushed on the callback thread of the lost connection, which ended
+            assertEq(qos ? 1 : 0, dropped.size(), "Paho logged the acknowledgment that it does not queue");
+            if (!wp) {
+                assertEq("PUBLISH", broker.waitFor("PUB"), "the send's message");
+            }
+            joinConnectThreads(client_id);
+            joinReconnectThreads(client_id);
+            assertEq(0, (select Jni::java::lang::Thread::getAllStackTraces().keySet().toArray(),
+                $1.getName() == "MQTT Con: " + client_id).size(), "Paho's connect threads ended");
+            assertEq((), getReconnectThreads(client_id), "the reconnect threads ended");
+            sendTestMessage(dp);
+            assertEq("PUBLISH", broker.waitFor("PUB"), "the client sends on the new connection");
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(2, broker.getConnections());
+        assertEq((), broker.getAcks(), "no message is acknowledged");
     }
 
     #! A provider's connect between the watchdog's check and its abort is refused: the check and the abort are
