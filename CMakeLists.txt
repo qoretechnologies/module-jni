@@ -2049,6 +2049,14 @@ set_tests_properties(make_inc_reproducibility PROPERTIES TIMEOUT 120)
 add_test(NAME jni_native_catch COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-jni-native-catch.py ${CMAKE_SOURCE_DIR})
 set_tests_properties(jni_native_catch PROPERTIES TIMEOUT 30)
+# the bundled Paho client queues an acknowledgment only while it is connected, with the locks that make it atomic
+# with a disconnect (qore#9471, qore#9551); a static check of its classes, as the race cannot be tested
+# deterministically (see the test)
+add_test(NAME paho_ack_locking COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
+    ${CMAKE_SOURCE_DIR}/test/test-paho-ack-locking.py
+    --jar ${CMAKE_SOURCE_DIR}/qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar
+    --javac ${Java_JAVAC_EXECUTABLE})
+set_tests_properties(paho_ack_locking PROPERTIES TIMEOUT 60)
 add_test(NAME headless_class_import COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-headless-class-import.py
     --qore ${QORE_EXECUTABLE} --module $<TARGET_FILE:jni>)

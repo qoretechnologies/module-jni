@@ -141,6 +141,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
             \fakeBrokerMessageHandlerSendAfterLossTest());
         addTestCase("fake broker: with manual_acks, a message of a lost connection is not acknowledged after a "
             "reconnect", \fakeBrokerManualAckAcrossReconnectTest());
+        addTestCase("fake broker: with automatic acknowledgments, a message of a lost connection is not acknowledged "
+            "after a reconnect", sub () { fakeBrokerManualAckAcrossReconnectTest(False); });
         addTestCase("fake broker: with manual_acks, a message of an aborted connection is not acknowledged on the "
             "next attempt's connection", \fakeBrokerManualAckAfterAbortTest());
         addTestCase("fake broker: with manual_acks, a message of the live connection is acknowledged after a late "
@@ -156,6 +158,18 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("fake broker: with manual_acks, a QoS 0 message whose handler returns while the client is "
             "disconnected; the automatic reconnect connects the client", sub () {
             fakeBrokerAckWhileDisconnectedTest(True, 0); });
+        addTestCase("fake broker: with automatic acknowledgments, a message whose handler returns while the client "
+            "is disconnected is not acknowledged, and a send connects the client", sub () {
+            fakeBrokerAckWhileDisconnectedTest(False, 1, False); });
+        addTestCase("fake broker: with automatic acknowledgments, a message whose handler returns while the client "
+            "is disconnected is not acknowledged, and the automatic reconnect connects the client", sub () {
+            fakeBrokerAckWhileDisconnectedTest(True, 1, False); });
+        addTestCase("fake broker: with automatic acknowledgments, a QoS 0 message whose handler returns while the "
+            "client is disconnected; a send connects the client", sub () {
+            fakeBrokerAckWhileDisconnectedTest(False, 0, False); });
+        addTestCase("fake broker: with automatic acknowledgments, a QoS 0 message whose handler returns while the "
+            "client is disconnected; the automatic reconnect connects the client", sub () {
+            fakeBrokerAckWhileDisconnectedTest(True, 0, False); });
         addTestCase("fake broker: a provider's connect between the watchdog's check and abort is refused",
             \fakeBrokerWatchdogAbortWindowTest());
         addTestCase("fake broker: an attempt does not adopt a connect that ended after it refused the attempt",
@@ -3705,17 +3719,22 @@ components:
         connection, where its packet identifier names another message, or a message that the broker sends again
         (with a session), so that a refusal of that message would not make the broker send it again: the patched
         Paho client does not send the acknowledgment, as it is made on the callback thread of the lost connection,
-        and logs that at its \c FINE level
+        and logs that at its \c FINE level.  Without \c manual_acks, the same holds for Paho's automatic QoS 1 PUBACK
+        when the handler returns (qore#9551): the client is connected again then, so only the check of the callback
+        thread's connection keeps it from the new connection
+
+        @param manual_acks the \c manual_acks option; otherwise Paho acknowledges the message itself when the handler
+        returns
     */
-    fakeBrokerManualAckAcrossReconnectTest() {
-        string client_id = "QoreTestManualAckAcrossReconnect";
+    fakeBrokerManualAckAcrossReconnectTest(bool manual_acks = True) {
+        string client_id = manual_acks ? "QoreTestManualAckAcrossReconnect" : "QoreTestDefaultAckAcrossReconnect";
         MqttFakeBroker broker(2);
         MqttTestLogAppender log();
         {
             Logger logger("mqtt-manual-ack-reconnect", LoggerLevel::getLevelDebug());
             logger.addAppender(log);
             MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "t",
-                "subscription_qos": 1, "manual_acks": True, "auto_reconnect": True});
+                "subscription_qos": 1, "manual_acks": manual_acks, "auto_reconnect": True});
             dp.setLogger(logger);
             Queue events();
             MqttParkingMessageObserver obs(events);
@@ -3742,8 +3761,8 @@ components:
             # Paho's log of the acknowledgment that it does not send
             Queue stale();
             PahoLogBarrier stale_log("org.eclipse.paho.mqttv5.client.internal.CommsCallback",
-                "messageArrivedComplete", client_id, "stale", stale, new Counter(), "of an earlier callback thread "
-                "not sent");
+                manual_acks ? "messageArrivedComplete" : "handleMessage", client_id, "stale", stale, new Counter(),
+                "of an earlier callback thread not sent");
             on_exit stale_log.uninstall();
             # the handler returns; the earlier callback thread ends when it is done with the message
             obs.open();
@@ -3899,25 +3918,29 @@ components:
         assertEq(("PUBACK 1",), broker.getAcks(), "the message of the live connection is acknowledged once");
     }
 
-    #! With manual_acks, a message whose handler returns after the loss of its connection, before the client
-    #! connects again, is not acknowledged, and the client connects again
+    #! A message whose handler returns after the loss of its connection, before the client connects again, is not
+    #! acknowledged, and the client connects again
     /** The handler of a message parks Paho's callback thread; the broker drops the connection, and the handler
         returns after the loss was dispatched, before the client connects again (with \c auto_reconnect, the
         reconnect cycle is parked before its delay).  An acknowledgment queued then was never sent, and stopped the
         next connect: Paho's sender of the next connection ended at once on the queued acknowledgment, and Paho's
-        connect thread waited forever for it to run, so the CONNECT was never sent.  The bundled Paho client does
-        not queue a manual acknowledgment while the client is disconnected.  A QoS 0 message, which has no
-        acknowledgment, is the control (reported in review of qore#9471)
+        connect thread waited forever for it to run, so the CONNECT was never sent.  The bundled Paho client queues
+        no acknowledgment while the client is disconnected: neither a manual one (\c manual_acks, reported in
+        review of qore#9471) nor Paho's automatic QoS 1 PUBACK (qore#9551); the broker sends the message again when
+        the client connects with the session.  A QoS 0 message, which has no acknowledgment, is the control
 
         @param auto_reconnect if the automatic reconnect connects the client again; otherwise a send does
         @param qos the QoS of the message
+        @param manual_acks the \c manual_acks option; otherwise Paho acknowledges a QoS 1 message itself when the
+        handler returns
     */
-    fakeBrokerAckWhileDisconnectedTest(bool auto_reconnect, int qos) {
-        string client_id = sprintf("QoreTestAckWhileDisconnected%s%d", auto_reconnect ? "Auto" : "", qos);
+    fakeBrokerAckWhileDisconnectedTest(bool auto_reconnect, int qos, bool manual_acks = True) {
+        string client_id = sprintf("QoreTest%sAckWhileDisconnected%s%d", manual_acks ? "" : "Default",
+            auto_reconnect ? "Auto" : "", qos);
         MqttFakeBroker broker(2);
         {
             MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "t",
-                "subscription_qos": 1, "manual_acks": True, "auto_reconnect": auto_reconnect});
+                "subscription_qos": 1, "manual_acks": manual_acks, "auto_reconnect": auto_reconnect});
             Queue events();
             MqttParkingMessageObserver obs(events);
             dp.registerObserver(obs);
@@ -3930,8 +3953,8 @@ components:
             # Paho's log of the acknowledgment that it does not queue
             Queue dropped();
             PahoLogBarrier dropped_log("org.eclipse.paho.mqttv5.client.internal.CommsCallback",
-                "messageArrivedComplete", client_id, "dropped", dropped, new Counter(), "not sent: the client is "
-                "disconnected");
+                manual_acks ? "messageArrivedComplete" : "handleMessage", client_id, "dropped", dropped,
+                new Counter(), "not sent: the client is disconnected");
             on_exit {
                 dropped_log.uninstall();
                 if (reconnector) {

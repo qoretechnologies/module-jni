@@ -23,9 +23,11 @@
       connection still runs a handler of the providers' events, also when the handler itself sends: Paho 1.2.5 never
       completes such a connect, and no Paho release fixes it, so the module now bundles a patched Paho client
       (\c org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar) that starts a new callback thread then; the patch and
-      the command that rebuilds the jar are in \c third-party/paho-mqttv5-client; with \c manual_acks, a message
-      whose observers return after its own connection was lost is not acknowledged, neither while the client is
-      disconnected (which made the next connect wait forever) nor on the new connection
+      the command that rebuilds the jar are in \c third-party/paho-mqttv5-client; a message whose observers return
+      after its own connection was lost is not acknowledged, neither while the client is disconnected (which made
+      the next connect wait forever) nor on the new connection, with \c manual_acks and also with Paho's automatic
+      QoS 1 acknowledgment (the default); the broker sends such a message again when the client connects again with
+      its session (qore#9551)
     - Fixed: a reconfigure of a built tree (also the one that <tt>sudo make install</tt> runs) no longer deletes
       \c qore-jni-qore.jar and rebuilds the Java classes, their embedded include files and the module: the jar is
       made of the directory that \c javac writes (its files in sorted order), so its rule does not change with the
