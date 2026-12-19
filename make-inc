@@ -108,7 +108,12 @@ class MakeInc {
             scanDirs(w, tmp.path);
 
             if (!opts.verbose) {
-                print(" done\n");
+                # one summary line instead of a progress character per class
+                int len = foldl $1 + $2, (map $1.len, jar_classes) ?? 0;
+                int compressed_len = foldl $1 + $2, (map $1.compressed_len, jar_classes) ?? 0;
+                printf("%d class%s, %d bytes compressed to %d in %.2fs\n", jar_classes.size(),
+                    jar_classes.size() == 1 ? "" : "es", len, compressed_len,
+                    (now_us() - pstart).durationSecondsFloat());
             }
 
             # output class map
@@ -165,7 +170,7 @@ class MakeInc {
         map processClass(w, path, jpath, $1), targ;
     }
 
-    private processClass(StreamWriter w, string path, string jpath, string name) {
+    private processClass(StreamWriter w, string path, *string jpath, string name) {
         if (opts.test && (now_us() - pstart) > 2s) {
             return;
         }
@@ -178,9 +183,6 @@ class MakeInc {
         string file = path + "/" + name;
         if (opts.verbose) {
             printf("processing %y: ", jname);
-        } else {
-            print(".");
-            flush();
         }
 
         string bname = jname;
