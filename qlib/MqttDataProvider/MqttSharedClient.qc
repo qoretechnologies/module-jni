@@ -39,9 +39,6 @@ class MqttHandlerRegistration {
         #! Reports an error of the client's callback that the handler did not raise; called with the error message
         *code error_handler;
 
-        #! Logs a debug message of the client's callback; called with the message
-        *code debug_handler;
-
         #! If the handler is registered; cleared when it is removed, so that a dispatch that began before that does
         #! not call it any more
         bool active = True;
@@ -55,14 +52,11 @@ class MqttHandlerRegistration {
         @param handler the handler, called with the Java method of the callback and its arguments
         @param error_handler reports an error of the client's callback that the handler did not raise, such as an
         error of the acknowledgment of a message that the handler accepted; called with the error message
-        @param debug_handler logs a debug message of the client's callback, such as an acknowledgment that is not
-        made; called with the message
     */
-    constructor(string topic, code handler, *code error_handler, *code debug_handler) {
+    constructor(string topic, code handler, *code error_handler) {
         self.topic = topic;
         self.handler = handler;
         self.error_handler = error_handler;
-        self.debug_handler = debug_handler;
     }
 
     #! Returns the subscription topic filter of the provider
@@ -91,13 +85,6 @@ class MqttHandlerRegistration {
             return True;
         }
         return False;
-    }
-
-    #! Logs a debug message of the client's callback, if the provider gave a handler for it
-    reportDebug(string msg) {
-        if (debug_handler) {
-            debug_handler(msg);
-        }
     }
 
     #! Marks the handler removed
@@ -136,8 +123,9 @@ class MqttHandlerRegistration {
     The bundled Paho client jar (\c org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar) is patched (see
     \c third-party/paho-mqttv5-client in the module's source): a connect that starts while the client's callback
     thread of the earlier connection still runs a handler starts a new callback thread (Paho 1.2.5 waited forever
-    then), and a connect thread is named when it is created (Paho 1.2.5 named it when it ran, so a thread that did
-    not run yet could not be found by its name)
+    then), a message is acknowledged only on the connection that it came from (an acknowledgment made on the
+    callback thread of an earlier connection is not sent), and a connect thread is named when it is created (Paho
+    1.2.5 named it when it ran, so a thread that did not run yet could not be found by its name)
 */
 class MqttPahoComms {
     private:internal {
@@ -686,13 +674,6 @@ class MqttReconnector {
                 if (why) {
                     throw "MQTT-CONNECT-REFUSED", why;
                 }
-                # the connection changes: an acknowledgment of a message of an earlier connection is not made from
-                # now on (a loss changed the epoch already, but an abort reports no loss); if Paho refuses the
-                # connect because a provider's connect is in progress, that connect's connection is not recorded as
-                # live, so the next claim of a subscription subscribes again, which is harmless
-                if (reporter) {
-                    reporter.connecting();
-                }
                 ac.connect(opts, NOTHING, listener);
             } catch (hash<ExceptionInfo> ex) {
                 # the connect was refused; Paho calls no listener then
@@ -1055,9 +1036,8 @@ class MqttCallbackDispatcher {
         #! The session generation; increased when the client connects with a session that has no subscriptions
         int gen = 0;
 
-        #! The connection epoch; increased when the connection can have changed: before a connect (of a provider or
-        #! of a reconnect attempt), when the connection is lost (the disconnected callback), and on an automatic
-        #! reconnect
+        #! The connection epoch; increased when the connection can have changed: before a connect, when the
+        #! connection is lost (the disconnected callback), and on an automatic reconnect
         int epoch = 0;
 
         #! The epoch in which the connection was last known to be live: a connect, an automatic reconnect, or a
@@ -1078,11 +1058,7 @@ class MqttCallbackDispatcher {
         */
         *code registration_hook;
 
-        #! Serializes the changes of the handlers, the subscriptions and the connection epoch
-        /** Held for no call out of this object, except the acknowledgment of a message (Paho only queues the
-            acknowledgment then, with its own queue monitor, which it never holds while it calls out or waits), so
-            that the connection cannot change between the check of the message's epoch and the acknowledgment
-        */
+        #! Serializes the changes of the handlers and the subscriptions; held for no call out of this object
         Mutex lck();
     }
 
@@ -1236,13 +1212,14 @@ class MqttCallbackDispatcher {
         called, and PUBCOMP when the broker sends PUBREL; Paho's messageArrivedComplete() would send another PUBCOMP
         for it, without a PUBREL.
 
-        A message is acknowledged only if the connection epoch has not changed since its dispatch started: the
-        handlers of a message can return after the connection was lost and the client connected again (the
+        The handlers of a message can return after the connection was lost and the client connected again (the
         bundled Paho client starts a new callback thread for the new connection while the earlier one still runs a
-        handler), and its acknowledgment would go out on the new connection, where its packet identifier names
-        another message, or the message that the broker sends again with the session, which would then not be sent
-        again if a handler refused it.  The broker sends the message again when the client reconnects with the
-        session, as for a lost acknowledgment.
+        handler).  The bundled Paho client does not acknowledge such a message on the new connection, where its
+        packet identifier can name another message: an acknowledgment made on the callback thread of an earlier
+        connection is dropped (see \c third-party/paho-mqttv5-client in the module's source).  This depends only on
+        the thread that dispatched the message, not on the module's connection epoch, which changes also when a late
+        loss of the earlier connection is dispatched after the next connection started.  The broker sends a message
+        that is not acknowledged again when the client reconnects with the session.
     */
     dispatch(Method method, *list<auto> args) {
         string name = method.getName();
@@ -1252,8 +1229,6 @@ class MqttCallbackDispatcher {
             args[0] = True;
         }
         list<MqttHandlerRegistration> regs;
-        # the connection epoch of the event: a message is acknowledged only on the connection that it came from
-        int event_epoch;
         {
             lck.lock();
             on_exit lck.unlock();
@@ -1267,7 +1242,6 @@ class MqttCallbackDispatcher {
                 ++gen;
                 live_epoch = ++epoch;
             }
-            event_epoch = epoch;
             regs = handlers.values() ?? ();
         }
         # a message is given only to the handlers whose filter it matches: messages of a session's earlier
@@ -1292,7 +1266,7 @@ class MqttCallbackDispatcher {
             }
         }
         if (ack_client && name == "messageArrived" && called && !failed) {
-            acknowledge(args[0], args[1], called, event_epoch);
+            acknowledge(args[0], args[1], called);
         }
         # the automatic reconnect cycle starts after the handlers of the disconnected event, as with Paho's own
         # automatic reconnect; it does not start if a handler released the client (qore#9471)
@@ -1333,60 +1307,30 @@ class MqttCallbackDispatcher {
     /** An error is reported to the handlers and not raised: Paho ignores an error that its message callback raises,
         and logs it only at its \c FINE level, so the error would be lost
 
-        The message is not acknowledged if the connection epoch changed since the message's dispatch started (see
-        dispatch()); this is logged at the debug level.  The check and the acknowledgment are made with the lock
-        held, and a connect changes the epoch before it starts, so an acknowledgment that is made is queued before
-        the next connection exists (Paho drops it then)
-
-        @param topic the message's topic
-        @param message the message
-        @param called the handlers that were given the message
-        @param event_epoch the connection epoch when the message's dispatch started
+        Called on the client's callback thread that dispatched the message: the bundled Paho client does not send the
+        acknowledgment if that thread belongs to an earlier connection (see dispatch())
     */
-    private:internal acknowledge(string topic, MqttMessage message, list<MqttHandlerRegistration> called,
-            int event_epoch) {
+    private:internal acknowledge(string topic, MqttMessage message, list<MqttHandlerRegistration> called) {
         # Paho acknowledged a QoS 2 message when it arrived; a QoS 0 message has no acknowledgment
         if (message.getQos() != 1) {
             return;
         }
         int id = message.getId();
-        *hash<ExceptionInfo> err;
-        bool skipped;
-        {
-            lck.lock();
-            on_exit lck.unlock();
-            if (epoch != event_epoch) {
-                skipped = True;
-            } else {
-                try {
-                    # the reference is cleared when Java has collected the client after its release
-                    *MqttClient client = ack_client.get();
-                    if (client) {
-                        client.messageArrivedComplete(id, 1);
-                    }
-                } catch (hash<ExceptionInfo> ex) {
-                    err = ex;
-                }
+        try {
+            # the reference is cleared when Java has collected the client after its release
+            *MqttClient client = ack_client.get();
+            if (client) {
+                client.messageArrivedComplete(id, 1);
             }
-        }
-        if (!skipped && !err) {
-            return;
-        }
-        string msg = skipped
-            ? sprintf("MQTT: A message of an earlier connection is not acknowledged on the current connection: "
-                "message %d on topic %y; the broker sends it again when the client reconnects with the session", id,
-                topic)
-            : sprintf("MQTT: Error acknowledging message %d on topic %y; the broker sends it again when the client "
-                "reconnects with the session: %s", id, topic, get_exception_string(err));
-        foreach MqttHandlerRegistration reg in (called) {
-            try {
-                if (skipped) {
-                    reg.reportDebug(msg);
-                } else {
+        } catch (hash<ExceptionInfo> ex) {
+            string msg = sprintf("MQTT: Error acknowledging message %d on topic %y; the broker sends it again when "
+                "the client reconnects with the session: %s", id, topic, get_exception_string(ex));
+            foreach MqttHandlerRegistration reg in (called) {
+                try {
                     reg.reportError(msg);
+                } catch (hash<ExceptionInfo> ex1) {
+                    # the error cannot be reported; Paho would ignore it on the client's callback thread
                 }
-            } catch (hash<ExceptionInfo> ex1) {
-                # the message cannot be reported; Paho would ignore it on the client's callback thread
             }
         }
     }

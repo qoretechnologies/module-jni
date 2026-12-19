@@ -143,6 +143,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
             "reconnect", \fakeBrokerManualAckAcrossReconnectTest());
         addTestCase("fake broker: with manual_acks, a message of an aborted connection is not acknowledged on the "
             "next attempt's connection", \fakeBrokerManualAckAfterAbortTest());
+        addTestCase("fake broker: with manual_acks, a message of the live connection is acknowledged after a late "
+            "loss of the earlier connection", \fakeBrokerManualAckLateDisconnectedTest());
         addTestCase("fake broker: a provider's connect between the watchdog's check and abort is refused",
             \fakeBrokerWatchdogAbortWindowTest());
         addTestCase("fake broker: an attempt does not adopt a connect that ended after it refused the attempt",
@@ -3690,8 +3692,9 @@ components:
         automatic reconnect connects the client again while the handler is parked (the patched Paho client starts a
         new callback thread).  When the handler returns, the message's acknowledgment would go out on the new
         connection, where its packet identifier names another message, or a message that the broker sends again
-        (with a session), so that a refusal of that message would not make the broker send it again: the message
-        is not acknowledged, and the skip is logged at the debug level
+        (with a session), so that a refusal of that message would not make the broker send it again: the patched
+        Paho client does not send the acknowledgment, as it is made on the callback thread of the lost connection,
+        and logs that at its \c FINE level
     */
     fakeBrokerManualAckAcrossReconnectTest() {
         string client_id = "QoreTestManualAckAcrossReconnect";
@@ -3725,10 +3728,18 @@ components:
             hash<auto> ev = events.get(30s);
             assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, ev.event_id, "the client is reconnected while the "
                 "handler is parked");
+            # Paho's log of the acknowledgment that it does not send
+            Queue stale();
+            PahoLogBarrier stale_log("org.eclipse.paho.mqttv5.client.internal.CommsCallback",
+                "messageArrivedComplete", client_id, "stale", stale, new Counter(), "of an earlier callback thread "
+                "not sent");
+            on_exit stale_log.uninstall();
             # the handler returns; the earlier callback thread ends when it is done with the message
             obs.open();
             obs.getThread().join(30000);
             assertFalse(obs.getThread().isAlive(), "the earlier callback thread ended");
+            # the log record is pushed on the earlier callback thread, which ended
+            assertEq(1, stale.size(), "Paho logged the acknowledgment that it does not send");
             # an acknowledgment would have been queued before this message
             sendTestMessage(dp);
             assertEq("PUBLISH", broker.waitFor("PUB"), "the message of the lost connection is not acknowledged on "
@@ -3738,8 +3749,6 @@ components:
         }
         assertEq(0, broker.waitDone(), "the connections are done");
         assertEq((), broker.getAcks(), "no message is acknowledged");
-        assertEq(1, log.count("MQTT: A message of an earlier connection is not acknowledged on the current "
-            "connection"), "the skipped acknowledgment is logged");
     }
 
     #! With manual_acks, a message of a connection that the watchdog aborted is not acknowledged on the connection
@@ -3747,8 +3756,8 @@ components:
     /** The watchdog checked that the attempt's client is connecting, and is parked before the abort; the CONNACK
         arrives with a QoS 1 message, whose handler parks Paho's callback thread, and the abort closes the connection
         (Paho reports no loss for it).  The next attempt connects the client, and Paho's new callback thread is
-        parked before it dispatches the connected event.  The handler then returns: the attempt changed the
-        connection epoch before it started its connect, so the message is not acknowledged on the new connection
+        parked before it dispatches the connected event.  The handler then returns on the callback thread of the
+        aborted connection, so the patched Paho client does not send its acknowledgment on the new connection
     */
     fakeBrokerManualAckAfterAbortTest() {
         string client_id = "QoreTestManualAckAfterAbort";
@@ -3811,8 +3820,72 @@ components:
         }
         assertEq(0, broker.waitDone(), "the connections are done");
         assertEq((), broker.getAcks(), "no message is acknowledged");
-        assertEq(1, log.count("MQTT: A message of an earlier connection is not acknowledged on the current "
-            "connection"), "the skipped acknowledgment is logged");
+    }
+
+    #! With manual_acks, a message of the live connection is acknowledged when the loss of the earlier connection
+    #! is dispatched while its handler runs
+    /** Paho sets the state of a lost connection to disconnected before it calls the disconnected callback; Paho is
+        parked there, and a send connects the client again.  The broker sends a QoS 1 message after the new
+        connection's CONNACK, whose handler parks the new callback thread; then the disconnected callback of the
+        earlier connection is dispatched, which changes the module's connection epoch.  The message belongs to the
+        live connection, so it is acknowledged when its handler returns (reported in review of qore#9471)
+    */
+    fakeBrokerManualAckLateDisconnectedTest() {
+        string client_id = "QoreTestManualAckLateDisconnected";
+        MqttFakeBroker broker(2);
+        # a QoS 1 message with packet identifier 1 after the second connection's CONNACK
+        broker.setConnectPackets(2, NOTHING, <320700017400010031>);
+        Queue lostq();
+        Counter lostgate(1);
+        {
+            MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "t",
+                "subscription_qos": 1, "manual_acks": True, "auto_reconnect": False});
+            Queue events();
+            MqttParkingMessageObserver obs(events);
+            dp.registerObserver(obs);
+            PahoLogBarrier lb("org.eclipse.paho.mqttv5.client.internal.CommsCallback", "connectionLost", client_id,
+                "lost", lostq, lostgate);
+            Queue sent();
+            on_exit {
+                lb.uninstall();
+                obs.open();
+            }
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id);
+            broker.drop();
+            # Paho set the state to disconnected, and is parked before it calls the disconnected callback
+            assertEq("lost", lostq.get(30s), "Paho is parked before the disconnected callback");
+            # a send connects the client again, as Paho allows once the state is disconnected
+            background sub () {
+                try {
+                    MqttDataProviderTest::sendTestMessage(dp);
+                    sent.push("sent");
+                } catch (hash<ExceptionInfo> ex) {
+                    sent.push(sprintf("%s: %s", ex.err, ex.desc));
+                }
+            }();
+            assertEq("parked", obs.waitParked(), "the handler of the new connection's message is parked");
+            # the disconnected callback of the earlier connection is dispatched now
+            lostgate.dec();
+            bool disconnected;
+            # the connected event of the new connection can come first
+            for (int i = 0; i < 2 && !disconnected; ++i) {
+                disconnected = events.get(30s).event_id == MqttDataProvider::EVENT_MQTT_DISCONNECTED;
+            }
+            assertTrue(disconnected, "the loss of the earlier connection is dispatched while the handler is parked");
+            obs.open();
+            obs.getThread().join(30000);
+            assertEq("sent", sent.get(30s), "the send connected the client again");
+            assertEq("PUBLISH", broker.waitFor("PUB"), "the send's message");
+            # the acknowledgment was queued before this message
+            sendTestMessage(dp);
+            assertEq("PUBACK 1", broker.waitFor("PUB"), "the message of the live connection is acknowledged");
+            assertEq("PUBLISH", broker.waitFor("PUB"));
+            dp.stopEvents();
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(("PUBACK 1",), broker.getAcks(), "the message of the live connection is acknowledged once");
     }
 
     #! A provider's connect between the watchdog's check and its abort is refused: the check and the abort are

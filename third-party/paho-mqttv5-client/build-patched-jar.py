@@ -28,6 +28,8 @@ import zipfile
 import zlib
 
 HERE = Path(__file__).resolve().parent
+# seconds without data after which a download fails
+DOWNLOAD_TIMEOUT = 60
 PATCH = HERE / "paho-1.2.5-qore.patch"
 DEFAULT_OUTPUT = HERE.parent.parent / "qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar"
 
@@ -58,8 +60,8 @@ Modified by Qore Technologies, s.r.o. (2026): the classes that the patch
 third-party/paho-mqttv5-client/paho-1.2.5-qore.patch of the Qore jni module
 (https://github.com/qoretechnologies/module-jni) changes are compiled from the upstream v1.2.5 source
 (commit 570ed6eeaba81b0865821fed6de0d36142fedfde) with that patch: a connect that starts while the callback
-thread of the earlier connection is still finishing a callback starts a new callback thread, and Paho's connect
-thread is named when it is created.  The Eclipse signature was removed.  All other members are unchanged.  The
+thread of the earlier connection is still finishing a callback starts a new callback thread, a message is
+acknowledged only on its own connection, and Paho's connect thread is named when it is created.  The Eclipse signature was removed.  All other members are unchanged.  The
 source code of this version is the upstream source with that patch; see
 third-party/paho-mqttv5-client/README.md in the module's source.
 """
@@ -87,13 +89,16 @@ def fetch(key, cache):
     path = cache / name
     if not path.exists():
         tmp = cache / (name + ".part")
-        with urllib.request.urlopen(url) as r, open(tmp, "wb") as f:
-            shutil.copyfileobj(r, f)
-        actual = sha256(tmp)
-        if actual != digest:
-            tmp.unlink()
-            raise SystemExit(f"{url}: sha256 {actual} does not match the pinned {digest}")
-        tmp.replace(path)
+        try:
+            with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT) as r, open(tmp, "wb") as f:
+                shutil.copyfileobj(r, f)
+            actual = sha256(tmp)
+            if actual != digest:
+                raise SystemExit(f"{url}: sha256 {actual} does not match the pinned {digest}")
+            tmp.replace(path)
+        finally:
+            # a failed or interrupted download leaves no partial file
+            tmp.unlink(missing_ok=True)
     actual = sha256(path)
     if actual != digest:
         raise SystemExit(f"{path}: sha256 {actual} does not match the pinned {digest}")

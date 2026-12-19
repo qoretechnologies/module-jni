@@ -21,6 +21,10 @@ it instead of the release jar.
    from starting a connect while one of an aborted connect is still alive (a forced disconnect does not stop it); a
    thread that Paho created but that did not run yet was missed.
 
+3. With the fix for problem 1, a callback of an earlier connection can return after the next connection started. An
+   acknowledgment that it makes then (a manual `messageArrivedComplete()`, or Paho's automatic QoS 1 PUBACK after
+   `messageArrived()` returns) must not go out on the new connection, where the message ID can name another message.
+
 No Paho release has a fix. 1.2.5 is the latest release, and upstream `master` (commit 9c742c1d, 2024-01-19) has the
 same `CommsCallback.start()` and `ConnectBG.start()`.
 
@@ -36,12 +40,19 @@ same `CommsCallback.start()` and `ConnectBG.start()`.
   - it checks its generation with the queue lock held before it takes an item, and `start()` clears the queues with
     that lock held after it ended the earlier generation;
   - it does not change the new thread's state (`current_state`, `callbackThread`), or the quiesce state;
-  - it does not shut the new connection down if its callback throws;
-  - it does not acknowledge a QoS 1 message of its connection on the new connection (automatic acknowledgments).
+  - it does not shut the new connection down if its callback throws.
 - The earlier thread's callback still runs while the new thread runs the new connection's callbacks: the client's
-  callbacks can run on two threads at the same time until the earlier callback returns. With manual
-  acknowledgments, a `messageArrivedComplete()` call that the earlier callback makes is not checked: the caller has
-  to keep it from going out on the new connection (the MqttDataProvider module does, with its connection epoch).
+  callbacks can run on two threads at the same time until the earlier callback returns.
+- A message is acknowledged only on its own connection. Each callback thread records its generation (a thread
+  local), and an acknowledgment made on a callback thread (the automatic QoS 1 PUBACK, or a manual
+  `messageArrivedComplete()` for QoS 1 or 2) checks that the thread's generation is still the current one, and
+  queues the acknowledgment, with a lock held that `start()` also holds while it increments the generation; a stale
+  acknowledgment is not sent (logged at `FINE`). This is enough because the next connection's CONNACK, which
+  replaces the queued acknowledgments (`ClientState.restoreInflightMessages()`), is processed only after `start()`
+  for that connection, which comes before its CONNECT is sent: an acknowledgment queued before the generation
+  changed is either sent on its own connection or dropped, never sent on the next one. The check is not made for a
+  `messageArrivedComplete()` call on another thread, which acknowledges on the current connection as upstream does.
+  The lock is held for no wait (an acknowledgment is only queued), and is taken with no other lock held.
 - `start()` no longer takes the queue lock with the lifecycle lock held, as an earlier thread can hold the queue lock
   while it reads its state.
 - A `stop()` between `start()` and the moment the new thread runs stops that thread as well (it ends as soon as it
@@ -63,7 +74,7 @@ same `CommsCallback.start()` and `ConnectBG.start()`.
   upstream `pom.xml`), with `-1.8 -g`. Compiled that way, all 125 classes of the unpatched tag have the same code,
   line number and local variable tables as the classes in the release jar. Their bytes differ only in the order of
   their constant pools, which the Eclipse signing process rewrote (pack200 conditioning).
-- Patched jar sha256: `ac94252e91a5aa5a12de7877172c838fbb1eb122c158e5ea5e6e19cdcf5a7c4f`.
+- Patched jar sha256: `aaabc9b394aa49e3b12e0182dd25d18590ba2ff77cd3f618f697ee667c51c9bb`.
 
 ## How the jar is made
 

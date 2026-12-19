@@ -23,19 +23,21 @@ index 7a84632..2ed940a 100644
  				executorService.execute(this);
  			}
 diff --git a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
-index 7e7cdd7..b729055 100644
+index 7e7cdd7..6a0a3f1 100644
 --- a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
 +++ b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
-@@ -15,6 +15,8 @@
+@@ -15,6 +15,10 @@
   *    Ian Craggs - per subscription message handlers (bug 466579)
   *    Ian Craggs - ack control (bug 472172)
   *    James Sutton - Automatic Reconnect & Offline Buffering
 + *    Qore Technologies - start a new callback thread while the previous one
-+ *                        is still finishing a callback (modified for Qore)
++ *                        is still finishing a callback, and acknowledge a
++ *                        message only on its own connection (modified for
++ *                        Qore)
   */
  package org.eclipse.paho.mqttv5.client.internal;
  
-@@ -68,6 +70,10 @@ public class CommsCallback implements Runnable {
+@@ -68,7 +72,21 @@ public class CommsCallback implements Runnable {
  
  	private State current_state = State.STOPPED;
  	private State target_state = State.STOPPED;	
@@ -44,29 +46,42 @@ index 7e7cdd7..b729055 100644
 +	// still finishing a callback never processes the queues of a later start
 +	private int generation = 0;
  	private final Object lifecycle = new Object();
++	// The generation of the callback thread that runs on the current thread,
++	// if any
++	private final ThreadLocal<Integer> threadGeneration = new ThreadLocal<>();
++	// Held while the generation is increased, and while an acknowledgment is
++	// checked and queued, so that the acknowledgment of a message that a
++	// callback thread of an earlier start received is never queued after the
++	// generation of a later start began: the later connection's CONNACK, which
++	// replaces the queued acknowledgments, comes only after that.  Held for no
++	// wait; acquired with no other lock held.
++	private final Object ackLock = new Object();
  	private Thread callbackThread;
  	private String threadName;
-@@ -103,23 +109,50 @@ public class CommsCallback implements Runnable {
+ 	private Future<?> callbackFuture;
+@@ -103,23 +121,52 @@ public class CommsCallback implements Runnable {
  	 */
  	public void start(String threadName, ExecutorService executorService) {
  		this.threadName = threadName;
-+		int startGeneration = -1;
- 		synchronized (lifecycle) {
+-		synchronized (lifecycle) {
 -			if (current_state == State.STOPPED) {
 -				// Preparatory work before starting the background thread.
 -				// For safety ensure any old events are cleared.
 -				synchronized (workAvailable) {
 -					messageQueue.clear();
 -					completeQueue.clear();
--				}
-+			// The callback thread of an earlier start may still be finishing a
-+			// callback after it was told to stop (and may even be the thread that
-+			// called connect); a new thread is started in this case as well,
-+			// as the earlier thread is not waited for
-+			if (current_state == State.STOPPED || target_state == State.STOPPED) {
-+				startGeneration = ++generation;
-+				current_state = State.STOPPED;
- 				target_state = State.RUNNING;
++		int startGeneration = -1;
++		synchronized (ackLock) {
++			synchronized (lifecycle) {
++				// The callback thread of an earlier start may still be finishing a
++				// callback after it was told to stop (and may even be the thread
++				// that called connect); a new thread is started in this case as
++				// well, as the earlier thread is not waited for
++				if (current_state == State.STOPPED || target_state == State.STOPPED) {
++					startGeneration = ++generation;
++					current_state = State.STOPPED;
++					target_state = State.RUNNING;
++				}
 +			}
 +		}
 +		if (startGeneration != -1) {
@@ -84,7 +99,8 @@ index 7e7cdd7..b729055 100644
 +			Runnable runnable = new Runnable() {
 +				public void run() {
 +					CommsCallback.this.run(runGeneration);
-+				}
+ 				}
+-				target_state = State.RUNNING;
 +			};
 +			synchronized (lifecycle) {
  				if (executorService == null) {
@@ -107,7 +123,7 @@ index 7e7cdd7..b729055 100644
  			try { Thread.sleep(100); } catch (Exception e) { }
  		}			
  	}
-@@ -129,12 +162,16 @@ public class CommsCallback implements Runnable {
+@@ -129,12 +176,16 @@ public class CommsCallback implements Runnable {
  	 */
  	public void stop() {
  		final String methodName = "stop";
@@ -125,7 +141,18 @@ index 7e7cdd7..b729055 100644
  			// @TRACE 700=stopping
  			log.fine(CLASS_NAME, methodName, "700");
  			synchronized (lifecycle) {
-@@ -172,20 +209,30 @@ public class CommsCallback implements Runnable {
+@@ -153,6 +204,10 @@ public class CommsCallback implements Runnable {
+ 					clientState.notifyQueueLock();
+ 				}
+ 			}
++			// written without the lifecycle lock, as upstream does: stop() is
++			// called only by the shutdown of the connection, which ClientComms
++			// serializes with its connection state, before the start() of the
++			// next connection
+ 			callbackThread = null;
+ 			// @TRACE 703=stopped
+ 			log.fine(CLASS_NAME, methodName, "703");
+@@ -172,20 +227,39 @@ public class CommsCallback implements Runnable {
  	}
  
  	public void run() {
@@ -137,6 +164,15 @@ index 7e7cdd7..b729055 100644
 +	}
 +
 +	private void run(int runGeneration) {
++		threadGeneration.set(Integer.valueOf(runGeneration));
++		try {
++			runIntern(runGeneration);
++		} finally {
++			threadGeneration.remove();
++		}
++	}
++
++	private void runIntern(int runGeneration) {
  		final String methodName = "run";
 -		callbackThread = Thread.currentThread();
 -		callbackThread.setName(threadName);
@@ -161,7 +197,7 @@ index 7e7cdd7..b729055 100644
  								&& completeQueue.isEmpty()) {
  							// @TRACE 704=wait for workAvailable
  							log.fine(CLASS_NAME, methodName, "704");
-@@ -195,11 +242,14 @@ public class CommsCallback implements Runnable {
+@@ -195,11 +269,14 @@ public class CommsCallback implements Runnable {
  				} catch (InterruptedException e) {
  				}
  
@@ -178,7 +214,7 @@ index 7e7cdd7..b729055 100644
  							// First call the delivery arrived callback if needed
  							token = completeQueue.get(0);
  							completeQueue.remove(0);
-@@ -212,7 +262,8 @@ public class CommsCallback implements Runnable {
+@@ -212,7 +289,8 @@ public class CommsCallback implements Runnable {
  					// Check for messageArrived callbacks...
  					MqttPublish message = null;
  					synchronized (workAvailable) {
@@ -188,7 +224,7 @@ index 7e7cdd7..b729055 100644
  							// Note, there is a window on connect where a publish
  							// could arrive before we've
  							// finished the connect logic.
-@@ -221,11 +272,11 @@ public class CommsCallback implements Runnable {
+@@ -221,11 +299,11 @@ public class CommsCallback implements Runnable {
  						}
  					}
  					if (null != message) {
@@ -202,7 +238,7 @@ index 7e7cdd7..b729055 100644
  					clientState.checkQuiesceLock();
  				}
  
-@@ -235,7 +286,11 @@ public class CommsCallback implements Runnable {
+@@ -235,7 +313,11 @@ public class CommsCallback implements Runnable {
  				// @TRACE 714=callback threw exception
  				log.fine(CLASS_NAME, methodName, "714", null, ex);
  
@@ -215,7 +251,7 @@ index 7e7cdd7..b729055 100644
  			} finally {
  
  			    synchronized (spaceAvailable) {
-@@ -249,9 +304,12 @@ public class CommsCallback implements Runnable {
+@@ -249,9 +331,12 @@ public class CommsCallback implements Runnable {
  			}
  		}
  		synchronized (lifecycle) {
@@ -230,7 +266,7 @@ index 7e7cdd7..b729055 100644
  	}
  
  	private void handleActionComplete(MqttToken token) throws MqttException {
-@@ -471,7 +529,7 @@ public class CommsCallback implements Runnable {
+@@ -471,7 +556,7 @@ public class CommsCallback implements Runnable {
  		return (isQuiescing() && areQueuesEmpty());
  	}
  
@@ -239,19 +275,82 @@ index 7e7cdd7..b729055 100644
  		final String methodName = "handleMessage";
  		// If quisecing process any pending messages.
  		String destName = publishMessage.getTopicName();
-@@ -480,8 +538,9 @@ public class CommsCallback implements Runnable {
+@@ -480,26 +565,59 @@ public class CommsCallback implements Runnable {
  		log.fine(CLASS_NAME, methodName, "713", new Object[] { Integer.valueOf(publishMessage.getMessageId()), destName });
  		deliverMessage(destName, publishMessage.getMessageId(), publishMessage.getMessage());
  
 -		// If we are not in manual ACK mode:
--		if (!this.manualAcks && publishMessage.getMessage().getQos() == 1) {
 +		// If we are not in manual ACK mode (a message of the connection of an
 +		// earlier start is not acknowledged on a later connection):
-+		if (!this.manualAcks && publishMessage.getMessage().getQos() == 1 && isCurrent(runGeneration)) {
- 			this.clientComms.internalSend(new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS,
- 					publishMessage.getMessageId(), new MqttProperties()),
- 					new MqttToken(clientComms.getClient().getClientId()));
-@@ -659,6 +718,24 @@ public class CommsCallback implements Runnable {
+ 		if (!this.manualAcks && publishMessage.getMessage().getQos() == 1) {
+-			this.clientComms.internalSend(new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS,
+-					publishMessage.getMessageId(), new MqttProperties()),
+-					new MqttToken(clientComms.getClient().getClientId()));
++			synchronized (ackLock) {
++				if (isCurrent(runGeneration)) {
++					this.clientComms.internalSend(new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS,
++							publishMessage.getMessageId(), new MqttProperties()),
++							new MqttToken(clientComms.getClient().getClientId()));
++				} else {
++					logStaleAck(methodName, publishMessage.getMessageId());
++				}
++			}
+ 		}
+ 	}
+ 
++	private void logStaleAck(String methodName, int messageId) {
++		log.fine(CLASS_NAME, methodName, "acknowledgment of message {0} of the connection of an earlier callback thread not sent",
++				new Object[] { Integer.valueOf(messageId) });
++	}
++
++	/**
++	 * Acknowledges a message in manual ACK mode.  When it is called on a
++	 * callback thread of an earlier connection (from a messageArrived
++	 * callback that returned after the connection was lost and a new
++	 * connection started), the message is not acknowledged: the
++	 * acknowledgment would go out on the new connection, where its message
++	 * ID can name another message.  The server sends the message again when
++	 * the client connects with the session.  On another thread, the message
++	 * is acknowledged on the current connection, as upstream does.
++	 */
+ 	public void messageArrivedComplete(int messageId, int qos) throws MqttException {
+-		if (qos == 1) {
+-			this.clientComms.internalSend(
+-					new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS, messageId, new MqttProperties()),
+-					new MqttToken(clientComms.getClient().getClientId()));
+-		} else if (qos == 2) {
+-			this.clientComms.deliveryComplete(messageId);
+-			MqttPubComp pubComp = new MqttPubComp(MqttReturnCode.RETURN_CODE_SUCCESS, messageId, new MqttProperties());
+-			// @TRACE 723=Creating MqttPubComp due to manual ACK: {0}
+-			log.info(CLASS_NAME, "messageArrivedComplete", "723", new Object[] { pubComp.toString() });
+-
+-			this.clientComms.internalSend(pubComp, new MqttToken(clientComms.getClient().getClientId()));
++		final String methodName = "messageArrivedComplete";
++		if (qos != 1 && qos != 2) {
++			return;
++		}
++		synchronized (ackLock) {
++			Integer runGeneration = threadGeneration.get();
++			if (runGeneration != null && !isCurrent(runGeneration.intValue())) {
++				logStaleAck(methodName, messageId);
++				return;
++			}
++			if (qos == 1) {
++				this.clientComms.internalSend(
++						new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS, messageId, new MqttProperties()),
++						new MqttToken(clientComms.getClient().getClientId()));
++			} else {
++				this.clientComms.deliveryComplete(messageId);
++				MqttPubComp pubComp = new MqttPubComp(MqttReturnCode.RETURN_CODE_SUCCESS, messageId, new MqttProperties());
++				// @TRACE 723=Creating MqttPubComp due to manual ACK: {0}
++				log.info(CLASS_NAME, methodName, "723", new Object[] { pubComp.toString() });
++
++				this.clientComms.internalSend(pubComp, new MqttToken(clientComms.getClient().getClientId()));
++			}
+ 		}
+ 	}
+ 
+@@ -659,6 +777,24 @@ public class CommsCallback implements Runnable {
  		return result;
  	}
  	
