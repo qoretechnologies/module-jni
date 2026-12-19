@@ -11,6 +11,10 @@
       <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class
       imports were resolved, by \c QoreKotlinCompiler only, and \c qkotlinc resolved none
       (<a href="https://github.com/qoretechnologies/qore/issues/9436">issue 9436</a>)
+    - Fixed: Java classes of the same name from different class loaders now have a %Qore class each in a Program, also
+      in a child Program, which starts with a copy of its parent's classes (see @ref jni_same_name_classes); an object
+      of one could get the %Qore class of the other, and its method calls failed with \c JNI-ERROR
+      (<a href="https://github.com/qoretechnologies/qore/issues/8072">qore#8072</a>)
     - Fixed: a Java class of a %Python module (<tt>pythonmod.</tt><i>module</i><tt>.</tt><i>path</i>) is now found
       when Java code that uses it runs in a JVM with @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" (see
       @ref jni_dynamic_import_in_java); the %Python module was imported only when its package was listed, as by the

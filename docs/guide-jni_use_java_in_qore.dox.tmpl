@@ -1313,6 +1313,22 @@ System::out.println("testing...");
     idempotent.  Registering after two loaders have already defined the name raises an error because an existing JVM
     class-identity split cannot be repaired.  Do not register a name whose Qore definitions differ between Programs.
 
+    @subsection jni_same_name_classes Java Classes of the Same Name from Different Class Loaders
+
+    As in Java, a Java class is identified by its name and its class loader: classes of the same name from different
+    class loaders (ex: two class loaders that load different versions of a class, or two compilers of
+    @ref org.qore.jni.compiler.QoreJavaCompiler "QoreJavaCompiler" that each compile a class of the same name) are
+    different classes, and each has a %Qore class of its own in a @ref Qore::Program "Program".  The first of them
+    that a Program uses gets the %Qore name made of the Java name; another gets the name with \c "_" appended (ex:
+    \c MyClass_), and is found through its objects (as for an object that a Java method returns), not by its Java
+    name, which names the first class in the Program.  A child Program starts with the classes of its parent, so an
+    object of a class of its parent has the same %Qore class in the child.
+
+    An object of one of the classes is not an argument of the type of another: a call that passes one where the other
+    is declared raises \c RUNTIME-OVERLOAD-ERROR.  A method signature that names such a class while the %Qore class of
+    another Java class is being created has the type \c auto for it, unless its %Qore class already exists or is the
+    class being created.
+
     @section jni_exceptions Java Exceptions in Qore
 
     If a @ref org.qore.jni.QoreException exception is thrown, then it is mapped directly to a Qore exception.

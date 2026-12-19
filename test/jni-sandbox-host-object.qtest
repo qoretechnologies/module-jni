@@ -982,6 +982,10 @@ nothing sub hold_context(Queue ready, Queue done) {
         # a copy of that map, so a wrapper of the child's object can have the Qore class of the tenant's (qore#8072)
         string rv = reflectCallIn(child_obj, host_loader);
         assertRegex(NotGoverned, rv, rv);
+        # a direct call: the wrapper has the Qore class of the child's own TenantProbe, not that of the tenant's
+        # TenantProbe of the same name, which the child's copy of the tenant's map has (qore#8072)
+        rv = child_obj.callIn(host_loader, "host_fn");
+        assertRegex(NotGoverned, rv, rv);
     }
 
     spoofTest() {
