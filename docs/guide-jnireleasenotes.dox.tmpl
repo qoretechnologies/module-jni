@@ -26,6 +26,31 @@
       the command that rebuilds the jar are in \c third-party/paho-mqttv5-client; with \c manual_acks, a message
       whose observers return after its own connection was lost is not acknowledged, neither while the client is
       disconnected (which made the next connect wait forever) nor on the new connection
+    - Fixed: a reconfigure of a built tree (also the one that <tt>sudo make install</tt> runs) no longer deletes
+      \c qore-jni-qore.jar and rebuilds the Java classes, their embedded include files and the module: the jar is
+      made of the directory that \c javac writes (its files in sorted order), so its rule does not change with the
+      classes that an earlier build left, and it has one rule only; \c make-inc writes its output through a temporary file that it renames over
+      the output, so a failed or interrupted run leaves no incomplete include file (this does not make a tree with
+      root-owned files buildable: the owner check below stops such a build first); a configure run as root in a build
+      tree that another user owns fails, as does a build by a user who does not own every file of the build tree,
+      before the Java classes are compiled; the install target builds nothing (\c CMAKE_SKIP_INSTALL_ALL_DEPENDENCY is
+      \c ON unless given, as the Qore CMake macros of recent Qore versions also set), so <tt>sudo make install</tt>
+      never rebuilds the tree as root; and in a build tree that a user other than root owns, a build step (a compile,
+      a link or a custom command) run as root fails before its command, as in <tt>sudo make install</tt> with
+      <tt>-DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=OFF</tt> (Makefile and Ninja generators; see the \c README for the
+      limits); these checks resolve a build directory
+      named by a symbolic link; and the stale generated
+      provider jars that builds before qore#8631 left in the source \c qlib/ are moved into the build tree when git
+      reports them as untracked and ignored (option \c QORE_JNI_QUARANTINE_STALE_SOURCE_JARS, \c ON by default; see
+      the \c README); no class is compiled into the build directory itself anymore, so \c qore-jni-compiler.jar
+      and the test jars compile against the jars that they name only, and a configure removes the classes that an
+      earlier build left there (only the \c org/ directory of the resolved build directory, when it is not a link,
+      has the classes of the module and only regular class files and directories, with no bracket or semicolon in a
+      name, the build directory is not the source
+      directory, \c org/ is not in the source tree other than through a build directory inside it, and the source
+      directory is not inside \c org/; when the user does not own its files, the configure fails, naming one and the
+      fix); the commands that these errors suggest quote the path for the shell
+      (<a href="https://github.com/qoretechnologies/qore/issues/9532">qore#9532</a>)
     - Kotlin code compiled with \c qkotlinc or \c org.qore.jni.compiler.QoreKotlinCompiler can
       now use the \c qoremod, \c python and \c pythonmod dynamic imports, names quoted in backticks (such as
       <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class
