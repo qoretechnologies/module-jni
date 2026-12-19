@@ -1,0 +1,371 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires jni
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+%module-cmd(jni) import java.util.ArrayList
+
+%exec-class JniClassLoaderIdentityTest
+
+#! Java classes of the same name from different class loaders have Qore classes of their own (qore#8072)
+/** A Java class is identified by its name and its class loader.  The map of a Program from Java classes to Qore
+    classes was keyed by the name only, and a child Program starts with a copy of its parent's map, so an object of a
+    class could get the Qore class of another class of the same name, and calls on it failed with \c JNI-ERROR
+    ("cannot invoke method ... on an object of class ...").
+
+    Each case compiles classes of a name of its own, so that the cases do not depend on each other: each
+    QoreJavaCompiler defines the classes that it compiles with a class loader of its own.
+*/
+class JniClassLoaderIdentityTest inherits QUnit::Test {
+    public {
+        #! the Java source of the class: the arguments are the name of the class, the string that identifies its
+        #! version, the name twice more and the string again (see source())
+        const ProbeSource = "public class %s {
+    public String who() {
+        return %y;
+    }
+    public %s self() {
+        return this;
+    }
+    public String whoOf(%s o) {
+        return o.who();
+    }
+    public static String staticWho() {
+        return %y;
+    }
+}
+";
+
+        #! the Java source of a subclass of the class: %s is the name of the subclass, then the name of the class
+        const SubSource = "public class %s extends %s {
+}
+";
+
+        #! the code shared by the Programs that the cases create
+        const CommonSource = "%modern
+%requires jni
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+%module-cmd(jni) import java.util.ArrayList
+
+# the compilers are kept open, so that their class loaders stay usable
+our list<object> compilers;
+
+# compiles the class with a class loader of its own and returns the class
+object sub compile_class(string name, string src) {
+    QoreJavaCompiler compiler(get_class_loader(), NOTHING);
+    compilers += compiler;
+    return compiler.compile(name, src).cls;
+}
+
+# compiles the classes with a class loader of its own and returns the class with the name given
+object sub compile_classes(hash<auto> srcs, string name) {
+    QoreJavaCompiler compiler(get_class_loader(), NOTHING);
+    compilers += compiler;
+    return compiler.compile(srcs){name}.cls;
+}
+
+object sub new_instance(object cls) {
+    return cls.getDeclaredConstructor().newInstance();
+}
+
+string sub who(object o) {
+    return o.who();
+}
+
+string sub self_who(object o) {
+    return o.self().who();
+}
+
+string sub who_of(object o, object arg) {
+    return o.whoOf(arg);
+}
+
+string sub class_name(object o) {
+    return o.className();
+}
+
+int sub list_size(java::util::ArrayList l) {
+    return l.size();
+}
+
+# a Java list with the Java object of o: the Program that gets the element from the list makes a Qore object for it
+ArrayList sub wrap(object o) {
+    ArrayList l();
+    l.add(o);
+    return l;
+}
+
+string sub who_first(ArrayList l) {
+    return l.get(0).who();
+}
+
+string sub who_of_first(ArrayList l) {
+    object o = l.get(0);
+    return o.whoOf(o);
+}
+
+string sub class_name_first(ArrayList l) {
+    return l.get(0).className();
+}
+
+# the error of the call of whoOf() on o with arg, or \"OK: <value>\"
+string sub try_who_of(object o, object arg) {
+    try {
+        return \"OK: \" + o.whoOf(arg);
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err;
+    }
+}
+";
+
+        #! the code of the parent Program, which creates the child Program
+        const ParentSource = CommonSource + "
+our *Program child;
+
+# creates the child Program of this Program
+sub make_child(string src) {
+    child = new Program(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+    child.parse(src, \"child\");
+}
+
+auto sub child_call(string func, ...) {
+    return child.callFunctionArgs(func, argv);
+}
+
+ArrayList sub new_list() {
+    ArrayList l();
+    l.add(1);
+    l.add(2);
+    return l;
+}
+";
+
+        #! the code of the child Program
+        const ChildSource = CommonSource;
+    }
+
+    private {
+        #! the compilers of this Program; kept open, so that their class loaders stay usable
+        list<object> compilers;
+    }
+
+    constructor() : Test("jni class loader identity test", "1.0", \ARGV) {
+        addTestCase("same-named classes of two class loaders in one Program", \sameProgramTest());
+        addTestCase("the parent's class first, then the child's", \parentFirstTest());
+        addTestCase("the child's class first, then the parent's", \childFirstTest());
+        addTestCase("a parent class whose name loads another class of the same name", \parentClassTest());
+        addTestCase("a class of the bootstrap class loader in a parent and its child", \bootstrapClassTest());
+        set_return_value(main());
+    }
+
+    sameProgramTest() {
+        string name = "SameNameProbe1";
+        object cls_a = compileClass(name, "a");
+        object cls_b = compileClass(name, "b");
+        # two classes of the same name
+        assertEq(name, cls_a.getName());
+        assertEq(name, cls_b.getName());
+        assertFalse(cls_a.equals(cls_b));
+
+        object a = cls_a.getDeclaredConstructor().newInstance();
+        object b = cls_b.getDeclaredConstructor().newInstance();
+        assertEq("a", a.who());
+        assertEq("b", b.who());
+        # each class has a Qore class of its own
+        assertNeq(a.className(), b.className());
+        # a method that returns an object of its own class
+        assertEq("a", a.self().who());
+        assertEq("b", b.self().who());
+        # a method whose parameter has the type of its own class
+        assertEq("a", a.whoOf(a));
+        assertEq("b", b.whoOf(b));
+        # a static method
+        assertEq("a", cls_a.getMethod("staticWho").invoke(NOTHING));
+        # another object of the same class has the same Qore class
+        object a2 = cls_a.getDeclaredConstructor().newInstance();
+        assertEq(a.className(), a2.className());
+        assertEq("a", a.whoOf(a2));
+        # an object that a Java method returns has the Qore class of its own class
+        ArrayList l();
+        l.add(b);
+        l.add(a);
+        assertEq("b", l.get(0).who());
+        assertEq(b.className(), l.get(0).className());
+        assertEq("a", l.get(1).who());
+        assertEq(a.className(), l.get(1).className());
+        # an object of the other class is not an argument of the type of the class
+        assertThrows("RUNTIME-OVERLOAD-ERROR", \b.whoOf(), a);
+        assertThrows("RUNTIME-OVERLOAD-ERROR", \a.whoOf(), b);
+    }
+
+    parentFirstTest() {
+        string name = "SameNameProbe2";
+        Program parent = getParent();
+        object a = parent.callFunction("new_instance", parent.callFunction("compile_class", name,
+            source(name, "a")));
+        assertEq("a", parent.callFunction("who", a));
+
+        # the child starts with a copy of the parent's map, where the name maps to the parent's class
+        parent.callFunction("make_child", ChildSource);
+        object b = parent.callFunction("child_call", "new_instance", parent.callFunction("child_call",
+            "compile_class", name, source(name, "b")));
+        # a Java method runs in the Program of its object, so each list is made by the Program that converts its
+        # element: the child gets the parent's object from a list of its own, and the parent the child's
+        object list_a = parent.callFunction("child_call", "wrap", a);
+        object list_b = parent.callFunction("wrap", b);
+        hash<string, string> rv = {
+            "child-who": parent.callFunction("child_call", "who", b),
+            "child-self": parent.callFunction("child_call", "self_who", b),
+            "child-who-of": parent.callFunction("child_call", "who_of", b, b),
+            # the parent's object, made by the child from the Java object
+            "child-parent-who": parent.callFunction("child_call", "who_first", list_a),
+            "child-parent-who-of": parent.callFunction("child_call", "who_of_first", list_a),
+            # the child's object, made by the parent from the Java object
+            "parent-child-who": parent.callFunction("who_first", list_b),
+            "parent-child-who-of": parent.callFunction("who_of_first", list_b),
+            "parent-who": parent.callFunction("who", a),
+        };
+        assertEq({
+            "child-who": "b",
+            "child-self": "b",
+            "child-who-of": "b",
+            "child-parent-who": "a",
+            "child-parent-who-of": "a",
+            "parent-child-who": "b",
+            "parent-child-who-of": "b",
+            "parent-who": "a",
+        }, rv);
+        # the child shares the Qore class of the parent's class, which it inherits
+        assertEq(parent.callFunction("class_name", a), parent.callFunction("child_call", "class_name_first", list_a));
+        # the classes are distinct in the child and in the parent
+        assertNeq(parent.callFunction("child_call", "class_name_first", list_a),
+            parent.callFunction("child_call", "class_name", b));
+        assertNeq(parent.callFunction("class_name", a), parent.callFunction("class_name_first", list_b));
+        # an object of one class is not an argument of the type of the other class
+        assertEq("RUNTIME-OVERLOAD-ERROR", parent.callFunction("child_call", "try_who_of", b, a));
+        assertEq("RUNTIME-OVERLOAD-ERROR", parent.callFunction("child_call", "try_who_of", a, b));
+    }
+
+    childFirstTest() {
+        string name = "SameNameProbe3";
+        Program parent = getParent();
+        # the child is created before the parent has the class
+        parent.callFunction("make_child", ChildSource);
+        object b = parent.callFunction("child_call", "new_instance", parent.callFunction("child_call",
+            "compile_class", name, source(name, "b")));
+        assertEq("b", parent.callFunction("child_call", "who", b));
+        object a = parent.callFunction("new_instance", parent.callFunction("compile_class", name,
+            source(name, "a")));
+        # a Java method runs in the Program of its object, so each list is made by the Program that converts its
+        # element: the child gets the parent's object from a list of its own, and the parent the child's
+        object list_a = parent.callFunction("child_call", "wrap", a);
+        object list_b = parent.callFunction("wrap", b);
+        hash<string, string> rv = {
+            "parent-who": parent.callFunction("who", a),
+            "parent-self": parent.callFunction("self_who", a),
+            "parent-who-of": parent.callFunction("who_of", a, a),
+            "parent-child-who": parent.callFunction("who_first", list_b),
+            "parent-child-who-of": parent.callFunction("who_of_first", list_b),
+            "child-parent-who": parent.callFunction("child_call", "who_first", list_a),
+            "child-parent-who-of": parent.callFunction("child_call", "who_of_first", list_a),
+            "child-who": parent.callFunction("child_call", "who", b),
+            "child-who-of": parent.callFunction("child_call", "who_of", b, b),
+        };
+        assertEq({
+            "parent-who": "a",
+            "parent-self": "a",
+            "parent-who-of": "a",
+            "parent-child-who": "b",
+            "parent-child-who-of": "b",
+            "child-parent-who": "a",
+            "child-parent-who-of": "a",
+            "child-who": "b",
+            "child-who-of": "b",
+        }, rv);
+        # the classes are distinct in the child and in the parent
+        assertNeq(parent.callFunction("child_call", "class_name_first", list_a),
+            parent.callFunction("child_call", "class_name", b));
+        assertNeq(parent.callFunction("class_name", a), parent.callFunction("class_name_first", list_b));
+    }
+
+    parentClassTest() {
+        string name = "SameNameProbe4";
+        string sub_name = "SameNameProbe4Sub";
+        # the Program's own class loader defines the class "a", which its name then loads in the Program
+        QoreJavaCompiler compiler(get_class_loader(), NOTHING);
+        on_exit compiler.close();
+        object out = compiler.compile(name, source(name, "a"));
+        string b64 = make_base64_string(out.file.openInputStream().readAllBytes(), 0);
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(CommonSource + "\n%module-cmd(jni) define-class " + name + " " + b64 + "\n", "define");
+        object a = p.callFunction("new_instance", p.callFunction("get_class_loader").loadClass(name));
+        assertEq("a", p.callFunction("who", a));
+
+        # another class loader defines another class of the same name, "b", and a subclass of it
+        object sub_cls = p.callFunction("compile_classes", {
+            name: source(name, "b"),
+            sub_name: sprintf(SubSource, sub_name, name),
+        }, sub_name);
+        object parent_cls = sub_cls.getSuperclass();
+        assertEq(name, parent_cls.getName());
+        # the parent class of the subclass is the class of its own class loader, not the Program's class "a"
+        assertTrue(parent_cls.getClassLoader().equals(sub_cls.getClassLoader()));
+        object s = p.callFunction("new_instance", sub_cls);
+        object b = p.callFunction("new_instance", parent_cls);
+        # the subclass has the Qore class of its own parent class as its parent class
+        hash<string, string> rv = {
+            "sub-who": p.callFunction("who", s),
+            "sub-self": p.callFunction("self_who", s),
+            "b-who-of-sub": p.callFunction("who_of", b, s),
+            "sub-who-of-b": p.callFunction("who_of", s, b),
+            "a-who": p.callFunction("who", a),
+            "a-who-of-sub": p.callFunction("try_who_of", a, s),
+        };
+        assertEq({
+            "sub-who": "b",
+            "sub-self": "b",
+            "b-who-of-sub": "b",
+            "sub-who-of-b": "b",
+            "a-who": "a",
+            "a-who-of-sub": "RUNTIME-OVERLOAD-ERROR",
+        }, rv);
+        assertNeq(p.callFunction("class_name", a), p.callFunction("class_name", b));
+    }
+
+    bootstrapClassTest() {
+        Program parent = getParent();
+        parent.callFunction("make_child", ChildSource);
+        object l = parent.callFunction("new_list");
+        # a class of the bootstrap class loader has one Qore class: the parent's object is an argument of the type
+        # of the class in the child
+        assertEq(2, parent.callFunction("child_call", "list_size", l));
+        assertEq(parent.callFunction("class_name", l), parent.callFunction("child_call", "class_name", l));
+        # and in this Program, which is the parent's parent
+        ArrayList l2 = l;
+        assertEq(2, l2.size());
+        ArrayList l3();
+        assertEq(0, parent.callFunction("child_call", "list_size", l3));
+    }
+
+    private object compileClass(string name, string who) {
+        QoreJavaCompiler compiler(get_class_loader(), NOTHING);
+        compilers += compiler;
+        return compiler.compile(name, source(name, who)).cls;
+    }
+
+    private static string source(string name, string who) {
+        return sprintf(ProbeSource, name, who, name, name, who);
+    }
+
+    private static Program getParent() {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(ParentSource, "parent");
+        return p;
+    }
+}

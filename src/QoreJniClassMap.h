@@ -266,6 +266,24 @@ public:
         jcmap_t::const_iterator i = jcmap.find(jpath);
         return i == jcmap.end() ? nullptr : i->second;
     }
+
+    //! Adds the keys of the map that start with \a prefix to \a keys: the keys of the classes, of the creations in
+    //! progress, of the unusable classes and of the pending class types; called with QoreJniClassMap::m held
+    //! (qore#8072)
+    DLLLOCAL void getKeys(const std::string& prefix, std::set<std::string>& keys) const {
+        auto add = [&prefix, &keys] (const auto& m) {
+            for (auto i = m.lower_bound(prefix), e = m.end(); i != e && !i->first.compare(0, prefix.size(), prefix);
+                    ++i) {
+                keys.insert(i->first);
+            }
+        };
+        add(jcmap);
+        add(jcmap_inprogress);
+        add(jcmap_unusable);
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+        add(pending_classes);
+#endif
+    }
 };
 
 //! Acquires the global class-map lock \c m alone, for a short critical section over the class maps.
@@ -658,10 +676,48 @@ public:
 
     DLLLOCAL static LocalReference<jclass> getPrimitiveType(qore_type_t t);
 
+    //! Returns the key of a Java class in a class map; called with m held (qore#8072)
+    /** A Java class is identified by its name and its class loader, so classes of the same name from different class
+        loaders are different classes.  The key of a class is its Java internal name if the map has no class of that
+        name, or has this class under it (a class in the map, a class whose creation is in progress, or a class that a
+        pending class type is for).  Otherwise the class has a key of its own made of the name and a suffix,
+        <tt>&lt;name&gt;;&lt;n&gt;</tt>, which no Java class name can have, as \c ';' cannot be in the name of a Java
+        class: the key under which the map has this class, or the first such key that the map does not use.
+
+        The map of a child Program starts with a copy of its parent's map, keys included, so a class of the parent
+        has the same key, and the same Qore class, in the child.
+
+        @param env the JNI environment; no Java code is called
+        @param map the class map
+        @param jpath the Java internal name of the class
+        @param jc the Java class
+    */
+    DLLLOCAL static std::string getClassKey(Env& env, const QoreJniClassMapBase& map, const char* jpath, jclass jc);
+
+    //! Returns true if the Java class is a class of the base class loaders, which has a class in the global map
+    /** The classes of the bootstrap class loader (when the module's class loader is not known), of the module's class
+        loader and of the JVM's system class loader
+    */
+    DLLLOCAL bool isBaseClass(Env& env, jclass jc) const;
+
 protected:
     //! returns the declared %Qore type of a Java class; called by getQoreType(), which completes a value's type
     DLLLOCAL const QoreTypeInfo* getQoreTypeIntern(Env& env, jclass cls, const QoreTypeInfo*& altType,
             QoreProgram* pgm, JavaTypeUse use, jobject member);
+
+    //! Gets the type of a Java class of a Program that has a key of its own in the Program's class map (qore#8072)
+    /** A class with the name of another class of the Program's map, from another class loader, has a key of its own
+        (see getClassKey()) and cannot be found by its name: its class is used if it is created, or is the class built
+        on the thread; otherwise it is created now if no class is built on the thread, and its type is \c auto if one
+        is (a type in the no-create mode names no class then).
+
+        @param class_type set to the or-nothing type of the class, if the class has a key of its own
+
+        @return true if the class has a key of its own, false if it has its name as its key, and its type is found by
+        its name
+    */
+    DLLLOCAL bool getOwnKeyClassType(Env& env, jclass cls, const char* cname, const char* jname, QoreProgram* pgm,
+            JniExternalProgramData* jpc, const QoreTypeInfo*& class_type);
 
     // map of java class names to their declared Qore types; see jtmap in QoreJniClassMap.cpp
     typedef std::map<const std::string, const QoreTypeInfo*> jtmap_t;
@@ -837,10 +893,13 @@ public:
 
         In the no-create mode, a class is never created and no pending class type is created.
 
+        @param actual the Java class of the type, if known: if the class that its name loads is another class of the
+        same name, from another class loader, this class is used (qore#8072)
+
         @return false if the type is relaxed to \c auto (the class cannot be loaded)
     */
     DLLLOCAL bool getTypeClass(Env& env, const char* cname, const char* jname, QoreProgram* pgm,
-            JniExternalProgramData* jpc, TypeClass& rv);
+            JniExternalProgramData* jpc, TypeClass& rv, jclass actual = nullptr);
 
     //! Returns the pending class type of a Java class in the given map, creating it if necessary; called with m held
     /** @param map the class map of the scope of the class: this one for a global class, the Program's for a class of
