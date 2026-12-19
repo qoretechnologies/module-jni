@@ -46,6 +46,14 @@ bool JniQoreClass::memberCallableNow(const QoreClass& qc, const void* ptr) noexc
     return !ptr || static_cast<const BaseMethod*>(ptr)->isCallableNow();
 }
 
+#ifdef _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK
+bool JniQoreClass::memberCallableForObject(const QoreClass& qc, const void* ptr, const QoreObject* self) noexcept {
+    // the calls of normal methods and constructors use the class loader of the object's Program (see
+    // exec_java_method() and exec_java_constructor() in QoreJniClassMap.cpp)
+    return !ptr || static_cast<const BaseMethod*>(ptr)->isCallableNow(self ? self->getProgram() : nullptr);
+}
+#endif
+
 // static method
 QoreValue JniQoreClass::memberGate(const QoreMethod& meth, void* m, QoreObject* self, QoreJniPrivateData* jd,
         const QoreListNode* args, q_rt_flags_t rtflags, ExceptionSink* xsink) {

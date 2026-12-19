@@ -118,4 +118,46 @@ public class ModFixture {
     public static boolean isOpenTo(Module m) {
         return ModFixture.class.getModule().isOpen(ModFixture.class.getPackageName(), m);
     }
+
+    //! Map a fresh class only after opening the package to the parent (qore#8566)
+    public static Object newEarlyOpen(Module parent) {
+        openTo(parent);
+        return new EarlyOpen("x");
+    }
+
+    public static class EarlyOpen {
+        private final String how;
+
+        public EarlyOpen(Object o) {
+            how = "public";
+        }
+
+        EarlyOpen(int i) {
+            how = "package";
+        }
+
+        public String how() {
+            return how;
+        }
+
+        public String h(Object o) {
+            return "public";
+        }
+
+        String h(int i) {
+            return "package";
+        }
+
+        public static String sf(Object o) {
+            return "public";
+        }
+
+        static String sf(int i) {
+            return "package";
+        }
+
+        String pkgOnly() {
+            return "package-only";
+        }
+    }
 }
