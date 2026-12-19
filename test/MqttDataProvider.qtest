@@ -139,6 +139,10 @@ public class MqttDataProviderTest inherits QUnit::Test {
             \fakeBrokerAttemptWhileCallbackBusyTest());
         addTestCase("fake broker: a message handler's send after the loss of the connection connects the client",
             \fakeBrokerMessageHandlerSendAfterLossTest());
+        addTestCase("fake broker: with manual_acks, a message of a lost connection is not acknowledged after a "
+            "reconnect", \fakeBrokerManualAckAcrossReconnectTest());
+        addTestCase("fake broker: with manual_acks, a message of an aborted connection is not acknowledged on the "
+            "next attempt's connection", \fakeBrokerManualAckAfterAbortTest());
         addTestCase("fake broker: a provider's connect between the watchdog's check and abort is refused",
             \fakeBrokerWatchdogAbortWindowTest());
         addTestCase("fake broker: an attempt does not adopt a connect that ended after it refused the attempt",
@@ -3456,11 +3460,12 @@ components:
     }
 
     #! Makes a provider of the broker with \c auto_reconnect and a connection timeout of 1 second
-    private MqttDataProvider makeTimeoutProvider(string client_id, MqttFakeBroker broker, MqttTestLogAppender log) {
+    private MqttDataProvider makeTimeoutProvider(string client_id, MqttFakeBroker broker, MqttTestLogAppender log,
+            *hash<auto> opts) {
         Logger logger("mqtt-reconnect-watchdog", LoggerLevel::getLevelDebug());
         logger.addAppender(log);
         MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "qore/test/reconnect",
-            "auto_reconnect": True, "connect_timeout": 1});
+            "auto_reconnect": True, "connect_timeout": 1} + opts);
         dp.setLogger(logger);
         return dp;
     }
@@ -3677,6 +3682,137 @@ components:
         assertEq(0, broker.waitDone(), "the connections are done");
         assertEq(2, broker.getConnections());
         assertEq((), (select log.getMessages(), $1.equalPartial("MQTT: Error")), "no error is logged");
+    }
+
+    #! With manual_acks, a message of a lost connection is not acknowledged on the next connection when its handler
+    #! returns after the reconnect
+    /** The handler of a QoS 1 message parks Paho's callback thread; the broker drops the connection, and the
+        automatic reconnect connects the client again while the handler is parked (the patched Paho client starts a
+        new callback thread).  When the handler returns, the message's acknowledgment would go out on the new
+        connection, where its packet identifier names another message, or a message that the broker sends again
+        (with a session), so that a refusal of that message would not make the broker send it again: the message
+        is not acknowledged, and the skip is logged at the debug level
+    */
+    fakeBrokerManualAckAcrossReconnectTest() {
+        string client_id = "QoreTestManualAckAcrossReconnect";
+        MqttFakeBroker broker(2);
+        MqttTestLogAppender log();
+        {
+            Logger logger("mqtt-manual-ack-reconnect", LoggerLevel::getLevelDebug());
+            logger.addAppender(log);
+            MqttDataProvider dp({"url": broker.url, "client_id": client_id, "subscription_topic": "t",
+                "subscription_qos": 1, "manual_acks": True, "auto_reconnect": True});
+            dp.setLogger(logger);
+            Queue events();
+            MqttParkingMessageObserver obs(events);
+            dp.registerObserver(obs);
+            MqttWatchdogParker wp(cast<hash<string, int>>({}));
+            object reconnector = getReconnector(dp);
+            on_exit {
+                setReconnectHook(reconnector, NOTHING);
+                obs.open();
+            }
+            dp.observersReady();
+            assertEq("SUBSCRIBE 1", broker.waitFor("SUBSCRIBE"));
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id);
+            setReconnectHook(reconnector, \wp.hook());
+            # a QoS 1 message with packet identifier 1
+            broker.deliver(<320700017400010031>);
+            assertEq("parked", obs.waitParked(), "the handler of the message parks the callback thread");
+            broker.drop();
+            assertEq(MqttDataProvider::EVENT_MQTT_DISCONNECTED, events.get(30s).event_id);
+            assertEq({"step": "schedule", "value": 1000}, wp.waitStep());
+            hash<auto> ev = events.get(30s);
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, ev.event_id, "the client is reconnected while the "
+                "handler is parked");
+            # the handler returns; the earlier callback thread ends when it is done with the message
+            obs.open();
+            obs.getThread().join(30000);
+            assertFalse(obs.getThread().isAlive(), "the earlier callback thread ended");
+            # an acknowledgment would have been queued before this message
+            sendTestMessage(dp);
+            assertEq("PUBLISH", broker.waitFor("PUB"), "the message of the lost connection is not acknowledged on "
+                "the new connection");
+            dp.stopEvents();
+            joinReconnectThreads(client_id);
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq((), broker.getAcks(), "no message is acknowledged");
+        assertEq(1, log.count("MQTT: A message of an earlier connection is not acknowledged on the current "
+            "connection"), "the skipped acknowledgment is logged");
+    }
+
+    #! With manual_acks, a message of a connection that the watchdog aborted is not acknowledged on the connection
+    #! of the next reconnect attempt, also before that connection's connected event is dispatched
+    /** The watchdog checked that the attempt's client is connecting, and is parked before the abort; the CONNACK
+        arrives with a QoS 1 message, whose handler parks Paho's callback thread, and the abort closes the connection
+        (Paho reports no loss for it).  The next attempt connects the client, and Paho's new callback thread is
+        parked before it dispatches the connected event.  The handler then returns: the attempt changed the
+        connection epoch before it started its connect, so the message is not acknowledged on the new connection
+    */
+    fakeBrokerManualAckAfterAbortTest() {
+        string client_id = "QoreTestManualAckAfterAbort";
+        MqttFakeBroker broker(3);
+        MqttTestLogAppender log();
+        Counter connack = broker.gateConnect(2);
+        # a QoS 1 message with packet identifier 1 after the CONNACK of the attempt
+        broker.setConnectPackets(2, NOTHING, <3219> + <0013> + binary("qore/test/reconnect") + <00010031>);
+        {
+            MqttDataProvider dp = makeTimeoutProvider(client_id, broker, log, {"subscription_qos": 1,
+                "manual_acks": True});
+            Queue events();
+            MqttParkingMessageObserver obs(events);
+            dp.registerObserver(obs);
+            MqttWatchdogParker wp({"abort": 1, "attempt": 2});
+            wp.open("attempt", 0);
+            object reconnector = getReconnector(dp);
+            Queue cb_parked();
+            Counter cb_gate(1);
+            on_exit {
+                setReconnectHook(reconnector, NOTHING);
+                wp.openAll();
+                obs.open();
+                if (connack.getCount()) {
+                    connack.dec();
+                }
+                if (cb_gate.getCount()) {
+                    cb_gate.dec();
+                }
+            }
+            startWatchdogRace(broker, dp, wp, events);
+            assertEq({"step": "attempt", "value": NOTHING}, wp.waitStep());
+            assertEq({"step": "abort", "value": NOTHING}, wp.waitStep(), "the watchdog is parked before the abort");
+            connack.dec();
+            assertEq("parked", obs.waitParked(), "the handler of the message parks the callback thread");
+            wp.open("abort", 0);
+            assertEq({"step": "schedule", "value": 2000}, wp.waitStep(), "the abort ends while the handler is "
+                "parked");
+            assertEq({"step": "attempt", "value": NOTHING}, wp.waitStep(), "the next attempt is parked");
+            # Paho's new callback thread is parked before it handles the result of the next attempt's connect
+            PahoLogBarrier cb("org.eclipse.paho.mqttv5.client.internal.CommsCallback", "handleActionComplete",
+                client_id, "callback", cb_parked, cb_gate);
+            on_exit cb.uninstall();
+            wp.open("attempt", 1);
+            assertEq("callback", cb_parked.get(30s), "the new connection is up; its connected event is not "
+                "dispatched yet");
+            obs.open();
+            obs.getThread().join(30000);
+            assertFalse(obs.getThread().isAlive(), "the earlier callback thread ended");
+            cb_gate.dec();
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id, "the CONNACK of the aborted "
+                "connect connected the client");
+            assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id, "the next attempt connected "
+                "the client");
+            sendTestMessage(dp);
+            assertEq("PUBLISH", broker.waitFor("PUB"), "the message of the aborted connection is not acknowledged "
+                "on the new connection");
+            dp.stopEvents();
+            joinReconnectThreads(client_id);
+        }
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq((), broker.getAcks(), "no message is acknowledged");
+        assertEq(1, log.count("MQTT: A message of an earlier connection is not acknowledged on the current "
+            "connection"), "the skipped acknowledgment is logged");
     }
 
     #! A provider's connect between the watchdog's check and its abort is refused: the check and the abort are
@@ -4898,11 +5034,20 @@ class MqttParkingMessageObserver inherits Observer {
         Counter gate(1);
         bool armed = True;
         bool returned = False;
+        #! the Java thread of the parked message event
+        *object thread;
         Mutex m();
     }
 
     constructor(Queue events) {
         self.events = events;
+    }
+
+    #! Returns the Java thread of the parked message event
+    *object getThread() {
+        m.lock();
+        on_exit m.unlock();
+        return thread;
     }
 
     #! Returns @ref True if the parked thread returned from the message event
@@ -4928,6 +5073,7 @@ class MqttParkingMessageObserver inherits Observer {
                 return;
             }
             armed = False;
+            thread = Jni::java::lang::Thread::currentThread();
         }
         parked.push("parked");
         on_exit {

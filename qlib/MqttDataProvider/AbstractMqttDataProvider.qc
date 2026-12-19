@@ -386,15 +386,18 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         @param error_handler reports an error of the client's callback that the handler did not raise, such as an
         error of the acknowledgment of a message with the \c manual_acks option (qore#6398); called with the error
         message
+        @param debug_handler logs a debug message of the client's callback, such as an acknowledgment of a message
+        of an earlier connection that is not made; called with the message
 
         @throw MQTT-CLIENT-ERROR the provider has released its client
 
         @see getMqttClientIntern()
     */
-    final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token, *code error_handler) {
+    final private setMqttCallbackIntern(code handler, Priv::CreatorOptions token, *code error_handler,
+            *code debug_handler) {
         # the token is checked by identity: other code can declare a class that the type check accepts (qore#7944)
         Priv::check_token(token);
-        Priv::MqttHandlerRegistration reg(topic, handler, error_handler);
+        Priv::MqttHandlerRegistration reg(topic, handler, error_handler, debug_handler);
         # concurrent starts of the provider leave one registration
         cb_lck.lock();
         on_exit cb_lck.unlock();

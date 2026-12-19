@@ -683,7 +683,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         try {
             # the handler receives the messages of the provider's subscription and the client's other callbacks; the
             # client can be shared with other providers, whose handlers are called as well (qore#7967)
-            setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token, \mqttCallbackError());
+            setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token, \mqttCallbackError(), \mqttCallbackDebug());
 
             # the provider's events can be stopped as soon as its handler is registered (ex: by an observer on the
             # client's callback thread, when the shared connection is subscribed already): then there is nothing more
@@ -853,6 +853,14 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
     */
     private:internal mqttCallbackError(string msg) {
         reportCallbackError("%s", msg);
+    }
+
+    #! Logs a debug message of the client's callback
+    /** Such as an acknowledgment of a message of an earlier connection that is not made, with the \c manual_acks
+        option (qore#9471)
+    */
+    private:internal mqttCallbackDebug(string msg) {
+        debug("%s", msg);
     }
 
     #! Converts Java UserProperty list to a Qore hash

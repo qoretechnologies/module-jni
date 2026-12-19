@@ -4,26 +4,32 @@
 MQTTv5 client 1.2.5 (`org.eclipse.paho:org.eclipse.paho.mqttv5.client:1.2.5`). The MqttDataProvider module bundles
 it instead of the release jar.
 
-## The problem
+## The problems
 
-In Paho 1.2.5, `CommsCallback.start()` starts a callback thread only when the state of the earlier one is
-`STOPPED`; otherwise it waits in `while (!isRunning())` until a thread runs. When the connection is lost (or a
-connect is aborted with a forced disconnect) while the callback thread is still in a callback, the shutdown only
-flags the thread to stop. A connect that starts before the callback returns then finds the thread still running,
-starts none, and waits forever: nothing sets the target state back to `RUNNING`.
+1. In Paho 1.2.5, `CommsCallback.start()` starts a callback thread only when the state of the earlier one is
+   `STOPPED`; otherwise it waits in `while (!isRunning())` until a thread runs. When the connection is lost (or a
+   connect is aborted with a forced disconnect) while the callback thread is still in a callback, the shutdown only
+   flags the thread to stop. A connect that starts before the callback returns then finds the thread still running,
+   starts none, and waits forever: nothing sets the target state back to `RUNNING`.
 
-The main case is a message or connected handler that sends a message after the connection was lost while it ran.
-The send connects the client from the callback thread, and Paho's connect thread then waits for that thread to stop,
-while the handler waits for the connect.
+   The main case is a message or connected handler that sends a message after the connection was lost while it ran.
+   The send connects the client from the callback thread, and Paho's connect thread then waits for that thread to
+   stop, while the handler waits for the connect.
+
+2. `ClientComms.ConnectBG.start()` creates the connect thread with `new Thread(this)`, and `run()` names it
+   `MQTT Con: <client id>` only when it runs. The module finds the connect threads of a client by that name, to keep
+   from starting a connect while one of an aborted connect is still alive (a forced disconnect does not stop it); a
+   thread that Paho created but that did not run yet was missed.
 
 No Paho release has a fix. 1.2.5 is the latest release, and upstream `master` (commit 9c742c1d, 2024-01-19) has the
-same `CommsCallback.start()`.
+same `CommsCallback.start()` and `ConnectBG.start()`.
 
 ## The patch
 
-`paho-1.2.5-commscallback-restart.patch` changes only `CommsCallback.java`:
+`paho-1.2.5-qore.patch` changes `CommsCallback.java` and `ClientComms.java`:
 
-- Each start increments a generation. A callback thread runs only while its own generation is the current one.
+- Each `CommsCallback.start()` increments a generation. A callback thread runs only while its own generation is the
+  current one.
 - `start()` also starts a new thread when the earlier one is only finishing (its target state is `STOPPED`). It does
   not wait for the earlier thread, so a connect made on that thread works.
 - The earlier thread ends after its current callback, without ever processing the new connection's queues:
@@ -31,9 +37,18 @@ same `CommsCallback.start()`.
     that lock held after it ended the earlier generation;
   - it does not change the new thread's state (`current_state`, `callbackThread`), or the quiesce state;
   - it does not shut the new connection down if its callback throws;
-  - it does not acknowledge a QoS 1 message of its connection on the new connection.
+  - it does not acknowledge a QoS 1 message of its connection on the new connection (automatic acknowledgments).
+- The earlier thread's callback still runs while the new thread runs the new connection's callbacks: the client's
+  callbacks can run on two threads at the same time until the earlier callback returns. With manual
+  acknowledgments, a `messageArrivedComplete()` call that the earlier callback makes is not checked: the caller has
+  to keep it from going out on the new connection (the MqttDataProvider module does, with its connection epoch).
 - `start()` no longer takes the queue lock with the lifecycle lock held, as an earlier thread can hold the queue lock
   while it reads its state.
+- A `stop()` between `start()` and the moment the new thread runs stops that thread as well (it ends as soon as it
+  runs), and `start()` then returns instead of waiting for a running thread. Paho 1.2.5 ignored such a `stop()`,
+  which left a callback thread running.
+- `ConnectBG.start()` creates the connect thread with its name (`new Thread(this, threadName)`), so it can be found
+  by its name as soon as it exists. With an executor service, the thread is still named when the task runs.
 
 ## Provenance
 
@@ -48,34 +63,46 @@ same `CommsCallback.start()`.
   upstream `pom.xml`), with `-1.8 -g`. Compiled that way, all 125 classes of the unpatched tag have the same code,
   line number and local variable tables as the classes in the release jar. Their bytes differ only in the order of
   their constant pools, which the Eclipse signing process rewrote (pack200 conditioning).
-- Patched jar sha256: `09fb051b2cfd34c23e0a8e1e92bdc4bf8df84e9274de0ca58f52cbd0c3392032`.
+- Patched jar sha256: `ac94252e91a5aa5a12de7877172c838fbb1eb122c158e5ea5e6e19cdcf5a7c4f`.
 
 ## How the jar is made
 
-`build-patched-jar.py` downloads the pinned inputs (or takes them from `--cache`), verifies their sha256, applies the
-patch to the upstream source, and compiles it with ECJ 3.21.0 (`-1.8 -g`). It then copies the release jar with
-these changes:
+`build-patched-jar.py` downloads the pinned inputs (or takes them from `--cache`), and verifies their sha256 (a
+download that fails the check is deleted, never cached). It compiles the upstream source with and without the
+patch, with ECJ 3.21.0 (`-1.8 -g`), and copies the release jar with these changes:
 
-- `CommsCallback.class` is replaced by the compiled patched class.
+- The classes whose compiled bytes differ are replaced: the patched `CommsCallback` and `ClientComms$ConnectBG`
+  classes, and the classes of the same source files whose code is unchanged, but whose line number tables changed
+  (`CommsCallback$State`, `ClientComms` and its other nested classes), so that all of them match the patched source.
 - `CommsCallback$1.class` (the patch's `Runnable`) is added.
 - The Eclipse signature (`META-INF/ECLIPSE_.SF`, `META-INF/ECLIPSE_.RSA`) and the per-entry digests of the manifest
   are removed, as they no longer verify.
 - `Bundle-Version` is set to `1.2.5.qore1`.
 - `META-INF/QORE-MODIFICATIONS.txt` states the modification.
 
-All other members keep their upstream bytes and timestamps, so the output is reproducible: it does not depend on
-the JDK that runs ECJ (checked with JDK 8 and JDK 25). To rebuild the jar in the source tree, run:
+All other members are copied with their upstream compressed bytes, CRCs and timestamps; the replaced and added
+members and the changed metadata are stored uncompressed. The output therefore depends neither on the zlib of the
+Python that runs the script nor on the JDK that runs ECJ (checked with JDK 8 and JDK 25). To rebuild the jar in the
+source tree, run:
 
     third-party/paho-mqttv5-client/build-patched-jar.py --work /path/to/empty/scratch/dir
 
 It needs Python 3.12 or later, `patch`, a Java 8 or later `java` launcher (`--java`), and network access unless
-`--cache` has the inputs. After a change to the patch, update the jar's sha256 here, in
-`qlib/java-provider-dependencies.sha256` and in `debian/java-dependencies.json`.
+`--cache` has the inputs.
+
+To verify a rebuild, compare its sha256 with the one above. If it differs, compare the members: `unzip -lv` lists
+each member's CRC-32, size and method, which must be the same for both jars; a different CRC of a class means a
+different compiler output (check the ECJ version), and a different method or compressed size of an unchanged member
+means that it was recompressed instead of copied.
+
+After a change to the patch, update the jar's sha256 here, in `qlib/java-provider-dependencies.sha256` and in
+`debian/java-dependencies.json`, and regenerate the RPM vendor component pins (`rpm/vendor-sources.json`, see
+`rpm/README.rst`), as the Debian inventory and `debian/copyright` are inputs of that component.
 
 ## License
 
 Paho is made available under the Eclipse Public License v2.0 and the Eclipse Distribution License v1.0 (see
-`about.html` in the jar, and the upstream `LICENSE`, `epl-v20` and `edl-v10` files). The patched file keeps its
-license header; its contributor list names the modification. The source of the modified jar is the upstream source
-named above with the patch in this directory. The patch is made available under the same licenses as the file it
-modifies.
+`about.html` in the jar, and the upstream `LICENSE`, `epl-v20` and `edl-v10` files). The patched files keep their
+license headers; their contributor lists name the modification. The source of the modified jar is the upstream
+source named above with the patch in this directory. The patch is made available under the same licenses as the
+files it modifies.

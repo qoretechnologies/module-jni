@@ -1,5 +1,29 @@
+diff --git a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/ClientComms.java b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/ClientComms.java
+index 7a84632..2ed940a 100644
+--- a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/ClientComms.java
++++ b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/ClientComms.java
+@@ -18,6 +18,8 @@ package org.eclipse.paho.mqttv5.client.internal;
+  *    Ian Craggs - ack control (bug 472172)
+  *    James Sutton - checkForActivity Token (bug 473928)
+  *    James Sutton - Automatic Reconnect & Offline Buffering.
++ *    Qore Technologies - name the connect thread when it is created
++ *                        (modified for Qore)
+  */
+ import java.util.Enumeration;
+ import java.util.Properties;
+@@ -751,7 +753,9 @@ public class ClientComms {
+ 
+ 		void start() {
+ 			if (executorService == null) {
+-				new Thread(this).start();
++				// the thread has its name before it runs, so that it can be
++				// found by its name as soon as it exists
++				new Thread(this, threadName).start();
+ 			} else {
+ 				executorService.execute(this);
+ 			}
 diff --git a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
-index 7e7cdd7..a31d528 100644
+index 7e7cdd7..b729055 100644
 --- a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
 +++ b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
 @@ -15,6 +15,8 @@
@@ -22,7 +46,7 @@ index 7e7cdd7..a31d528 100644
  	private final Object lifecycle = new Object();
  	private Thread callbackThread;
  	private String threadName;
-@@ -103,19 +109,40 @@ public class CommsCallback implements Runnable {
+@@ -103,23 +109,50 @@ public class CommsCallback implements Runnable {
  	 */
  	public void start(String threadName, ExecutorService executorService) {
  		this.threadName = threadName;
@@ -72,7 +96,36 @@ index 7e7cdd7..a31d528 100644
  				}
  			}
  		}
-@@ -172,20 +199,30 @@ public class CommsCallback implements Runnable {
+-		while (!isRunning()) {
++		// a stop() before the thread runs ends the wait as well
++		while (true) {
++			synchronized (lifecycle) {
++				if (isRunning() || target_state == State.STOPPED) {
++					break;
++				}
++			}
+ 			try { Thread.sleep(100); } catch (Exception e) { }
+ 		}			
+ 	}
+@@ -129,12 +162,16 @@ public class CommsCallback implements Runnable {
+ 	 */
+ 	public void stop() {
+ 		final String methodName = "stop";
++		boolean active;
+ 		synchronized (lifecycle) {
+ 			if (callbackFuture != null) {
+ 				callbackFuture.cancel(true);
+ 			}
++			// a thread that start() launched, and that does not run yet, is
++			// stopped as well: it ends as soon as it runs
++			active = (target_state == State.RUNNING);
+ 		}
+-		if (isRunning()) {
++		if (active) {
+ 			// @TRACE 700=stopping
+ 			log.fine(CLASS_NAME, methodName, "700");
+ 			synchronized (lifecycle) {
+@@ -172,20 +209,30 @@ public class CommsCallback implements Runnable {
  	}
  
  	public void run() {
@@ -108,7 +161,7 @@ index 7e7cdd7..a31d528 100644
  								&& completeQueue.isEmpty()) {
  							// @TRACE 704=wait for workAvailable
  							log.fine(CLASS_NAME, methodName, "704");
-@@ -195,11 +232,14 @@ public class CommsCallback implements Runnable {
+@@ -195,11 +242,14 @@ public class CommsCallback implements Runnable {
  				} catch (InterruptedException e) {
  				}
  
@@ -125,7 +178,7 @@ index 7e7cdd7..a31d528 100644
  							// First call the delivery arrived callback if needed
  							token = completeQueue.get(0);
  							completeQueue.remove(0);
-@@ -212,7 +252,8 @@ public class CommsCallback implements Runnable {
+@@ -212,7 +262,8 @@ public class CommsCallback implements Runnable {
  					// Check for messageArrived callbacks...
  					MqttPublish message = null;
  					synchronized (workAvailable) {
@@ -135,7 +188,7 @@ index 7e7cdd7..a31d528 100644
  							// Note, there is a window on connect where a publish
  							// could arrive before we've
  							// finished the connect logic.
-@@ -221,11 +262,11 @@ public class CommsCallback implements Runnable {
+@@ -221,11 +272,11 @@ public class CommsCallback implements Runnable {
  						}
  					}
  					if (null != message) {
@@ -149,7 +202,7 @@ index 7e7cdd7..a31d528 100644
  					clientState.checkQuiesceLock();
  				}
  
-@@ -235,7 +276,11 @@ public class CommsCallback implements Runnable {
+@@ -235,7 +286,11 @@ public class CommsCallback implements Runnable {
  				// @TRACE 714=callback threw exception
  				log.fine(CLASS_NAME, methodName, "714", null, ex);
  
@@ -162,7 +215,7 @@ index 7e7cdd7..a31d528 100644
  			} finally {
  
  			    synchronized (spaceAvailable) {
-@@ -249,9 +294,12 @@ public class CommsCallback implements Runnable {
+@@ -249,9 +304,12 @@ public class CommsCallback implements Runnable {
  			}
  		}
  		synchronized (lifecycle) {
@@ -177,7 +230,7 @@ index 7e7cdd7..a31d528 100644
  	}
  
  	private void handleActionComplete(MqttToken token) throws MqttException {
-@@ -471,7 +519,7 @@ public class CommsCallback implements Runnable {
+@@ -471,7 +529,7 @@ public class CommsCallback implements Runnable {
  		return (isQuiescing() && areQueuesEmpty());
  	}
  
@@ -186,7 +239,7 @@ index 7e7cdd7..a31d528 100644
  		final String methodName = "handleMessage";
  		// If quisecing process any pending messages.
  		String destName = publishMessage.getTopicName();
-@@ -480,8 +528,9 @@ public class CommsCallback implements Runnable {
+@@ -480,8 +538,9 @@ public class CommsCallback implements Runnable {
  		log.fine(CLASS_NAME, methodName, "713", new Object[] { Integer.valueOf(publishMessage.getMessageId()), destName });
  		deliverMessage(destName, publishMessage.getMessageId(), publishMessage.getMessage());
  
@@ -198,7 +251,7 @@ index 7e7cdd7..a31d528 100644
  			this.clientComms.internalSend(new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS,
  					publishMessage.getMessageId(), new MqttProperties()),
  					new MqttToken(clientComms.getClient().getClientId()));
-@@ -659,6 +708,24 @@ public class CommsCallback implements Runnable {
+@@ -659,6 +718,24 @@ public class CommsCallback implements Runnable {
  		return result;
  	}
  	

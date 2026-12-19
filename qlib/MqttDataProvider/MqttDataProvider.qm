@@ -243,7 +243,9 @@ module MqttDataProvider {
     the client's callback thread of the earlier connection still ran a handler of the providers' events, also when
     the handler itself made the connect (no Paho release fixes it).  The patched client starts a new callback
     thread for the new connection then; the earlier thread ends when its handler returns, and handles no event of
-    the new connection.  The patch, its provenance and the command that rebuilds the jar are in
+    the new connection.  Until then, the handlers of the providers' events can run on both threads at the same time.
+    The patched client also names its connect thread when it creates it, so that the automatic reconnect finds
+    one that did not run yet.  The patch, its provenance and the command that rebuilds the jar are in
     \c third-party/paho-mqttv5-client in the module's source.
 
     @section mqttdataprovider_auto_reconnect MQTT Automatic Reconnect
@@ -313,6 +315,9 @@ module MqttDataProvider {
     - a message that fails the validation of an AsyncAPI schema: it is refused every time it is received
     - a message that no active provider's topic filter matches, such as a message that arrives while the events of
       all the providers of the connection are stopped
+    - a message whose observers returned after its connection was lost and the client connected again (its
+      acknowledgment would go out on the new connection, where its packet identifier can name another message);
+      this is logged at the debug level
 
     The broker sends an unacknowledged message again when the client connects again with its session: use the same
     \c client_id, set \c clean_start to \c False, and set \c session_expiry_interval long enough for the broker to
@@ -392,7 +397,8 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       waited forever when it started while Paho's callback thread of the earlier connection still ran a handler of
       the providers' events, also when the handler itself sent the message: Paho 1.2.5 never completes such a
       connect, so the module now bundles a patched Paho client that starts a new callback thread then (see
-      @ref mqttdataprovider_paho_patch)
+      @ref mqttdataprovider_paho_patch); with \c manual_acks, a message whose observers return after the client
+      connected again is not acknowledged on the new connection
     - added the \c manual_acks constructor option, which acknowledges a QoS 1 message only when the observers
       accepted it, so that the broker sends a refused message again when the client reconnects with its session
       (see @ref mqttdataprovider_manual_acks)
