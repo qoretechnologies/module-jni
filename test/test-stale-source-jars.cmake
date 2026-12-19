@@ -65,14 +65,17 @@ file(WRITE "${WORK}/driver.cmake"
     "qore_jni_handle_stale_source_jars(\"\${SRC}\" \"\${BLD}\" \${QUARANTINE})\n"
     "message(STATUS \"configure passed\")\n")
 
-# runs a command, which must succeed (or fail with EXPECT_FAILURE); its output is in _out of the caller
+# runs a command, which must succeed (or fail with EXPECT_FAILURE); its output (standard output, then standard error)
+# is in _out of the caller, and its standard output alone in _stdout: an exact check uses _stdout, since a process may
+# write to standard error what the test does not expect (a preloaded libjsig warns there in the JDK 21 image)
 function(run_step _what)
     cmake_parse_arguments(_step "EXPECT_FAILURE" "CWD" "" ${ARGN})
     if(NOT _step_CWD)
         set(_step_CWD "${WORK}")
     endif()
     execute_process(COMMAND ${_step_UNPARSED_ARGUMENTS} WORKING_DIRECTORY "${_step_CWD}"
-        RESULT_VARIABLE _rc OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+        RESULT_VARIABLE _rc OUTPUT_VARIABLE _stdout ERROR_VARIABLE _stderr)
+    set(_output "${_stdout}${_stderr}")
     if(_step_EXPECT_FAILURE)
         if(_rc EQUAL 0)
             message(FATAL_ERROR "${_what} succeeded, but should have failed:\n${_output}")
@@ -81,12 +84,14 @@ function(run_step _what)
         message(FATAL_ERROR "${_what} failed (${_rc}):\n${_output}")
     endif()
     set(_out "${_output}" PARENT_SCOPE)
+    set(_stdout "${_stdout}" PARENT_SCOPE)
 endfunction()
 
-# runs git in _repo; its output is in _out of the caller
+# runs git in _repo; its output is in _out of the caller, and its standard output alone in _stdout
 function(git _repo)
     run_step("git ${ARGN}" "${_git}" -C "${_repo}" ${ARGN})
     set(_out "${_out}" PARENT_SCOPE)
+    set(_stdout "${_stdout}" PARENT_SCOPE)
 endfunction()
 
 # makes a git repository in WORK/_name like the module's: qlib/<module>/jar/ with a tracked dependency jar, and the
@@ -232,7 +237,7 @@ if(_run_3)
         message(FATAL_ERROR "the quarantine moved the tracked dependency jar")
     endif()
     git("${WORK}/on" status --porcelain --ignored --untracked-files=all)
-    if(NOT _out STREQUAL "")
+    if(NOT _stdout STREQUAL "")
         message(FATAL_ERROR "the source tree is not clean after the quarantine:\n${_out}")
     endif()
 endif()

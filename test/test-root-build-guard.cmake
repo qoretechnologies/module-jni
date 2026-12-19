@@ -76,13 +76,16 @@ foreach(_who IN ITEMS root owner)
 endforeach()
 
 # runs a command as _who (root or owner), with the further arguments up to EXPECT_FAILURE or ENV; it must succeed
-# (or fail with EXPECT_FAILURE); ENV gives more variables of the environment; its output is in _out of the caller,
-# and its exit status in _rc
+# (or fail with EXPECT_FAILURE); ENV gives more variables of the environment; its output (standard output, then
+# standard error) is in _out of the caller, its standard output alone in _stdout, and its exit status in _rc: an exact
+# check uses _stdout, since a process may write to standard error what the test does not expect (a preloaded libjsig
+# warns there in the JDK 21 image)
 function(run_as _who _what)
     cmake_parse_arguments(_run "EXPECT_FAILURE" "" "ENV" ${ARGN})
     execute_process(COMMAND ${CMAKE_COMMAND} -E env "PATH=${WORK}/fake-${_who}:$ENV{PATH}" ${_run_ENV}
             ${_run_UNPARSED_ARGUMENTS}
-        RESULT_VARIABLE _rc OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+        RESULT_VARIABLE _rc OUTPUT_VARIABLE _stdout ERROR_VARIABLE _stderr)
+    set(_output "${_stdout}${_stderr}")
     if(_run_EXPECT_FAILURE)
         if(_rc EQUAL 0)
             message(FATAL_ERROR "${_what} succeeded, but should have failed:\n${_output}")
@@ -91,6 +94,7 @@ function(run_as _who _what)
         message(FATAL_ERROR "${_what} failed (${_rc}):\n${_output}")
     endif()
     set(_out "${_output}" PARENT_SCOPE)
+    set(_stdout "${_stdout}" PARENT_SCOPE)
     set(_rc "${_rc}" PARENT_SCOPE)
 endfunction()
 
@@ -203,8 +207,8 @@ run_as(owner "the guard with arguments" /bin/sh "${GUARD}" "${_tree}" /bin/sh "$
 if(NOT _rc EQUAL 7)
     message(FATAL_ERROR "the guard exited with ${_rc}, not the 7 of the command:\n${_out}")
 endif()
-if(NOT _out STREQUAL "<a b><*><x'y>")
-    message(FATAL_ERROR "the guard changed the arguments: '${_out}'")
+if(NOT _stdout STREQUAL "<a b><*><x'y>")
+    message(FATAL_ERROR "the guard changed the arguments: '${_stdout}'\n${_out}")
 endif()
 # the commands that build nothing run as root without the check: the install scripts, a reconfigure, an echo and a
 # command marked as exempt
