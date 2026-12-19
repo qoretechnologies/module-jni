@@ -18,11 +18,12 @@
       is never aborted, and fails at once with \c MQTT-CONNECT-REFUSED while an abort is in progress or Paho's
       connect thread of an aborted connect is still alive), and an error of the reconnect that no provider's error
       handler receives is logged with the client's logger
-    - Fixed: an MqttDataProvider client's connect (a send or the start of events while it is disconnected, for any
-      client, or a reconnect attempt) no longer waits forever when it starts while Paho's callback thread of the
-      earlier connection still runs a handler of the providers' events, also when the handler itself sends: Paho
-      1.2.5 never completes such a connect, so a provider's connect fails at once with \c MQTT-CONNECT-REFUSED,
-      and a reconnect attempt is made again later
+    - Fixed: an MqttDataProvider client's connect (a send or the start of events while it is disconnected, or a
+      reconnect attempt) no longer waits forever when it starts while Paho's callback thread of the earlier
+      connection still runs a handler of the providers' events, also when the handler itself sends: Paho 1.2.5 never
+      completes such a connect, and no Paho release fixes it, so the module now bundles a patched Paho client
+      (\c org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar) that starts a new callback thread then; the patch and
+      the command that rebuilds the jar are in \c third-party/paho-mqttv5-client
     - Kotlin code compiled with \c qkotlinc or \c org.qore.jni.compiler.QoreKotlinCompiler can
       now use the \c qoremod, \c python and \c pythonmod dynamic imports, names quoted in backticks (such as
       <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class

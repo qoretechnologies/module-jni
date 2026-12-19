@@ -3057,13 +3057,14 @@
           "url": "https://www.eclipse.org/org/documents/edl-v10.php"
         }
       ],
+      "modification": "Qore patch third-party/paho-mqttv5-client/paho-1.2.5-commscallback-restart.patch replaces org/eclipse/paho/mqttv5/client/internal/CommsCallback.class and adds CommsCallback$1.class, compiled from the upstream v1.2.5 source (sources/paho-mqtt-java-1.2.5.tar.gz) with the patch, which starts a new callback thread when a connect starts while the earlier one is still finishing a callback; the Eclipse signature and the manifest digests are removed, Bundle-Version is 1.2.5.qore1, and META-INF/QORE-MODIFICATIONS.txt is added; all remaining archive members match the Maven Central artifact. third-party/paho-mqttv5-client/build-patched-jar.py rebuilds it.",
       "notice_archives": [
         "sources/paho-mqtt-java-1.2.5.tar.gz"
       ],
       "paths": [
-        "qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5.jar"
+        "qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar"
       ],
-      "sha256": "d71fe7fcd63dbeb5241b415c25af621acc55fc5e6ec65c036115d16a8e790188",
+      "sha256": "09fb051b2cfd34c23e0a8e1e92bdc4bf8df84e9274de0ca58f52cbd0c3392032",
       "upstream": {
         "sha256": "d71fe7fcd63dbeb5241b415c25af621acc55fc5e6ec65c036115d16a8e790188",
         "size": 280760,

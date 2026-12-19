@@ -109,23 +109,25 @@ class MqttHandlerRegistration {
 }
 
 #! Reads the state of the connection of a Paho client with Java reflection (Paho 1.2.5); holds no client
-/** Paho 1.2.5 does not publish the states that the module needs to keep a connect from hanging forever:
-    - whether the client's callback thread of an earlier connection still runs a callback: \c CommsCallback.start()
-      of a new connect then sees a thread that is not stopped yet, starts none, and waits forever for a running one,
-      so the connect never completes (also when the connect is made on that callback thread)
-    - which of Paho's connect threads (\c ConnectBG) of the client are alive: a forced disconnect does not stop one
-      that has not sent its CONNECT yet; it goes on later, and takes over or tears down a connect that started in the
-      meantime, whose result Paho then never reports
+/** Paho 1.2.5 does not publish the states that the automatic reconnect needs:
+    - whether a client is connecting (the private \c MqttClient.aClient and \c MqttAsyncClient.comms fields, and
+      \c ClientComms.isConnecting()), which the watchdog of a reconnect attempt and the adoption of Paho's connect to
+      the next server URI check
+    - which of Paho's connect threads (\c ConnectBG) of the client are alive (found by their thread name; no Paho
+      internals are read): a forced disconnect does not stop one that has not sent its CONNECT yet; it goes on later,
+      and takes over or tears down a connect that started in the meantime, whose result Paho then never reports
 
     The reflection objects are made once per process (getInstance()).  This class isolates the module's use of
-    Paho's internals: the guards that use it can be replaced as a whole.
+    Paho's internals.
+
+    The bundled Paho client jar (\c org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar) is patched so that a connect
+    that starts while the client's callback thread of the earlier connection still runs a handler starts a new
+    callback thread (see \c third-party/paho-mqttv5-client in the module's source); Paho 1.2.5 waited forever then
 */
 class MqttPahoComms {
     private:internal {
         object a_client_f;
         object comms_f;
-        object callback_f;
-        object current_f;
 
         #! The instance, made when it is first used
         static *MqttPahoComms instance;
@@ -139,8 +141,6 @@ class MqttPahoComms {
     private constructor() {
         a_client_f = field("org/eclipse/paho/mqttv5/client/MqttClient", "aClient");
         comms_f = field("org/eclipse/paho/mqttv5/client/MqttAsyncClient", "comms");
-        callback_f = field("org/eclipse/paho/mqttv5/client/internal/ClientComms", "callback");
-        current_f = field("org/eclipse/paho/mqttv5/client/internal/CommsCallback", "current_state");
     }
 
     #! Returns the instance, which is made when it is first used
@@ -163,20 +163,6 @@ class MqttPahoComms {
     #! Returns @ref True if the asynchronous client is connecting
     bool isConnecting(object ac) {
         return comms_f.get(ac).isConnecting();
-    }
-
-    #! Returns @ref True if the client's callback thread of an earlier connection still runs a callback
-    /** A connect started now would never complete; the state ends when the callback returns.  The thread is
-        stopping if Paho does not report it as running (\c isRunning(), which reads the states with their monitor
-        held) while its state is not stopped yet: the state is read after \c isRunning() returned, so it is at least
-        as new as the one that \c isRunning() read
-    */
-    bool isCallbackStopping(object ac) {
-        *object cb = callback_f.get(comms_f.get(ac));
-        if (!cb || cb.isRunning()) {
-            return False;
-        }
-        return current_f.get(cb).name() != "STOPPED";
     }
 
     #! Returns Paho's connect threads of the client that are alive
@@ -274,12 +260,6 @@ class MqttPahoComms {
     1.2.5's abort does not wait for its threads (it only flags its callback, receiver and sender threads to stop),
     and it reports no loss for a forced disconnect, so no handler of the providers' events runs on the watchdog's
     thread during the abort.
-
-    A connect is not started while Paho's callback thread of the earlier connection still runs a callback (for
-    example a handler of a provider's message or connected event that runs when the connection is lost or aborted):
-    Paho 1.2.5's connect then waits forever for a callback thread that it does not start, and a connect made on the
-    callback thread itself would wait for its own callback.  A provider's connect is refused with
-    \c MQTT-CONNECT-REFUSED then, and an attempt is made again with the next delay.
 
     A release at the same time as an abort either closes the client after the abort (Paho defers the close of a
     client that is disconnecting), or closes it before the abort, which then fails or returns early: either way the
@@ -683,7 +663,7 @@ class MqttReconnector {
             remove sync_result;
             try {
                 # a connect that Paho would never complete is not started
-                *string why = connectBlocker(ac);
+                *string why = connectBlocker();
                 if (why) {
                     throw "MQTT-CONNECT-REFUSED", why;
                 }
@@ -887,11 +867,7 @@ class MqttReconnector {
     }
 
     #! Returns why a connect cannot be started now, if it cannot
-    private:internal *string connectBlocker(object ac) {
-        if (paho.isCallbackStopping(ac)) {
-            return "Paho's callback thread of the earlier connection still runs a callback; Paho would never complete "
-                "a connect started now";
-        }
+    private:internal *string connectBlocker() {
         pc_lck.lock();
         on_exit pc_lck.unlock();
         return connectBlockerIntern();
@@ -1387,9 +1363,6 @@ class MqttSharedClient {
 
         #! Serializes setting the callback and the logger
         Mutex lck();
-
-        #! Reads the state of the client's connection
-        MqttPahoComms paho = MqttPahoComms::getInstance();
     }
 
     #! Creates the object with the client and its connection options
@@ -1567,12 +1540,6 @@ class MqttSharedClient {
         on_exit connect_lck.unlock();
         if (client.isConnected()) {
             return False;
-        }
-        # Paho would never complete the connect (the caller can be the callback thread itself)
-        if (paho.isCallbackStopping(paho.getAsyncClient(client))) {
-            throw "MQTT-CONNECT-REFUSED", "the client cannot connect now: Paho's callback thread of the earlier "
-                "connection still runs a callback (a handler of the providers' events), and Paho would never "
-                "complete a connect started before it returns; the connect can be made again";
         }
         # the connection changes: a claim made from now on is not covered by a subscription of the earlier one
         int conn_epoch = dispatcher.connecting();

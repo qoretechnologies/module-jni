@@ -1,0 +1,225 @@
+diff --git a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
+index 7e7cdd7..a31d528 100644
+--- a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
++++ b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
+@@ -15,6 +15,8 @@
+  *    Ian Craggs - per subscription message handlers (bug 466579)
+  *    Ian Craggs - ack control (bug 472172)
+  *    James Sutton - Automatic Reconnect & Offline Buffering
++ *    Qore Technologies - start a new callback thread while the previous one
++ *                        is still finishing a callback (modified for Qore)
+  */
+ package org.eclipse.paho.mqttv5.client.internal;
+ 
+@@ -68,6 +70,10 @@ public class CommsCallback implements Runnable {
+ 
+ 	private State current_state = State.STOPPED;
+ 	private State target_state = State.STOPPED;	
++	// Incremented by each start; a callback thread only runs while its own
++	// generation is the current one, so the thread of an earlier start that is
++	// still finishing a callback never processes the queues of a later start
++	private int generation = 0;
+ 	private final Object lifecycle = new Object();
+ 	private Thread callbackThread;
+ 	private String threadName;
+@@ -103,19 +109,40 @@ public class CommsCallback implements Runnable {
+ 	 */
+ 	public void start(String threadName, ExecutorService executorService) {
+ 		this.threadName = threadName;
++		int startGeneration = -1;
+ 		synchronized (lifecycle) {
+-			if (current_state == State.STOPPED) {
+-				// Preparatory work before starting the background thread.
+-				// For safety ensure any old events are cleared.
+-				synchronized (workAvailable) {
+-					messageQueue.clear();
+-					completeQueue.clear();
+-				}
++			// The callback thread of an earlier start may still be finishing a
++			// callback after it was told to stop (and may even be the thread that
++			// called connect); a new thread is started in this case as well,
++			// as the earlier thread is not waited for
++			if (current_state == State.STOPPED || target_state == State.STOPPED) {
++				startGeneration = ++generation;
++				current_state = State.STOPPED;
+ 				target_state = State.RUNNING;
++			}
++		}
++		if (startGeneration != -1) {
++			// Preparatory work before starting the background thread.
++			// For safety ensure any old events are cleared.  The lifecycle lock
++			// is not held, as an earlier thread may hold workAvailable while it
++			// checks its state.
++			synchronized (workAvailable) {
++				messageQueue.clear();
++				completeQueue.clear();
++				// wake an earlier thread that waits for work, so that it ends
++				workAvailable.notifyAll();
++			}
++			final int runGeneration = startGeneration;
++			Runnable runnable = new Runnable() {
++				public void run() {
++					CommsCallback.this.run(runGeneration);
++				}
++			};
++			synchronized (lifecycle) {
+ 				if (executorService == null) {
+-					new Thread(this).start();
++					new Thread(runnable).start();
+ 				} else {
+-					callbackFuture = executorService.submit(this);
++					callbackFuture = executorService.submit(runnable);
+ 				}
+ 			}
+ 		}
+@@ -172,20 +199,30 @@ public class CommsCallback implements Runnable {
+ 	}
+ 
+ 	public void run() {
++		int runGeneration;
++		synchronized (lifecycle) {
++			runGeneration = generation;
++		}
++		run(runGeneration);
++	}
++
++	private void run(int runGeneration) {
+ 		final String methodName = "run";
+-		callbackThread = Thread.currentThread();
+-		callbackThread.setName(threadName);
++		Thread.currentThread().setName(threadName);
+ 		
+ 		synchronized (lifecycle) {
+-			current_state = State.RUNNING;
++			if (runGeneration == generation) {
++				callbackThread = Thread.currentThread();
++				current_state = State.RUNNING;
++			}
+ 		}
+ 
+-		while (isRunning()) {
++		while (isRunning(runGeneration)) {
+ 			try {
+ 				// If no work is currently available, then wait until there is some...
+ 				try {
+ 					synchronized (workAvailable) {
+-						if (isRunning() && messageQueue.isEmpty()
++						if (isRunning(runGeneration) && messageQueue.isEmpty()
+ 								&& completeQueue.isEmpty()) {
+ 							// @TRACE 704=wait for workAvailable
+ 							log.fine(CLASS_NAME, methodName, "704");
+@@ -195,11 +232,14 @@ public class CommsCallback implements Runnable {
+ 				} catch (InterruptedException e) {
+ 				}
+ 
+-				if (isRunning()) {
++				if (isRunning(runGeneration)) {
+ 					// Check for deliveryComplete callbacks...
+ 					MqttToken token = null;
+ 					synchronized (workAvailable) {
+-						if (!completeQueue.isEmpty()) {
++						// the state is checked with workAvailable held, as a later
++						// start clears the queues with it held after it ended this
++						// thread's generation
++						if (isRunning(runGeneration) && !completeQueue.isEmpty()) {
+ 							// First call the delivery arrived callback if needed
+ 							token = completeQueue.get(0);
+ 							completeQueue.remove(0);
+@@ -212,7 +252,8 @@ public class CommsCallback implements Runnable {
+ 					// Check for messageArrived callbacks...
+ 					MqttPublish message = null;
+ 					synchronized (workAvailable) {
+-						if (!messageQueue.isEmpty()) {
++						// a callback above may have run until a later start
++						if (isRunning(runGeneration) && !messageQueue.isEmpty()) {
+ 							// Note, there is a window on connect where a publish
+ 							// could arrive before we've
+ 							// finished the connect logic.
+@@ -221,11 +262,11 @@ public class CommsCallback implements Runnable {
+ 						}
+ 					}
+ 					if (null != message) {
+-						handleMessage(message);
++						handleMessage(message, runGeneration);
+ 					}
+ 				}
+ 
+-				if (isQuiescing()) {
++				if (isCurrent(runGeneration) && isQuiescing()) {
+ 					clientState.checkQuiesceLock();
+ 				}
+ 
+@@ -235,7 +276,11 @@ public class CommsCallback implements Runnable {
+ 				// @TRACE 714=callback threw exception
+ 				log.fine(CLASS_NAME, methodName, "714", null, ex);
+ 
+-				clientComms.shutdownConnection(null, new MqttException(ex), null);
++				// the connection of an earlier start is already shut down, and a
++				// later connection is not affected
++				if (isCurrent(runGeneration)) {
++					clientComms.shutdownConnection(null, new MqttException(ex), null);
++				}
+ 			} finally {
+ 
+ 			    synchronized (spaceAvailable) {
+@@ -249,9 +294,12 @@ public class CommsCallback implements Runnable {
+ 			}
+ 		}
+ 		synchronized (lifecycle) {
+-			current_state = State.STOPPED;
++			// the state of a later start is not changed
++			if (runGeneration == generation) {
++				current_state = State.STOPPED;
++				callbackThread = null;
++			}
+ 		}
+-		callbackThread = null;
+ 	}
+ 
+ 	private void handleActionComplete(MqttToken token) throws MqttException {
+@@ -471,7 +519,7 @@ public class CommsCallback implements Runnable {
+ 		return (isQuiescing() && areQueuesEmpty());
+ 	}
+ 
+-	private void handleMessage(MqttPublish publishMessage) throws Exception {
++	private void handleMessage(MqttPublish publishMessage, int runGeneration) throws Exception {
+ 		final String methodName = "handleMessage";
+ 		// If quisecing process any pending messages.
+ 		String destName = publishMessage.getTopicName();
+@@ -480,8 +528,9 @@ public class CommsCallback implements Runnable {
+ 		log.fine(CLASS_NAME, methodName, "713", new Object[] { Integer.valueOf(publishMessage.getMessageId()), destName });
+ 		deliverMessage(destName, publishMessage.getMessageId(), publishMessage.getMessage());
+ 
+-		// If we are not in manual ACK mode:
+-		if (!this.manualAcks && publishMessage.getMessage().getQos() == 1) {
++		// If we are not in manual ACK mode (a message of the connection of an
++		// earlier start is not acknowledged on a later connection):
++		if (!this.manualAcks && publishMessage.getMessage().getQos() == 1 && isCurrent(runGeneration)) {
+ 			this.clientComms.internalSend(new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS,
+ 					publishMessage.getMessageId(), new MqttProperties()),
+ 					new MqttToken(clientComms.getClient().getClientId()));
+@@ -659,6 +708,24 @@ public class CommsCallback implements Runnable {
+ 		return result;
+ 	}
+ 	
++	/**
++	 * Returns whether the callback thread of the given start is running.
++	 */
++	private boolean isRunning(int runGeneration) {
++		synchronized (lifecycle) {
++			return runGeneration == generation && isRunning();
++		}
++	}
++
++	/**
++	 * Returns whether the given start is the current one.
++	 */
++	private boolean isCurrent(int runGeneration) {
++		synchronized (lifecycle) {
++			return runGeneration == generation;
++		}
++	}
++
+ 	public boolean isQuiescing() {
+ 		boolean result;
+ 		synchronized (lifecycle) {

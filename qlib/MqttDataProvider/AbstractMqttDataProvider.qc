@@ -314,10 +314,9 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         @return @ref True if the client was connected by this call, @ref False if it was connected already
 
         @throw MQTT-CLIENT-ERROR the provider has released its client
-        @throw MQTT-CONNECT-REFUSED the connect cannot start now, and can be made again later: Paho's callback thread
-        of the earlier connection still runs a handler of the providers' events (Paho 1.2.5 would never complete the
-        connect), or, with \c auto_reconnect, the reconnect aborts a connect or Paho's connect thread of an aborted
-        connect is still alive (see @ref mqttdataprovider_connect_refused)
+        @throw MQTT-CONNECT-REFUSED the connect cannot start now, and can be made again later: with
+        \c auto_reconnect, the reconnect aborts a connect or Paho's connect thread of an aborted connect is still
+        alive (see @ref mqttdataprovider_connect_refused)
 
         @see getMqttClientIntern()
     */
