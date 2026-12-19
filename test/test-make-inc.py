@@ -16,7 +16,7 @@ COMMAND = None
 
 
 class MakeIncTest(unittest.TestCase):
-    def generate(self, root, entries):
+    def run_make_inc(self, root, entries):
         jar = root / "input.jar"
         output = root / "classes.inc"
         with zipfile.ZipFile(jar, "w") as archive:
@@ -25,9 +25,49 @@ class MakeIncTest(unittest.TestCase):
         result = subprocess.run(COMMAND + [str(jar), str(output)],
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        return output, result
+
+    def generate(self, root, entries):
+        output, _ = self.run_make_inc(root, entries)
         # Generated comments contain the temporary extraction directory. They are
         # not compiled; compare all declarations, data and class-map entries.
         return re.sub(r"^// generated from .*\n", "", output.read_text(), flags=re.M)
+
+    def check_summary(self, entries, classes, noun):
+        with tempfile.TemporaryDirectory(prefix="make-inc-summary-") as directory:
+            output, result = self.run_make_inc(Path(directory), entries)
+            text = output.read_text()
+        self.assertEqual("", result.stderr)
+        # one summary line, no per-class progress characters
+        match = re.fullmatch(r"generating (.+): (\d+) (\w+), (\d+) bytes compressed to (\d+) "
+                             r"in \d+\.\d\ds\n", result.stdout)
+        self.assertIsNotNone(match, repr(result.stdout))
+        self.assertEqual(str(output), match.group(1))
+        self.assertEqual((classes, noun), (int(match.group(2)), match.group(3)))
+        self.assertEqual(sum(len(data) for name, data in entries
+                             if name.endswith(".class") and not name.startswith("META-INF/")),
+                         int(match.group(4)))
+        return text
+        compressed = sum(int(x) for x in re.findall(r"^    \{\"[^\"]+\", \{(\d+), ", text, flags=re.M))
+        self.assertEqual(compressed, int(match.group(5)))
+
+    def test_summary_output(self):
+        entries = [("a/A.class", b"\xca\xfe\xba\xbe" + b"A" * 1000),
+                   ("a/B$Inner.class", b"\xca\xfe\xba\xbe" + b"inner"),
+                   ("b/C.class", b"\xca\xfe\xba\xbe" + bytes(range(256)) * 4),
+                   ("META-INF/ignored.class", b"excluded")]
+        self.check_summary(entries, 3, "classes")
+
+    def test_summary_output_one_class(self):
+        self.check_summary([("A.class", b"\xca\xfe\xba\xbe" + b"A")], 1, "class")
+
+    def test_class_at_jar_root(self):
+        text = self.check_summary([("R.class", b"\xca\xfe\xba\xbe" + b"root"),
+                                   ("p/P.class", b"\xca\xfe\xba\xbe" + b"package")], 2, "classes")
+        self.assertEqual(["p.P", "R"], re.findall(r'^    \{"([^"]+)",', text, flags=re.M))
+
+    def test_summary_output_no_classes(self):
+        self.check_summary([("META-INF/ignored.class", b"ignored")], 0, "classes")
 
     def test_directory_and_class_order(self):
         expected = [
