@@ -194,8 +194,21 @@ void BaseMethod::initPackageAccess(Env& env, const JniAccessTarget& access_targe
     std::vector<jvalue> jargs(2);
     jargs[0].l = pkg;
     jargs[1].l = target;
-    if (env.callBooleanMethod(mod, Globals::methodModuleIsOpen, &jargs[0])) {
+    bool open = env.callBooleanMethod(mod, Globals::methodModuleIsOpen, &jargs[0]);
+    if (open) {
+#ifdef _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK
+        // A package opened to the building Program before import need not be open to a subclass's
+        // Program. Only skip the object check if every unnamed module can call the member (qore#8566).
+        if (isStatic() || env.isSameObject(target, Globals::allUnnamedModule)) {
+            return;
+        }
+        jargs[1].l = Globals::allUnnamedModule;
+        if (env.callBooleanMethod(mod, Globals::methodModuleIsOpen, &jargs[0])) {
+            return;
+        }
+#else
         return;
+#endif
     }
     // a member of a class of the shared class loader is not checked again (see JavaPackageAccess)
     if (env.isSameObject(target, Globals::allUnnamedModule)) {
@@ -203,7 +216,7 @@ void BaseMethod::initPackageAccess(Env& env, const JniAccessTarget& access_targe
         return;
     }
     package_access.reset(new JavaPackageAccess(mod.makeGlobal(), pkg.makeGlobal(),
-        GlobalReference<jobject>::fromLocal(target), access_target.pgm));
+        GlobalReference<jobject>::fromLocal(target), access_target.pgm, open));
 #endif
 }
 

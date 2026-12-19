@@ -1230,7 +1230,8 @@ System::out.println("testing...");
     class loader calls their normal methods and constructors, so their inherited members are checked against the
     module of the child's class loader, and a package opened to it makes them callable for these objects, while a
     package opened only to the module of the class loader of the %Program that created the Java class does not; their
-    static methods are called and checked as those of the class.  This needs a %Qore library that gives the check the
+    static methods are called and checked as those of the class.  The object check also applies when the package
+    was already open to the parent alone before the Java class was mapped to %Qore.  This needs a %Qore library that gives the check the
     object of the call (see \c Jni::org::qore::jni::conditional_access_object_supported()); with an older one, the
     members of these objects are checked against the module of the class loader of the %Program that created the Java
     class, so a call can take a member with package access that Java then refuses with a

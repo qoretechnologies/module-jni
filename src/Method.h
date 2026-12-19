@@ -59,7 +59,7 @@ struct JniAccessTarget {
     const QoreProgram* pgm;
 };
 
-//! The access of a Java member with package access whose package was not open to its callers (qore#8285)
+//! The access of a Java member with package access whose package may be closed to a caller (qore#8285)
 /** Java allows reflective access to a constructor or method with package access only if the module of its class
     opens its package to the module of the code that calls it: here the class \c QoreJavaDynamicApi of a %Program's
     class loader, in that loader's unnamed module.
@@ -84,7 +84,7 @@ public:
     DLLLOCAL JavaPackageAccess() : live(false) {
     }
 
-    //! Creates the state of a member of a class created for a %Program whose package is not open to \a target yet
+    //! Creates the state of a member of a class created for a %Program whose package may be closed to a caller
     /** @param module the module of the member's class
         @param package the name of the package of the member's class
         @param target the module that the package must be open to: the unnamed module of the %Program's class loader;
@@ -92,10 +92,12 @@ public:
         of its class in child Programs share with it
         @param pgm the %Program whose class loader \a target is the unnamed module of: the %Program that created the
         class, which the copies of the class in other Programs keep alive (qore#8566)
+        @param initially_open whether the package is already open to the building Program
     */
     DLLLOCAL JavaPackageAccess(GlobalReference<jobject> module, GlobalReference<jstring> package,
-            GlobalReference<jobject> target, const QoreProgram* pgm) : module(std::move(module)),
-            package(std::move(package)), target(std::move(target)), pgm(pgm), live(true) {
+            GlobalReference<jobject> target, const QoreProgram* pgm, bool initially_open)
+            : module(std::move(module)), package(std::move(package)), target(std::move(target)), pgm(pgm),
+            live(true), open(initially_open) {
     }
 
     //! Returns true if the package is open now to the module of the code that calls the member
@@ -342,7 +344,7 @@ public:
         return getPartialArgsFlags(arity) | getAccessFlags();
     }
 
-    //! Returns \c QCF_CONDITIONAL_ACCESS if the method has package access and its package was not open to its callers
+    //! Returns \c QCF_CONDITIONAL_ACCESS if the method has package access and its package may be closed to a caller
     /** See initPackageAccess() (qore#8285)
     */
     int64 getAccessFlags() const {
@@ -354,7 +356,8 @@ public:
         class opens its package to the module of the code that calls it (qore#8285).  The members of a class in an
         unnamed module (ex: a class of a jar on the classpath) can always be called, as all its packages are open; a
         class in a named module (ex: a JDK class in \c java.base, or a class of a module layer) has the packages that
-        the module opens.  If the package is not open to \a target, the method gets the state that
+        the module opens.  If the package can be closed to \a target or to a subclass in another
+        Program, the method gets the state that
         isCallableNow() checks, and its variants have \c QCF_CONDITIONAL_ACCESS (getAccessFlags()), so that the
         run-time variant search takes another variant that matches the call while it cannot be called.
 
@@ -485,7 +488,7 @@ protected:
     int mods;
     // varargs flag
     bool varargs;
-    //! the access of a method with package access whose package was not open to its callers (qore#8285)
+    //! the access of a method with package access whose package may be closed to a caller (qore#8285)
     /** nullptr for every other method; see initPackageAccess()
     */
     std::unique_ptr<JavaPackageAccess> package_access;

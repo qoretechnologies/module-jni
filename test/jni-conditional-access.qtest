@@ -68,6 +68,7 @@ public class ConditionalAccessTest inherits QUnit::Test {
         addTestCase("the members with package access are taken once the package is opened", \openPackageTest());
         addTestCase("a subclass in a child Program takes the public members while the package is open to the parent "
             "only", \subclassOpenToParentTest());
+        addTestCase("a package opened to the parent before mapping the subclass base", \earlyOpenTest());
         addTestCase("a member whose check raises a Java exception is not taken, and the exception is cleared",
             \checkExceptionTest());
 
@@ -123,7 +124,8 @@ public class ConditionalAccessTest inherits QUnit::Test {
         the constructor with an int argument through the constructor of a subclass, and the static method sf(1) through
         the subclass, which the class loader of the Program that created the Java class calls
     */
-    private Program subclassProgram(string cname) {
+    private Program subclassProgram(string cname, *string base = NOTHING) {
+        string parent_path = base ?? path;
         Program p(PO_NEW_STYLE | PO_REQUIRE_TYPES | PO_STRICT_ARGS);
         p.parse(sprintf("class %s inherits %s {
     constructor() : %s(\"y\") {}
@@ -148,8 +150,8 @@ hash<auto> sub call_sub() {
     }
     return h;
 }
-object sub child_module() { return get_class_loader().getUnnamedModule(); }", cname, path, path, cname, path, path,
-            cname, cname, cname), "subclass");
+object sub child_module() { return get_class_loader().getUnnamedModule(); }", cname, parent_path, parent_path,
+            cname, parent_path, parent_path, cname, cname, cname), "subclass");
         return p;
     }
 
@@ -546,6 +548,18 @@ object sub child_module() { return get_class_loader().getUnnamedModule(); }", "c
         assertEq("package", h."static method");
         # a call that only the member with package access matches calls it
         assertEq("package-only", h.pkgOnly);
+    }
+
+    earlyOpenTest() {
+        skipIfNoObjectCheck();
+        object early = call_static_method(path, "newEarlyOpen", programModule());
+        string early_path = Class::getClass(early).getPathName();
+        Program ps = subclassProgram("SubEarly", early_path);
+        assertFalse(call_static_method(path, "isOpenTo", ps.callFunction("child_module")));
+        hash<auto> h = ps.callFunction("call_sub");
+        assertEq(("public", "public", "package"), (h.h, h.constructor, h."static method"));
+        assertEq("package", early.h(1));
+        assertEq("package", create_object(early_path, 1).how());
     }
 
     checkExceptionTest() {
