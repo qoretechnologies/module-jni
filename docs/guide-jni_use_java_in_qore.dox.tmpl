@@ -1226,14 +1226,19 @@ System::out.println("testing...");
     only to the module of the child's own class loader does not make the members of the classes that it shares with
     its parent callable.
 
-    This does not hold for the objects of a %Qore class of the child that inherits such a Java class: they are objects
-    of the child, whose calls go through the child's class loader, while the inherited members are checked against
-    the module of the class loader of the %Program that created the Java class.  With the package open to that module
-    only, a call takes the member with package access, and Java raises a \c java.lang.IllegalAccessException, as
-    before; with the package open only to the module of the child's class loader, a call takes the public member
-    instead (qore#8566).  Besides, the first call of a member with package access that Java allows makes the member accessible
-    to every caller: its reflection object is shared by all Programs, so the member can then be called through any
-    %Program's class loader, also by the objects of such a %Qore class.
+    The objects of a %Qore class of the child that inherits such a Java class are objects of the child: the child's
+    class loader calls their normal methods and constructors, so their inherited members are checked against the
+    module of the child's class loader, and a package opened to it makes them callable for these objects, while a
+    package opened only to the module of the class loader of the %Program that created the Java class does not; their
+    static methods are called and checked as those of the class.  The object check also applies when the package
+    was already open to the parent alone before the Java class was mapped to %Qore.  This needs a %Qore library that gives the check the
+    object of the call (see \c Jni::org::qore::jni::conditional_access_object_supported()); with an older one, the
+    members of these objects are checked against the module of the class loader of the %Program that created the Java
+    class, so a call can take a member with package access that Java then refuses with a
+    \c java.lang.IllegalAccessException, or the public member while Java would allow the other (qore#8566).  The
+    package of these members is checked with \c Module.isOpen() for each call that considers them.  Besides, the first
+    call of a member with package access that Java allows makes the member accessible to every caller: its reflection
+    object is shared by all Programs, so the member can then be called through any %Program's class loader.
 
     It covers only constructors and methods with package access of a public class of an exported package; these are
     not covered, and are as before:
@@ -1307,6 +1312,22 @@ System::out.println("testing...");
     The first registering Program becomes the process-wide owner for that name, and registration by other Programs is
     idempotent.  Registering after two loaders have already defined the name raises an error because an existing JVM
     class-identity split cannot be repaired.  Do not register a name whose Qore definitions differ between Programs.
+
+    @subsection jni_same_name_classes Java Classes of the Same Name from Different Class Loaders
+
+    As in Java, a Java class is identified by its name and its class loader: classes of the same name from different
+    class loaders (ex: two class loaders that load different versions of a class, or two compilers of
+    @ref org.qore.jni.compiler.QoreJavaCompiler "QoreJavaCompiler" that each compile a class of the same name) are
+    different classes, and each has a %Qore class of its own in a @ref Qore::Program "Program".  The first of them
+    that a Program uses gets the %Qore name made of the Java name; another gets the name with \c "_" appended (ex:
+    \c MyClass_), and is found through its objects (as for an object that a Java method returns), not by its Java
+    name, which names the first class in the Program.  A child Program starts with the classes of its parent, so an
+    object of a class of its parent has the same %Qore class in the child.
+
+    An object of one of the classes is not an argument of the type of another: a call that passes one where the other
+    is declared raises \c RUNTIME-OVERLOAD-ERROR.  A method signature that names such a class while the %Qore class of
+    another Java class is being created has the type \c auto for it, unless its %Qore class already exists or is the
+    class being created.
 
     @section jni_exceptions Java Exceptions in Qore
 

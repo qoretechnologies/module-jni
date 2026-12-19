@@ -28,6 +28,7 @@
 #include "QoreJniPrivateData.h"
 #include "Env.h"
 #include "Class.h"
+#include "Method.h"
 #include "JniQoreClass.h"
 #include "ql_jni_debug.h"
 #include "ForkAbandonedContainer.h"
@@ -265,6 +266,24 @@ public:
     DLLLOCAL JniQoreClass* findInternal(const char* jpath) const {
         jcmap_t::const_iterator i = jcmap.find(jpath);
         return i == jcmap.end() ? nullptr : i->second;
+    }
+
+    //! Adds the keys of the map that start with \a prefix to \a keys: the keys of the classes, of the creations in
+    //! progress, of the unusable classes and of the pending class types; called with QoreJniClassMap::m held
+    //! (qore#8072)
+    DLLLOCAL void getKeys(const std::string& prefix, std::set<std::string>& keys) const {
+        auto add = [&prefix, &keys] (const auto& m) {
+            for (auto i = m.lower_bound(prefix), e = m.end(); i != e && !i->first.compare(0, prefix.size(), prefix);
+                    ++i) {
+                keys.insert(i->first);
+            }
+        };
+        add(jcmap);
+        add(jcmap_inprogress);
+        add(jcmap_unusable);
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+        add(pending_classes);
+#endif
     }
 };
 
@@ -658,10 +677,48 @@ public:
 
     DLLLOCAL static LocalReference<jclass> getPrimitiveType(qore_type_t t);
 
+    //! Returns the key of a Java class in a class map; called with m held (qore#8072)
+    /** A Java class is identified by its name and its class loader, so classes of the same name from different class
+        loaders are different classes.  The key of a class is its Java internal name if the map has no class of that
+        name, or has this class under it (a class in the map, a class whose creation is in progress, or a class that a
+        pending class type is for).  Otherwise the class has a key of its own made of the name and a suffix,
+        <tt>&lt;name&gt;;&lt;n&gt;</tt>, which no Java class name can have, as \c ';' cannot be in the name of a Java
+        class: the key under which the map has this class, or the first such key that the map does not use.
+
+        The map of a child Program starts with a copy of its parent's map, keys included, so a class of the parent
+        has the same key, and the same Qore class, in the child.
+
+        @param env the JNI environment; no Java code is called
+        @param map the class map
+        @param jpath the Java internal name of the class
+        @param jc the Java class
+    */
+    DLLLOCAL static std::string getClassKey(Env& env, const QoreJniClassMapBase& map, const char* jpath, jclass jc);
+
+    //! Returns true if the Java class is a class of the base class loaders, which has a class in the global map
+    /** The classes of the bootstrap class loader (when the module's class loader is not known), of the module's class
+        loader and of the JVM's system class loader
+    */
+    DLLLOCAL bool isBaseClass(Env& env, jclass jc) const;
+
 protected:
     //! returns the declared %Qore type of a Java class; called by getQoreType(), which completes a value's type
     DLLLOCAL const QoreTypeInfo* getQoreTypeIntern(Env& env, jclass cls, const QoreTypeInfo*& altType,
             QoreProgram* pgm, JavaTypeUse use, jobject member);
+
+    //! Gets the type of a Java class of a Program that has a key of its own in the Program's class map (qore#8072)
+    /** A class with the name of another class of the Program's map, from another class loader, has a key of its own
+        (see getClassKey()) and cannot be found by its name: its class is used if it is created, or is the class built
+        on the thread; otherwise it is created now if no class is built on the thread, and its type is \c auto if one
+        is (a type in the no-create mode names no class then).
+
+        @param class_type set to the or-nothing type of the class, if the class has a key of its own
+
+        @return true if the class has a key of its own, false if it has its name as its key, and its type is found by
+        its name
+    */
+    DLLLOCAL bool getOwnKeyClassType(Env& env, jclass cls, const char* cname, const char* jname, QoreProgram* pgm,
+            JniExternalProgramData* jpc, const QoreTypeInfo*& class_type);
 
     // map of java class names to their declared Qore types; see jtmap in QoreJniClassMap.cpp
     typedef std::map<const std::string, const QoreTypeInfo*> jtmap_t;
@@ -697,10 +754,10 @@ protected:
     GlobalReference<jobject> systemClassLoader;
 
     //! Adds the variants of the methods of a Java class
-    /** @param access_target the module that the package of a method with package access must be open to (see
+    /** @param access_target the code that the package of a method with package access must be open to (see
         BaseMethod::initPackageAccess())
     */
-    DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
+    DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, const JniAccessTarget& access_target);
     //! How the methods given to doMethodsIntern() are related to the class
     enum class MethodOrigin : unsigned char {
         //! methods of the class
@@ -712,7 +769,7 @@ protected:
     };
 
     DLLLOCAL void doMethodsIntern(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray, jobject access_target, MethodOrigin origin = MethodOrigin::Own);
+        jobjectArray mArray, const JniAccessTarget& access_target, MethodOrigin origin = MethodOrigin::Own);
 
     //! Adds the variants of the methods of the Java superclasses between a Java class and the nearest generated class
     //! that it extends through them (qore#8753)
@@ -727,7 +784,7 @@ protected:
         progress; the variants added are methods of the class, which call the Java method of the object
     */
     DLLLOCAL void doIntermediateMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobject access_target);
+        const JniAccessTarget& access_target);
 
     //! Adds the variants of the default methods that a class inherits from its interfaces and that implement an
     //! abstract declaration of a supertype
@@ -737,7 +794,7 @@ protected:
         variant of the class calls the method of the object, as Java does.
     */
     DLLLOCAL void doInheritedDefaultMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobject access_target);
+        const JniAccessTarget& access_target);
 
     //! Adds a variant for an inherited public Java method with fixed parameters and the given parameter types
     /** A variant that a parent class has for a public Java method with fixed parameters (ex: \c A.m(String)) is added
@@ -759,32 +816,34 @@ protected:
         parameter types (ex: the parent's variant is one of a varargs method)
         @param partial_flags the flags that keep a call with partial arguments from matching the variant (see
         BaseMethod::getPartialArgsFlags())
-        @param access_target the module that the package of a method with package access must be open to (see
+        @param access_target the code that the package of a method with package access must be open to (see
         BaseMethod::initPackageAccess())
     */
     DLLLOCAL bool addInheritedFixedArityVariant(JniQoreClass& qc, Class* jc, const char* name, bool is_static,
-            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, jobject access_target);
+            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, const JniAccessTarget& access_target);
 
     DLLLOCAL void doFields(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
 
     //! Adds the variants of the constructors of a Java class
-    /** @param access_target the module that the package of a constructor with package access must be open to (see
+    /** @param access_target the code that the package of a constructor with package access must be open to (see
         BaseMethod::initPackageAccess())
     */
-    DLLLOCAL void doConstructors(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
+    DLLLOCAL void doConstructors(JniQoreClass& qc, Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target);
 
     // add Java parent classes and interfaces as Qore parent classes
     DLLLOCAL void addSuperClasses(JniQoreClass* qc, Class* jc, const char* jpath, QoreProgram* pgm = nullptr,
         JniExternalProgramData* jpc = nullptr);
 
     //! Populates the %Qore class with the constructors, methods and fields of the Java class
-    /** @param access_target the module that the package of a constructor or method with package access must be open
+    /** @param access_target the code that the package of a constructor or method with package access must be open
         to for the member to be called: the unnamed module of the class loader of the %Program that the class is
-        created for, whose class \c QoreJavaDynamicApi calls the members, or Globals::allUnnamedModule for a class of
-        the shared class loader, whose members the code of every %Program calls (qore#8285, see
-        BaseMethod::initPackageAccess())
+        created for, whose class \c QoreJavaDynamicApi calls the members, with that %Program, or
+        Globals::allUnnamedModule for a class of the shared class loader, whose members the code of every %Program
+        calls (qore#8285, qore#8566, see BaseMethod::initPackageAccess())
     */
-    DLLLOCAL void populateQoreClass(JniQoreClass& qc, Class* jc, QoreProgram* pgm, jobject access_target);
+    DLLLOCAL void populateQoreClass(JniQoreClass& qc, Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target);
 
     DLLLOCAL void addSuperClass(Env& env, JniQoreClass& qc, Class* parent, bool interface,
         QoreProgram* pgm = nullptr, JniExternalProgramData* jpc = nullptr);
@@ -837,10 +896,13 @@ public:
 
         In the no-create mode, a class is never created and no pending class type is created.
 
+        @param actual the Java class of the type, if known: if the class that its name loads is another class of the
+        same name, from another class loader, this class is used (qore#8072)
+
         @return false if the type is relaxed to \c auto (the class cannot be loaded)
     */
     DLLLOCAL bool getTypeClass(Env& env, const char* cname, const char* jname, QoreProgram* pgm,
-            JniExternalProgramData* jpc, TypeClass& rv);
+            JniExternalProgramData* jpc, TypeClass& rv, jclass actual = nullptr);
 
     //! Returns the pending class type of a Java class in the given map, creating it if necessary; called with m held
     /** @param map the class map of the scope of the class: this one for a global class, the Program's for a class of
@@ -1316,6 +1378,20 @@ public:
         teardown destroys its jni data
     */
     DLLLOCAL static bool hasProgramData(const QoreProgram* pgm);
+
+    //! Returns a new local reference to the class loader of the given Program's jni data, or nullptr if the Program
+    //! has no jni data or no class loader (qore#8566)
+    /** Reads no data of the Program, so it can be called by a thread that is not in the Program while the Program's
+        teardown destroys its jni data: the data is kept alive by the lock of the registry of the Programs with jni
+        data while the reference is made; the caller deletes the reference.  Raises nothing (a Java exception that
+        making the reference raises is cleared)
+    */
+    DLLLOCAL static jobject getProgramClassLoader(JNIEnv* e, const QoreProgram* pgm) noexcept;
+
+    //! Returns the Program of the jni data
+    DLLLOCAL QoreProgram* getProgram() const {
+        return pgm;
+    }
 
     //! Clears the compilation cache of the jni data of the Program, if it has jni data; returns false if not
     /** For a thread that is not in the Program: the data is kept alive by the lock of the registry of the Programs
