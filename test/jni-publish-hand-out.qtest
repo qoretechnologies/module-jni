@@ -225,6 +225,16 @@ string sub state(string jpath) {
         assertTrue(liveCount("class") > before, name);
     }
 
+    #! Counts live classes after the importing Program has been deleted
+    private static int classesAfterCleanup() {
+        # MutualB, the return type of MutualA.getB(), is bound to a pending type and retired at Program deletion.
+        # This thread keeps retired classes alive until a quiescent point (qore#6419). Even at zero, waitForZero()
+        # enters a quiescent wait (lib/QC_Counter.qpp:141) and reclaims retired types on exit (lib/thread.cpp:3455).
+        Counter zero(0);
+        zero.waitForZero();
+        return liveCount("class");
+    }
+
     programCleanupTest() {
         # The static initializer still hands out a partial class with pending types. With pending types,
         # the type of a field no longer builds a subclass while its parent is being built (qore#7703).
@@ -236,10 +246,10 @@ string sub state(string jpath) {
         foreach string name in (names) {
             # The module keeps its JDK classes. Warm them up before measuring Program-owned classes.
             importForCleanup(name);
-            int before = liveCount("class");
+            int before = classesAfterCleanup();
             for (int i = 0; i < 4; ++i) {
                 importForCleanup(name);
-                assertEq(before, liveCount("class"), name);
+                assertEq(before, classesAfterCleanup(), name);
             }
         }
     }
