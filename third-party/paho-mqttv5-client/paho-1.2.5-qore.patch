@@ -23,14 +23,14 @@ index 7a84632..2ed940a 100644
  				executorService.execute(this);
  			}
 diff --git a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/ClientState.java b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/ClientState.java
-index 216d62c..fcd066a 100644
+index 216d62c..77949fd 100644
 --- a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/ClientState.java
 +++ b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/ClientState.java
 @@ -19,6 +19,8 @@
   *    James Sutton - Automatic Reconnect & Offline Buffering
   *    Jens Reimann - Fix issue #370
   *    James Sutton - Mqttv5 - Outgoing Topic Aliases
-+ *    Qore Technologies - queue a manual acknowledgment only while connected
++ *    Qore Technologies - queue an acknowledgment only while connected
 + *                        (modified for Qore)
   */
  package org.eclipse.paho.mqttv5.client.internal;
@@ -48,14 +48,15 @@ index 216d62c..fcd066a 100644
  
  		try {
  			if (cleanStart) {
-@@ -1539,6 +1545,32 @@ public class ClientState implements MqttState {
+@@ -1539,6 +1545,33 @@ public class ClientState implements MqttState {
  		inboundQoS2.remove(Integer.valueOf(message.getMessageId()));
  	}
  
 +	/**
-+	 * Queues a manual acknowledgment of a received message (a PUBACK, or a
-+	 * PUBCOMP, whose message is then removed from the persistence as well)
-+	 * only while the client is connected; returns whether it was queued.
++	 * Queues an acknowledgment that the callback makes for a received message
++	 * (the automatic PUBACK of a QoS 1 message, or a manual PUBACK, or a
++	 * manual PUBCOMP, whose message is then removed from the persistence as
++	 * well) only while the client is connected; returns whether it was queued.
 +	 * An acknowledgment queued while the client is disconnected is never sent
 +	 * on its own connection, and it stops the next one: get() returns null
 +	 * for a flow other than CONNECT at the head of the pending flows while the
@@ -82,7 +83,7 @@ index 216d62c..fcd066a 100644
  		final String methodName = "deliveryComplete";
  
 diff --git a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
-index 7e7cdd7..3350f21 100644
+index 7e7cdd7..e174511 100644
 --- a/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
 +++ b/org.eclipse.paho.mqttv5.client/src/main/java/org/eclipse/paho/mqttv5/client/internal/CommsCallback.java
 @@ -15,6 +15,11 @@
@@ -91,8 +92,8 @@ index 7e7cdd7..3350f21 100644
   *    James Sutton - Automatic Reconnect & Offline Buffering
 + *    Qore Technologies - start a new callback thread while the previous one
 + *                        is still finishing a callback, acknowledge a
-+ *                        message only on its own connection, and make a
-+ *                        manual acknowledgment only while connected
++ *                        message only on its own connection, and make an
++ *                        acknowledgment only while connected
 + *                        (modified for Qore)
   */
  package org.eclipse.paho.mqttv5.client.internal;
@@ -149,8 +150,7 @@ index 7e7cdd7..3350f21 100644
 +					startGeneration = ++generation;
 +					current_state = State.STOPPED;
 +					target_state = State.RUNNING;
- 				}
--				target_state = State.RUNNING;
++				}
 +			}
 +		}
 +		if (startGeneration != -1) {
@@ -168,7 +168,8 @@ index 7e7cdd7..3350f21 100644
 +			Runnable runnable = new Runnable() {
 +				public void run() {
 +					CommsCallback.this.run(runGeneration);
-+				}
+ 				}
+-				target_state = State.RUNNING;
 +			};
 +			synchronized (lifecycle) {
  				if (executorService == null) {
@@ -343,22 +344,25 @@ index 7e7cdd7..3350f21 100644
  		final String methodName = "handleMessage";
  		// If quisecing process any pending messages.
  		String destName = publishMessage.getTopicName();
-@@ -480,26 +567,65 @@ public class CommsCallback implements Runnable {
+@@ -480,26 +567,77 @@ public class CommsCallback implements Runnable {
  		log.fine(CLASS_NAME, methodName, "713", new Object[] { Integer.valueOf(publishMessage.getMessageId()), destName });
  		deliverMessage(destName, publishMessage.getMessageId(), publishMessage.getMessage());
  
 -		// If we are not in manual ACK mode:
 +		// If we are not in manual ACK mode (a message of the connection of an
-+		// earlier start is not acknowledged on a later connection):
++		// earlier start is not acknowledged on a later connection, and a
++		// message is not acknowledged while the client is disconnected, as the
++		// acknowledgment would stop the next connection; the server sends an
++		// unacknowledged QoS 1 message again when the client connects with the
++		// session):
  		if (!this.manualAcks && publishMessage.getMessage().getQos() == 1) {
 -			this.clientComms.internalSend(new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS,
 -					publishMessage.getMessageId(), new MqttProperties()),
 -					new MqttToken(clientComms.getClient().getClientId()));
 +			synchronized (ackLock) {
 +				if (isCurrent(runGeneration)) {
-+					this.clientComms.internalSend(new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS,
-+							publishMessage.getMessageId(), new MqttProperties()),
-+							new MqttToken(clientComms.getClient().getClientId()));
++					sendAckIfConnected(methodName, new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS,
++							publishMessage.getMessageId(), new MqttProperties()));
 +				} else {
 +					logStaleAck(methodName, publishMessage.getMessageId());
 +				}
@@ -366,6 +370,32 @@ index 7e7cdd7..3350f21 100644
  		}
  	}
  
+-	public void messageArrivedComplete(int messageId, int qos) throws MqttException {
+-		if (qos == 1) {
+-			this.clientComms.internalSend(
+-					new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS, messageId, new MqttProperties()),
+-					new MqttToken(clientComms.getClient().getClientId()));
+-		} else if (qos == 2) {
+-			this.clientComms.deliveryComplete(messageId);
+-			MqttPubComp pubComp = new MqttPubComp(MqttReturnCode.RETURN_CODE_SUCCESS, messageId, new MqttProperties());
+-			// @TRACE 723=Creating MqttPubComp due to manual ACK: {0}
+-			log.info(CLASS_NAME, "messageArrivedComplete", "723", new Object[] { pubComp.toString() });
++	/**
++	 * Queues an acknowledgment of a received message only while the client is
++	 * connected (see ClientState.sendAckIfConnected()); otherwise it is not
++	 * sent, and logged.  Called with ackLock held.
++	 */
++	private void sendAckIfConnected(String methodName, MqttAck ack) throws MqttException {
++		MqttToken token = new MqttToken(clientComms.getClient().getClientId());
++		// as ClientComms.internalSend() does
++		token.internalTok.setClient(clientComms.getClient());
++		if (!clientState.sendAckIfConnected(ack, token)) {
++			log.fine(CLASS_NAME, methodName, "acknowledgment of message {0} not sent: the client is disconnected",
++					new Object[] { Integer.valueOf(ack.getMessageId()) });
++		}
++	}
+ 
+-			this.clientComms.internalSend(pubComp, new MqttToken(clientComms.getClient().getClientId()));
 +	private void logStaleAck(String methodName, int messageId) {
 +		log.fine(CLASS_NAME, methodName, "acknowledgment of message {0} of the connection of an earlier callback thread not sent",
 +				new Object[] { Integer.valueOf(messageId) });
@@ -384,18 +414,7 @@ index 7e7cdd7..3350f21 100644
 +	 * disconnected, as the acknowledgment would stop the next connection (see
 +	 * ClientState.sendAckIfConnected()).
 +	 */
- 	public void messageArrivedComplete(int messageId, int qos) throws MqttException {
--		if (qos == 1) {
--			this.clientComms.internalSend(
--					new MqttPubAck(MqttReturnCode.RETURN_CODE_SUCCESS, messageId, new MqttProperties()),
--					new MqttToken(clientComms.getClient().getClientId()));
--		} else if (qos == 2) {
--			this.clientComms.deliveryComplete(messageId);
--			MqttPubComp pubComp = new MqttPubComp(MqttReturnCode.RETURN_CODE_SUCCESS, messageId, new MqttProperties());
--			// @TRACE 723=Creating MqttPubComp due to manual ACK: {0}
--			log.info(CLASS_NAME, "messageArrivedComplete", "723", new Object[] { pubComp.toString() });
--
--			this.clientComms.internalSend(pubComp, new MqttToken(clientComms.getClient().getClientId()));
++	public void messageArrivedComplete(int messageId, int qos) throws MqttException {
 +		final String methodName = "messageArrivedComplete";
 +		if (qos != 1 && qos != 2) {
 +			return;
@@ -414,17 +433,11 @@ index 7e7cdd7..3350f21 100644
 +				// @TRACE 723=Creating MqttPubComp due to manual ACK: {0}
 +				log.info(CLASS_NAME, methodName, "723", new Object[] { ack.toString() });
 +			}
-+			MqttToken token = new MqttToken(clientComms.getClient().getClientId());
-+			// as ClientComms.internalSend() does
-+			token.internalTok.setClient(clientComms.getClient());
-+			if (!clientState.sendAckIfConnected(ack, token)) {
-+				log.fine(CLASS_NAME, methodName, "acknowledgment of message {0} not sent: the client is disconnected",
-+						new Object[] { Integer.valueOf(messageId) });
-+			}
++			sendAckIfConnected(methodName, ack);
  		}
  	}
  
-@@ -659,6 +785,24 @@ public class CommsCallback implements Runnable {
+@@ -659,6 +797,24 @@ public class CommsCallback implements Runnable {
  		return result;
  	}
  	
