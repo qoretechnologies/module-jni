@@ -243,6 +243,18 @@
           "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
           "message": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row"
         },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Include Source Row"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Include the physical 1-based worksheet row number in each record"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision)."
+        },
         "app.RXhjZWw.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "Timezone Region"
@@ -304,8 +316,8 @@
           "message": "Describes how every sheet of an Excel spreadsheet (`.xlsx` or `.xls`) is laid out, so it can be read correctly before an integration is built around it.\n\n**Detects:**\n- hidden sheets, named ranges, merged cells, and formulas\n- the header row, title rows and banners above it, and the data region\n- totals and subtotal rows and blank-row gaps\n- each column's type with a confidence and counter-examples\n- dates and numbers stored as text in a local format, and identifiers with leading zeros\n\nSample values are redacted to their shape by default (`redact`), so a profile can be shared without the data itself."
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
-          "message": "Spreadsheet Location"
+          "source": "Spreadsheet location",
+          "message": "Spreadsheet location"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
           "source": "The location of the spreadsheet to profile",
@@ -316,8 +328,8 @@
           "message": "The location of the spreadsheet to profile, for example `file:///data/stock.xlsx` or an `sftp://` location; conflicts with `data`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
-          "message": "Spreadsheet Data"
+          "source": "Spreadsheet data",
+          "message": "Spreadsheet data"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
           "source": "The spreadsheet content to profile",
@@ -328,8 +340,8 @@
           "message": "The spreadsheet content to profile, as bytes or as a Base64 string; conflicts with `path`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
-          "message": "Maximum Rows"
+          "source": "Maximum rows",
+          "message": "Maximum rows"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
           "source": "The maximum number of rows read per sheet",
@@ -340,8 +352,8 @@
           "message": "The maximum number of rows read and profiled per sheet; the total row count is still reported, and a `partial_profile` finding notes that the sheet has more rows"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
-          "message": "Sample Rows"
+          "source": "Sample rows",
+          "message": "Sample rows"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
           "source": "The number of sample rows returned per sheet",
@@ -352,8 +364,8 @@
           "message": "The number of sample data rows returned per sheet"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
-          "message": "Header Row"
+          "source": "Header row",
+          "message": "Header row"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
           "source": "The row holding the column names, or 0 for none",
@@ -364,8 +376,8 @@
           "message": "The 1-based row holding the column names in every sheet, or `0` if the sheets have none; when not given, the header row is found from the sheet's content. Use it when the person who knows the file says where the column names are"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
-          "message": "Redact Samples"
+          "source": "Redact samples",
+          "message": "Redact samples"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
           "source": "Return sample values redacted to their shape",
@@ -638,6 +650,18 @@
         "app.RXhjZWw.action.cmVhZC1kYXRh.option.aWdub3JlX2VtcHR5.desc": {
           "source": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row",
           "message": "If `True`, empty rows are skipped and reading continues to the end of `data_cells` or the last row of the worksheet; if `False` (the default), reading stops at the first empty row"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Include Source Row"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Include the physical 1-based worksheet row number in each record"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision)."
         },
         "app.RXhjZWw.action.cmVhZC1kYXRh.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
@@ -1227,6 +1251,18 @@
           "source": "Fill named cells and table rows in an existing XLSX workbook.",
           "message": "Fill named cells and table rows in an existing XLSX workbook."
         },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.display_name": {
+          "source": "Field Mappings",
+          "message": "Field Mappings"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.short_desc": {
+          "source": "Values keyed by target name",
+          "message": "Values keyed by target name"
+        },
+        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.desc": {
+          "source": "Map each named cell to a scalar and each table to records keyed by column name.",
+          "message": "Map each named cell to a scalar and each table to records keyed by column name."
+        },
         "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfZGF0YQ.display_name": {
           "source": "Template Data",
           "message": "Template Data"
@@ -1250,18 +1286,6 @@
         "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.dGVtcGxhdGVfcGF0aA.desc": {
           "source": "A location readable through FileLocationHandler, as an alternative to template_data.",
           "message": "A location readable through FileLocationHandler, as an alternative to template_data."
-        },
-        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.display_name": {
-          "source": "Field Mappings",
-          "message": "Field Mappings"
-        },
-        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.short_desc": {
-          "source": "Values keyed by target name",
-          "message": "Values keyed by target name"
-        },
-        "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.bWFwcGluZ3M.desc": {
-          "source": "Map each named cell to a scalar and each table to records keyed by column name.",
-          "message": "Map each named cell to a scalar and each table to records keyed by column name."
         },
         "app.RXhjZWw.action.ZmlsbC10ZW1wbGF0ZQ.option.cGF0aA.display_name": {
           "source": "Output Location",

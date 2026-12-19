@@ -602,6 +602,18 @@ void QoreJdbcProgramState::markDeleted() {
 
 int QoreJdbcConnection::reconnect(Env& env, ExceptionSink* xsink) {
     close(env);
+#ifdef QORE_HAS_DBI_CHECK_RECONNECT
+    // the reconnect is decided with the sandbox policies in force now, as an open of the connection would be
+    // (qore#8669); a refused reconnect makes no connection, and the caller aborts the datasource so that its
+    // next use reopens it through Datasource::open(), which checks it again; use a clean ExceptionSink
+    {
+        ExceptionSink check_xsink;
+        if (qore_dbi_check_reconnect(ds, &check_xsink)) {
+            xsink->assimilate(check_xsink);
+            return -1;
+        }
+    }
+#endif
     return connect(env, xsink);
 }
 
@@ -1062,7 +1074,7 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
 
             printd(5, "QoreJdbcConnection::setOption() %p '%s' jpc: %p (%x) add classpath: '%s' (driver: %p)\n", this,
                 opt, jpc, env.callIntMethod(jpc->getClassLoader(), jni::Globals::methodObjectHashCode, nullptr),
-                arg.c_str(), *Globals::classDriver);
+                arg.c_str(), static_cast<jclass>(Globals::classDriver));
 
             LocalReference<jobject> sm = jpc->loadServiceLoader(env, Globals::classDriver);
             LocalReference<jobject> iterator = env.callObjectMethod(sm, Globals::methodServiceLoaderIterator,
@@ -1285,6 +1297,18 @@ int QoreJdbcConnection::reconnectInTransaction(Env& env, ExceptionSink* xsink) {
         e.convert(xsink);
         return -1;
     }
+#ifdef QORE_HAS_DBI_CHECK_RECONNECT
+    // the reconnect is decided with the sandbox policies in force now, as an open of the connection would be
+    // (qore#8669); a refused reconnect makes no connection, and the caller aborts the datasource so that its
+    // next use reopens it through Datasource::open(), which checks it again; use a clean ExceptionSink
+    {
+        ExceptionSink check_xsink;
+        if (qore_dbi_check_reconnect(ds, &check_xsink)) {
+            xsink->assimilate(check_xsink);
+            return -1;
+        }
+    }
+#endif
     // connect() starts the new connection in the transaction
     transaction = true;
     if (connect(env, xsink)) {

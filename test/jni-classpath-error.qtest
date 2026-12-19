@@ -33,6 +33,7 @@
 %module-cmd(jni) import java.net.URLClassLoader
 %module-cmd(jni) import java.net.URL
 %module-cmd(jni) import java.io.File
+%module-cmd(jni) import java.util.Arrays
 
 %exec-class JniClasspathErrorTest
 
@@ -110,6 +111,12 @@ list<string> sub chain_urls() {
 }
 ";
 
+        #! the refusal of the "add-classpath" module command to code that a sandbox restricting the filesystem
+        #! governs (qore#7832)
+        const AddClasspathRefused = "^cannot use the \"add-classpath\" module command, which adds to the "
+            "Program's classpath: the code that issued the command has parse options that forbid it "
+            "\\(0x200000000000, 0x0\\)";
+
         #! the source of a sandboxed Program that adds a classpath and imports the class of the test jar
         const SandboxSource = "%requires jni
 %module-cmd(jni) add-classpath %s
@@ -165,8 +172,11 @@ list<string> sub loader_urls() {
         }
 
         # first: the class of the test jar must not be in the parent class loader yet (see sandboxTest())
-        addTestCase("regression: the sandbox checks a wildcard pattern where it is used (qore#6777)",
-            \sandboxTest());
+        # the case asserts the refusal of the classpath where the library has the restriction classes (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "a sandbox that restricts the filesystem refuses a wildcard classpath to its code, and checks the "
+                "pattern of the host's command where it is used (uncontrolled API restriction classes)"
+            : "regression: the sandbox checks a wildcard pattern where it is used (qore#6777)", \sandboxTest());
         addTestCase("regression: wildcard patterns are matched literally (qore#6777)", \wildcardTest());
         addTestCase("regression: wildcard patterns of add-relative-classpath (qore#6777)", \relativeWildcardTest());
         addTestCase("regression: wildcard patterns of global-add-classpath (qore#6777)", \globalWildcardTest());
@@ -252,10 +262,39 @@ list<string> sub loader_urls() {
     #! a pattern is checked against the sandbox in its directory, where the files that it matches are read
     /** run before any case adds a test jar to the global classpath: the classes of the module's package are loaded
         parent first, so the class of the test jar must come from the jar that the sandboxed Program adds
+
+        A sandbox that restricts the filesystem refuses jni, which does not enforce the filesystem: with a Qore library
+        that has the uncontrolled API restriction classes, the command of the sandboxed code is refused before the
+        pattern is checked (qore#7832).  The host can still issue it for the sandboxed Program, and then the pattern
+        is checked against the Program's sandbox.
     */
     sandboxTest() {
         if (!(new SandboxManager()).hasCallableMethod("setUncontrolledApiPolicy")) {
             testSkip("this Qore library cannot allow uncontrolled APIs in a sandbox");
+        }
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, which jni does not enforce, so jni refuses the "add-classpath"
+            # command of the sandboxed code before it checks the pattern (qore#7832)
+            foreach string pattern in (("a[*.jar", "a.*.jar", "a?*.jar")) {
+                hash<auto> res = sandboxResult(dir + DirSep + pattern, dir);
+                assertEq("JNI-SANDBOX-ERROR", res.result, pattern + ": the sandboxed code's command is refused");
+                assertRegex(AddClasspathRefused, res.desc, pattern + ": the refusal");
+            }
+            # the host still issues the command for the sandboxed Program: the pattern is checked against its sandbox
+            foreach string pattern in (("a[*.jar", "a.*.jar", "a?*.jar")) {
+                string cp = dir + DirSep + pattern;
+                hash<auto> res = hostSandboxResult(cp, dir);
+                assertEq("imported", res.result, pattern + ": allowed for the host's command");
+                assertEq(Patterns{pattern}, res.files, pattern + ": the files added for the host's command");
+                assertEq("FILESYSTEM-ACCESS-DENIED", hostSandboxResult(cp, dir + DirSep + "other").result,
+                    pattern + ": not allowed for the host's command");
+            }
+            assertEq("FILESYSTEM-ACCESS-DENIED", hostSandboxResult(dir + DirSep + "rel" + DirSep + "a[*.jar",
+                dir + DirSep + "other").result, "rel: not allowed for the host's command");
+            hash<auto> res = hostSandboxResult(dir + DirSep + "rel" + DirSep + "a[*.jar", dir + DirSep + "rel");
+            assertEq("imported", res.result, "rel: allowed for the host's command");
+            assertEq(("a[1.jar",), res.files, "rel: the files added for the host's command");
+            return;
         }
         foreach string pattern in (("a[*.jar", "a.*.jar", "a?*.jar")) {
             string cp = dir + DirSep + pattern;
@@ -459,6 +498,17 @@ list<string> sub loader_urls() {
         return names ? sort(keys names) : ();
     }
 
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
     #! returns the result of parsing SandboxSource for the classpath in a new Program with a sandbox that allows
     #! reading only the given directory: "result": the error code, or "parsed: " and the result of calling the class of
     #! the test jar; "files": the names of the jars of the test directory that the Program added
@@ -472,11 +522,41 @@ list<string> sub loader_urls() {
         try {
             p.parse(sprintf(SandboxSource, cp), "sandboxed");
         } catch (hash<ExceptionInfo> ex) {
-            return {"result": ex.err};
+            return {"result": ex.err, "desc": ex.desc};
         }
         return {
             "result": "parsed: " + p.callFunction("map_of").key,
             "files": jarNames(p.callFunction("loader_urls"), dirname(cp)),
+        };
+    }
+
+    #! returns the result of the host's "add-classpath" and "import" commands for a Program with the sandbox of
+    #! sandboxResult(): "result": the error code or "imported"; "files": the names of the jars of the test directory
+    #! that the Program added
+    /** Code that a sandbox restricting the filesystem governs is refused jni (qore#7832), so the host lists the
+        Program's class loader, which it takes before the sandbox is set
+    */
+    private hash<auto> hostSandboxResult(string cp, string allowed) {
+        SandboxManager sm();
+        call_object_method(sm, "setUncontrolledApiPolicy", True);
+        sm.setFilesystemDefaultPolicy(False);
+        sm.addFilesystemAllowedPath(allowed, QSEC_READ);
+        Program p(PO_NEW_STYLE);
+        p.parse("%requires jni\nobject sub loader() { return Jni::org::qore::jni::get_class_loader(); }\n",
+            "host-sandboxed");
+        URLClassLoader loader = p.callFunction("loader");
+        p.setSandboxManager(sm);
+        try {
+            p.issueModuleCmd("jni", "add-classpath " + cp);
+            p.issueModuleCmd("jni", "import " + TestClass);
+        } catch (hash<ExceptionInfo> ex) {
+            return {"result": ex.err};
+        }
+        # the URLs are objects of the sandboxed Program's classes: a static method of the host lists them (qore#7832)
+        string urls = Jni::java::util::Arrays::toString(loader.getURLs());
+        return {
+            "result": "imported",
+            "files": jarNames(urls == "[]" ? () : urls.substr(1, -1).split(", "), dirname(cp)),
         };
     }
 

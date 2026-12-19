@@ -225,11 +225,17 @@ public class JmsProducerDataProvider inherits JmsDataProviderBase {
                         message_id, keys getMessageTypesImpl());
             }
         } catch (hash<ExceptionInfo> ex) {
-            if (ex.arg instanceof object && ex.arg.hasCallableMethod("toString")) {
-                LoggerWrapper::error("JMS: Error sending message: %s", ex.arg.toString());
-                rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
+            # a client can connect when a message is sent: the error, and the message of the Java exception, are given
+            # with the URL masked, and the Java exception is replaced by its details that are not a message (qore#9296)
+            string err = Priv::ConnectionUrlMasker::maskMessage(ex.err ?? "", copts.url);
+            *hash<auto> arg = Priv::ConnectionUrlMasker::getArg(ex);
+            *string java_msg = Priv::ConnectionUrlMasker::getArgText(ex, copts.url);
+            if (java_msg) {
+                LoggerWrapper::error("JMS: Error sending message: %s", java_msg);
+                throw err, Priv::ConnectionUrlMasker::maskMessage(sprintf("%s: %s", ex.desc ?? "", java_msg),
+                    copts.url), arg;
             }
-            rethrow;
+            throw err, Priv::ConnectionUrlMasker::maskMessage(ex.desc ?? "", copts.url), arg;
         }
     }
 }

@@ -52,7 +52,7 @@
           "message": "Obsah tabuľky na profilovanie ako bajty alebo reťazec Base64; nemožno kombinovať s `path`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Údaje tabuľky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Riadok s názvami stĺpcov v každom hárku číslovaný od 1, alebo `0`, ak hárky žiadny nemajú; ak nie je zadaný, riadok hlavičky sa zistí z obsahu hárka. Použite ho, keď osoba, ktorá súbor pozná, povie, kde sú názvy stĺpcov"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Riadok hlavičky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Maximálny počet čítaných a profilovaných riadkov na hárok; celkový počet riadkov sa aj tak vykazuje a nález `partial_profile` upozorňuje, že hárok má viac riadkov"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Maximálny počet riadkov"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Počet vrátených ukážkových dátových riadkov na hárok"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Ukážkové riadky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Umiestnenie tabuľky na profilovanie, napríklad `file:///data/stock.xlsx` alebo umiestnenie `sftp://`; nemožno kombinovať s `data`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Umiestnenie tabuľky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Ak je `True` (predvolené), ukážkové hodnoty a protipríklady sa redigujú na svoj tvar: písmená sa zmenia na `x` alebo `X` a číslice na `9`, takže profil možno zdieľať bez údajov"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Redigovať ukážky"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
@@ -1274,6 +1274,30 @@
         "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
           "source": "Inspect Excel Template",
           "message": "Preskúmať šablónu Excelu"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Zahrnúť zdrojový riadok"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Zahrnúť fyzické číslo riadka hárka (od 1) do každého záznamu"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Ak je `True`, pridá ku každému vrátenému záznamu (a k typu záznamu poskytovateľa, ak má hárok hlavičky) celočíselné pole `source_row` obsahujúce fyzické číslo riadka v hárku počítané od 1 — číslo riadka zobrazené v Exceli, vrátane titulných riadkov, riadkov hlavičky a prázdnych riadkov (preskočených alebo zachovaných).  V zošite s viacerými hárkami začína číslovanie pre každý hárok znova od `1`.\n\nAk je `False` (predvolené), záznamy ani typ záznamu sa nemenia.\n\nAk vstup už obsahuje stĺpec s názvom `source_row`, alebo ak `headers`, `formula_field` či `error_field` používa názov `source_row`, poskytovateľ vyvolá `EXCEL-READ-OPTION-ERROR` namiesto toho, aby stĺpec prepísal alebo ticho premenoval: pri konštrukcii pre kolízie v `headers`, `formula_field` a `error_field` a pri prvom volaní `getRecordType()` alebo čítaní (`searchRecords()`), keď sa hlavičky čítajú z hárka pomocou `header_names` alebo `header_cells`.  Kontrola kolízií rozlišuje veľkosť písmen, ak nie je `tolwr` nastavené na `True` (`Source_Row` bez `tolwr` nie je kolízia)."
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Zahrnúť zdrojový riadok"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Zahrnúť fyzické číslo riadka hárka (od 1) do každého záznamu"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Ak je `True`, pridá ku každému vrátenému záznamu (a k typu záznamu poskytovateľa, ak má hárok hlavičky) celočíselné pole `source_row` obsahujúce fyzické číslo riadka v hárku počítané od 1 — číslo riadka zobrazené v Exceli, vrátane titulných riadkov, riadkov hlavičky a prázdnych riadkov (preskočených alebo zachovaných).  V zošite s viacerými hárkami začína číslovanie pre každý hárok znova od `1`.\n\nAk je `False` (predvolené), záznamy ani typ záznamu sa nemenia.\n\nAk vstup už obsahuje stĺpec s názvom `source_row`, alebo ak `headers`, `formula_field` či `error_field` používa názov `source_row`, poskytovateľ vyvolá `EXCEL-READ-OPTION-ERROR` namiesto toho, aby stĺpec prepísal alebo ticho premenoval: pri konštrukcii pre kolízie v `headers`, `formula_field` a `error_field` a pri prvom volaní `getRecordType()` alebo čítaní (`searchRecords()`), keď sa hlavičky čítajú z hárka pomocou `header_names` alebo `header_cells`.  Kontrola kolízií rozlišuje veľkosť písmen, ak nie je `tolwr` nastavené na `True` (`Source_Row` bez `tolwr` nie je kolízia)."
         }
       }
     }

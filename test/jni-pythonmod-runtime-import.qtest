@@ -1,0 +1,128 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# A Java class of a Python module (pythonmod.<module>.<path>) is found when it is loaded by its name in a Program that
+# has not imported the Python module: as by Java code compiled in another process and run by a JVM whose class loader
+# is QoreURLClassLoader, which loads the classes that the code uses by name, without listing their packages (the
+# listing of a package imported the module, and was the only code that did)
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires jni
+%requires QUnit
+
+%try-module python
+%define NoPython
+%endtry
+
+%exec-class JniPythonModRuntimeImportTest
+
+class JniPythonModRuntimeImportTest inherits QUnit::Test {
+    constructor() : QUnit::Test("JNI pythonmod classes loaded by name", "1.0", \ARGV) {
+        addTestCase("a class of a Python module", \classTest());
+        addTestCase("the functions of a Python module", \functionsTest());
+        addTestCase("a class of a Python module in a package", \packageModuleTest());
+        addTestCase("a class of a Python module that does not exist", \missingModuleTest());
+        addTestCase("a class that a Python module does not have", \missingClassTest());
+        set_return_value(main());
+    }
+
+%ifdef NoPython
+    private checkPython() {
+        testSkip("the python module is not available");
+    }
+
+    classTest() {
+        checkPython();
+    }
+
+    functionsTest() {
+        checkPython();
+    }
+
+    packageModuleTest() {
+        checkPython();
+    }
+
+    missingModuleTest() {
+        checkPython();
+    }
+
+    missingClassTest() {
+        checkPython();
+    }
+%else
+    private:internal {
+        #! the code of each Program: loads a Java class by its name with the Program's class loader, as a JVM loads
+        #! the classes that Java code uses, and gives the class (a Program of its own, which has not imported the
+        #! Python module)
+        const LoaderSource = "%requires jni
+object sub load_class(string name) {
+    return get_class_loader().loadClass(name);
+}
+";
+    }
+
+    private {
+        #! the Programs that loaded classes: a generated class can be used only while its Program exists
+        list<Program> programs();
+    }
+
+    #! Returns the class of the given name loaded in a new Program
+    private object loadClass(string name) {
+        Program p(PO_NEW_STYLE);
+        p.parse(LoaderSource, "loader");
+        programs += p;
+        return p.callFunction("load_class", name);
+    }
+
+    #! Returns the argument list of a Java varargs method or constructor whose arguments are \a args
+    private static list<auto> varargs(list<auto> args) {
+        return (args,);
+    }
+
+    classTest() {
+        object cls = loadClass("pythonmod.fractions.Fraction");
+        assertEq("pythonmod.fractions.Fraction", cls.getName());
+        # the class works: a Fraction made by its Java constructor is reduced by Python
+        object fraction = cls.getConstructor(Class::forName("[Ljava.lang.Object;")).newInstance(varargs((6, 8)));
+        object ratio = cls.getMethod("as_integer_ratio", Class::forName("[Ljava.lang.Object;"));
+        assertEq((3, 4), ratio.invoke(fraction, varargs(())));
+    }
+
+    functionsTest() {
+        object cls = loadClass("pythonmod.statistics.$Functions");
+        assertEq("pythonmod.statistics.$Functions", cls.getName());
+        # the function works: its Java static method calls the Python function, whose median of an even number of
+        # values is a float
+        object median = cls.getMethod("median", Class::forName("[Ljava.lang.Object;"));
+        assertEq(165.0, median.invoke(NOTHING, varargs(((120, 340, 80, 210),))));
+    }
+
+    packageModuleTest() {
+        # the module is json.encoder: all the segments of the name before the class
+        object cls = loadClass("pythonmod.json.encoder.JSONEncoder");
+        assertEq("pythonmod.json.encoder.JSONEncoder", cls.getName());
+        object encoder = cls.getConstructor(Class::forName("[Ljava.lang.Object;")).newInstance(varargs(()));
+        object encode = cls.getMethod("encode", Class::forName("[Ljava.lang.Object;"));
+        assertEq("{\"a\": 1}", encode.invoke(encoder, varargs(({"a": 1},))));
+    }
+
+    missingModuleTest() {
+        # the Python error is given: the module cannot be imported
+        assertThrows("builtins.ModuleNotFoundError", "No module named 'qore_jni_no_such_module'",
+            \loadClass(), "pythonmod.qore_jni_no_such_module.Thing");
+    }
+
+    missingClassTest() {
+        # the module is imported, and the class is not found in it
+        assertThrows("JNI-ERROR", "ClassNotFoundException.*pythonmod\\.fractions\\.QoreJniNoSuchClass",
+            \loadClass(), "pythonmod.fractions.QoreJniNoSuchClass");
+    }
+%endif
+}

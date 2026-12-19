@@ -9,6 +9,11 @@
 # wildcard selects, the whole entry is refused with JNI-CLASSPATH-ERROR, naming the file, and nothing is added.  With
 # no sandbox, wildcards are expanded as before.
 #
+# A sandbox that restricts the filesystem refuses jni, which does not enforce the filesystem, to the code that it
+# governs (qore#7832).  With a Qore library that has the uncontrolled API restriction classes, the child parses each
+# sandboxed Program before its sandbox is set and inspects its class loader as the host; the commands are the host's
+# for the sandboxed Program, as before, and are checked against its sandbox.
+#
 # Each case runs test/jni-classpath-wildcard-sandbox-child.q in a new process, with a test tree made here:
 #   mix/a.jar           the jni test jar; mix/d.jar: the Kotlin test jar, which the policy of the case denies
 #   esc/a.jar           the jni test jar; esc/out.jar: a link to outside/k.jar; esc/outdir: a link to outside
@@ -83,7 +88,12 @@ class JniClasspathWildcardSandboxTest inherits QUnit::Test {
     }
 
     denyTest() {
-        checkCase("deny", (
+        # the sandbox restricts the filesystem, which jni does not enforce, so its code is refused jni; the host's
+        # commands for the sandboxed Program are checked as before (qore#7832)
+        list<string> refused = hasUncontrolledApiRestrictionClasses()
+            ? ("result: deny: the sandboxed code's import is refused: OK",)
+            : ();
+        checkCase("deny", refused + (
             "result: deny: the wildcard is refused: OK",
             "result: deny: the error names no file that the wildcard selects: OK",
             "result: deny: the error names the wildcard as it was given: OK",
@@ -150,6 +160,17 @@ class JniClasspathWildcardSandboxTest inherits QUnit::Test {
             "result: unsandboxed: the link is added as it is named: OK",
             "result: unsandboxed: the class of the linked jar is loaded: OK",
         ));
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! runs a case of the child and checks its results, and that it reached its end

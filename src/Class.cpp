@@ -37,7 +37,16 @@ Class::~Class() {
         delete i;
 }
 
-void Class::trackMethod(BaseMethod* m) {
+void Class::reserveMethod() {
+    DBG_JNI_ALLOC_FAIL_POINT(ClassTrackMethod);
+    if (mlist.size() == mlist.capacity()) {
+        mlist.reserve(mlist.empty() ? 16 : mlist.size() * 2);
+    }
+}
+
+void Class::trackMethod(BaseMethod* m) noexcept {
+    // the slot was allocated by reserveMethod()
+    assert(mlist.size() < mlist.capacity());
     mlist.push_back(m);
 }
 

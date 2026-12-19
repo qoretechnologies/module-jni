@@ -52,7 +52,7 @@
           "message": "Вміст електронної таблиці для профілювання у вигляді байтів або рядка Base64; несумісний із `path`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Дані таблиці"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Рядок із назвами стовпців у кожному аркуші (нумерація з 1) або `0`, якщо в аркушах його немає; якщо не вказано, рядок заголовків визначається із вмісту аркуша. Використовуйте його, коли людина, яка знає файл, каже, де розташовані назви стовпців"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Рядок заголовків"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Максимальна кількість прочитаних і профільованих рядків на аркуш; загальна кількість рядків усе одно повідомляється, а знахідка `partial_profile` вказує, що аркуш має більше рядків"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Максимальна кількість рядків"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Кількість повернених рядків зразкових даних на аркуш"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Рядки зразків"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Розташування електронної таблиці для профілювання, наприклад `file:///data/stock.xlsx` або розташування `sftp://`; несумісне з `data`"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Розташування таблиці"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Якщо `True` (за замовчуванням), значення зразків і контрприклади редагуються до їхньої форми: літери стають `x` або `X`, а цифри `9`, тож профілем можна поділитися без даних"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Редагувати зразки"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
@@ -310,6 +310,18 @@
         "app.T0RT.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
           "source": "How the cells of merged ranges are read",
           "message": "Як читаються клітинки об'єднаних діапазонів"
+        },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number in the sheet — the row number shown in the spreadsheet application, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering restarts at `1` for each sheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the sheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Якщо `True`, додає цілочислове поле `source_row` до кожного поверненого запису (і до типу запису провайдера, коли аркуш має заголовки), що містить фізичний номер рядка на аркуші з нумерацією від 1 — номер рядка, який показує табличний редактор, включно з рядками заголовка документа, рядками заголовків стовпців і порожніми рядками (пропущеними або збереженими).  У документі з кількома аркушами нумерація починається з `1` для кожного аркуша.\n\nЯкщо `False` (за замовчуванням), записи й тип запису залишаються незмінними.\n\nЯкщо вхідні дані вже містять стовпець із назвою `source_row`, або якщо `headers`, `formula_field` чи `error_field` використовує назву `source_row`, провайдер викликає `ODS-READ-OPTION-ERROR` замість перезапису або прихованого перейменування стовпця: під час створення об'єкта для колізій у `headers`, `formula_field` та `error_field`, і під час першого виклику `getRecordType()` або читання (`searchRecords()`), коли заголовки читаються з аркуша через `header_names` або `header_cells`.  Перевірка колізій чутлива до регістру, якщо `tolwr` не встановлено в `True` (`Source_Row` без `tolwr` не є колізією)."
+        },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Включити вихідний рядок"
+        },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based sheet row number in each record",
+          "message": "Включити фізичний номер рядка аркуша (з 1) у кожний запис"
         },
         "app.T0RT.action.cmVhZA.option.cGF0aA.desc": {
           "source": "The location of the ODS data; mutually exclusive with `data` and `stream`.\n\nResolved with a call to [FileLocationHandler::getBinaryStreamFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a29c2338efc901a6b8f24542505e2a094)",
@@ -598,6 +610,18 @@
         "app.T0RT.action.cmVhZC1kYXRh.option.bWVyZ2VkX2NlbGxz.short_desc": {
           "source": "How the cells of merged ranges are read",
           "message": "Як читаються клітинки об'єднаних діапазонів"
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number in the sheet — the row number shown in the spreadsheet application, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering restarts at `1` for each sheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the sheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Якщо `True`, додає цілочислове поле `source_row` до кожного поверненого запису (і до типу запису провайдера, коли аркуш має заголовки), що містить фізичний номер рядка на аркуші з нумерацією від 1 — номер рядка, який показує табличний редактор, включно з рядками заголовка документа, рядками заголовків стовпців і порожніми рядками (пропущеними або збереженими).  У документі з кількома аркушами нумерація починається з `1` для кожного аркуша.\n\nЯкщо `False` (за замовчуванням), записи й тип запису залишаються незмінними.\n\nЯкщо вхідні дані вже містять стовпець із назвою `source_row`, або якщо `headers`, `formula_field` чи `error_field` використовує назву `source_row`, провайдер викликає `ODS-READ-OPTION-ERROR` замість перезапису або прихованого перейменування стовпця: під час створення об'єкта для колізій у `headers`, `formula_field` та `error_field`, і під час першого виклику `getRecordType()` або читання (`searchRecords()`), коли заголовки читаються з аркуша через `header_names` або `header_cells`.  Перевірка колізій чутлива до регістру, якщо `tolwr` не встановлено в `True` (`Source_Row` без `tolwr` не є колізією)."
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Включити вихідний рядок"
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based sheet row number in each record",
+          "message": "Включити фізичний номер рядка аркуша (з 1) у кожний запис"
         },
         "app.T0RT.action.cmVhZC1kYXRh.option.cHJlc2VydmVfZW1wdHlfcm93cw.desc": {
           "source": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. Use this to verify exports containing records whose fields are all empty. Takes precedence over `ignore_empty`; `False` by default.",

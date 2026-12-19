@@ -52,7 +52,7 @@
           "message": "Zawartość arkusza kalkulacyjnego do profilowania jako bajty lub ciąg Base64; wyklucza `path`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Dane arkusza"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Wiersz z nazwami kolumn w każdym arkuszu numerowany od 1 lub `0`, jeśli arkusze go nie mają; jeśli nie jest podany, wiersz nagłówka jest ustalany na podstawie zawartości arkusza. Użyj go, gdy osoba znająca plik wskaże, gdzie są nazwy kolumn"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Wiersz nagłówka"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Maksymalna liczba odczytywanych i profilowanych wierszy na arkusz; łączna liczba wierszy jest i tak raportowana, a ustalenie `partial_profile` informuje, że arkusz ma więcej wierszy"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Maksymalna liczba wierszy"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "Liczba zwracanych przykładowych wierszy danych na arkusz"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Wiersze przykładowe"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "Lokalizacja arkusza kalkulacyjnego do profilowania, na przykład `file:///data/stock.xlsx` lub lokalizacja `sftp://`; wyklucza `data`"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "Lokalizacja arkusza"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "Jeśli `True` (domyślnie), przykładowe wartości i kontrprzykłady są redagowane do swojego kształtu: litery stają się `x` lub `X`, a cyfry `9`, dzięki czemu profil można udostępnić bez danych"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Redaguj przykłady"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
@@ -1274,6 +1274,30 @@
         "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
           "source": "Inspect Excel Template",
           "message": "Sprawdź szablon programu Excel"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Uwzględnij wiersz źródłowy"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Dołącz fizyczny numer wiersza arkusza (liczony od 1) do każdego rekordu"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Jeśli `True`, dodaje do każdego zwracanego rekordu (oraz do typu rekordu dostawcy, gdy arkusz ma nagłówki) pole całkowite `source_row` zawierające fizyczny numer wiersza w arkuszu liczony od 1 — numer wiersza widoczny w Excelu, uwzględniający wiersze tytułowe, wiersze nagłówków oraz puste wiersze (pominięte lub zachowane).  W skoroszycie wieloarkuszowym numeracja rozpoczyna się od `1` dla każdego arkusza.\n\nJeśli `False` (domyślnie), rekordy oraz typ rekordu pozostają bez zmian.\n\nJeśli dane wejściowe zawierają już kolumnę o nazwie `source_row` lub opcje `headers`, `formula_field` albo `error_field` używają nazwy `source_row`, dostawca zgłasza `EXCEL-READ-OPTION-ERROR` zamiast nadpisywać lub po cichu zmieniać nazwę kolumny: podczas konstruowania w przypadku kolizji w `headers`, `formula_field` i `error_field`, a podczas pierwszego wywołania `getRecordType()` lub odczytu (`searchRecords()`), gdy nagłówki są odczytywane z arkusza przez `header_names` lub `header_cells`.  Sprawdzanie kolizji rozróżnia wielkość liter, chyba że `tolwr` ma wartość `True` (`Source_Row` bez `tolwr` nie stanowi kolizji)."
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Uwzględnij wiersz źródłowy"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Dołącz fizyczny numer wiersza arkusza (liczony od 1) do każdego rekordu"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "Jeśli `True`, dodaje do każdego zwracanego rekordu (oraz do typu rekordu dostawcy, gdy arkusz ma nagłówki) pole całkowite `source_row` zawierające fizyczny numer wiersza w arkuszu liczony od 1 — numer wiersza widoczny w Excelu, uwzględniający wiersze tytułowe, wiersze nagłówków oraz puste wiersze (pominięte lub zachowane).  W skoroszycie wieloarkuszowym numeracja rozpoczyna się od `1` dla każdego arkusza.\n\nJeśli `False` (domyślnie), rekordy oraz typ rekordu pozostają bez zmian.\n\nJeśli dane wejściowe zawierają już kolumnę o nazwie `source_row` lub opcje `headers`, `formula_field` albo `error_field` używają nazwy `source_row`, dostawca zgłasza `EXCEL-READ-OPTION-ERROR` zamiast nadpisywać lub po cichu zmieniać nazwę kolumny: podczas konstruowania w przypadku kolizji w `headers`, `formula_field` i `error_field`, a podczas pierwszego wywołania `getRecordType()` lub odczytu (`searchRecords()`), gdy nagłówki są odczytywane z arkusza przez `header_names` lub `header_cells`.  Sprawdzanie kolizji rozróżnia wielkość liter, chyba że `tolwr` ma wartość `True` (`Source_Row` bez `tolwr` nie stanowi kolizji)."
         }
       }
     }

@@ -18,7 +18,8 @@
     the domains in its module header (domains = "PROCESS_CONTROL";), or such a Program cannot load it.
 
     A module that a Program has loaded is not checked again when another Program loads it, so every module is loaded in
-    a child process of its own, from the qlib directory of this repository (before any installed copy).
+    a child process of its own. Enumerate the source tree, but load staged modules first so that the
+    providers can find their JARs beside them.
 */
 class RestrictedProgramLoadTest inherits QUnit::Test {
     private {
@@ -77,7 +78,11 @@ try {
         f.write(ChildScript);
         f.close();
         *string env_dir = ENV.QORE_MODULE_DIR;
-        string mod_dir = env_dir ? qlib_dir + ":" + env_dir : qlib_dir;
+        string build = get_script_dir() + "/../build";
+        string mod_dir = build + "/qlib-qmod:" + build + "/qlib:" + qlib_dir + ":" + build;
+        if (env_dir) {
+            mod_dir += ":" + env_dir;
+        }
         string cmd = sprintf("QORE_MODULE_DIR='%s' %s -b %s '%s' 2>/dev/null", mod_dir, qore_bin, script, mod);
         return backquote(cmd);
     }

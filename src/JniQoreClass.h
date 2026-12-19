@@ -26,6 +26,9 @@
 
 #define _QORE_JNI_QORECLASS_H
 
+#include "ql_jni_debug.h"
+
+#include <memory>
 #include <string>
 
 namespace jni {
@@ -36,7 +39,7 @@ class JniQoreClass : public QoreBuiltinClass {
 public:
     DLLLOCAL JniQoreClass(QoreProgram* pgm, const char* name, const char* path, const char* jname)
             : QoreBuiltinClass(pgm, name, path, QDOM_UNCONTROLLED_API), jname(jname) {
-        // the Program's jni data is not checked here: the class is created under the class-map lock, a leaf, and
+        // the Program's jni data is not checked here: the class is created under the class-map lock, an inner lock, and
         // QoreProgram::getExternalData() takes the Program's lock
         assert(pgm);
         addMethod(nullptr, "memberGate", (q_external_method_t)memberGate, Public, 0, QDOM_UNCONTROLLED_API,
@@ -46,6 +49,16 @@ public:
         setGateAccessFlag();
         setLanguage("Java");
         setRelaxedAbstractMatch();
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+        // the variants of Java members with package access whose package is not open have QCF_CONDITIONAL_ACCESS
+        // (qore#8285); a copy of the class (ex: imported into another Program) has the check of the class
+#ifdef _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK
+        // the check gets the object of the call, whose Program's class loader makes the call (qore#8566)
+        setVariantCallableObjectCheck(memberCallableForObject);
+#else
+        setVariantCallableCheck(memberCallableNow);
+#endif
+#endif
     }
 
     DLLLOCAL JniQoreClass(const JniQoreClass& old) : QoreBuiltinClass(old), jname(old.jname),
@@ -62,10 +75,14 @@ public:
         (qore#7984)
     */
     DLLLOCAL virtual QoreClass* copyImport() {
-        JniQoreClass* rv = new JniQoreClass;
+        // owned until it is returned, so that it is not leaked if its members cannot be allocated: it has no private
+        // data yet, which libqore gives it after this call (qore#8872)
+        std::unique_ptr<JniQoreClass> rv(new JniQoreClass);
+        // a test fail point: the members cannot be allocated
+        DBG_JNI_ALLOC_FAIL_POINT(ClassCopyImport);
         rv->jname = jname;
         rv->bin_name = bin_name;
-        return rv;
+        return rv.release();
     }
 
     DLLLOCAL virtual QoreClass* copy() {
@@ -96,6 +113,31 @@ public:
     static QoreValue memberGate(const QoreMethod& meth, void* m, QoreObject* self, QoreJniPrivateData* jd,
         const QoreListNode* args, q_rt_flags_t rtflags, ExceptionSink* xsink);
 
+    //! Returns true if the Java member of a variant with QCF_CONDITIONAL_ACCESS can be called now (qore#8285)
+    /** The callable check of every Java class: \a ptr is the BaseMethod of the variant; a Java constructor or method
+        with package access can be called only while its package is open to the code calling it (see
+        BaseMethod::initPackageAccess()); called by the run-time variant search of any thread: it calls no %Qore code,
+        takes no lock and raises nothing
+
+        @param qc the class of the variant
+        @param ptr the BaseMethod of the variant; nullptr for a variant with no Java member, which can be called
+    */
+    DLLLOCAL static bool memberCallableNow(const QoreClass& qc, const void* ptr) noexcept;
+
+#ifdef _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK
+    //! Returns true if the Java member of a variant with QCF_CONDITIONAL_ACCESS can be called now for an object
+    /** As memberCallableNow(), for the class loader that makes the call (qore#8566): that of the %Program of \a self
+        for a normal method or a constructor (an object of a %Qore class of another %Program that inherits the Java
+        class is called through that %Program's class loader), and that of the %Program that created the class for a
+        static method (\a self is nullptr)
+
+        @param qc the class of the variant
+        @param ptr the BaseMethod of the variant; nullptr for a variant with no Java member, which can be called
+        @param self the object of the call; nullptr for a static method
+    */
+    DLLLOCAL static bool memberCallableForObject(const QoreClass& qc, const void* ptr, const QoreObject* self) noexcept;
+#endif
+
 private:
     // java dot name for the class; ex: "java.lang.Object"; a nested class has "__" instead of '$'
     std::string jname;
@@ -103,6 +145,11 @@ private:
     std::string bin_name;
 
     static type_vec_t paramTypeInfo;
+
+#ifdef DEBUG
+    //! counts the live classes, also the copies imported into other Programs (qore#8737)
+    DbgJniLiveCount<JniQoreClass> dbg_live;
+#endif
 
     DLLLOCAL JniQoreClass() {
     }

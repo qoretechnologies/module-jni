@@ -1,0 +1,103 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The type of a Java class that has no static mapping is the static mapping of its nearest parent class that has one
+# (ex: *number for a subclass of java.math.BigDecimal).  The result of the search is kept by the name of the class only
+# for the classes of the boot and platform class loaders, whose names are unique in the JVM; classes of other class
+# loaders, such as the class loaders of two Programs, can have the same name and different parent classes, and each
+# gets its own type (qore#7703).
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+%requires FsUtil
+%requires jni
+
+%try-module reflection
+%define NoReflection
+%endtry
+
+%module-cmd(jni) import javax.tools.ToolProvider
+
+%exec-class JniJtmapAncestorCacheTest
+
+class JniJtmapAncestorCacheTest inherits QUnit::Test {
+    private {
+        #! the directory of the Java sources and classes
+        TmpDir tmp("jni-jtmap-ancestor-cache-");
+    }
+
+    constructor() : Test("jni mapped ancestor type cache test", "1.0", \ARGV) {
+        addTestCase("regression: classes of two Programs with the same name and different parent classes",
+            \sameNameTest());
+        set_return_value(main());
+    }
+
+    sameNameTest() {
+%ifdef NoReflection
+        testSkip("the reflection module is not available");
+%endif
+        if (!Jni::javax::tools::ToolProvider::getSystemJavaCompiler()) {
+            testSkip("no Java compiler is available");
+        }
+        # each order uses its own package, so that each starts with no class of the name in the JVM
+        foreach hash<auto> i in ({"pkg": "rvt1", "order": ("number", "object")},
+                {"pkg": "rvt2", "order": ("object", "number")}) {
+            foreach string parent in (i.order) {
+                string dir = compile(i.pkg, parent);
+                Program p = program(dir, i.pkg);
+                string expected = parent == "number" ? "*number" : "*object<Same>";
+                # the first class, if its type was kept by its name, gave its type to the second class
+                assertEq(expected, p.callFunction("make_type"), sprintf("%s: %s", i.pkg, parent));
+                # the value returned has the type of the method
+                assertEq(parent == "number" ? "number" : "object", p.callFunction("make_value_type"),
+                    sprintf("%s: %s value", i.pkg, parent));
+            }
+        }
+    }
+
+    #! compiles rvt.Same, a subclass of java.math.BigDecimal ("number") or java.lang.Object ("object"), and rvt.User,
+    #! whose make() returns an object of it, and returns the directory of their classes
+    private string compile(string pkg, string parent) {
+        string src = sprintf("%s/%s-%s/src/%s", tmp.path, pkg, parent, pkg);
+        string out = sprintf("%s/%s-%s/classes", tmp.path, pkg, parent);
+        mkdir(src, 0700, True);
+        mkdir(out, 0700, True);
+        string same = parent == "number"
+            ? sprintf("package %s;\npublic class Same extends java.math.BigDecimal {\n"
+                "    public Same() { super(1); }\n}\n", pkg)
+            : sprintf("package %s;\npublic class Same {\n}\n", pkg);
+        File f();
+        f.open2(src + "/Same.java", O_CREAT | O_TRUNC | O_WRONLY);
+        f.write(same);
+        f.close();
+        f.open2(src + "/User.java", O_CREAT | O_TRUNC | O_WRONLY);
+        f.write(sprintf("package %s;\npublic class User {\n    public Same make() { return new Same(); }\n}\n",
+            pkg));
+        f.close();
+        int rc = Jni::javax::tools::ToolProvider::getSystemJavaCompiler().run(NOTHING, NOTHING, NOTHING,
+            ("-proc:none", "-d", out, src + "/Same.java", src + "/User.java"));
+        assertEq(0, rc, sprintf("compile %s %s", pkg, parent));
+        return out;
+    }
+
+    #! returns a Program with the classes of the directory on its classpath, which its own class loader loads
+    private Program program(string dir, string pkg) {
+        Program p(PO_NEW_STYLE | PO_STRICT_ARGS);
+        p.parse(sprintf("%%requires reflection
+%%module-cmd(jni) add-classpath %s
+%%module-cmd(jni) import %s.User
+string sub make_type() {
+    Class cls = Class::forName(\"::Jni::%s::User\");
+    list<string> rv = map $1.getReturnType().getName(), cls.getMethod(\"make\").getVariants();
+    return rv.join(\", \");
+}
+string sub make_value_type() {
+    return (new Jni::%s::User()).make().type();
+}", dir, pkg, pkg, pkg), "ancestor-cache-" + pkg);
+        return p;
+    }
+}

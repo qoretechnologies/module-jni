@@ -28,6 +28,7 @@
 #include "QoreJniPrivateData.h"
 #include "Env.h"
 #include "Class.h"
+#include "Method.h"
 #include "JniQoreClass.h"
 #include "ql_jni_debug.h"
 #include "ForkAbandonedContainer.h"
@@ -41,6 +42,7 @@
 #include <mutex>
 #include <optional>
 #include <condition_variable>
+#include <tuple>
 
 typedef std::set<std::string> strset_t;
 
@@ -89,6 +91,14 @@ class JniExternalProgramData;
 class GeneratedBindingLease;
 class JniContextProgramHolder;
 
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+//! a pending class type (qore#7703)
+typedef QorePendingClass* QorePendingClassPtr;
+#else
+//! no pending class types with this library
+typedef void* QorePendingClassPtr;
+#endif
+
 class QoreJniClassMapBase {
 protected:
     // map of java class names (ex 'java/lang/Object') to JniQoreClass ptrs
@@ -115,13 +125,103 @@ public:
         JniQoreClass* partial;              //!< the not-yet-populated class (same-thread self-reference)
         //! if \a partial was given to a class built in the meantime, which can keep it (qore#7985)
         bool handed_out = false;
+        //! if \a partial was given to a class built in the meantime in a namespace that no Program owns, or with no
+        //! class build in progress, which can then use it with no reference to it (qore#8737)
+        bool handed_to_unowned = false;
         //! the serial of the creation, unique in the process: the waits for the creation are recorded with it, and
         //! removed with it when the creation ends (qore#8135)
         uint64_t serial = 0;
+        //! the Java internal name of the class
+        std::string jpath;
+        //! true if the class is created in the global class map, false for a class of a Program
+        bool global = false;
+        //! the Java class, while the marker exists (the class's managed user data once the class takes it)
+        Class* jc = nullptr;
+        //! the error code of the failure that made the Java class unusable, once the marker is in
+        //! QoreJniClassMapBase::jcmap_unusable (qore#8872); empty if it could not be allocated
+        std::string unusable_err;
+        //! the description of that failure; empty if it could not be allocated
+        std::string unusable_desc;
     };
     // markers keyed by java path (ex 'java/lang/Object'); guarded by QoreJniClassMap::m
     typedef ForkAbandonedContainer<std::map<std::string, ClassCreateInProgress*>> in_progress_class_map_t;
     in_progress_class_map_t jcmap_inprogress;
+
+    //! The markers of the Java classes that cannot be used in this map, keyed by Java internal name (qore#8872)
+    /** A build whose partial class was given to other code (ClassCreateInProgress::handed_out) and whose class then
+        could not be published moves its marker here from jcmap_inprogress, with the error of the failure: the code
+        that has the partial class keeps it, so another Qore class for the Java class would not be the class of the
+        objects or the parent class of the subclasses that use the partial class.
+        QoreJniClassMap::createClassInNamespace() raises the error for every later creation of the class instead.
+        The marker's node is moved from jcmap_inprogress, so that nothing is allocated when the class is marked.  The
+        markers are owned by this map; guarded by QoreJniClassMap::m.
+    */
+    in_progress_class_map_t jcmap_unusable;
+
+    DLLLOCAL QoreJniClassMapBase() = default;
+
+    //! Deletes the markers of the unusable classes; in a child process created with fork(), they are abandoned with
+    //! their container (see ForkAbandonedContainer)
+    DLLLOCAL ~QoreJniClassMapBase() {
+        if (!Jvm::isForkedChild()) {
+            for (auto& i : jcmap_unusable) {
+                delete i.second;
+            }
+        }
+    }
+
+    QoreJniClassMapBase(const QoreJniClassMapBase&) = delete;
+    QoreJniClassMapBase& operator=(const QoreJniClassMapBase&) = delete;
+
+    //! Returns the marker of the Java class if it cannot be used in this map, or nullptr; called with
+    //! QoreJniClassMap::m held (qore#8872)
+    DLLLOCAL const ClassCreateInProgress* findUnusable(const std::string& jpath) const {
+        in_progress_class_map_t::const_iterator i = jcmap_unusable.find(jpath);
+        return i == jcmap_unusable.end() ? nullptr : i->second;
+    }
+
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    //! The pending class type of a Java class whose Qore class cannot be created when a signature names it
+    //! (qore#7703)
+    /** Created by QoreJniClassMap::getQoreType() for a class whose creation is in progress, or that is not created yet
+        while a class is built on the thread; bound to the class when the class is published in this map.  Guarded by
+        QoreJniClassMap::m.
+    */
+    struct PendingClassEntry {
+        //! the pending class; a reference is held
+        QorePendingClass* pending = nullptr;
+        //! the Java class; a reference is held (for the byte code of a type that names the class while unbound)
+        Class* jc = nullptr;
+        //! the placeholder class of the pending class type: its key in QoreJniClassMap::placeholders
+        /** Kept, as the class of the pending class's types is the class that it is bound to once it is bound; valid
+            while the pending class is held (a key that is compared, never dereferenced, once it is released)
+        */
+        const QoreClass* placeholder = nullptr;
+        //! the Qore path of the class, reserved for it: the class is created with exactly this path
+        std::string path;
+        //! true once bound to the class
+        bool bound = false;
+        //! true once a failure to bind it was reported
+        bool reported = false;
+    };
+    //! the pending class types by Java internal name; guarded by QoreJniClassMap::m
+    typedef ForkAbandonedContainer<std::map<std::string, PendingClassEntry>> pending_class_map_t;
+    pending_class_map_t pending_classes;
+    //! the Java internal names of the pending class types by their reserved Qore paths; guarded by QoreJniClassMap::m
+    ForkAbandonedContainer<std::map<std::string, std::string>> pending_paths;
+
+    //! Returns the pending class entry of the Java class, or nullptr; called with QoreJniClassMap::m held
+    DLLLOCAL PendingClassEntry* findPending(const char* jpath) {
+        pending_class_map_t::iterator i = pending_classes.find(jpath);
+        return i == pending_classes.end() ? nullptr : &i->second;
+    }
+
+    //! Returns true if the Qore path is reserved for another Java class; called with QoreJniClassMap::m held
+    DLLLOCAL bool isPathReservedForOther(const char* path, const char* jpath) const {
+        auto i = pending_paths.find(path);
+        return i != pending_paths.end() && i->second != jpath;
+    }
+#endif
 
     DLLLOCAL void add(const char* name, JniQoreClass* qc) {
         printd(LogLevel, "QoreJniClassMapBase::add() this: %p name: %s qc: %p (%s)\n", this, name, qc, qc->getName());
@@ -133,6 +233,14 @@ public:
 
         assert(jcmap.find(name) == jcmap.end());
         jcmap[name] = qc;
+    }
+
+    //! Removes the entry of a class that could not be published (qore#8872); allocates nothing
+    DLLLOCAL void remove(const std::string& name) noexcept {
+        jcmap_t::iterator i = jcmap.find(name);
+        if (i != jcmap.end()) {
+            jcmap.erase(i);
+        }
     }
 
     //! Replaces an existing mapping (used when a duplicate class is detected after the initial add)
@@ -159,6 +267,24 @@ public:
         jcmap_t::const_iterator i = jcmap.find(jpath);
         return i == jcmap.end() ? nullptr : i->second;
     }
+
+    //! Adds the keys of the map that start with \a prefix to \a keys: the keys of the classes, of the creations in
+    //! progress, of the unusable classes and of the pending class types; called with QoreJniClassMap::m held
+    //! (qore#8072)
+    DLLLOCAL void getKeys(const std::string& prefix, std::set<std::string>& keys) const {
+        auto add = [&prefix, &keys] (const auto& m) {
+            for (auto i = m.lower_bound(prefix), e = m.end(); i != e && !i->first.compare(0, prefix.size(), prefix);
+                    ++i) {
+                keys.insert(i->first);
+            }
+        };
+        add(jcmap);
+        add(jcmap_inprogress);
+        add(jcmap_unusable);
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+        add(pending_classes);
+#endif
+    }
 };
 
 //! Acquires the global class-map lock \c m alone, for a short critical section over the class maps.
@@ -166,7 +292,7 @@ public:
 
         Program parse lock (parseLock) -> codeGenLock -> QoreJniClassMap::m
 
-    \c m is a strict <b>leaf</b> lock: it guards the class maps (the global \c jcmap, every
+    \c m is an <b>inner</b> lock: it guards the class maps (the global \c jcmap, every
     program-local \c jpc->jcmap, and \c default_jns) and is held only for short critical sections.
     It is <b>never</b> held across a Java call, a module load, or the acquisition of codeGenLock or a
     Program parse lock.  This is what keeps \c m off the module-load path: holding a global lock
@@ -175,6 +301,10 @@ public:
     process-global module-load deadlock.  Class building therefore releases \c m across the
     Java-calling population phase and coordinates concurrent/recursive builders with a per-class
     marker (see QoreJniClassMapBase::ClassCreateInProgress and createClassInNamespace()).
+
+    \c m is not a leaf: the locks of %Qore namespaces, taken when a class is looked up in or added to a
+    namespace, and the leaf locks of this module are taken under it; none of them is held when \c m is taken.
+    Warnings made with \c m held are printed once the thread releases it (see jni_class_map_warning()).
 
     The per-Program locks (parseLock, codeGenLock) may be held across a module load: they are
     per-Program, so they cannot form the process-global module-load cycle, and the classloader
@@ -187,13 +317,42 @@ public:
 class JniClassMapLocker {
 public:
     DLLLOCAL JniClassMapLocker();
+    DLLLOCAL ~JniClassMapLocker();
 
     JniClassMapLocker(const JniClassMapLocker&) = delete;
     JniClassMapLocker& operator=(const JniClassMapLocker&) = delete;
 
 private:
+    //! Prints the warnings made with \c m held once the thread has released it; destroyed after \c al_map
+    class Warnings {
+    public:
+        DLLLOCAL Warnings() = default;
+        DLLLOCAL ~Warnings();
+    };
+    Warnings warnings;
     AutoLocker al_map;
     QoreModuleInnerLockHelper inner_marker;
+};
+
+//! Prints a warning, or keeps it to be printed when the thread releases QoreJniClassMap::m if it holds it
+DLLLOCAL void jni_class_map_warning(const char* msg);
+
+//! Suspends the protection of the conversion of the values of constants while Java code calls %Qore code (qore#7703)
+/** While the value of a Java static final field is converted for a constant of a class being built, the partial class
+    of another class being built on the thread is not given to the conversion (see JniPartialClassRefused).  %Qore code
+    called by Java code meanwhile (ex: by a static initializer) is not part of the conversion: it runs as it does
+    outside the conversion.  Created at the entry points of the calls of Java code into %Qore code.
+*/
+class JniConstantScopeSuspend {
+public:
+    DLLLOCAL JniConstantScopeSuspend();
+    DLLLOCAL ~JniConstantScopeSuspend();
+
+    JniConstantScopeSuspend(const JniConstantScopeSuspend&) = delete;
+    JniConstantScopeSuspend& operator=(const JniConstantScopeSuspend&) = delete;
+
+private:
+    const void* prev;
 };
 
 //! Returns the Qore class whose constructor the Java subclass with the Qore class \a cid runs
@@ -207,6 +366,74 @@ private:
 */
 DLLLOCAL bool jni_get_java_subclass_ctor_class(qore_classid_t cid, qore_classid_t& ctor_cid);
 
+//! The %Qore object whose Java object the constructor of its %Qore class is creating, on the current thread
+/** When %Qore code creates an object of a Java subclass of a %Qore class (ex: <tt>new JavaChild()</tt>, or
+    <tt>Class::newObject()</tt>), the %Qore object exists before its Java object: the Java constructor's call of the
+    constructor of \c org.qore.jni.QoreObjectBase (\c create0()) binds the Java object to this %Qore object instead of
+    creating another one, so that there is one %Qore object for the Java object, whose lifetime is the %Qore references
+    to it; Java holds a weak reference to it, as to any %Qore object (qoretechnologies/qore#8753).
+
+    A frame is current while the Java constructor runs; frames nest, as the Java constructor can run %Qore code that
+    creates other objects.  Only the first construction of an object of the frame's %Qore class binds to it.
+*/
+class JniQoreConstructionFrame {
+public:
+    //! Makes the frame for \a self, whose Java object the constructor of \a cls creates, current on this thread
+    DLLLOCAL JniQoreConstructionFrame(QoreObject* self, const QoreClass& cls) : self(self), cid(cls.getID()),
+            prev(current) {
+        current = this;
+    }
+
+    //! Restores the frame that was current before this one
+    DLLLOCAL ~JniQoreConstructionFrame() {
+        current = prev;
+    }
+
+    //! Returns the %Qore object to bind the Java object of the %Qore class \a cid to, or nullptr if there is none
+    /** Marks the frame as bound: the object is returned once
+    */
+    DLLLOCAL static QoreObject* bind(qore_classid_t cid, jobject java_obj);
+
+    //! Attaches the Java object bound to the frame's %Qore object to it as its private data
+    /** The Java object is attached when the Java constructor calls the constructor of its superclass, so that the code
+        of the Java constructor that follows can call the Java methods of the object through %Qore, as for an object
+        that Java code creates
+    */
+    DLLLOCAL static void attach(QoreObject* self, qore_classid_t cid, jobject java_obj);
+
+    //! Returns true if the Java object of the frame's %Qore object is \a java_obj
+    DLLLOCAL bool boundTo(Env& env, jobject java_obj) const {
+        return bound && env.isSameObject(bound_obj, java_obj);
+    }
+
+    //! Returns true if a Java object was bound to the frame's %Qore object
+    DLLLOCAL bool isBound() const {
+        return bound;
+    }
+
+private:
+    //! the %Qore object
+    QoreObject* self;
+    //! the ID of the %Qore class whose constructor creates the Java object
+    qore_classid_t cid;
+    //! the frame that was current before this one
+    JniQoreConstructionFrame* prev;
+    //! true once a Java object has been bound to the %Qore object
+    bool bound = false;
+    //! the Java object bound to the %Qore object
+    GlobalReference<jobject> bound_obj;
+    //! true once the Java object has been attached to the %Qore object; the object owns the private data, which is
+    //! freed if the object is deleted during its construction, so the frame does not keep it
+    bool attached = false;
+
+    //! the current frame of the thread
+    static thread_local JniQoreConstructionFrame* current;
+
+    // non-copyable
+    JniQoreConstructionFrame(const JniQoreConstructionFrame&) = delete;
+    JniQoreConstructionFrame& operator=(const JniQoreConstructionFrame&) = delete;
+};
+
 //! Records that the Program registered the Java class name as shared with the \c register-shared-class module command
 /** This native record, and not the class loader's registry, which Java code can reach, decides whether an object of
     one Program can receive a generated method of the same class of another Program
@@ -215,6 +442,13 @@ DLLLOCAL void jni_record_shared_class(const char* bin_name, const QoreProgram& p
 
 //! Removes the shared class records of a Program that is being torn down; does nothing in a forked child
 DLLLOCAL void jni_purge_shared_classes(const QoreProgram& pgm);
+
+//! Releases the values of the Java static final fields read when they are used in a Program that is being torn down
+//! (qore#7703)
+DLLLOCAL void jni_purge_lazy_field_values(const QoreProgram* pgm);
+
+//! Releases the pending class types of a Program that is being torn down (qore#7703)
+DLLLOCAL void jni_purge_program_pending_classes(QoreProgram* pgm);
 
 #ifdef DEBUG
 //! Runs the function with the lock of the shared class records held, for tests of a child process created with fork()
@@ -275,6 +509,20 @@ public:
     static QoreCondition& class_create_cond;
 
     DLLLOCAL void init(QoreProgram* pgm, bool already_initialized);
+
+#ifdef DEBUG
+    //! Returns the state of the class with the given internal name in the global class map, or in the class map of
+    //! \a pgm if not null: "none", "in-progress", "unusable" (qore#8872) or "created" (a test hook; qore#7703)
+    DLLLOCAL const char* dbgClassState(const char* jpath, QoreProgram* pgm);
+
+    //! Returns the state of the pending class type of the class with the given internal name in the global class
+    //! map, or in the class map of \a pgm if not null: "none", "unbound" or "bound" (a test hook; qore#7703)
+    DLLLOCAL const char* dbgPendingClassState(const char* jpath, QoreProgram* pgm);
+
+    //! Returns the number of the placeholder classes of pending class types that the module keeps, in every class map
+    //! (a test hook)
+    DLLLOCAL int64 dbgPlaceholderCount();
+#endif
 
     DLLLOCAL void destroy(ExceptionSink& xsink);
 
@@ -429,10 +677,48 @@ public:
 
     DLLLOCAL static LocalReference<jclass> getPrimitiveType(qore_type_t t);
 
+    //! Returns the key of a Java class in a class map; called with m held (qore#8072)
+    /** A Java class is identified by its name and its class loader, so classes of the same name from different class
+        loaders are different classes.  The key of a class is its Java internal name if the map has no class of that
+        name, or has this class under it (a class in the map, a class whose creation is in progress, or a class that a
+        pending class type is for).  Otherwise the class has a key of its own made of the name and a suffix,
+        <tt>&lt;name&gt;;&lt;n&gt;</tt>, which no Java class name can have, as \c ';' cannot be in the name of a Java
+        class: the key under which the map has this class, or the first such key that the map does not use.
+
+        The map of a child Program starts with a copy of its parent's map, keys included, so a class of the parent
+        has the same key, and the same Qore class, in the child.
+
+        @param env the JNI environment; no Java code is called
+        @param map the class map
+        @param jpath the Java internal name of the class
+        @param jc the Java class
+    */
+    DLLLOCAL static std::string getClassKey(Env& env, const QoreJniClassMapBase& map, const char* jpath, jclass jc);
+
+    //! Returns true if the Java class is a class of the base class loaders, which has a class in the global map
+    /** The classes of the bootstrap class loader (when the module's class loader is not known), of the module's class
+        loader and of the JVM's system class loader
+    */
+    DLLLOCAL bool isBaseClass(Env& env, jclass jc) const;
+
 protected:
     //! returns the declared %Qore type of a Java class; called by getQoreType(), which completes a value's type
     DLLLOCAL const QoreTypeInfo* getQoreTypeIntern(Env& env, jclass cls, const QoreTypeInfo*& altType,
             QoreProgram* pgm, JavaTypeUse use, jobject member);
+
+    //! Gets the type of a Java class of a Program that has a key of its own in the Program's class map (qore#8072)
+    /** A class with the name of another class of the Program's map, from another class loader, has a key of its own
+        (see getClassKey()) and cannot be found by its name: its class is used if it is created, or is the class built
+        on the thread; otherwise it is created now if no class is built on the thread, and its type is \c auto if one
+        is (a type in the no-create mode names no class then).
+
+        @param class_type set to the or-nothing type of the class, if the class has a key of its own
+
+        @return true if the class has a key of its own, false if it has its name as its key, and its type is found by
+        its name
+    */
+    DLLLOCAL bool getOwnKeyClassType(Env& env, jclass cls, const char* cname, const char* jname, QoreProgram* pgm,
+            JniExternalProgramData* jpc, const QoreTypeInfo*& class_type);
 
     // map of java class names to their declared Qore types; see jtmap in QoreJniClassMap.cpp
     typedef std::map<const std::string, const QoreTypeInfo*> jtmap_t;
@@ -464,10 +750,41 @@ protected:
 
     // class loader
     GlobalReference<jobject> baseClassLoader;
+    //! the JVM's system class loader: its classes are global classes, as when they are loaded by name
+    GlobalReference<jobject> systemClassLoader;
 
-    DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
+    //! Adds the variants of the methods of a Java class
+    /** @param access_target the code that the package of a method with package access must be open to (see
+        BaseMethod::initPackageAccess())
+    */
+    DLLLOCAL void doMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, const JniAccessTarget& access_target);
+    //! How the methods given to doMethodsIntern() are related to the class
+    enum class MethodOrigin : unsigned char {
+        //! methods of the class
+        Own,
+        //! methods of a Java superclass in the package of the class (see doIntermediateMethods())
+        SuperSamePackage,
+        //! methods of a Java superclass in another package (see doIntermediateMethods())
+        SuperOtherPackage,
+    };
+
     DLLLOCAL void doMethodsIntern(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray);
+        jobjectArray mArray, const JniAccessTarget& access_target, MethodOrigin origin = MethodOrigin::Own);
+
+    //! Adds the variants of the methods of the Java superclasses between a Java class and the nearest generated class
+    //! that it extends through them (qore#8753)
+    /** The Qore class of the generated class is the first base class of the class, and is not virtual, so that Qore
+        runs its constructor and destructor (see QoreJniClassMap::addSuperClasses()); the Qore classes of the Java
+        superclasses are virtual base classes after it.  As Qore finds a method in the base classes in their order,
+        the methods of the Java superclasses (ex: an override of a method of the Qore class) are added to the class,
+        so that they take precedence over the methods of the Qore class, as in Java.  The variants that the class
+        already has are not added, so its own methods and the methods of a nearer superclass are used; the methods
+        that Java does not inherit (private methods, and methods with package access of a class of another package)
+        are not added.  The Java superclasses are found with reflection, as their %Qore classes can still be in
+        progress; the variants added are methods of the class, which call the Java method of the object
+    */
+    DLLLOCAL void doIntermediateMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
+        const JniAccessTarget& access_target);
 
     //! Adds the variants of the default methods that a class inherits from its interfaces and that implement an
     //! abstract declaration of a supertype
@@ -476,7 +793,8 @@ protected:
         before the default method of another interface, which would make the class abstract (qore#7702).  The
         variant of the class calls the method of the object, as Java does.
     */
-    DLLLOCAL void doInheritedDefaultMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env);
+    DLLLOCAL void doInheritedDefaultMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
+        const JniAccessTarget& access_target);
 
     //! Adds a variant for an inherited public Java method with fixed parameters and the given parameter types
     /** A variant that a parent class has for a public Java method with fixed parameters (ex: \c A.m(String)) is added
@@ -498,23 +816,43 @@ protected:
         parameter types (ex: the parent's variant is one of a varargs method)
         @param partial_flags the flags that keep a call with partial arguments from matching the variant (see
         BaseMethod::getPartialArgsFlags())
+        @param access_target the code that the package of a method with package access must be open to (see
+        BaseMethod::initPackageAccess())
     */
     DLLLOCAL bool addInheritedFixedArityVariant(JniQoreClass& qc, Class* jc, const char* name, bool is_static,
-            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags);
+            const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, const JniAccessTarget& access_target);
 
     DLLLOCAL void doFields(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
 
-    DLLLOCAL void doConstructors(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
+    //! Adds the variants of the constructors of a Java class
+    /** @param access_target the code that the package of a constructor with package access must be open to (see
+        BaseMethod::initPackageAccess())
+    */
+    DLLLOCAL void doConstructors(JniQoreClass& qc, Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target);
 
     // add Java parent classes and interfaces as Qore parent classes
     DLLLOCAL void addSuperClasses(JniQoreClass* qc, Class* jc, const char* jpath, QoreProgram* pgm = nullptr,
         JniExternalProgramData* jpc = nullptr);
 
-    // populate the Qore class with methods and members from the Java class
-    DLLLOCAL void populateQoreClass(JniQoreClass& qc, Class* jc, QoreProgram* pgm = nullptr);
+    //! Populates the %Qore class with the constructors, methods and fields of the Java class
+    /** @param access_target the code that the package of a constructor or method with package access must be open
+        to for the member to be called: the unnamed module of the class loader of the %Program that the class is
+        created for, whose class \c QoreJavaDynamicApi calls the members, with that %Program, or
+        Globals::allUnnamedModule for a class of the shared class loader, whose members the code of every %Program
+        calls (qore#8285, qore#8566, see BaseMethod::initPackageAccess())
+    */
+    DLLLOCAL void populateQoreClass(JniQoreClass& qc, Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target);
 
     DLLLOCAL void addSuperClass(Env& env, JniQoreClass& qc, Class* parent, bool interface,
         QoreProgram* pgm = nullptr, JniExternalProgramData* jpc = nullptr);
+
+    //! Adds the Qore class of the nearest generated Java superclass of a class as its first base class, if the class
+    //! extends the generated class through other Java classes (qore#8753)
+    /** @param parent the Java superclass of the class
+    */
+    DLLLOCAL void addIndirectQoreBaseClass(Env& env, JniQoreClass& qc, jclass parent);
 
     DLLLOCAL JniQoreClass* createClassInNamespace(QoreNamespace* ns, QoreNamespace& jns, const char* jpath,
         Class* jc, JniQoreClass* qc, QoreJniClassMapBase& map, QoreProgram* pgm);
@@ -538,9 +876,109 @@ protected:
     DLLLOCAL Class* loadClass(Env& env, const char* name, bool& base, JniExternalProgramData* jpc = nullptr);
 
 public:
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    //! The class of a Java type in a signature: a class, or the pending class type of a class that cannot be created
+    //! now (qore#7703)
+    struct TypeClass {
+        //! the class, if it can be used
+        JniQoreClass* qc = nullptr;
+        //! the or-nothing type of the class or of its pending class type; nullptr if the class cannot be resolved in
+        //! the no-create mode (see JniTypeNoCreateScope)
+        const QoreTypeInfo* or_nothing_type = nullptr;
+    };
+
+    //! Returns the class of a Java type in a signature, following the type rules of qore#7703
+    /** 1. a class that is created (in the class maps or in the namespaces) is used;
+        2. the class that is built on the thread as the innermost build is used (its partial class);
+        3. a class whose creation is in progress, on any thread, gets a pending class type (no wait);
+        4. a class that is not created gets a pending class type and is queued for creation if a class is built on the
+           thread; otherwise it is created
+
+        In the no-create mode, a class is never created and no pending class type is created.
+
+        @param actual the Java class of the type, if known: if the class that its name loads is another class of the
+        same name, from another class loader, this class is used (qore#8072)
+
+        @return false if the type is relaxed to \c auto (the class cannot be loaded)
+    */
+    DLLLOCAL bool getTypeClass(Env& env, const char* cname, const char* jname, QoreProgram* pgm,
+            JniExternalProgramData* jpc, TypeClass& rv, jclass actual = nullptr);
+
+    //! Returns the pending class type of a Java class in the given map, creating it if necessary; called with m held
+    /** @param map the class map of the scope of the class: this one for a global class, the Program's for a class of
+        a Program
+        @param jpath the Java internal name of the class
+        @param path the Qore path of the class, if known (a class in progress), otherwise nullptr: it is reserved with
+        the naming rules of the class's scope
+        @param jc the Java class, which gets a new reference
+        @param pgm the Program, for a Program-scoped class
+        @param cname the Java binary name of the class
+        @param jns the root of the Jni namespace of the class's scope
+
+        @return the entry, or nullptr if the class exists in the namespace with the Java name
+    */
+    DLLLOCAL QoreJniClassMapBase::PendingClassEntry* getCreatePendingClass(QoreJniClassMapBase& map, const char* jpath,
+            const char* path, Class* jc, QoreProgram* pgm, const char* cname, QoreNamespace& jns);
+
+    //! Validates the binding of the pending class type of a Java class that is being published; called with m held
+    /** @return the pending class type to bind once the class is published, or nullptr
+    */
+    DLLLOCAL QorePendingClass* checkBindPending(QoreJniClassMapBase& map, const char* jpath, JniQoreClass* cls);
+
+    //! Binds a pending class type once its class is published; called with m held
+    DLLLOCAL void bindPending(QoreJniClassMapBase& map, const char* jpath, QorePendingClass* pending,
+            JniQoreClass* cls);
+
+    //! Returns the entry of a placeholder class of a pending class type, or nullptr; called with m held
+    DLLLOCAL QoreJniClassMapBase::PendingClassEntry* findPlaceholder(const QoreClass* cls);
+
+    //! Creates the classes queued while classes were built on the thread, once the outermost build is published
+    DLLLOCAL void drainDeferredClasses(QoreProgram* pgm);
+
+    //! the pending class types by their placeholder classes, in every class map; guarded by m
+    ForkAbandonedContainer<std::map<const QoreClass*, QoreJniClassMapBase::PendingClassEntry*>> placeholders;
+
+    //! the pending class types to bind once the classes created by initIntern() are published
+    std::vector<std::tuple<QorePendingClassPtr, JniQoreClass*, std::string>> bootstrap_bind;
+#endif
+
+    //! Throws JniPartialClassRefused if the partial class of a build in progress on the thread cannot be given to
+    //! the caller: while a constant value is converted (qore#7703); called with m held
+    DLLLOCAL static void checkPartialHandOut(const QoreJniClassMapBase::ClassCreateInProgress& marker);
+
+public:
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    //! Returns true if the two types are the same, also when one names the class of the other with an unbound pending
+    //! class type (qore#7703)
+    DLLLOCAL bool typeEqual(const QoreTypeInfo* a, const QoreTypeInfo* b);
+
+    //! Returns true if the name of a compound type names an unbound pending class type of the global class map or of
+    //! \a ctx, as a whole name (ex: \c "list<Jni::a::Foo>" names \c Jni::a::Foo, but not \c Jni::a::Fo); called
+    //! with m held
+    DLLLOCAL bool typeNameNamesUnboundPending(const char* name, JniExternalProgramData* ctx);
+
+    //! Returns the Java class of a placeholder class of an unbound pending class type, or the class it is bound to
+    /** @return true if \a cls is a placeholder class; \a bound is then set to the class bound, or nullptr, in which
+        case \a jcls is set to the Java class
+    */
+    DLLLOCAL bool resolvePlaceholder(Env& env, const QoreClass* cls, const QoreClass*& bound,
+            LocalReference<jclass>& jcls);
+
+    //! Releases the pending class types of a Program's class map, at the Program's teardown or when its jni data is
+    //! destroyed
+    DLLLOCAL void releaseProgramPending(QoreJniClassMapBase& map);
+
+    //! the number of pending class types that are not bound; a fast check for typeEqual()
+    std::atomic<int> unbound_pending{0};
+#endif
+
 #ifdef DEBUG
     //! the number of classes whose members were added after they were published in a namespace (qore#7702)
     static std::atomic<int64> dbg_populated_after_publish;
+    //! the number of warnings made with m held that were printed once the thread released it
+    static std::atomic<int64> dbg_warnings_after_unlock;
+    //! the number of warnings printed with m held (a warning that could not be kept)
+    static std::atomic<int64> dbg_warnings_locked;
 #endif
 
 private:
@@ -749,6 +1187,22 @@ public:
     */
     DLLLOCAL void addGlobalClasspath(Env& env, jstring path, const char* source);
 
+    //! Marks the data as not attached to its Program, which is alive, before it is dereferenced (qore#8872)
+    /** The destructor then leaves the state of the Program's jdbc connections, which only the teardown of the Program
+        may mark deleted, and releases the class loader as when the constructor fails (see
+        releaseFailedClassLoader()), so that the thread does not keep it as its context class loader
+    */
+    DLLLOCAL void markUnattached() noexcept {
+        unattached = true;
+    }
+
+    //! Attaches \a jpc to \a pgm, which is alive, as its jni data, and returns it
+    /** The caller gives its reference to \a jpc in any case: if the Program cannot take it (ex: its entry cannot be
+        allocated), the data is marked unattached and released, and the error of the attachment is raised; the errors
+        of the release are reported as unhandled exceptions (qore#8872)
+    */
+    DLLLOCAL static JniExternalProgramData* attach(QoreProgram* pgm, JniExternalProgramData* jpc);
+
 private:
     //! Releases the class loader of a root Program's jni data whose constructor failed
     DLLLOCAL void releaseFailedClassLoader(Env& env) noexcept;
@@ -787,37 +1241,36 @@ public:
     */
     DLLLOCAL static QoreThreadLock& saveObjectCallbackLock();
 
-    //! Sets the save object callback, releasing the old one
-    /** The old callback is released after the new one is set, as releasing it can run Qore code, for example the
-        destructor of an object that only the callback holds; an exception raised by that code is raised in \a xsink;
-        if the old callback is running (see getSaveObjectCallbackRef()), its last reference is released, and such an
-        exception is raised, by save_object() when it returns
+    //! Sets the save object callback, and returns the one that it replaces
+    /** The callbacks are swapped atomically under the lock (qore#6790), so that each call gets the callback that it
+        replaced, also when several threads set callbacks at once: a callback that forwards to the one returned (that
+        chains it) never loses one set by another thread (qoretechnologies/qore#8753).
+
+        @return the callback replaced, or nullptr if there was none; the caller owns the reference and must release it
+        with deref(), with no lock held, as releasing the last reference to the callback can run Qore code, for example
+        the destructor of an object that only the callback holds; if the old callback is running (see
+        getSaveObjectCallbackRef()), save_object() holds its own reference to it until it returns
     */
-    DLLLOCAL void setSaveObjectCallback(const ResolvedCallReferenceNode* save_object_callback, ExceptionSink* xsink) {
+    DLLLOCAL ResolvedCallReferenceNode* swapSaveObjectCallback(const ResolvedCallReferenceNode* save_object_callback) {
         ResolvedCallReferenceNode* new_callback = save_object_callback ? save_object_callback->refRefSelf()
             : nullptr;
-        ResolvedCallReferenceNode* old;
-        // the member is swapped under the lock (qore#6790); the old callback is released after the lock is released,
-        // as its release can run Qore code, which could set the callback again
-        {
-            AutoLocker al(saveObjectCallbackLock());
-            old = this->save_object_callback;
+        // the member is swapped under the lock (qore#6790); the old callback is released by the caller after the lock
+        // is released, as its release can run Qore code, which could set the callback again
+        AutoLocker al(saveObjectCallbackLock());
+        ResolvedCallReferenceNode* old = this->save_object_callback;
 #ifdef DEBUG
-            if (dbg_jni_save_object_gate_set.load(std::memory_order_acquire)) {
-                dbg_jni_run_save_object_gate();
-            }
+        if (dbg_jni_save_object_gate_set.load(std::memory_order_acquire)) {
+            dbg_jni_run_save_object_gate();
+        }
 #endif
-            this->save_object_callback = new_callback;
-        }
-        if (old) {
-            old->deref(xsink);
-        }
+        this->save_object_callback = new_callback;
+        return old;
     }
 
     //! Returns a new reference to the save object callback, or nullptr if there is none
     /** The caller owns the reference and must release it with deref(), with no lock held, as releasing the last
         reference to the callback can run Qore code; the reference keeps the callback valid while it runs, also if the
-        callback is replaced or removed meanwhile by setSaveObjectCallback(), by another thread or by the callback
+        callback is replaced or removed meanwhile by swapSaveObjectCallback(), by another thread or by the callback
         itself (qore#6790)
     */
     DLLLOCAL ResolvedCallReferenceNode* getSaveObjectCallbackRef() const {
@@ -926,6 +1379,20 @@ public:
     */
     DLLLOCAL static bool hasProgramData(const QoreProgram* pgm);
 
+    //! Returns a new local reference to the class loader of the given Program's jni data, or nullptr if the Program
+    //! has no jni data or no class loader (qore#8566)
+    /** Reads no data of the Program, so it can be called by a thread that is not in the Program while the Program's
+        teardown destroys its jni data: the data is kept alive by the lock of the registry of the Programs with jni
+        data while the reference is made; the caller deletes the reference.  Raises nothing (a Java exception that
+        making the reference raises is cleared)
+    */
+    DLLLOCAL static jobject getProgramClassLoader(JNIEnv* e, const QoreProgram* pgm) noexcept;
+
+    //! Returns the Program of the jni data
+    DLLLOCAL QoreProgram* getProgram() const {
+        return pgm;
+    }
+
     //! Clears the compilation cache of the jni data of the Program, if it has jni data; returns false if not
     /** For a thread that is not in the Program: the data is kept alive by the lock of the registry of the Programs
         with jni data, which the data's destructor takes to unregister it before it is destroyed; as
@@ -958,6 +1425,8 @@ protected:
     GlobalReference<jobject> classLoader;
     //! true if \c classLoader is the system class loader, whose reference \c Globals::syscl owns (bootstrap mode)
     bool borrowedClassLoader = false;
+    //! true if the data could not be attached to its Program, which is alive (see markUnattached())
+    bool unattached = false;
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
     //! the sink for the errors of the destructor, set by doDeref(ExceptionSink*) just before it deletes the object;
     //! if null, the destructor reports them as unhandled exceptions
@@ -1145,6 +1614,11 @@ protected:
 
     DLLLOCAL int addClassConstants(Env& env, jstring jname, const QoreClass& qcls,
         LocalReference<jobject>& bb, QoreProgram* pgm);
+
+#ifdef DEBUG
+    //! counts the live jni data of Programs, so that a test can see data that is leaked (qore#8872)
+    DbgJniLiveCount<JniExternalProgramData> dbg_live;
+#endif
 };
 
 //! Sets the thread's Java context for a read of a Java value only if converting the value runs Java code (qore#6551)

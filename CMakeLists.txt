@@ -21,39 +21,13 @@ if (POLICY CMP0042)
     cmake_policy(SET CMP0042 NEW)
 endif()
 
-if(NOT Qore_DIR AND DEFINED ENV{QORE_GIT_ROOT})
-    # Prefer build-tree QoreConfig for local debug builds without install.
-    set(_qore_build_cmake "$ENV{QORE_GIT_ROOT}/qore/build/cmake")
-    if(EXISTS "${_qore_build_cmake}/QoreConfig.cmake")
-        set(Qore_DIR "${_qore_build_cmake}")
-    endif()
-endif()
+# a Qore build tree named by QORE_GIT_ROOT, if any (cached: see the helper)
+include(${CMAKE_SOURCE_DIR}/cmake/QoreDirFromGitRoot.cmake)
 # accessor-backed static class variables (QoreClass::addBuiltinStaticVarWithAccessors()) and union types are
 # required to mirror mutable Java static fields
 find_package(Qore 3.0 REQUIRED)
-# Module path for the Qore scripts the build runs (qjava2jar, make-jar, make-inc): this build's jni module first,
-# then the module dirs of the Qore found by find_package(Qore), the one QORE_EXECUTABLE belongs to, so the scripts
-# load that Qore's qlib modules (Util, FsUtil) even when it is installed outside the system paths.  The caller's
-# QORE_MODULE_DIR is deliberately not used: a configure-time value would be frozen into the rules, and an unrelated
-# one (for example a Qorus environment that points at Qorus's test qlib) loads incompatible modules and breaks the
-# jar targets.  The rules run the scripts with QORE_JNI_RUN_QORE, which sets the variable and runs QORE_EXECUTABLE,
-# so neither a build-time value nor the qore first in PATH has any effect either.
-set(_qore_jni_module_dirs "${CMAKE_CURRENT_BINARY_DIR}")
-foreach(_dir IN ITEMS "${QORE_AOT_MODULES_DIR}" "${QORE_MODULES_DIR}" "${QORE_USER_MODULES_VER_DIR}"
-        "${QORE_USER_MODULES_DIR}")
-    if(NOT "${_dir}" STREQUAL "")
-        list(APPEND _qore_jni_module_dirs "${_dir}")
-    endif()
-endforeach()
-list(REMOVE_DUPLICATES _qore_jni_module_dirs)
-if(WIN32)
-    # the ';'-separated path, as before
-    set(QORE_JNI_BUILD_MODULE_DIR "${_qore_jni_module_dirs}")
-else()
-    string(REPLACE ";" ":" QORE_JNI_BUILD_MODULE_DIR "${_qore_jni_module_dirs}")
-endif()
-message(STATUS "build script module path: ${QORE_JNI_BUILD_MODULE_DIR}")
-set(QORE_JNI_RUN_QORE ${CMAKE_COMMAND} -E env QORE_MODULE_DIR=${QORE_JNI_BUILD_MODULE_DIR} ${QORE_EXECUTABLE})
+# Module path for the Qore scripts the build runs (qjava2jar, make-jar, make-inc) and ctests that load Qore modules
+include(${CMAKE_SOURCE_DIR}/cmake/QoreBuildModulePath.cmake)
 # Public Qore indexes used by the Java wrappers and provider documentation.
 list(APPEND QORE_DOXYGEN_MODULES AsyncApi ConnectionProvider CsvUtil DataProvider FileLocationHandler
     HttpClientIo MailMessage Mapper Mime RestClient RestSchemaValidator SmtpClient SqlUtil
@@ -241,6 +215,28 @@ if(QORE_JNI_HAVE_DECIMAL128_BUFFER)
 endif()
 message(STATUS "Qore decimal128 buffer API support: ${QORE_JNI_HAVE_DECIMAL128_BUFFER}")
 
+# QoreObject::getReferencedPrivateDataIfExists(), which has no feature macro, tells whether an object took private
+# data whose QoreObject::setPrivate() failed (qore#8872)
+include(CheckCXXSourceCompiles)
+set(_save_CMAKE_REQUIRED_INCLUDES "${CMAKE_REQUIRED_INCLUDES}")
+set(_save_CMAKE_REQUIRED_LIBRARIES "${CMAKE_REQUIRED_LIBRARIES}")
+set(CMAKE_REQUIRED_INCLUDES ${QORE_INCLUDE_DIRS})
+set(CMAKE_REQUIRED_LIBRARIES ${QORE_LIBRARY})
+check_cxx_source_compiles("
+#include <qore/Qore.h>
+
+int main() {
+    AbstractPrivateData* (QoreObject::*get)(qore_classid_t) const = &QoreObject::getReferencedPrivateDataIfExists;
+    return get ? 0 : 1;
+}
+" QORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS)
+set(CMAKE_REQUIRED_INCLUDES "${_save_CMAKE_REQUIRED_INCLUDES}")
+set(CMAKE_REQUIRED_LIBRARIES "${_save_CMAKE_REQUIRED_LIBRARIES}")
+if(QORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS)
+    add_definitions(-DQORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS=1)
+endif()
+message(STATUS "Qore getReferencedPrivateDataIfExists() support: ${QORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS}")
+
 SET(_qore_jni_sentinel ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.sentinel)
 SET(_qore_jni_compiler_sentinel ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-compiler.sentinel)
 
@@ -348,26 +344,33 @@ set(QORE_STREAM_SOURCES
 # Build-tree home of the AOT-compiled qlib modules; qore_external_user_module() emits each
 # split-dir module as ${QORE_AOT_QMOD_DIR}/<module>/<module>.qmod.
 set(QORE_AOT_QMOD_DIR ${CMAKE_BINARY_DIR}/qlib-qmod)
+# Build-tree home of the complete loadable source module tree (for AOT-off and source-mode loading)
+set(QORE_STAGED_QLIB_DIR ${CMAKE_BINARY_DIR}/qlib)
 
-# Every data provider jar generated below is copied twice: into the source-side
-# qlib/<module>/jar/ directory (where the in-tree test suite and the install rules find it),
-# and into ${QORE_AOT_QMOD_DIR}/<module>/jar/ next to the AOT qmod that references it.
-#
-# The .qm sources bake `%module-cmd(jni) add-relative-classpath ./jar/<jar>` into the AOT
-# qmod and the JNI module resolves that path against the qmod's own directory, so the second
-# copy is what makes a module loadable straight out of the build tree -- which is exactly
-# what test/docker_test/check-i18n.sh does via QORE_MODULE_DIR=build/qlib-qmod.
-#
-# qore_external_user_module() also stages the source-side jar/ directory there, but it decides
-# at cmake configure time: it skips the copy entirely unless qlib/<module>/jar/ already exists,
-# and the jars it stages come from a configure-time file(GLOB).  Every jar built here is
-# gitignored, so on a clean checkout the six provider directories holding nothing else
-# (Jdbc, Odp, Odt, PowerPoint, Visio, Word) do not exist yet and their jars never reach the
-# build tree at all; for the other providers a jar first created after configure time is
-# missing from the glob, so rebuilding just that jar does not re-stage it.  Copying from the
-# command that produces the jar covers both cases deterministically.
+# Refuse stale generated provider JARs left in the source tree by pre-#8631 builds: they would
+# shadow build-tree JARs during qcc/AOT copy_directory staging and install(FILES ...) globs.
+file(GLOB _stale_src_provider_jars "${CMAKE_SOURCE_DIR}/qlib/*/jar/qore-dataprovider-*.jar")
+if (_stale_src_provider_jars)
+    string(JOIN "\n  " _stale_list ${_stale_src_provider_jars})
+    message(FATAL_ERROR
+        "Stale generated provider JAR(s) found in source tree qlib/:\n  ${_stale_list}\n"
+        "Generated JARs are staged in the build tree only (qore#8631); remove these untracked files "
+        "(e.g. rm -f qlib/*/jar/qore-dataprovider-*.jar) and re-run cmake.")
+endif()
 
-# ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/qore-dataprovider-excel.jar
+# Every data provider jar generated below stays in the build tree: it is emitted as
+# ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-<name>.jar and staged into
+# ${QORE_AOT_QMOD_DIR}/<module>/jar/ next to the AOT qmod that references it (qore#8631 part B).
+# Nothing is written into the source tree qlib/<module>/jar/ directory (which would trigger
+# CMake CONFIGURE_DEPENDS glob reconfigures on fresh builds/installs).
+#
+# During AOT compilation (qcc), the .qm sources' `%module-cmd(jni) add-relative-classpath ./jar/<jar>`
+# resolves against the source directory; configure_jni_qlib_jar_compile() passes the build-tree JAR(s)
+# via QORE_QMOD_COMPILE_ENV_<module> (QORE_JNI_CLASSPATH) and QORE_QMOD_COMPILE_DEPENDS_<module>
+# (qore#8654).  At runtime from the build tree (QORE_MODULE_DIR=build/qlib-qmod), JNI resolves
+# `./jar/<jar>` against ${QORE_AOT_QMOD_DIR}/<module>/jar/; at install time, each install(FILES ...)
+# rule places the JAR into ${QORE_USER_MODULES_DIR}/<module>/jar.
+
 set(EXCEL_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-excel.jar)
 set(EXCEL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar)
 set(EXCEL_ROOT ${CMAKE_SOURCE_DIR}/src/java)
@@ -395,9 +398,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${EXCEL_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-excel ${EXCEL_JAR} ${EXCEL_SOURCES_DIR}
         ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${EXCEL_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EXCEL_JAR} ${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/ExcelDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EXCEL_JAR} ${QORE_AOT_QMOD_DIR}/ExcelDataProvider/jar/
     DEPENDS ${module_name} ${EXCEL_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -428,10 +428,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${WORD_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-word ${WORD_JAR} ${WORD_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${WORD_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/WordDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${WORD_JAR} ${CMAKE_SOURCE_DIR}/qlib/WordDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/WordDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${WORD_JAR} ${QORE_AOT_QMOD_DIR}/WordDataProvider/jar/
     DEPENDS ${module_name} ${WORD_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -459,10 +455,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${VISIO_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-visio ${VISIO_JAR} ${VISIO_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${VISIO_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/VisioDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VISIO_JAR} ${CMAKE_SOURCE_DIR}/qlib/VisioDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/VisioDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VISIO_JAR} ${QORE_AOT_QMOD_DIR}/VisioDataProvider/jar/
     DEPENDS ${module_name} ${VISIO_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -490,10 +482,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ACCESS_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-access ${ACCESS_JAR} ${ACCESS_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${ACCESS_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/AccessDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ACCESS_JAR} ${CMAKE_SOURCE_DIR}/qlib/AccessDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/AccessDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ACCESS_JAR} ${QORE_AOT_QMOD_DIR}/AccessDataProvider/jar/
     DEPENDS ${module_name} ${ACCESS_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -524,10 +512,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${EMAIL_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-email ${EMAIL_JAR} ${EMAIL_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${EMAIL_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EMAIL_JAR} ${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/EmailDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EMAIL_JAR} ${QORE_AOT_QMOD_DIR}/EmailDataProvider/jar/
     DEPENDS ${module_name} ${EMAIL_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -554,6 +538,7 @@ set(OPCUA_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/NodeSet2Importer.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/GenericServer.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/OpcUaEndpointSelector.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/OpcUaDiscovery.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/OpcUaDataChangeListener.java
 )
 
@@ -562,10 +547,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${OPCUA_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-opcua ${OPCUA_JAR} ${OPCUA_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${OPCUA_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OPCUA_JAR} ${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/OpcUaDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OPCUA_JAR} ${QORE_AOT_QMOD_DIR}/OpcUaDataProvider/jar/
     DEPENDS ${module_name} ${OPCUA_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -594,10 +575,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${POWERPOINT_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-powerpoint ${POWERPOINT_JAR} ${POWERPOINT_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${POWERPOINT_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/PowerPointDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${POWERPOINT_JAR} ${CMAKE_SOURCE_DIR}/qlib/PowerPointDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/PowerPointDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${POWERPOINT_JAR} ${QORE_AOT_QMOD_DIR}/PowerPointDataProvider/jar/
     DEPENDS ${module_name} ${POWERPOINT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -630,9 +607,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODS_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-ods ${ODS_JAR} ${ODS_SOURCES_DIR}
         ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODS_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODS_JAR} ${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/OdsDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODS_JAR} ${QORE_AOT_QMOD_DIR}/OdsDataProvider/jar/
     DEPENDS ${module_name} ${ODS_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -676,10 +650,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${SPREADSHEET_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-spreadsheet ${SPREADSHEET_JAR}
         ${SPREADSHEET_SOURCES_DIR} ${SPREADSHEET_FORMAT_SOURCES} -cp ${SPREADSHEET_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/SpreadsheetDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SPREADSHEET_JAR} ${CMAKE_SOURCE_DIR}/qlib/SpreadsheetDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/SpreadsheetDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SPREADSHEET_JAR} ${QORE_AOT_QMOD_DIR}/SpreadsheetDataProvider/jar/
     DEPENDS ${module_name} ${SPREADSHEET_SOURCES} ${SPREADSHEET_FORMAT_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -708,10 +678,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODT_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-odt ${ODT_JAR} ${ODT_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${ODT_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/OdtDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODT_JAR} ${CMAKE_SOURCE_DIR}/qlib/OdtDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/OdtDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODT_JAR} ${QORE_AOT_QMOD_DIR}/OdtDataProvider/jar/
     DEPENDS ${module_name} ${ODT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -740,10 +706,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODP_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-odp ${ODP_JAR} ${ODP_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${ODP_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/OdpDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODP_JAR} ${CMAKE_SOURCE_DIR}/qlib/OdpDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/OdpDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ODP_JAR} ${QORE_AOT_QMOD_DIR}/OdpDataProvider/jar/
     DEPENDS ${module_name} ${ODP_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -772,9 +734,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ICS_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-ics ${ICS_JAR} ${ICS_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${ICS_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICS_JAR} ${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/IcsDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICS_JAR} ${QORE_AOT_QMOD_DIR}/IcsDataProvider/jar/
     DEPENDS ${module_name} ${ICS_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -803,9 +762,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${VCF_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-vcf ${VCF_JAR} ${VCF_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${VCF_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VCF_JAR} ${CMAKE_SOURCE_DIR}/qlib/VcfDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/VcfDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VCF_JAR} ${QORE_AOT_QMOD_DIR}/VcfDataProvider/jar/
     DEPENDS ${module_name} ${VCF_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -834,9 +790,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${AVRO_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-avro ${AVRO_JAR} ${AVRO_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${AVRO_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${AVRO_JAR} ${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/AvroDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${AVRO_JAR} ${QORE_AOT_QMOD_DIR}/AvroDataProvider/jar/
     DEPENDS ${module_name} ${AVRO_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -864,9 +817,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${JASPER_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-jasper ${JASPER_JAR} ${JASPER_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${JASPER_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${JASPER_JAR} ${CMAKE_SOURCE_DIR}/qlib/JasperReportsDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/JasperReportsDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${JASPER_JAR} ${QORE_AOT_QMOD_DIR}/JasperReportsDataProvider/jar/
     DEPENDS ${module_name} ${JASPER_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -893,9 +843,6 @@ add_custom_command(
     OUTPUT ${FLYWAY_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${FLYWAY_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-flyway ${FLYWAY_JAR} ${FLYWAY_SOURCES_DIR} -cp ${FLYWAY_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FLYWAY_JAR} ${CMAKE_SOURCE_DIR}/qlib/FlywayDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/FlywayDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FLYWAY_JAR} ${QORE_AOT_QMOD_DIR}/FlywayDataProvider/jar/
     DEPENDS ${module_name} ${FLYWAY_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -925,9 +872,6 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${TIKA_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-tika ${TIKA_JAR} ${TIKA_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${TIKA_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${CMAKE_SOURCE_DIR}/qlib/TikaDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TIKA_JAR} ${QORE_AOT_QMOD_DIR}/TikaDataProvider/jar/
     DEPENDS ${module_name} ${TIKA_SOURCES} ${QORE_STREAM_SOURCES} ${TIKA_DEPENDENCIES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -955,10 +899,6 @@ add_custom_command(
     OUTPUT ${JDBC_DP_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${JDBC_DP_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-jdbc-dp ${JDBC_DP_JAR} ${JDBC_DP_SOURCES_DIR}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/qlib/JdbcDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${JDBC_DP_JAR} ${CMAKE_SOURCE_DIR}/qlib/JdbcDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/JdbcDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${JDBC_DP_JAR} ${QORE_AOT_QMOD_DIR}/JdbcDataProvider/jar/
     DEPENDS ${module_name} ${JDBC_DP_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -986,9 +926,6 @@ add_custom_command(
     OUTPUT ${CAMEL_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${CAMEL_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-camel ${CAMEL_JAR} ${CAMEL_SOURCES_DIR} -cp ${CAMEL_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CAMEL_JAR} ${CMAKE_SOURCE_DIR}/qlib/CamelDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/CamelDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CAMEL_JAR} ${QORE_AOT_QMOD_DIR}/CamelDataProvider/jar/
     DEPENDS ${module_name} ${CAMEL_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -1001,7 +938,6 @@ add_custom_target(qore-camel-jar
 # install the Camel jar file manually
 install(FILES ${CAMEL_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/CamelDataProvider/jar)
 
-# ${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/qore-dataprovider-kafka.jar
 set(KAFKA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-kafka.jar)
 set(KAFKA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/zstd-jni-1.5.6-9.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/lz4-java-1.8.0.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/snappy-java-1.1.10.7.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/kafka-clients-3.9.0.jar)
 set(KAFKA_ROOT ${CMAKE_SOURCE_DIR}/src/java)
@@ -1017,9 +953,6 @@ add_custom_command(
     OUTPUT ${KAFKA_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${KAFKA_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-kafka ${KAFKA_JAR} ${KAFKA_SOURCES_DIR} -cp ${KAFKA_CLASSPATH}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KAFKA_JAR} ${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_AOT_QMOD_DIR}/KafkaDataProvider/jar
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KAFKA_JAR} ${QORE_AOT_QMOD_DIR}/KafkaDataProvider/jar/
     DEPENDS ${module_name} ${KAFKA_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -1216,6 +1149,7 @@ add_java_compiler_source(org/qore/jni/compiler/QoreJavaCompilerException.java $S
 add_java_compiler_source(org/qore/jni/compiler/QoreJavaFileManager.java)
 add_java_compiler_source(org/qore/jni/compiler/CompilerOutput.java)
 add_java_compiler_source(org/qore/jni/compiler/QoreCompilerPolicy.java)
+add_java_compiler_source(org/qore/jni/compiler/QoreDynamicImportStubs.java $DynamicImport)
 if (HAVE_KOTLIN_COMPILER)
     add_java_compiler_source(org/qore/jni/compiler/QoreKotlinCompiler.java 1 2)
     add_java_compiler_source(org/qore/jni/compiler/QoreKotlinCompilerException.java)
@@ -1384,7 +1318,9 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/HandlerReturnTypes.java
     test/java/src/org/qore/jni/test/InvokeReturnTypes.java
     test/java/src/org/qore/jni/test/Methods.java
+    test/java/src/org/qore/jni/test/ModuleLayerLoader.java
     test/java/src/org/qore/jni/test/NullableFields.java
+    test/java/src/org/qore/jni/test/PackageAccess.java
     test/java/src/org/qore/jni/test/OverloadChoices.java
     test/java/src/org/qore/jni/test/A.java
     test/java/src/org/qore/jni/test/B.java
@@ -1415,6 +1351,30 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/CrossC.java
     test/java/src/org/qore/jni/test/CrossA.java
     test/java/src/org/qore/jni/test/HandoffX.java
+    test/java/src/org/qore/jni/test/PtOp.java
+    test/java/src/org/qore/jni/test/PtIface.java
+    test/java/src/org/qore/jni/test/PtValA.java
+    test/java/src/org/qore/jni/test/PtValB.java
+    test/java/src/org/qore/jni/test/PtDep.java
+    test/java/src/org/qore/jni/test/PtUseA.java
+    test/java/src/org/qore/jni/test/PtUseB.java
+    test/java/src/org/qore/jni/test/PtCbOuter.java
+    test/java/src/org/qore/jni/test/PtCbSub.java
+    test/java/src/org/qore/jni/test/PtNestOuter.java
+    test/java/src/org/qore/jni/test/PtNestOuterDep.java
+    test/java/src/org/qore/jni/test/InitSelf.java
+    test/java/src/org/qore/jni/test/HandOutParent.java
+    test/java/src/org/qore/jni/test/HandOutChild.java
+    test/java/src/org/qore/jni/test/HandOutFailParent.java
+    test/java/src/org/qore/jni/test/HandOutFailChild.java
+    test/java/src/org/qore/jni/test/HandOutFailUser.java
+    test/java/src/org/qore/jni/test/HandOutTypeClass.java
+    test/java/src/org/qore/jni/test/HandOutTypeUser.java
+    test/java/src/org/qore/jni/test/HandOutTypeImpl.java
+    test/java/src/org/qore/jni/test/PlainColor.java
+    test/java/src/org/qore/jni/test/ValueA.java
+    test/java/src/org/qore/jni/test/ValueB.java
+    test/java/src/org/qore/jni/test/CycleInit.java
     test/java/src/org/qore/jni/test/HandoffY.java
     test/java/src/org/qore/jni/test/HandedS.java
     test/java/src/org/qore/jni/test/HandedB.java
@@ -1506,6 +1466,20 @@ add_custom_command(
         ${CMAKE_SOURCE_DIR}/test
 )
 
+# a modular jar whose module exports its package but does not open it, which test/jni-conditional-access.qtest loads
+# in a module layer of its own (qore#8285)
+add_jar(jni-modfix test/java/modfix/src/module-info.java
+    test/java/modfix/src/org/qore/jni/test/modfix/ModFixture.java
+    test/java/modfix/src/org/qore/jni/test/modfix/AbstractFixture.java
+    test/java/modfix/src/org/qore/jni/test/modfix/AbstractFixtureImpl.java
+    OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-modfix-jar
+)
+add_custom_command(
+    TARGET jni-modfix
+    POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-modfix-jar/jni-modfix.jar ${CMAKE_SOURCE_DIR}/test
+)
+
 # the jars of the manifest Class-Path tests (test/jni-classpath-manifest-sandbox.qtest): each has one class, and
 # most have a manifest with a Class-Path attribute; they are copied to test/jni-classpath-manifest-jars
 set(CPMAN_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-classpath-manifest-jars)
@@ -1556,13 +1530,16 @@ add_custom_target(jni-provider-path-jars ALL
 )
 add_dependencies(jni-provider-path-jars ${PROVPATH_JARS})
 
-# the jar of the provider credentials tests (test/jni-provider-credentials-restricted.qtest): a JMS connection
-# factory and a JDBC driver that need no broker or database, given to the classpath options of the JMS and JDBC data
+# the jar of the provider credentials tests (test/jni-provider-credentials-restricted.qtest and, for its connection
+# factories that fail with the broker URL, test/ConnectionUrlMasking.qtest): JMS connection factories and a JDBC
+# driver that need no broker or database, given to the classpath options of the JMS and JDBC data
 # providers; it is on no classpath, and it is copied to test/jni-provider-credentials-jars
 set(PROVCRED_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR}/jni-provider-credentials-jars)
 add_jar(jni-provider-credentials
     test/java/provcred/StubConnectionFactory.java
     test/java/provcred/StubDriver.java
+    test/java/provcred/UrlEchoConnectionFactory.java
+    test/java/provcred/UrlEchoLateConnectionFactory.java
     INCLUDE_JARS ${CMAKE_CURRENT_SOURCE_DIR}/qlib/JakartaJmsDataProvider/jar/jakarta.jms-api-3.1.0.jar
     OUTPUT_DIR ${PROVCRED_JAR_DIR})
 add_custom_target(jni-provider-credentials-jars ALL
@@ -1606,7 +1583,23 @@ set(CPP_SRC
     src/QoreJdbcPreparedStatement.cpp
 )
 
+# The optional Log4j 2 adapter is loaded by the application that owns Log4j Core.
+# Its backend is a build input only and is never added to the JNI or provider classpaths.
+set(LOG4Q_LOG4J_CORE_JAR "" CACHE FILEPATH "Log4j 2 Core JAR for building the optional log4q appender")
+set(LOG4Q_LOG4J_API_JAR "${CMAKE_CURRENT_SOURCE_DIR}/qlib/ExcelDataProvider/jar/log4j-api-2.24.3.jar"
+    CACHE FILEPATH "Log4j 2 API JAR matching LOG4Q_LOG4J_CORE_JAR")
+if(LOG4Q_LOG4J_CORE_JAR)
+    add_jar(qore-log4q src/java/org/qore/log4q/Log4qAppender.java
+        INCLUDE_JARS "${LOG4Q_LOG4J_CORE_JAR}" "${LOG4Q_LOG4J_API_JAR}")
+    add_jar(qore-log4q-test test/log4q/Log4qFixture.java test/log4q/Log4qLifecycleTest.java
+        test/log4q/Log4qJavaCaller.java
+        INCLUDE_JARS qore-log4q "${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar" "${LOG4Q_LOG4J_CORE_JAR}" "${LOG4Q_LOG4J_API_JAR}")
+    add_dependencies(qore-log4q-test qore-jni-jar)
+    install_jar(qore-log4q DESTINATION share/qore/java)
+endif()
+
 set(QMOD
+    qlib/Log4q
     qlib/BusyLightDataProvider
     qlib/MqttDataProvider
     qlib/OpcUaDataProvider
@@ -1722,24 +1715,51 @@ set(QORE_DOXYGEN_IMAGES
 )
 qore_external_binary_module(${module_name} ${PROJECT_VERSION})
 
-# Qore's AOT rules decide at configure time whether to stage a provider's jar/
-# directory. For providers with only generated JARs, creating that directory
-# during the build changes the rule on the next configure. CMake then removes
-# the old qmod because its command changed; a docs-only target will not rebuild
-# it. Establish declared generated-JAR directories before registering modules.
-foreach(_provider IN LISTS QMOD)
-    get_filename_component(_provider_name "${_provider}" NAME)
-    file(STRINGS "${CMAKE_SOURCE_DIR}/${_provider}/${_provider_name}.qm" _generated_provider_jars
-        REGEX "^[ \t]*%module-cmd\\(jni\\).*add-relative-classpath[ \t]+(\\./)?jar/qore-dataprovider-")
-    if(_generated_provider_jars)
-        file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/${_provider}/jar")
+# Pass build-tree generated provider JARs to qcc AOT compilation via QORE_QMOD_COMPILE_ENV_<module>
+# and QORE_QMOD_COMPILE_DEPENDS_<module> (qore#8654), so qcc resolves first-party Java classes
+# without copying generated JARs into the source tree (qore#8631 part B).
+# For a sibling bridge module whose .qm references ../<Provider>/jar/qore-dataprovider-<x>.jar,
+# call configure_jni_qlib_jar_compile(<Bridge> ${<PROVIDER>_JAR}) before qore_external_user_module()
+# and add_jni_qlib_jar_dependency(<Bridge> <jar-target>) after it.
+if (QORE_BUILD_AOT_MODULES AND NOT QORE_HAVE_QMOD_COMPILE_ENV)
+    message(FATAL_ERROR "QORE_BUILD_AOT_MODULES=ON requires Qore with QORE_HAVE_QMOD_COMPILE_ENV (qore#8654) "
+        "to compile Java provider qmods without writing generated JARs into the source tree")
+endif()
+function(configure_jni_qlib_jar_compile _module)
+    set(_jars ${ARGN})
+    if (NOT _jars)
+        return()
     endif()
-endforeach()
+    string(JOIN ":" _cp ${_jars})
+    set(QORE_QMOD_COMPILE_ENV_${_module} "QORE_JNI_CLASSPATH=${_cp}" PARENT_SCOPE)
+    set(QORE_QMOD_COMPILE_DEPENDS_${_module} ${_jars} PARENT_SCOPE)
+endfunction()
+
+configure_jni_qlib_jar_compile(ExcelDataProvider ${EXCEL_JAR})
+configure_jni_qlib_jar_compile(KafkaDataProvider ${KAFKA_JAR})
+configure_jni_qlib_jar_compile(WordDataProvider ${WORD_JAR} ${EXCEL_JAR})
+configure_jni_qlib_jar_compile(VisioDataProvider ${VISIO_JAR} ${EXCEL_JAR})
+configure_jni_qlib_jar_compile(AccessDataProvider ${ACCESS_JAR})
+configure_jni_qlib_jar_compile(EmailDataProvider ${EMAIL_JAR} ${EXCEL_JAR})
+configure_jni_qlib_jar_compile(PowerPointDataProvider ${POWERPOINT_JAR} ${EXCEL_JAR})
+configure_jni_qlib_jar_compile(OdsDataProvider ${ODS_JAR})
+configure_jni_qlib_jar_compile(OdtDataProvider ${ODT_JAR} ${ODS_JAR})
+configure_jni_qlib_jar_compile(OdpDataProvider ${ODP_JAR} ${ODS_JAR})
+configure_jni_qlib_jar_compile(VcfDataProvider ${VCF_JAR})
+configure_jni_qlib_jar_compile(IcsDataProvider ${ICS_JAR})
+configure_jni_qlib_jar_compile(AvroDataProvider ${AVRO_JAR})
+configure_jni_qlib_jar_compile(JasperReportsDataProvider ${JASPER_JAR})
+configure_jni_qlib_jar_compile(FlywayDataProvider ${FLYWAY_JAR})
+configure_jni_qlib_jar_compile(TikaDataProvider ${TIKA_JAR})
+configure_jni_qlib_jar_compile(JdbcDataProvider ${JDBC_DP_JAR})
+configure_jni_qlib_jar_compile(CamelDataProvider ${CAMEL_JAR})
+configure_jni_qlib_jar_compile(OpcUaDataProvider ${OPCUA_JAR})
 
 qore_external_user_module("qlib/MqttDataProvider" "")
 qore_external_user_module("qlib/OpcUaDataProvider" "")
 qore_external_user_module("qlib/BusyLightDataProvider" "MqttDataProvider")
 qore_external_user_module("qlib/ExcelDataProvider" "")
+qore_external_user_module("qlib/Log4q" "")
 qore_external_user_module("qlib/KafkaDataProvider" "")
 qore_external_user_module("qlib/JakartaJmsDataProvider" "")
 qore_external_user_module("qlib/WordDataProvider" "ExcelDataProvider")
@@ -1801,33 +1821,141 @@ if (COMMAND qore_finalize_catalog_install)
     qore_finalize_catalog_install()
 endif()
 
-function(add_jni_qlib_jar_dependency _module _jar_target)
+# Stage a complete loadable source module tree under ${QORE_STAGED_QLIB_DIR} (build/qlib/) so
+# non-AOT builds (-DQORE_BUILD_AOT_MODULES=OFF) and source-mode callers can load every provider
+# directly with QORE_JNI_CLASSPATH unset and without writing anything into the source tree.
+# Every staged file is a declared OUTPUT so deleting a staged file is recovered on rebuild.
+set(_jni_staged_source_outputs "")
+function(stage_jni_qlib_source_module _module)
+    set(_src_dir "${CMAKE_SOURCE_DIR}/qlib/${_module}")
+    set(_dst_dir "${QORE_STAGED_QLIB_DIR}/${_module}")
+    file(GLOB_RECURSE _rel_files RELATIVE "${_src_dir}" CONFIGURE_DEPENDS "${_src_dir}/*")
+    set(_outs "")
+    foreach(_rel IN LISTS _rel_files)
+        get_filename_component(_fname "${_rel}" NAME)
+        # Never stage AOT .qmod symlinks or any generated qore-dataprovider-*.jar from the source tree
+        if (_fname MATCHES "\\.qmod$" OR _fname MATCHES "^qore-dataprovider-.*\\.jar$")
+            continue()
+        endif()
+        set(_src "${_src_dir}/${_rel}")
+        if (IS_DIRECTORY "${_src}")
+            continue()
+        endif()
+        set(_dst "${_dst_dir}/${_rel}")
+        get_filename_component(_dst_parent "${_dst}" DIRECTORY)
+        add_custom_command(
+            OUTPUT "${_dst}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_dst_parent}"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_src}" "${_dst}"
+            DEPENDS "${_src}"
+            VERBATIM
+        )
+        list(APPEND _outs "${_dst}")
+    endforeach()
+    set(_jni_staged_source_outputs "${_jni_staged_source_outputs};${_outs}" PARENT_SCOPE)
+endfunction()
+
+foreach(_jni_qlib_mod IN ITEMS
+    MqttDataProvider OpcUaDataProvider BusyLightDataProvider ExcelDataProvider Log4q
+    KafkaDataProvider JakartaJmsDataProvider WordDataProvider VisioDataProvider
+    AccessDataProvider EmailDataProvider PowerPointDataProvider OdsDataProvider
+    OdtDataProvider OdpDataProvider SpreadsheetJavaBridge SpreadsheetDataProvider VcfDataProvider IcsDataProvider
+    AvroDataProvider
+    JasperReportsDataProvider FlywayDataProvider TikaDataProvider JdbcDataProvider
+    CamelDataProvider
+)
+    stage_jni_qlib_source_module(${_jni_qlib_mod})
+endforeach()
+
+# Stage each generated provider JAR as declared OUTPUTs in both ${QORE_AOT_QMOD_DIR} (build/qlib-qmod)
+# and ${QORE_STAGED_QLIB_DIR} (build/qlib), depending on the binary-root JAR.  Because the configure-time
+# stale-JAR guard ensures no generated JAR exists in source qlib/, QoreMacros's jar/ copy only copies
+# third-party JARs and cannot overwrite staged generated JARs; making <Provider>-qmod depend on
+# stage-jni-jar-<Provider> keeps the graph cycle-free and ensures direct provider builds (e.g.
+# cmake --build build --target VcfDataProvider-qmod) always stage and recover their generated JARs.
+set(_jni_staged_jar_targets "")
+function(stage_jni_provider_jar _provider _jar_path _jar_target)
+    get_filename_component(_jar_name "${_jar_path}" NAME)
+    set(_aot_jar "${QORE_AOT_QMOD_DIR}/${_provider}/jar/${_jar_name}")
+    set(_src_jar "${QORE_STAGED_QLIB_DIR}/${_provider}/jar/${_jar_name}")
+    add_custom_command(
+        OUTPUT "${_aot_jar}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${QORE_AOT_QMOD_DIR}/${_provider}/jar"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_jar_path}" "${_aot_jar}"
+        DEPENDS "${_jar_path}"
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${_src_jar}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${QORE_STAGED_QLIB_DIR}/${_provider}/jar"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_jar_path}" "${_src_jar}"
+        DEPENDS "${_jar_path}"
+        VERBATIM
+    )
+    set(_tgt "stage-jni-jar-${_provider}")
+    add_custom_target(${_tgt} ALL DEPENDS "${_aot_jar}" "${_src_jar}")
+    add_dependencies(${_tgt} ${_jar_target})
+    list(APPEND _jni_staged_jar_targets ${_tgt})
+    set(_jni_staged_jar_targets "${_jni_staged_jar_targets}" PARENT_SCOPE)
+endfunction()
+
+stage_jni_provider_jar(ExcelDataProvider "${EXCEL_JAR}" qore-excel-jar)
+stage_jni_provider_jar(KafkaDataProvider "${KAFKA_JAR}" qore-kafka-jar)
+stage_jni_provider_jar(WordDataProvider "${WORD_JAR}" qore-word-jar)
+stage_jni_provider_jar(VisioDataProvider "${VISIO_JAR}" qore-visio-jar)
+stage_jni_provider_jar(AccessDataProvider "${ACCESS_JAR}" qore-access-jar)
+stage_jni_provider_jar(EmailDataProvider "${EMAIL_JAR}" qore-email-jar)
+stage_jni_provider_jar(PowerPointDataProvider "${POWERPOINT_JAR}" qore-powerpoint-jar)
+stage_jni_provider_jar(OdsDataProvider "${ODS_JAR}" qore-ods-jar)
+stage_jni_provider_jar(OdtDataProvider "${ODT_JAR}" qore-odt-jar)
+stage_jni_provider_jar(OdpDataProvider "${ODP_JAR}" qore-odp-jar)
+stage_jni_provider_jar(SpreadsheetDataProvider "${SPREADSHEET_JAR}" qore-spreadsheet-jar)
+stage_jni_provider_jar(VcfDataProvider "${VCF_JAR}" qore-vcf-jar)
+stage_jni_provider_jar(IcsDataProvider "${ICS_JAR}" qore-ics-jar)
+stage_jni_provider_jar(AvroDataProvider "${AVRO_JAR}" qore-avro-jar)
+stage_jni_provider_jar(JasperReportsDataProvider "${JASPER_JAR}" qore-jasper-jar)
+stage_jni_provider_jar(FlywayDataProvider "${FLYWAY_JAR}" qore-flyway-jar)
+stage_jni_provider_jar(TikaDataProvider "${TIKA_JAR}" qore-tika-jar)
+stage_jni_provider_jar(JdbcDataProvider "${JDBC_DP_JAR}" qore-jdbc-dp-jar)
+stage_jni_provider_jar(CamelDataProvider "${CAMEL_JAR}" qore-camel-jar)
+stage_jni_provider_jar(OpcUaDataProvider "${OPCUA_JAR}" qore-opcua-jar)
+
+function(add_jni_qlib_jar_dependency _module)
     if (TARGET ${_module}-qmod)
-        add_dependencies(${_module}-qmod ${_jar_target})
+        foreach(_dep IN LISTS ARGN)
+            if (TARGET ${_dep})
+                add_dependencies(${_module}-qmod ${_dep})
+            endif()
+        endforeach()
     endif()
 endfunction()
 
-add_jni_qlib_jar_dependency(ExcelDataProvider qore-excel-jar)
-add_jni_qlib_jar_dependency(KafkaDataProvider qore-kafka-jar)
-add_jni_qlib_jar_dependency(WordDataProvider qore-word-jar)
-add_jni_qlib_jar_dependency(VisioDataProvider qore-visio-jar)
-add_jni_qlib_jar_dependency(AccessDataProvider qore-access-jar)
-add_jni_qlib_jar_dependency(EmailDataProvider qore-email-jar)
-add_jni_qlib_jar_dependency(PowerPointDataProvider qore-powerpoint-jar)
-add_jni_qlib_jar_dependency(OdsDataProvider qore-ods-jar)
-add_jni_qlib_jar_dependency(SpreadsheetJavaBridge qore-spreadsheet-jar)
-add_jni_qlib_jar_dependency(SpreadsheetDataProvider qore-spreadsheet-jar)
-add_jni_qlib_jar_dependency(OdtDataProvider qore-odt-jar)
-add_jni_qlib_jar_dependency(OdpDataProvider qore-odp-jar)
-add_jni_qlib_jar_dependency(VcfDataProvider qore-vcf-jar)
-add_jni_qlib_jar_dependency(IcsDataProvider qore-ics-jar)
-add_jni_qlib_jar_dependency(AvroDataProvider qore-avro-jar)
-add_jni_qlib_jar_dependency(JasperReportsDataProvider qore-jasper-jar)
-add_jni_qlib_jar_dependency(FlywayDataProvider qore-flyway-jar)
-add_jni_qlib_jar_dependency(TikaDataProvider qore-tika-jar)
-add_jni_qlib_jar_dependency(JdbcDataProvider qore-jdbc-dp-jar)
-add_jni_qlib_jar_dependency(CamelDataProvider qore-camel-jar)
-add_jni_qlib_jar_dependency(OpcUaDataProvider qore-opcua-jar)
+add_jni_qlib_jar_dependency(ExcelDataProvider stage-jni-jar-ExcelDataProvider)
+add_jni_qlib_jar_dependency(KafkaDataProvider stage-jni-jar-KafkaDataProvider)
+add_jni_qlib_jar_dependency(WordDataProvider stage-jni-jar-WordDataProvider stage-jni-jar-ExcelDataProvider ExcelDataProvider-qmod)
+add_jni_qlib_jar_dependency(VisioDataProvider stage-jni-jar-VisioDataProvider stage-jni-jar-ExcelDataProvider ExcelDataProvider-qmod)
+add_jni_qlib_jar_dependency(AccessDataProvider stage-jni-jar-AccessDataProvider)
+add_jni_qlib_jar_dependency(EmailDataProvider stage-jni-jar-EmailDataProvider stage-jni-jar-ExcelDataProvider ExcelDataProvider-qmod)
+add_jni_qlib_jar_dependency(PowerPointDataProvider stage-jni-jar-PowerPointDataProvider stage-jni-jar-ExcelDataProvider ExcelDataProvider-qmod)
+add_jni_qlib_jar_dependency(OdsDataProvider stage-jni-jar-OdsDataProvider)
+add_jni_qlib_jar_dependency(OdtDataProvider stage-jni-jar-OdtDataProvider stage-jni-jar-OdsDataProvider OdsDataProvider-qmod)
+add_jni_qlib_jar_dependency(OdpDataProvider stage-jni-jar-OdpDataProvider stage-jni-jar-OdsDataProvider OdsDataProvider-qmod)
+# the spreadsheet bridge and provider use the Apache POI jars of ExcelDataProvider and the spreadsheet jar
+add_jni_qlib_jar_dependency(SpreadsheetJavaBridge stage-jni-jar-SpreadsheetDataProvider stage-jni-jar-ExcelDataProvider
+    ExcelDataProvider-qmod)
+add_jni_qlib_jar_dependency(SpreadsheetDataProvider stage-jni-jar-SpreadsheetDataProvider stage-jni-jar-ExcelDataProvider
+    ExcelDataProvider-qmod SpreadsheetJavaBridge-qmod)
+add_jni_qlib_jar_dependency(VcfDataProvider stage-jni-jar-VcfDataProvider)
+add_jni_qlib_jar_dependency(IcsDataProvider stage-jni-jar-IcsDataProvider)
+add_jni_qlib_jar_dependency(AvroDataProvider stage-jni-jar-AvroDataProvider)
+add_jni_qlib_jar_dependency(JasperReportsDataProvider stage-jni-jar-JasperReportsDataProvider)
+add_jni_qlib_jar_dependency(FlywayDataProvider stage-jni-jar-FlywayDataProvider)
+add_jni_qlib_jar_dependency(TikaDataProvider stage-jni-jar-TikaDataProvider)
+add_jni_qlib_jar_dependency(JdbcDataProvider stage-jni-jar-JdbcDataProvider)
+add_jni_qlib_jar_dependency(CamelDataProvider stage-jni-jar-CamelDataProvider)
+add_jni_qlib_jar_dependency(OpcUaDataProvider stage-jni-jar-OpcUaDataProvider)
+
+add_custom_target(stage-jni-qlib ALL DEPENDS ${_jni_staged_source_outputs} ${_jni_staged_jar_targets})
 
 qore_finalize_java_provider_profiles()
 
@@ -1873,15 +2001,54 @@ endif()
 # daemon thread does in native_cleanup_dispatch()) must not crash.  See
 # src/Globals.cpp (QoreForeignThreadHelper).
 enable_testing()
+if(TARGET qore-log4q)
+    set(_log4q_cp "${CMAKE_CURRENT_BINARY_DIR}/qore-log4q-test.jar" "${CMAKE_CURRENT_BINARY_DIR}/qore-log4q.jar"
+        "${LOG4Q_LOG4J_CORE_JAR}" "${LOG4Q_LOG4J_API_JAR}")
+    set(_log4q_java_cp ${_log4q_cp} "${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar")
+    if(WIN32)
+        set(_log4q_sep ";")
+    else()
+        set(_log4q_sep ":")
+        string(REPLACE ";" ":" _log4q_java_cp "${_log4q_java_cp}")
+        string(REPLACE ";" ":" _log4q_cp "${_log4q_cp}")
+    endif()
+    # the AOT-compiled Log4q first, then the module path of the build's scripts (cmake/QoreBuildModulePath.cmake):
+    # this build's jni module and the found Qore's modules
+    set(_log4q_module_env ${QORE_JNI_BUILD_MODULE_ENV})
+    list(TRANSFORM _log4q_module_env REPLACE "^QORE_MODULE_DIR="
+        "QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}/qlib-qmod/Log4q${_log4q_sep}")
+    add_test(NAME log4q_java_caller COMMAND ${CMAKE_COMMAND} -E env "QORE_LIBRARY=${QORE_LIBRARY}"
+        ${_log4q_module_env} ${Java_JAVA_EXECUTABLE} --enable-native-access=ALL-UNNAMED
+        -Djava.system.class.loader=org.qore.jni.QoreURLClassLoader -cp "${_log4q_java_cp}"
+        org.qore.log4q.test.Log4qJavaCaller)
+    set_tests_properties(log4q_java_caller PROPERTIES TIMEOUT 60)
+    add_test(NAME log4q_lifecycle COMMAND ${Java_JAVA_EXECUTABLE} -cp "${_log4q_cp}"
+        org.qore.log4q.test.Log4qLifecycleTest)
+    set_tests_properties(log4q_lifecycle PROPERTIES TIMEOUT 30)
+    add_test(NAME log4q_forwarding COMMAND ${CMAKE_COMMAND} -E env "QORE_JNI_CLASSPATH=${_log4q_cp}"
+        ${_log4q_module_env} ${QORE_EXECUTABLE} -DLOG4Q_TEST_AOT
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/forwarding.qtest)
+    set_tests_properties(log4q_forwarding PROPERTIES TIMEOUT 60)
+    # the sandbox cases with the AOT-compiled module (qore#8888)
+    add_test(NAME log4q_sandboxed COMMAND ${CMAKE_COMMAND} -E env "QORE_JNI_CLASSPATH=${_log4q_cp}"
+        ${_log4q_module_env} ${QORE_EXECUTABLE} --enable-debug -DLOG4Q_TEST_AOT
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/sandboxed.qtest)
+    set_tests_properties(log4q_sandboxed PROPERTIES TIMEOUT 120)
+    # registrations still attached when the process ends, with the AOT-compiled module (qore#8888)
+    add_test(NAME log4q_shutdown COMMAND ${CMAKE_COMMAND} -E env "QORE_JNI_CLASSPATH=${_log4q_cp}"
+        ${_log4q_module_env} ${QORE_EXECUTABLE} --enable-debug -DLOG4Q_TEST_AOT
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/log4q/shutdown.qtest)
+    set_tests_properties(log4q_shutdown PROPERTIES TIMEOUT 300)
+endif()
 add_test(NAME java_public_method_access COMMAND ${Java_JAVA_EXECUTABLE}
     -cp ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar:${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar
     JavaMethodAccessTest)
 set_tests_properties(java_public_method_access PROPERTIES TIMEOUT 30)
-add_test(NAME qore_public_method_access COMMAND ${CMAKE_COMMAND} -E env
-    QORE_MODULE_DIR=${CMAKE_CURRENT_BINARY_DIR}
-    ${QORE_EXECUTABLE} -b --enable-debug ${CMAKE_SOURCE_DIR}/test/JniPublicInterfaceMethod.qtest)
+add_test(NAME qore_public_method_access COMMAND ${QORE_JNI_RUN_QORE}
+    -b --enable-debug ${CMAKE_SOURCE_DIR}/test/JniPublicInterfaceMethod.qtest)
 set_tests_properties(qore_public_method_access PROPERTIES TIMEOUT 30)
-add_test(NAME make_inc_reproducibility COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
+add_test(NAME make_inc_reproducibility COMMAND ${CMAKE_COMMAND} -E env ${QORE_JNI_BUILD_MODULE_ENV}
+    ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-make-inc.py
     --qore ${QORE_EXECUTABLE} --make-inc ${CMAKE_SOURCE_DIR}/make-inc)
 set_tests_properties(make_inc_reproducibility PROPERTIES TIMEOUT 120)
@@ -2013,3 +2180,16 @@ foreach(_java_profile_boundary_case IN ITEMS undeclared duplicate)
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/java-provider-profile-${_java_profile_boundary_case}
             -P ${CMAKE_SOURCE_DIR}/test/test-java-provider-profile-boundary.cmake)
 endforeach()
+# the Qore build tree selected with QORE_GIT_ROOT stays selected when the tree reconfigures without it (qore#8631)
+add_test(NAME qore_dir_from_git_root
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreDirFromGitRoot.cmake
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/qore-dir-from-git-root
+        -P ${CMAKE_SOURCE_DIR}/test/test-qore-dir-from-git-root.cmake)
+# the build scripts and module-loading ctests use a selected Qore build tree's modules, not the install prefix (qore#8664)
+add_test(NAME qore_build_module_path
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreBuildModulePath.cmake
+        -DQORE_EXECUTABLE=${QORE_EXECUTABLE}
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/qore-build-module-path
+        -P ${CMAKE_SOURCE_DIR}/test/test-qore-build-module-path.cmake)

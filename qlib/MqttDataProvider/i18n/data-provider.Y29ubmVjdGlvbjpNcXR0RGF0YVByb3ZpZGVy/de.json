@@ -179,6 +179,18 @@
           "source": "Maximum MQTT packet size in bytes",
           "message": "Maximale MQTT-Paketgröße in Bytes"
         },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.desc": {
+          "source": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return successfully. A handler refuses a message by throwing an exception; a refused message, a message that fails validation, and a message that no active handler matches are not acknowledged. The broker sends unacknowledged messages again after the client reconnects with a stable client ID, clean start disabled, and a session expiry interval longer than the disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 messages have no acknowledgment.",
+          "message": "Bei QoS 1 wird eine Nachricht erst bestätigt, wenn alle zuständigen aktiven Handler erfolgreich zurückgekehrt sind. Ein Handler lehnt eine Nachricht durch eine Ausnahme ab; abgelehnte Nachrichten, Nachrichten, die die Validierung nicht bestehen, und Nachrichten, für die kein aktiver Handler zuständig ist, werden nicht bestätigt. Der Broker sendet unbestätigte Nachrichten erneut, wenn sich der Client mit einer festen Client-ID, deaktiviertem sauberem Start und einer Sitzungsablaufzeit, die länger als die Verbindungsunterbrechung ist, wieder verbindet. Bis dahin belegt jede von ihnen einen Platz des Empfangsmaximums (receive maximum), und der Broker sendet keine Nachrichten mehr, wenn alle Plätze belegt sind. QoS-2-Nachrichten werden beim Empfang bestätigt, QoS-0-Nachrichten haben keine Bestätigung."
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.display_name": {
+          "source": "Manual acknowledgments",
+          "message": "Manuelle Bestätigungen"
+        },
+        "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWFudWFsX2Fja3M.short_desc": {
+          "source": "Acknowledge QoS 1 messages after their handlers succeed",
+          "message": "QoS-1-Nachrichten nach erfolgreicher Verarbeitung bestätigen"
+        },
         "connection.TXF0dERhdGFQcm92aWRlcg.scheme.TXF0dENvbm5lY3Rpb24.option.bWVzc2FnZV9mb3JtYXQ.allowed_values.c3RyaW5nOm5vbmU.desc": {
           "source": "No decoding; return message payloads as binary data",
           "message": "Keine Dekodierung; Nachrichteninhalte als Binärdaten zurückgeben"

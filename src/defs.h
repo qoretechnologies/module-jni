@@ -60,6 +60,18 @@
 #define QORE_JNI_VARIANT_FLAGS QCF_NO_FLAGS
 #endif
 
+//! The code flag of the %Qore variants of a Java member with package access that may not be callable (qore#8285)
+/** A Java constructor or method with package access can be called only if its class's package is open to the code
+    that calls it; with \c QCF_CONDITIONAL_ACCESS, the run-time variant search asks the module whether it can be called
+    now (see JniQoreClass::memberCallableNow()), and takes another variant that matches the call while it
+    cannot.  See BaseMethod::initPackageAccess().
+*/
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+#define QORE_JNI_CONDITIONAL_ACCESS_FLAG QCF_CONDITIONAL_ACCESS
+#else
+#define QORE_JNI_CONDITIONAL_ACCESS_FLAG QCF_NO_FLAGS
+#endif
+
 //! Returns true if a sandbox that does not trust the calling code governs it
 /** With a %Qore that has the uncontrolled-API policy of sandboxes (\c SandboxManager::setUncontrolledApiPolicy()),
     code counts as restricted only if a governing sandbox refuses uncontrolled APIs (the default), so that code that a
@@ -375,6 +387,21 @@ class JniClassCreationCycleException : public QoreJniException {
 public:
     DLLLOCAL JniClassCreationCycleException(const std::string& desc) : QoreJniException("JNI-CLASS-CREATION-CYCLE",
             "%s", desc.c_str()) {
+    }
+};
+
+//! Raised when the partial class of a build in progress on the thread would be given to the conversion of the value of
+//! a Java static final field (qore#7703)
+/** The conversion of the value of a constant of a class being built cannot use the partial class of another class
+    that is being built on the thread (ex: an enum constant with a body, whose class extends the enum, or a value of
+    a subclass): the field is then declared as a static variable that reads the value when it is used (see
+    QoreJniClassMap::doFields()).  It is not relaxed like other errors of the type of a member (see
+    QoreJniClassMap::getQoreTypeIntern()).
+*/
+class JniPartialClassRefused : public QoreJniException {
+public:
+    DLLLOCAL JniPartialClassRefused(const char* jpath) : QoreJniException("JNI-PARTIAL-CLASS-REFUSED",
+            "the Qore class of Java class '%s' is being built and cannot be used for the value of a constant", jpath) {
     }
 };
 

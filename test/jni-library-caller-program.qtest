@@ -195,17 +195,19 @@ string sub background_via(string op) {
         string dir = normalize_dir(get_script_dir());
         load_module(dir + DirSep + "JniLibraryCallerProgram.qm");
         load_module(dir + DirSep + "JniLibraryCallerProgramOuter.qm");
-        addTestCase("Java fields that library code reads and writes", \fieldTest());
-        addTestCase("a Java class defined through library code", \defineClassTest());
-        addTestCase("the save object callback set through library code", \saveObjectCallbackTest());
-        addTestCase("an object that Java creates for library code", \newObjectTest());
-        addTestCase("a Java array created through library code", \byteArrayTest());
-        addTestCase("a Java array created by a thread that library code starts", \backgroundTest());
-        addTestCase("a Java closure obtained through library code", \javaClosureTest());
-        addTestCase("Java code that library code calls", \callQoreTest());
-        addTestCase("a Java array that new_array() creates for library code", \newArrayTest());
-        addTestCase("library code that calls other library code", \nestedTest());
-        addTestCase("a Java closure that library code keeps", \storedClosureTest());
+        # a sandbox that restricts files or the network refuses jni, which enforces neither, also to the library code
+        # that serves the code that it governs, and the cases that assert the refusal are named for it (qore#7832)
+        addTestCase(refusedName("Java fields that library code reads and writes"), \fieldTest());
+        addTestCase(refusedName("a Java class defined through library code"), \defineClassTest());
+        addTestCase(refusedName("the save object callback set through library code"), \saveObjectCallbackTest());
+        addTestCase(refusedName("an object that Java creates for library code"), \newObjectTest());
+        addTestCase(refusedName("a Java array created through library code"), \byteArrayTest());
+        addTestCase(refusedName("a Java array created by a thread that library code starts"), \backgroundTest());
+        addTestCase(refusedName("a Java closure obtained through library code"), \javaClosureTest());
+        addTestCase(refusedName("Java code that library code calls"), \callQoreTest());
+        addTestCase(refusedName("a Java array that new_array() creates for library code"), \newArrayTest());
+        addTestCase(refusedName("library code that calls other library code"), \nestedTest());
+        addTestCase(refusedName("a Java closure that library code keeps"), \storedClosureTest());
         addTestCase("trusted code that calls library code", \trustedTest());
         set_return_value(main());
     }
@@ -217,10 +219,48 @@ string sub background_via(string op) {
         p.callFunction("set_tenant_name", name);
         SandboxManager sm();
         # only a tenant trusted with uncontrolled APIs can call Java code; the filesystem and the network stay
-        # restricted, so the sandbox restricts
+        # restricted, so the sandbox restricts; with the uncontrolled API restriction classes, such a sandbox is refused
+        # jni, which enforces neither, also through the library (qore#7832), and the jni module treats every sandbox
+        # that would allow it Java as one that restricts nothing
         sm.setUncontrolledApiPolicy(True);
         p.setSandboxManager(sm);
         return p;
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
+    #! returns the name of a test case, named for the refusal of jni to the tenants where the Qore library has the
+    #! uncontrolled API restriction classes (qore#7832)
+    private static string refusedName(string name) {
+        return hasUncontrolledApiRestrictionClasses()
+            ? name + ": refused to a restricting sandbox (uncontrolled API restriction classes)"
+            : name;
+    }
+
+    #! asserts that jni, an uncontrolled API, is refused to the tenant when it calls the function (qore#7832)
+    /** the tenant's sandbox restricts the filesystem and the network, which jni does not enforce, so the Java calls
+        that the library code makes for it are refused; the function raises the refusal or returns it in a string or in
+        the \c err key of a hash
+    */
+    private assertRefused(Program p, string func, auto args, string msg) {
+        string rv;
+        try {
+            auto v = p.callFunctionArgs(func, args);
+            rv = v.typeCode() == NT_HASH ? (v.err ?? sprintf("%y", v)) : sprintf("%s", v);
+        } catch (hash<ExceptionInfo> ex) {
+            rv = sprintf("%s: %s", ex.err, ex.desc);
+        }
+        assertRegex("INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code restricts .*which (a static "
+            "variable of )?uncontrolled API (function|method|class) '[^']+' does not enforce", rv, msg + ": refused");
     }
 
     #! returns the two tenants of a test case, new ones for each case
@@ -258,6 +298,15 @@ string sub background_via(string op) {
     }
 
     defineClassTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            binary bytecode = parse_hex_string(DefinedByteCode);
+            foreach string how in (Hows) {
+                foreach hash<auto> i in (tenants().pairIterator()) {
+                    assertRefused(i.value, "define_class_via", (how, DefinedName, bytecode), how + " " + i.key);
+                }
+            }
+            return;
+        }
         binary bytecode = parse_hex_string(DefinedByteCode);
         foreach string how in (Hows) {
             # two tenants define a class of the same name: each in its own class loader, so neither is refused as a
@@ -274,6 +323,21 @@ string sub background_via(string op) {
     }
 
     saveObjectCallbackTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            hash<string, Program> ts = tenants();
+            foreach hash<auto> i in (ts.pairIterator()) {
+                i.value.callFunction("set_callback");
+            }
+            foreach hash<auto> i in (ts.pairIterator()) {
+                assertRefused(i.value, "new_object_direct", NOTHING, i.key + " direct");
+                assertRefused(i.value, "new_object_via", "function", i.key + " function");
+            }
+            # no object was created, so no callback was called
+            foreach hash<auto> i in (ts.pairIterator()) {
+                assertEq(NOTHING, i.value.getGlobalVariable("saved"), i.key + ": nothing saved");
+            }
+            return;
+        }
         hash<string, Program> ts = tenants();
         foreach hash<auto> i in (ts.pairIterator()) {
             i.value.callFunction("set_callback");
@@ -290,6 +354,14 @@ string sub background_via(string op) {
     }
 
     newObjectTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            foreach string how in (Hows) {
+                foreach hash<auto> i in (tenants().pairIterator()) {
+                    assertRefused(i.value, "new_object_via", how, how + " " + i.key);
+                }
+            }
+            return;
+        }
         foreach string how in (Hows) {
             foreach hash<auto> i in (tenants().pairIterator()) {
                 assertEq("OK: " + i.key, i.value.callFunction("new_object_via", how), how + " " + i.key);
@@ -298,6 +370,14 @@ string sub background_via(string op) {
     }
 
     byteArrayTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            foreach string how in (Hows) {
+                foreach hash<auto> i in (tenants().pairIterator()) {
+                    assertRefused(i.value, "byte_array_via", how, how + " " + i.key);
+                }
+            }
+            return;
+        }
         if (!exists objectProgramId(new Mutex())) {
             testSkip("the module has no dbg_jni_object_program_id() (not a debug build)");
         }
@@ -314,6 +394,18 @@ string sub background_via(string op) {
     }
 
     backgroundTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            foreach hash<auto> i in (tenants().pairIterator()) {
+                assertRefused(i.value, "byte_array_background", NOTHING, i.key);
+                foreach string op in ("new_array", "field_read", "static_field_read") {
+                    assertRefused(i.value, "background_via", op, op + " " + i.key);
+                }
+            }
+            # trusted code that calls the library has the state placed as libqore names the Program
+            assertEq("2", call_function("JniLibraryCallerProgram::jlcp_byte_array_background", <0102>));
+            assertEq("2", call_function("JniLibraryCallerProgram::jlcp_background", "new_array"));
+            return;
+        }
         # a thread that library code starts for a sandboxed Program does not run in that Program: the state is
         # refused, not placed in the library's Program
         foreach hash<auto> i in (tenants().pairIterator()) {
@@ -333,6 +425,14 @@ string sub background_via(string op) {
     }
 
     javaClosureTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            foreach string how in (Hows) {
+                foreach hash<auto> i in (tenants().pairIterator()) {
+                    assertRefused(i.value, "java_closure_via", how, how + " " + i.key);
+                }
+            }
+            return;
+        }
         # the closure runs in the Program of the code that obtained it, which Java's calls into Qore reach
         foreach string how in (Hows) {
             foreach hash<auto> i in (tenants().pairIterator()) {
@@ -342,6 +442,17 @@ string sub background_via(string op) {
     }
 
     fieldTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            hash<string, Program> ts = tenants();
+            foreach string which in ("instance", "static") {
+                foreach hash<auto> i in (ts.pairIterator()) {
+                    assertRefused(i.value, "field_closure_via", which, which + " " + i.key);
+                    assertRefused(i.value, "field_set_closure_via", which, which + " set " + i.key);
+                }
+            }
+            call_function("JniLibraryCallerProgram::jlcp_reset_static_field");
+            return;
+        }
         hash<string, Program> ts = tenants();
         # a Java closure read from a field is the calling code's: it runs in that code's Program and reaches it
         foreach string which in ("instance", "static") {
@@ -362,6 +473,12 @@ string sub background_via(string op) {
     }
 
     newArrayTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            foreach hash<auto> i in (tenants().pairIterator()) {
+                assertRefused(i.value, "new_array_via", NOTHING, i.key);
+            }
+            return;
+        }
         if (!exists objectProgramId(new Mutex())) {
             testSkip("the module has no dbg_jni_object_program_id() (not a debug build)");
         }
@@ -373,6 +490,15 @@ string sub background_via(string op) {
     }
 
     nestedTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            binary bytecode = parse_hex_string(DefinedByteCode);
+            foreach hash<auto> i in (tenants().pairIterator()) {
+                assertRefused(i.value, "nested_byte_array_via", "static", "static " + i.key);
+                assertRefused(i.value, "nested_byte_array_via", "function", "function " + i.key);
+                assertRefused(i.value, "nested_define_class_via", (DefinedName, bytecode), "define class " + i.key);
+            }
+            return;
+        }
         # through a static method of the same library
         foreach hash<auto> i in (tenants().pairIterator()) {
             object array = i.value.callFunction("nested_byte_array_via", "static");
@@ -400,6 +526,13 @@ string sub background_via(string op) {
     }
 
     storedClosureTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            hash<string, Program> ts = tenants();
+            assertRefused(ts.A, "store_closure", NOTHING, "A stores");
+            # nothing was kept
+            assertEq(NOTHING, call_function("JniLibraryCallerProgram::jlcp_stored_closure"), "nothing kept");
+            return;
+        }
         hash<string, Program> ts = tenants();
         ts.A.callFunction("store_closure");
         # the closure that the library keeps is the code's that obtained it, whoever calls it later: its Program, not
@@ -431,6 +564,12 @@ string sub background_via(string op) {
     }
 
     callQoreTest() {
+        if (hasUncontrolledApiRestrictionClasses()) {
+            foreach hash<auto> i in (tenants().pairIterator()) {
+                assertRefused(i.value, "call_qore_via", NOTHING, i.key);
+            }
+            return;
+        }
         # Java code that the library code calls for a sandboxed Program reaches only that Program: not the library's
         foreach hash<auto> i in (tenants().pairIterator()) {
             string rv = i.value.callFunction("call_qore_via");

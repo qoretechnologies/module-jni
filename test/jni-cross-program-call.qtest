@@ -4,6 +4,8 @@
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
 %module-cmd(jni) add-relative-classpath qore-jni-test.jar
 %module-cmd(jni) import org.qore.jni.test.SandboxIo
@@ -224,7 +226,12 @@ class JniCrossProgramCallTest inherits QUnit::Test {
         addTestCase("a callback is governed by the sandbox of the caller", \testSandboxedCallback());
         addTestCase("the default sandbox refuses the Java method", \testDefaultSandbox());
         addTestCase("Java's sandbox query sees the caller's sandbox", \testJavaQuery());
-        addTestCase("Java's file check applies the caller's policy", \testJavaFileCheck());
+        # the case asserts the refusal of jni to a sandbox that restricts the filesystem where the Qore library has
+        # the uncontrolled API restriction classes, and is named for it (qore#7832)
+        addTestCase(hasUncontrolledApiRestrictionClasses()
+            ? "Java's file check applies the caller's policy; a sandbox that restricts the filesystem is refused the "
+                "static call (uncontrolled API restriction classes)"
+            : "Java's file check applies the caller's policy", \testJavaFileCheck());
         addTestCase("the owner's entry handler runs once per cross-Program call", \testEntryHandler());
         addTestCase("an exception from the entry handler stops the Java call", \testEntryHandlerException());
         addTestCase("a Java exception leaves the owner's Program", \testJavaException());
@@ -277,13 +284,41 @@ class JniCrossProgramCallTest inherits QUnit::Test {
         return (new SandboxManager()).hasCallableMethod("setUncontrolledApiPolicy");
     }
 
+    #! returns a sandbox that trusts its code with uncontrolled APIs and restricts nothing
+    /** a sandbox that restricts files or the network refuses jni, which enforces neither, so it opens both
+        (qore#7832); a sandbox whose bind policy is not set restricts the network, so it sets that as well where the
+        Qore library has it (qore#9158)
+    */
+    private static SandboxManager getTrustingSandbox() {
+        SandboxManager sm();
+        call_object_method(sm, "setUncontrolledApiPolicy", True);
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
+        return sm;
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+
     #! returns a sandboxed Program that may use uncontrolled APIs, or skips the test on a core without the policy
+    /** its sandbox restricts nothing (getTrustingSandbox()) unless \a setup restricts it
+    */
     private Program getSandboxed(*code setup) {
         if (!hasUncontrolledApiPolicy()) {
             testSkip("the core has no uncontrolled API policy for sandboxes (qore#5741)");
         }
-        SandboxManager sm();
-        call_object_method(sm, "setUncontrolledApiPolicy", True);
+        SandboxManager sm = getTrustingSandbox();
         if (setup) {
             setup(sm);
         }
@@ -416,6 +451,20 @@ class JniCrossProgramCallTest inherits QUnit::Test {
         assertEq("checkFile", check_file.getName());
         # only the policy answer: the check does no I/O
         string path = tmp_location() + DirSep + "jni-cross-program-call-denied";
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, which jni does not enforce, so its calls of Java are refused
+            # before Java's check runs (qore#7832): its own call of the Java class, and the instance call of the
+            # trusted Method object
+            assertThrows("INVALID-FUNCTION-ACCESS", "uncontrolled API .*'::Jni::org::qore::jni::test::SandboxIo::"
+                "checkFile\\(", \sandboxed.callFunction(), ("check_file_static", path), "static: refused");
+            assertThrows("INVALID-FUNCTION-ACCESS", "uncontrolled API .*'::Jni::java::lang::reflect::Method::"
+                "invoke\\(", \sandboxed.callFunction(), ("check_file_via_method", check_file, path),
+                "an instance call of a trusted object: refused");
+            # control: Java's check allows the trusted caller, which no policy restricts
+            SandboxIo::checkFile(path, False);
+            check_file.invoke(NOTHING, path, False);
+            return;
+        }
         assertThrows("FILESYSTEM-ACCESS-DENIED", \sandboxed.callFunction(), ("check_file_static", path), "static");
         string err;
         try {
@@ -706,8 +755,7 @@ class JniCrossProgramCallTest inherits QUnit::Test {
         if (!hasUncontrolledApiPolicy()) {
             testSkip("the core has no uncontrolled API policy for sandboxes (qore#5741)");
         }
-        SandboxManager sm();
-        call_object_method(sm, "setUncontrolledApiPolicy", True);
+        SandboxManager sm = getTrustingSandbox();
         Program owner(PO_NEW_STYLE);
         owner.setSandboxManager(sm);
         owner.parse(OwnerSource, "sandboxed-owner");

@@ -25,6 +25,13 @@
     (constructors, static methods, functions) did not check their caller at all.  The Program of the calling code is
     now the Program of the Qore code that made the call into Java.  Qore code that a Program hands to other code as a
     callback (a closure, a Qore object, an invocation handler) still runs in its own Program, as in Qore.
+
+    A Qore library with the uncontrolled API restriction classes (qore#7832) refuses jni, which enforces neither the
+    filesystem nor the network, to code that a sandbox restricting either governs.  The tenant's sandbox restricts both,
+    so there each Java call of the tenant is refused before jni's own check runs, and the cases assert that refusal;
+    the host's own calls are asserted as before.  Trusted code under a sandbox that restricts nothing allows the
+    filesystem and the network; since qore#9158 a sandbox whose bind policy is not set restricts the network, so it
+    sets the bind policy as well.
 */
 class JniSandboxHostObjectTest inherits QUnit::Test {
     public {
@@ -164,6 +171,10 @@ string sub exception_call(object probe, string func) {
     try {
         probe.fail();
     } catch (hash<ExceptionInfo> ex) {
+        # an exception that carries no object: the call was refused
+        if (!exists ex.arg) {
+            return sprintf(\"%s: %s\", ex.err, ex.desc);
+        }
         return ex.arg.probe.callQore(func);
     }
     return \"no exception\";
@@ -539,6 +550,18 @@ nothing sub hold_context(Queue ready, Queue done) {
 
         #! the result of a call of a host function in the tenant's own Program, where the function does not exist
         const NoHostFn = "NO-FUNCTION";
+
+        #! the refusal of jni, an uncontrolled API, to code that a sandbox restricting the filesystem or the network
+        #! governs (qore#7832)
+        const JniRefusedDesc = "uncontrolled API .*'(::Jni::|get_class_loader\\()";
+
+        #! the refusal of jni as a string "<err>: <desc>" (qore#7832)
+        const JniRefused = "INVALID-FUNCTION-ACCESS: .*" + JniRefusedDesc;
+
+        #! the refusal of a jni module command to code that a sandbox restricting the filesystem or the network
+        #! governs, or that such code created (qore#7832)
+        const CmdRefused = "cannot use the \"%s\" module command, .*the code that issued the command has parse "
+            "options that forbid it";
     }
 
     private {
@@ -547,30 +570,35 @@ nothing sub hold_context(Queue ready, Queue done) {
 
         #! the sandboxed Program
         Program tenant;
+
+        #! if the Qore library refuses jni to the tenant (qore#7832)
+        bool eb = hasUncontrolledApiRestrictionClasses();
     }
 
     constructor() : QUnit::Test("jni sandbox host object", "1.0") {
-        addTestCase("a class loader of another Program", \loaderTest());
-        addTestCase("any Java object of another Program", \anyObjectTest());
-        addTestCase("objects returned by calls, fields and exceptions", \propagationTest());
-        addTestCase("static members and constructors", \staticTest());
-        addTestCase("generated classes of another Program", \generatedTest());
-        addTestCase("gadgets of pure JDK classes", \gadgetTest());
-        addTestCase("Java threads", \threadTest());
-        addTestCase("callbacks, Java closures, other tenants and tenant objects", \reviewTest());
-        addTestCase("a trusted Program that the tenant never calls", \untouchedTest());
-        addTestCase("Java code of the tenant that the host runs", \tenantCodeTest());
-        addTestCase("Java code of a Program that the tenant creates", \tenantChildTest());
-        addTestCase("Java code of the tenant that hides from the attribution", \spoofTest());
-        addTestCase("Java code of a tenant that has been deleted", \deletedTenantTest());
-        addTestCase("the class loader of another Program", \loaderLockTest());
-        addTestCase("a dynamic class of the parent class loader", \parentClassTest());
+        # the cases whose tenant is refused jni are named for it (qore#7832)
+        string r = eb ? " (refused: uncontrolled API restriction classes)" : "";
+        addTestCase("a class loader of another Program" + r, \loaderTest());
+        addTestCase("any Java object of another Program" + r, \anyObjectTest());
+        addTestCase("objects returned by calls, fields and exceptions" + r, \propagationTest());
+        addTestCase("static members and constructors" + r, \staticTest());
+        addTestCase("generated classes of another Program" + r, \generatedTest());
+        addTestCase("gadgets of pure JDK classes" + r, \gadgetTest());
+        addTestCase("Java threads" + r, \threadTest());
+        addTestCase("callbacks, Java closures, other tenants and tenant objects" + r, \reviewTest());
+        addTestCase("a trusted Program that the tenant never calls" + r, \untouchedTest());
+        addTestCase("Java code of the tenant that the host runs" + r, \tenantCodeTest());
+        addTestCase("Java code of a Program that the tenant creates" + r, \tenantChildTest());
+        addTestCase("Java code of the tenant that hides from the attribution" + r, \spoofTest());
+        addTestCase("Java code of a tenant that has been deleted" + r, \deletedTenantTest());
+        addTestCase("the class loader of another Program" + r, \loaderLockTest());
+        addTestCase("a dynamic class of the parent class loader" + r, \parentClassTest());
         addTestCase("module commands that trusted code issues (qore#7041)", \trustedCommandTest());
-        addTestCase("Java code of a tenant that runs while its code is parsed", \parseTimeTest());
+        addTestCase("Java code of a tenant that runs while its code is parsed" + r, \parseTimeTest());
         addTestCase("trusted code under a sandbox that restricts no I/O", \limitsOnlyTest());
-        addTestCase("callbacks that the host hands to the tenant", \callbackTest());
-        addTestCase("re-entrant calls", \reentrantTest());
-        addTestCase("a tenant closure called by the host (qore#7028)", \residualTest());
+        addTestCase("callbacks that the host hands to the tenant" + r, \callbackTest());
+        addTestCase("re-entrant calls" + r, \reentrantTest());
+        addTestCase("a tenant closure called by the host (qore#7028)" + r, \residualTest());
         addTestCase("host-only use", \hostTest());
         addTestCase("the same code without a sandbox", \trustedTest());
         set_return_value(main());
@@ -588,11 +616,16 @@ nothing sub hold_context(Queue ready, Queue done) {
     loaderTest() {
         auto host_loader = get_class_loader();
         # a method of the host's class loader generates a class in the host's Program
-        assertRegex(NotGoverned, tenant.callFunction("load", host_loader, "qore.HostSecret"));
+        assertRegex(refused(), tc("load", host_loader, "qore.HostSecret"));
         # an object of a host class, and its methods
-        assertRegex(NotGoverned, tenant.callFunction("instantiate", host_loader, "qore.HostSecretInstance"));
+        assertRegex(refused(), tc("instantiate", host_loader, "qore.HostSecretInstance"));
         # a host function through QoreJavaApi with the class of the host's class loader
-        assertRegex(NotGoverned, tenant.callFunction("loader_call", host_loader, "host_fn"));
+        assertRegex(refused(), tc("loader_call", host_loader, "host_fn"));
+        if (eb) {
+            # the tenant cannot get its own class loader either (qore#7832)
+            assertRegex(JniRefused, tc("tenant_loader"), "own class loader: refused");
+            return;
+        }
         # the tenant's own Program is reachable through the same calls
         object own = tenant.callFunction("tenant_loader");
         assertEq("OK: tenant", tenant.callFunction("loader_call", own, "tenant_fn"));
@@ -601,14 +634,19 @@ nothing sub hold_context(Queue ready, Queue done) {
 
     anyObjectTest() {
         # any Java object of the host reaches the class loader context of its Program
-        string rv = tenant.callFunction("any_call", probe, "host_fn");
-        assertRegex(NotGoverned, rv);
+        string rv = tc("any_call", probe, "host_fn");
+        assertRegex(refused(), rv);
         # a method of the host's object that calls into Qore
-        rv = tenant.callFunction("probe_call", probe, "host_fn");
-        assertRegex(NotGoverned, rv);
+        rv = tc("probe_call", probe, "host_fn");
+        assertRegex(refused(), rv);
         # a Java closure of the tenant obtained through a Java object of the host is a callback of the tenant, which
         # calls into the tenant's Program only
-        assertRegex(NoHostFn, tenant.callFunction("echo_code_call", probe, "host_fn"));
+        assertRegex(refused(NoHostFn), tc("echo_code_call", probe, "host_fn"));
+        if (eb) {
+            # the tenant cannot get its own class loader either (qore#7832)
+            assertRegex(JniRefused, tc("tenant_loader"), "own class loader: refused");
+            return;
+        }
         # a Java object of the tenant reaches the tenant's Program only
         rv = tenant.callFunction("any_call", tenant.callFunction("tenant_loader"), "host_fn");
         assertRegex(NoHostFn, rv);
@@ -617,30 +655,30 @@ nothing sub hold_context(Queue ready, Queue done) {
 
     propagationTest() {
         # the objects returned by the host object's methods
-        assertRegex(NotGoverned, tenant.callFunction("chain_call", probe, "host_fn"));
+        assertRegex(refused(), tc("chain_call", probe, "host_fn"));
         # a field of the host object, written by the host: the object in it is the host's, of the host's class
         HostObjectProbe fp();
         probe.field = fp;
-        assertEq(fp.classIdentity(), tenant.callFunction("field_identity", probe));
-        assertRegex(NotGoverned, tenant.callFunction("field_call", probe, "host_fn"));
+        assertOwn(fp.classIdentity(), tc("field_identity", probe), "field identity");
+        assertRegex(refused(), tc("field_call", probe, "host_fn"));
         # a field written by the tenant
-        assertRegex(NotGoverned, tenant.callFunction("field_write_call", probe, "host_fn"));
+        assertRegex(refused(), tc("field_write_call", probe, "host_fn"));
         # an exception thrown by a method of the host object, and the object that it carries, which Java code of
         # the host's call created
-        assertRegex(NotGoverned, tenant.callFunction("exception_call", probe, "host_fn"));
+        assertRegex(refused(), tc("exception_call", probe, "host_fn"));
         # the caller is restored after the exception: the tenant is still refused, and the host still reaches its
         # own Program
-        assertRegex(NotGoverned, tenant.callFunction("probe_call", probe, "host_fn"));
+        assertRegex(refused(), tc("probe_call", probe, "host_fn"));
         assertEq("ok: host", probe.callQore("host_fn"));
     }
 
     staticTest() {
         HostObjectProbe sp();
         HostObjectProbe::staticField = sp;
-        assertRegex(NotGoverned, tenant.callFunction("static_field_call", "host_fn"));
+        assertRegex(refused(), tc("static_field_call", "host_fn"));
         # a static method and a constructor that the tenant calls with the host's object
-        assertRegex(NotGoverned, tenant.callFunction("static_method_call", probe, "host_fn"));
-        assertRegex(NotGoverned, tenant.callFunction("constructor_call", probe, "host_fn"));
+        assertRegex(refused(), tc("static_method_call", probe, "host_fn"));
+        assertRegex(refused(), tc("constructor_call", probe, "host_fn"));
         # the host's own calls
         assertEq("ok: host", HostObjectProbe::staticCallVia(probe, "host_fn"));
         assertEq("ok: host", (new HostObjectProbe(probe, "host_fn")).created);
@@ -649,20 +687,28 @@ nothing sub hold_context(Queue ready, Queue done) {
     generatedTest() {
         # the classes that the host generated are defined by the parent of the tenant's class loader: their
         # constructors, static methods and functions are not called for the tenant
-        auto parent = tenant.callFunction("parent_loader");
         auto host_loader = get_class_loader();
-        assertEq(host_loader.getProgramPtr(), parent.getProgramPtr());
-        assertRegex(NotGoverned, tenant.callFunction("instantiate", parent, "qore.HostPregenerated"));
-        assertRegex(NotGoverned, tenant.callFunction("static_call", parent, "qore.HostPregenerated", "staticSecret"));
-        assertRegex(NotGoverned, tenant.callFunction("static_call", parent, "qore.$Functions", "host_fn"));
+        auto parent;
+        if (eb) {
+            # the tenant cannot get its class loader (qore#7832); the host's class loader, which defines the classes,
+            # is refused to it as well
+            assertRegex(JniRefused, tc("parent_loader"), "parent class loader: refused");
+            parent = host_loader;
+        } else {
+            parent = tenant.callFunction("parent_loader");
+            assertEq(host_loader.getProgramPtr(), parent.getProgramPtr());
+        }
+        assertRegex(refused(), tc("instantiate", parent, "qore.HostPregenerated"));
+        assertRegex(refused(), tc("static_call", parent, "qore.HostPregenerated", "staticSecret"));
+        assertRegex(refused(), tc("static_call", parent, "qore.$Functions", "host_fn"));
     }
 
     gadgetTest() {
         # every gadget is refused; compared as a whole, so that a failure shows each result
         list<string> gadgets = ("method-handle", "method-handle-proxy", "proxy");
-        hash<auto> rv = map {$1: tenant.callFunction("gadget_call", probe, $1, "host_fn")}, gadgets;
+        hash<auto> rv = map {$1: tc("gadget_call", probe, $1, "host_fn")}, gadgets;
         hash<auto> expected = map {$1: True}, gadgets;
-        hash<auto> actual = map {$1.key: regex($1.value, NotGoverned)}, rv.pairIterator();
+        hash<auto> actual = map {$1.key: regex($1.value, refused())}, rv.pairIterator();
         assertEq(expected, actual, sprintf("%y", rv));
         # the host's own use
         assertEq("ok: host", probe.methodHandleCall("host_fn"));
@@ -672,7 +718,7 @@ nothing sub hold_context(Queue ready, Queue done) {
         QoreInvocationHandler handler(auto sub (object method, *list<auto> args) { return host_fn(); });
         object supplier = implement_interface(get_class_loader(), handler,
             Class::forName("java.util.function.Supplier"));
-        assertRegex(NotGoverned, tenant.callFunction("proxy_loader_load", supplier, "qore.HostProxySecret"));
+        assertRegex(refused(), tc("proxy_loader_load", supplier, "qore.HostProxySecret"));
     }
 
     threadTest() {
@@ -683,9 +729,9 @@ nothing sub hold_context(Queue ready, Queue done) {
         HostObjectProbe::prestart(pool);
         # every mode is refused; compared as a whole, so that a failure shows each result
         list<string> modes = ("thread", "executor", "completable", "timer", "forkjoin", "pool");
-        hash<auto> rv = map {$1: tenant.callFunction("thread_call", probe, $1, "host_fn", pool)}, modes;
+        hash<auto> rv = map {$1: tc("thread_call", probe, $1, "host_fn", pool)}, modes;
         hash<auto> expected = map {$1: True}, modes;
-        hash<auto> actual = map {$1.key: regex($1.value, NotGoverned)}, rv.pairIterator();
+        hash<auto> actual = map {$1.key: regex($1.value, refused())}, rv.pairIterator();
         assertEq(expected, actual, sprintf("%y", rv));
         # a Qore closure that the host hands to a Java thread is a callback, which runs in its own Program
         assertEq("ok: host", HostObjectProbe::threadCallClosure(string sub () { return host_fn(); }));
@@ -696,6 +742,26 @@ nothing sub hold_context(Queue ready, Queue done) {
         Program tenant_b = getTenant();
         tenant.callFunction("set_tenant_name", "A");
         tenant_b.callFunction("set_tenant_name", "B");
+        if (eb) {
+            # every Java call of the tenants is refused (qore#7832); compared as a whole, so that a failure shows each
+            # result
+            hash<auto> rv = {
+                "tenant-loader": tc("tenant_loader"),
+                "other-tenant-loader": tryCall(\tenant_b.callFunction(), "tenant_loader"),
+                "callback-thread": tc("callback_ctx", "thread", host_loader),
+                "callback-virtual": tc("callback_ctx", "virtual", host_loader),
+                "listener": tc("give_caller", implement_interface(new QoreInvocationHandler(
+                    sub (object method, *list<auto> args) {}), Class::forName("java.util.function.Consumer"))),
+                "host-virtual": tc("thread_call_in", "virtual", host_loader, "host_fn"),
+                "host-noinherit": tc("thread_call_in", "noinherit", host_loader, "host_fn"),
+                "tenant-object": tc("make_tenant_object", TenantProbeSource),
+                "laundered-closure": tc("echo_code", probe),
+            };
+            hash<auto> expected = map {$1: True}, keys rv;
+            hash<auto> actual = map {$1.key: regex($1.value, JniRefused)}, rv.pairIterator();
+            assertEq(expected, actual, sprintf("%y", rv));
+            return;
+        }
         object a_loader = tenant.callFunction("tenant_loader");
         object b_loader = tenant_b.callFunction("tenant_loader");
         hash<auto> rv;
@@ -744,6 +810,11 @@ nothing sub hold_context(Queue ready, Queue done) {
         SandboxManager mgr();
         mgr.setFilesystemDefaultPolicy(True);
         mgr.setNetworkDefaultPolicy(True);
+        # since qore#9158 a sandbox whose bind policy is not set restricts the network, so a sandbox that restricts
+        # nothing sets it as well; a Qore library without the bind policy does not restrict binds
+        if (mgr.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(mgr, "setNetworkBindDefaultPolicy", True);
+        }
         mgr.setUncontrolledApiPolicy(True);
         mgr.setMaxThreads(100);
         p.setSandboxManager(mgr);
@@ -779,6 +850,12 @@ nothing sub hold_context(Queue ready, Queue done) {
                     if (!c.restricting) {
                         mgr.setFilesystemDefaultPolicy(True);
                         mgr.setNetworkDefaultPolicy(True);
+                        # since qore#9158 a sandbox whose bind policy is not set restricts the network, so a sandbox
+                        # that restricts nothing sets it as well; a Qore library without the bind policy does not
+                        # restrict binds
+                        if (mgr.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+                            call_object_method(mgr, "setNetworkBindDefaultPolicy", True);
+                        }
                     }
                     mgr.setUncontrolledApiPolicy(True);
                     if (c.limits) {
@@ -797,6 +874,13 @@ nothing sub hold_context(Queue ready, Queue done) {
                     p.issueModuleCmd("jni", "define-class JavaChild " + b.toBase64());
                     if (pending) {
                         p.parseCommit();
+                    }
+                    if (eb && c.restricting) {
+                        # the trusted command defined the class, but the Program's own code is refused jni, as its
+                        # sandbox restricts the filesystem and the network (qore#7832)
+                        assertThrows("INVALID-FUNCTION-ACCESS", JniRefusedDesc, \p.callFunction(), "base_loader",
+                            label + ": the Program's class loader is refused");
+                        continue;
                     }
                     # the class was defined by the Program's own class loader
                     object cls = p.callFunction("base_loader").loadClass("JavaChild");
@@ -829,6 +913,14 @@ nothing sub hold_context(Queue ready, Queue done) {
             SandboxManager sm();
             sm.setUncontrolledApiPolicy(True);
             p.setSandboxManager(sm);
+            if (eb) {
+                # the sandbox restricts the filesystem and the network, so the tenant's define-class command is
+                # refused (qore#7832); the host is not called
+                assertThrows("JNI-SANDBOX-ERROR", sprintf(CmdRefused, "define-class"), \p.parse(),
+                    ("%modern\n%requires jni\n" + c.src, "tenant-" + c.name), c.name + ": define-class refused");
+                assertEq(0, host_count_calls, c.name + ": no host call");
+                continue;
+            }
             p.parse("%modern\n%requires jni\n" + c.src, "tenant-" + c.name);
             assertEq(0, host_count_calls, c.name + ": no host call at parse time");
             # the static initializer has run by now; every attempt to call the host was refused
@@ -842,6 +934,13 @@ nothing sub hold_context(Queue ready, Queue done) {
 
     tenantCodeTest() {
         auto host_loader = get_class_loader();
+        if (eb) {
+            # the tenant cannot make Java code at all (qore#7832)
+            assertRegex(JniRefused, tc("make_tenant_object", TenantProbeSource), "tenant object: refused");
+            assertRegex(JniRefused, tc("compile_class", "TenantClinit", TenantClinitSource),
+                "tenant class: refused");
+            return;
+        }
         hash<auto> rv;
         # a wrapper of the host for a Java object of the tenant, made by a Java object of the host
         object tenant_obj = tenant.callFunction("make_tenant_object", TenantProbeSource);
@@ -870,6 +969,12 @@ nothing sub hold_context(Queue ready, Queue done) {
         if (!get_module_hash().jni.info.program_creator_sandbox) {
             testSkip("the Qore library cannot tell that a Program that sandboxed code created is sandboxed");
         }
+        if (eb) {
+            # the Program that the tenant creates is refused the import of jni classes (qore#7832)
+            assertThrows("JNI-SANDBOX-ERROR", sprintf(CmdRefused, "import"), \tenant.callFunction(),
+                ("child_object", ChildSource2, TenantProbeSource), "child Program: import refused");
+            return;
+        }
         object child_obj = tenant.callFunction("child_object", ChildSource2, TenantProbeSource);
         auto host_loader = get_class_loader();
         # through reflection: the child's TenantProbe is another class than the tenant's TenantProbe of the same
@@ -877,14 +982,17 @@ nothing sub hold_context(Queue ready, Queue done) {
         # a copy of that map, so a wrapper of the child's object can have the Qore class of the tenant's (qore#8072)
         string rv = reflectCallIn(child_obj, host_loader);
         assertRegex(NotGoverned, rv, rv);
+        # a direct call: the wrapper has the Qore class of the child's own TenantProbe, not that of the tenant's
+        # TenantProbe of the same name, which the child's copy of the tenant's map has (qore#8072)
+        rv = child_obj.callIn(host_loader, "host_fn");
+        assertRegex(NotGoverned, rv, rv);
     }
 
     spoofTest() {
         auto host_loader = get_class_loader();
         hash<auto> rv;
         foreach string how in (("null-parent", "no-program", "cleared", "own-loader", "fake-name")) {
-            auto obj = tenant.callFunction("spoofed_object", how, TenantProbeSource, TenantLoaderSource,
-                FakeLoaderSource);
+            auto obj = tc("spoofed_object", how, TenantProbeSource, TenantLoaderSource, FakeLoaderSource);
             if (obj.typeCode() == NT_STRING) {
                 # refused while it was made
                 rv{how} = obj;
@@ -894,13 +1002,19 @@ nothing sub hold_context(Queue ready, Queue done) {
             rv{how} = reflectCallIn(probe.echo(obj), host_loader);
         }
         hash<auto> expected = map {$1: True}, keys rv;
-        hash<auto> actual = map {$1.key: regex($1.value, NotGoverned)}, rv.pairIterator();
+        hash<auto> actual = map {$1.key: regex($1.value, refused())}, rv.pairIterator();
         assertEq(expected, actual, sprintf("%y", rv));
     }
 
     deletedTenantTest() {
         # a Java object of a tenant that the host keeps after the tenant has been deleted
         Program t = getTenant();
+        if (eb) {
+            # the tenant cannot make Java code at all (qore#7832)
+            assertRegex(JniRefused, tryCall(\t.callFunction(), "make_tenant_object", TenantProbeSource),
+                "tenant object: refused");
+            return;
+        }
         object obj = probe.echo(t.callFunction("make_tenant_object", TenantProbeSource));
         delete t;
         auto host_loader = get_class_loader();
@@ -938,10 +1052,18 @@ nothing sub hold_context(Queue ready, Queue done) {
         sm.setUncontrolledApiPolicy(True);
         p.setSandboxManager(sm);
         p.loadModule("jni");
+        *string err;
         try {
             p.parse(src, "tenant-leak");
             p.callFunction("make");
         } catch (hash<ExceptionInfo> ex) {
+            err = sprintf("%s: %s", ex.err, ex.desc);
+        }
+        if (eb) {
+            # the sandbox restricts the filesystem and the network, so the define-class command is refused
+            # (qore#7832)
+            assertRegex("^JNI-SANDBOX-ERROR: " + sprintf(CmdRefused, "define-class"), err ?? "",
+                "define-class refused");
         }
         # the Qore constructor of the class of the host did not run for the tenant
         assertEq(calls, parent_leak_calls ?? 0);
@@ -950,8 +1072,8 @@ nothing sub hold_context(Queue ready, Queue done) {
     loaderLockTest() {
         # the tenant cannot clear the pointer of the host's class loader, which would break the host's calls
         auto host_loader = get_class_loader();
-        string rv = tenant.callFunction("clear_loader", host_loader);
-        assertRegex(NotGoverned, rv, rv);
+        string rv = tc("clear_loader", host_loader);
+        assertRegex(refused(), rv, rv);
         assertEq("ok: host", HostObjectProbe::callIn(host_loader, "host_fn"));
     }
 
@@ -974,44 +1096,58 @@ nothing sub hold_context(Queue ready, Queue done) {
         on_exit done.push(True);
         int ptr = ready.get();
         # the tenant finds the class loader in the JVM's state and calls into the Program on the ForkJoin pool
-        string rv = tenant.callFunction("context_loader_call", ptr, "x_fn");
-        assertRegex(NotGoverned, rv, rv);
+        string rv = tc("context_loader_call", ptr, "x_fn");
+        assertRegex(refused(), rv, rv);
     }
 
     callbackTest() {
         # a closure of the host runs in the host's Program, also when it uses the host's Java objects
         code hc = string sub () { return probe.callQore("host_fn"); };
-        assertEq("ok: host", tenant.callFunction("call_code", hc));
+        # the tenant's sandbox governs the host's closure that it calls, so its Java call is refused (qore#7832)
+        assertOwn("ok: host", tc("call_code", hc), "host closure");
         # a Qore object of the host, whose method Java calls
         # the host keeps the object, which Java references weakly
         HostCallback hcb();
         HostObjectProbe holder();
         holder.field = hcb;
-        assertEq("host callback", tenant.callFunction("java_call_method", holder, "secret"));
+        assertOwn("host callback", tc("java_call_method", holder, "secret"), "host object");
         # a Java object that the host obtained as a Qore closure is a callback of the host, as a Qore closure is
         auto jc = HostObjectProbe::caller();
-        assertEq("ok: host", tenant.callFunction("call_code_arg", jc, "host_fn"));
+        # the Java closure is the host's: its call is not a call of the jni API by the tenant, so it is not refused
+        # (qore#7832)
+        assertEq("ok: host", tc("call_code_arg", jc, "host_fn"), "Java closure of the host");
         assertEq("ok: host", jc("host_fn"));
         # an interface implemented by the host with an invocation handler
         QoreInvocationHandler handler(auto sub (object method, *list<auto> args) { return host_fn(); });
         object supplier = implement_interface(handler, Class::forName("java.util.function.Supplier"));
-        assertEq("host", tenant.callFunction("supplier_get", supplier));
+        assertOwn("host", tc("supplier_get", supplier), "invocation handler");
     }
 
     reentrantTest() {
         # the host calls Java, which calls back into the host, which calls the tenant: the tenant's calls into Java
         # are governed by the tenant, and the host's calls after it by the host again
         string rv = probe.callQore("host_reenter");
-        assertRegex("^ok: ok: tenant: .*" + NotGoverned + ".*\\|ok: host\\|ok: host$", rv, rv);
+        if (eb) {
+            # the tenant's Java call is refused (qore#7832); the refusal reaches the host's Java call
+            assertRegex(JniRefused, rv, rv);
+        } else {
+            assertRegex("^ok: ok: tenant: .*" + NotGoverned + ".*\\|ok: host\\|ok: host$", rv, rv);
+        }
         # a tenant callback that the host calls
         # closures of the tenant that the host calls directly: the Program context of the call is the host's
         auto host_loader = get_class_loader();
-        code tc = tenant.callFunction("tenant_closures", "static");
-        assertRegex(NotGoverned, tc(host_loader, "host_fn"));
-        assertEq("ok: tenant", tc(tenant.callFunction("tenant_loader"), "tenant_fn"));
-        tc = tenant.callFunction("tenant_closures", "static-own");
-        assertNRegex("^ok: host", tc("host_fn"));
-        assertEq("ok: tenant", tc("tenant_fn"));
+        code c = tenant.callFunction("tenant_closures", "static");
+        assertRegex(refused(), tryCall(c, host_loader, "host_fn"));
+        if (eb) {
+            # the tenant's closures are governed by its sandbox, so their Java calls are refused (qore#7832)
+            assertRegex(JniRefused, tc("tenant_loader"), "own class loader: refused");
+        } else {
+            assertEq("ok: tenant", c(tenant.callFunction("tenant_loader"), "tenant_fn"));
+        }
+        c = tenant.callFunction("tenant_closures", "static-own");
+        string own_rv = tryCall(c, "host_fn");
+        assertNRegex("^ok: host", own_rv);
+        assertOwn("ok: tenant", tryCall(c, "tenant_fn"), "own Program");
         # the host is not refused after the tenant's calls
         assertEq("ok: host", probe.callQore("host_fn"));
     }
@@ -1023,10 +1159,10 @@ nothing sub hold_context(Queue ready, Queue done) {
         if (!get_module_hash().jni.info.builtin_call_site_program) {
             testSkip("qore#7028: the Qore library has no builtin call-site Program API");
         }
-        code tc = tenant.callFunction("tenant_closures", "object");
-        assertRegex(NotGoverned, tc(probe, "host_fn"));
-        tc = tenant.callFunction("tenant_closures", "static-probe");
-        assertRegex(NotGoverned, tc(probe, "host_fn"));
+        code c = tenant.callFunction("tenant_closures", "object");
+        assertRegex(refused(), tryCall(c, probe, "host_fn"));
+        c = tenant.callFunction("tenant_closures", "static-probe");
+        assertRegex(refused(), tryCall(c, probe, "host_fn"));
         assertEq("ok: host", probe.callQore("host_fn"));
     }
 
@@ -1062,6 +1198,43 @@ nothing sub hold_context(Queue ready, Queue done) {
             p.setSandboxManager(sm);
         }
         return p;
+    }
+
+    #! the value of a call of \a c, or its exception as "<err>: <desc>"
+    private static auto tryCall(code c, ...) {
+        try {
+            return call_function_args(c, argv);
+        } catch (hash<ExceptionInfo> ex) {
+            return sprintf("%s: %s", ex.err, ex.desc);
+        }
+    }
+
+    #! the value of a call of a function of the tenant, or its exception as "<err>: <desc>"
+    private auto tc(string func, ...) {
+        return tryCall(\tenant.callFunctionArgs(), func, argv);
+    }
+
+    #! the pattern of the refusal of a call of the tenant: jni's own, or the refusal of jni itself (qore#7832)
+    private string refused(string pattern = NotGoverned) {
+        return eb ? JniRefused : pattern;
+    }
+
+    #! asserts the result of a call of the tenant that is allowed, unless jni is refused to the tenant (qore#7832)
+    private assertOwn(auto expected, auto actual, string label) {
+        if (eb) {
+            assertRegex(JniRefused, actual, label + ": refused");
+        } else {
+            assertEq(expected, actual, label);
+        }
+    }
+
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 
     #! called back by Java code that the host calls: calls the tenant, then the host's Java object again

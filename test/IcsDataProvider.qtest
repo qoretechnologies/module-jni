@@ -26,6 +26,8 @@
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
 %requires DataProvider
@@ -33,7 +35,7 @@
 
 # Add classpaths for iCal4j and the test helper BEFORE loading IcsDataProvider
 # so they share the same classloader context
-%module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/qore-dataprovider-ics.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-ics.jar
 %module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/ical4j-4.0.8.jar
 %module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/commons-codec-1.17.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/commons-lang3-3.14.0.jar

@@ -52,7 +52,7 @@
           "message": "プロファイルするスプレッドシートの内容 (バイトまたは Base64 文字列)。`path` とは併用できません"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "スプレッドシートのデータ"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "各シートで列名を含む行 (1 から数える)。シートにない場合は `0`。指定しない場合、ヘッダー行はシートの内容から判定されます。ファイルを知っている人が列名の位置を示した場合に使用します"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "ヘッダー行"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "シートごとに読み取ってプロファイルする最大行数。合計行数は引き続き報告され、`partial_profile` の検出結果によってシートにさらに行があることが示されます"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "最大行数"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "シートごとに返されるサンプルデータ行の数"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "サンプル行"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "プロファイルするスプレッドシートの場所。例: `file:///data/stock.xlsx` や `sftp://` の場所。`data` とは併用できません"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "スプレッドシートの場所"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "`True` (既定) の場合、サンプル値と反例はその形に置き換えて伏せられます。文字は `x` または `X`、数字は `9` になるため、データを含めずにプロファイルを共有できます"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "サンプルを伏せる"
         },
         "app.RXhjZWw.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
@@ -1274,6 +1274,30 @@
         "app.RXhjZWw.action.aW5zcGVjdC10ZW1wbGF0ZQ.short_desc": {
           "source": "Inspect Excel Template",
           "message": "Excel テンプレートを調べる"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "ソース行を含める"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "各レコードにワークシートの 1 始まりの物理行番号を含めます"
+        },
+        "app.RXhjZWw.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "`True` の場合、返されるすべてのレコード (およびワークシートにヘッダーがある場合はプロバイダーのレコード型) に、ワークシート内の 1 始まりの物理行番号を含む整数フィールド `source_row` を追加します。これは Excel に表示される行番号であり、タイトル行、ヘッダー行、空行 (スキップまたは保持) をすべて数えます。複数シートのブックでは、ワークシートごとに `1` から採番が再開されます。\n\n`False` (デフォルト) の場合、レコードおよびレコード型は変更されません。\n\n入力に既に `source_row` という名前の列がある場合、または `headers`、`formula_field`、`error_field` が `source_row` を使用している場合、プロバイダーは列を上書きしたり暗黙に名前変更したりせず `EXCEL-READ-OPTION-ERROR` を発生させます。`headers`、`formula_field`、`error_field` の衝突はコンストラクター呼び出し時に、`header_names` または `header_cells` によりワークシートからヘッダーを読み取る場合は最初の `getRecordType()` または読み取り (`searchRecords()`) 時に検出されます。`tolwr` が `True` でない限り衝突チェックは大文字と小文字を区別します (`tolwr` なしの `Source_Row` は衝突しません)。"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "ソース行を含める"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "各レコードにワークシートの 1 始まりの物理行番号を含めます"
+        },
+        "app.RXhjZWw.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has headers) containing the physical 1-based row number in the worksheet — the row number shown in Excel, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet workbook, numbering restarts at `1` for each worksheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `EXCEL-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the worksheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "`True` の場合、返されるすべてのレコード (およびワークシートにヘッダーがある場合はプロバイダーのレコード型) に、ワークシート内の 1 始まりの物理行番号を含む整数フィールド `source_row` を追加します。これは Excel に表示される行番号であり、タイトル行、ヘッダー行、空行 (スキップまたは保持) をすべて数えます。複数シートのブックでは、ワークシートごとに `1` から採番が再開されます。\n\n`False` (デフォルト) の場合、レコードおよびレコード型は変更されません。\n\n入力に既に `source_row` という名前の列がある場合、または `headers`、`formula_field`、`error_field` が `source_row` を使用している場合、プロバイダーは列を上書きしたり暗黙に名前変更したりせず `EXCEL-READ-OPTION-ERROR` を発生させます。`headers`、`formula_field`、`error_field` の衝突はコンストラクター呼び出し時に、`header_names` または `header_cells` によりワークシートからヘッダーを読み取る場合は最初の `getRecordType()` または読み取り (`searchRecords()`) 時に検出されます。`tolwr` が `True` でない限り衝突チェックは大文字と小文字を区別します (`tolwr` なしの `Source_Row` は衝突しません)。"
         }
       }
     }

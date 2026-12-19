@@ -48,7 +48,10 @@ default:
     # single-node KRaft Kafka broker for the KafkaDataProvider integration test; the configuration is written
     # explicitly because the image turns every KAFKA_* environment variable into a broker property, and the
     # job variables (including KAFKA_CONNECTION) are passed to all service containers; the health check on the
-    # client port holds the job until the broker accepts connections
+    # client port holds the job until the broker accepts connections; the offsets topic has one partition
+    # (qore#8783): the first consumer group makes the broker create it, and creating the default 50 partitions
+    # one after another, with about two fsync() calls each, took longer than the test's 30s receive timeout on a
+    # loaded runner
     - name: apache/kafka:3.9.0
       alias: kafka
       entrypoint: ["/bin/sh", "-ec"]
@@ -67,6 +70,7 @@ default:
           num.partitions=1
           auto.create.topics.enable=true
           offsets.topic.replication.factor=1
+          offsets.topic.num.partitions=1
           transaction.state.log.replication.factor=1
           transaction.state.log.min.isr=1
           group.initial.rebalance.delay.ms=0

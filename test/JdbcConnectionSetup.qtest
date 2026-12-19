@@ -45,10 +45,15 @@ class ConnectionSetupTest inherits QUnit::Test {
         Queue done();
         # the sandbox is attached to this trusted code only for its interrupts, so it allows the filesystem (the
         # classpath entry) and the network (the fixture), and uncontrolled APIs: the code issues jni module commands
-        # (qore#5699) and calls Java (qore#5741); the call is dynamic because the Qore library may lack the policy
+        # (qore#5699) and calls Java (qore#5741); the call is dynamic because the Qore library may lack the policy.
+        # A sandbox that restricts the filesystem or the network refuses jni, which enforces neither (qore#7832), and
+        # one that does not set the bind policy restricts the network (qore#9158), so the bind policy is set too
         SandboxManager sm();
         sm.setFilesystemDefaultPolicy(True);
         sm.setNetworkDefaultPolicy(True);
+        if (sm.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(sm, "setNetworkBindDefaultPolicy", True);
+        }
         if (sm.hasCallableMethod("setUncontrolledApiPolicy")) {
             call_object_method(sm, "setUncontrolledApiPolicy", True);
         }

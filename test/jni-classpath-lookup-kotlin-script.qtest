@@ -20,6 +20,10 @@
 /** A script of code that a filesystem policy restricts is refused while a directory that such code added is on its
     classpath; jars, and trusted code, are not affected.  Outside CI, the test is skipped if no Kotlin scripting jars
     are installed.
+
+    A sandbox that restricts the filesystem refuses jni, which does not enforce the filesystem, to the code that it
+    governs (qore#7832): with a Qore library that has the uncontrolled API restriction classes, a restricted script is
+    refused before it is evaluated, with a directory or a jar on its classpath.
 */
 class JniClasspathLookupKotlinScriptTest inherits QUnit::Test {
     public {
@@ -27,7 +31,12 @@ class JniClasspathLookupKotlinScriptTest inherits QUnit::Test {
 %requires jni
 %module-cmd(jni) import org.qore.jni.test.ClasspathLookupProbe
 string sub ev_other_context(string script, bool bindings) {
-    return Jni::org::qore::jni::test::ClasspathLookupProbe::evalWithOtherContext(get_class_loader(), script, bindings);
+    try {
+        return Jni::org::qore::jni::test::ClasspathLookupProbe::evalWithOtherContext(get_class_loader(), script,
+            bindings);
+    } catch (hash<ExceptionInfo> ex) {
+        return sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
 }
 string sub ev(string script) {
     try {
@@ -40,6 +49,11 @@ string sub ev(string script) {
         const UsesDenied = "val x: denied.Hidden? = null\n1";
         const UsesJar = "val x: jarpkg.InJar? = null\n2";
         const Plain = "3";
+
+        #! the refusal of jni to code that a sandbox restricting the filesystem governs (qore#7832)
+        const JniRefused = "^INVALID-FUNCTION-ACCESS: the sandbox that governs the calling code restricts FILESYSTEM "
+            "\\(PO_NO_FILESYSTEM\\), NETWORK \\(PO_NO_NETWORK\\), which uncontrolled API function '%s' does not "
+            "enforce \\(qore#7832\\)$";
     }
 
     private {
@@ -48,8 +62,14 @@ string sub ev(string script) {
 
     constructor() : QUnit::Test("jni Kotlin scripts and classpath directories under a sandbox", "1.0") {
         addTestCase("positive control: a trusted script reads the directory", \trustedTest());
-        addTestCase("a restricted script with a classpath directory is refused", \directoryTest());
-        addTestCase("a restricted script with a jar works", \jarTest());
+        # the restricted scripts are refused as jni is refused to their code (qore#7832)
+        bool refused = hasUncontrolledApiRestrictionClasses();
+        addTestCase(refused
+            ? "a restricted script with a classpath directory is refused jni (uncontrolled API restriction classes)"
+            : "a restricted script with a classpath directory is refused", \directoryTest());
+        addTestCase(refused
+            ? "a restricted script with a jar is refused jni (uncontrolled API restriction classes)"
+            : "a restricted script with a jar works", \jarTest());
         set_return_value(main());
     }
 
@@ -164,6 +184,19 @@ string sub ev(string script) {
     directoryTest() {
         checkKotlin();
         Program p = newProgram(getPolicy(), "dir");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni is refused before the classpath is checked (qore#7832)
+            foreach string script in (UsesDenied, Plain) {
+                assertRegex(sprintf(JniRefused, "kotlin_eval\\(string script\\)"), p.callFunction("ev", script),
+                    "kotlin_eval() is refused");
+                foreach bool bindings in (False, True) {
+                    assertRegex(sprintf(JniRefused, "get_class_loader\\(\\)"),
+                        p.callFunction("ev_other_context", script, bindings),
+                        sprintf("the public API is refused (bindings: %y)", bindings));
+                }
+            }
+            return;
+        }
         foreach string script in (UsesDenied, Plain) {
             string rv = p.callFunction("ev", script);
             assertRegex("cannot be evaluated by code that a sandbox filesystem policy restricts", rv, rv);
@@ -178,6 +211,23 @@ string sub ev(string script) {
     jarTest() {
         checkKotlin();
         Program p = newProgram(getPolicy(), "jars/app.jar");
+        if (hasUncontrolledApiRestrictionClasses()) {
+            # the sandbox restricts the filesystem, so jni is refused, also with a jar (qore#7832)
+            assertRegex(sprintf(JniRefused, "kotlin_eval\\(string script\\)"), p.callFunction("ev", UsesJar),
+                "kotlin_eval() is refused");
+            return;
+        }
         assertEq("result: 2", p.callFunction("ev", UsesJar));
+    }
+
+    #! returns True if the Qore library refuses the uncontrolled APIs that do not enforce a restriction class that a
+    #! sandbox restricts (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
     }
 }

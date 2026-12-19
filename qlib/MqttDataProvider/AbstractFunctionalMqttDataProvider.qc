@@ -87,6 +87,20 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
                         "for every failed reconnect attempt, the delay will double until it is at 2 minutes at "
                         "which point the delay will stay at 2 minutes",
             },
+            "manual_acks": <DataProviderOptionInfo>{
+                "display_name": "Manual acknowledgments",
+                "short_desc": "Acknowledge QoS 1 messages after their handlers succeed",
+                "type": AbstractDataProviderTypeMap."bool",
+                "default_value": False,
+                "desc": "For QoS 1 messages, send the acknowledgment only after all matching active handlers return "
+                    "successfully. A handler refuses a message by throwing an exception; a refused message, a "
+                    "message that fails validation, and a message that no active handler matches are not "
+                    "acknowledged. The broker sends unacknowledged messages again after the client reconnects with a "
+                    "stable client ID, clean start disabled, and a session expiry interval longer than the "
+                    "disconnect. Until then, each one uses a slot of the receive maximum, and the broker stops "
+                    "sending messages when they are all used. QoS 2 messages are acknowledged on arrival, and QoS 0 "
+                    "messages have no acknowledgment.",
+            },
             "clean_start": <DataProviderOptionInfo>{
                 "display_name": "Clean start",
                 "short_desc": "Controls whether the server should use an existing session",
@@ -524,6 +538,16 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         init(src.orig_opts - "disable_automatic_pings" + {"url": src.real_url} + options, True);
     }
 
+    #! Returns a URL for a debug message, with its credentials masked
+    /** @param url the URL
+
+        @return \a url with its credentials masked, or @ref nothing if \a url is @ref nothing (qore#9331)
+    */
+    private static *string getMaskedDebugUrl(*string url) {
+        # a server URI can have no scheme (qore#9331)
+        return exists url ? Priv::ConnectionUrlMasker::maskServerUri(url, MqttClientSchemes) : NOTHING;
+    }
+
     #! Creates the object from the options
     /** @param options the options of the calling code, or of a connection's creator
         @param creator_options if the options are those of a connection's creator
@@ -532,8 +556,9 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
         @debug {
+            # the credentials of the URL are masked (qore#9331)
             LoggerWrapper::debug("AbstractFunctionalMqttDataProvider::constructor() url: %y client_id: %y",
-                options.url, options.client_id);
+                AbstractFunctionalMqttDataProvider::getMaskedDebugUrl(options.url), options.client_id);
         }
         # not a virtual call: the options can be those of a connection's creator, with its passwords, which an
         # override of checkOptions() in a subclass would receive (qore#7866)
@@ -546,7 +571,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         hash<auto> cinfo = creator_options
             ? AbstractMqttDataProvider::getClient(copts, logger, Priv::Token)
             : AbstractMqttDataProvider::getClient(copts, logger);
-        setMqttClientIntern(cinfo, Priv::Token);
+        setMqttClientIntern(cinfo, Priv::Token, copts.manual_acks ?? False);
         # the subscription is private:internal in the base class (qore#7979)
         setMqttSubscriptionIntern(copts, Priv::Token);
         message_format = copts.message_format;
@@ -654,7 +679,7 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         try {
             # the handler receives the messages of the provider's subscription and the client's other callbacks; the
             # client can be shared with other providers, whose handlers are called as well (qore#7967)
-            setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token);
+            setMqttCallbackIntern(\mqttCallbackHandler(), Priv::Token, \mqttCallbackError());
 
             # the provider's events can be stopped as soon as its handler is registered (ex: by an observer on the
             # client's callback thread, when the shared connection is subscribed already): then there is nothing more
@@ -811,7 +836,19 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
             notifyObservers(EVENT_MQTT_MESSAGE, msghash);
         } catch (hash<ExceptionInfo> ex) {
             reportCallbackError("MQTT: Error in message callback: %s", get_exception_string(ex));
+            rethrow;
         }
+    }
+
+    #! Reports an error of the client's callback that the provider's handler did not raise
+    /** Such as an error of the acknowledgment of a message that the provider's observers accepted, with the
+        \c manual_acks option (qore#6398)
+
+        private:internal: an override in a subclass, which restricted code can declare, would receive the errors of
+        the client that the provider shares
+    */
+    private:internal mqttCallbackError(string msg) {
+        reportCallbackError("%s", msg);
     }
 
     #! Converts Java UserProperty list to a Qore hash
@@ -834,7 +871,8 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
     #! Handles the connectComplete callback
     private:internal handleConnectComplete(*list<auto> args) {
         bool reconnect = args[0] ?? False;
-        string server_uri = args[1] ?? "";
+        # the credentials of the URI are masked (qore#9331)
+        string server_uri = Priv::ConnectionUrlMasker::maskUrl(args[1] ?? "");
         hash<auto> event_data = {
             "reconnect": reconnect,
             "server_uri": server_uri,

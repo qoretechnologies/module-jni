@@ -209,9 +209,22 @@ auto sub new_abstract() {
     }
 
     abstractTest() {
-        # Java refuses to instantiate an abstract class
-        assertThrows("JNI-ERROR", "java.lang.InstantiationException", \getProgram(Classes).callFunction(),
-            "new_abstract");
+        # the class implements neither of the abstract methods of its interface, so Qore refuses to instantiate it
+        # before Java is called, whichever is imported first; when the interface is imported first, the class is
+        # created while the interface is being built, as the parent class of DefaultMethodConcrete, the return type
+        # of DefaultMethodBase.make(), and gets the abstract methods of the interface once the interface is complete
+        # (qore#7702)
+        checkAbstract(getProgram(Classes), "the interface first");
+        checkAbstract(getProgram(("DefaultMethodAbstract",) + Classes), "the class first");
+    }
+
+    private checkAbstract(Program p, string label) {
+        string desc = "class 'DefaultMethodAbstract' cannot be instantiated because it has the following "
+            "unimplemented abstract variants:";
+        assertThrows("ABSTRACT-CLASS-ERROR", desc + "[\\s\\S]*DefaultMethodAbstract::m\\(\\)", \p.callFunction(),
+            "new_abstract", label + ": m()");
+        assertThrows("ABSTRACT-CLASS-ERROR", desc + "[\\s\\S]*DefaultMethodAbstract::make\\(\\)", \p.callFunction(),
+            "new_abstract", label + ": make()");
     }
 
     private Program getProgram(list<string> classes) {

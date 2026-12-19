@@ -32,6 +32,194 @@
 
 namespace jni {
 
+#ifdef DEBUG
+std::atomic<int64> JavaPackageAccess::dbg_live_checks{0};
+std::atomic<int64> JavaPackageAccess::dbg_program_checks{0};
+#endif
+
+namespace {
+//! Sets aside a Java exception pending on the thread, as JNI cannot be called while it is pending, and raises it
+//! again when it goes out of scope
+class JniPendingExceptionScope {
+public:
+    DLLLOCAL JniPendingExceptionScope(JNIEnv* e) : e(e), pending(e->ExceptionOccurred()) {
+        if (pending) {
+            e->ExceptionClear();
+        }
+    }
+
+    DLLLOCAL ~JniPendingExceptionScope() {
+        if (pending) {
+            e->Throw(pending);
+            e->DeleteLocalRef(pending);
+        }
+    }
+
+private:
+    JNIEnv* e;
+    jthrowable pending;
+};
+}  // namespace
+
+//! Returns the JNI environment of the calling thread for a check, which attaches it if necessary, or nullptr if the
+//! JVM cannot be called (see JavaPackageAccess::isOpenNow())
+static JNIEnv* jni_package_check_env() noexcept {
+    // the JVM cannot be called in a child process created with fork() or once it ends the process
+    if (Jvm::isForkedChild() || Jvm::isExiting()) {
+        return nullptr;
+    }
+    JNIEnv* e = Jvm::getEnvIfAttached();
+    if (!e) {
+        // a thread attached here has no attach context; the next Env on the thread that sets it sets it
+        // (see Jvm::attachAndGetEnv())
+        try {
+            e = Jvm::attachAndGetEnv();
+        } catch (...) {
+            return nullptr;
+        }
+    }
+    return e;
+}
+
+//! Returns true if \c Module.isOpen(package, target) is true; false if not, or if Java raises an exception, which
+//! is cleared; no Java exception may be pending
+static bool jni_module_is_open(JNIEnv* e, jobject module, jstring package, jobject target) noexcept {
+    jboolean rv = JNI_FALSE;
+#ifdef DEBUG
+    // a test fail point: the Java call below fails, and leaves its Java exception pending; the check of the point
+    // takes a lock, which can throw, and this function raises nothing
+    bool dbg_fail = false;
+    try {
+        dbg_fail = dbg_jni_fail_at(DbgJniFailPoint::PackageAccessCheck);
+    } catch (...) {
+    }
+    if (dbg_fail) {
+        jni_throw_runtime_exception(e, "DBG-JNI-FAIL-POINT: package-access-check");
+    } else {
+        rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, package, target);
+    }
+#else
+    rv = e->CallBooleanMethod(module, Globals::methodModuleIsOpen, package, target);
+#endif
+    if (e->ExceptionCheck()) {
+        e->ExceptionClear();
+        return false;
+    }
+    return rv;
+}
+
+bool JavaPackageAccess::isOpenNow(const QoreProgram* call_pgm) const noexcept {
+    // a member of a class of the shared class loader: decided when its class was built
+    if (!live) {
+        return false;
+    }
+    JNIEnv* e;
+    // the member of an object of another Program than the one that created the class (an object of a Qore class of
+    // the other Program that inherits the class) is called through the class loader of the object's Program
+    // (qore#8566)
+    if (call_pgm && call_pgm != pgm) {
+        e = jni_package_check_env();
+        return e && isOpenToProgram(e, call_pgm);
+    }
+    if (open.load(std::memory_order_acquire)) {
+        return true;
+    }
+    e = jni_package_check_env();
+    if (!e) {
+        return false;
+    }
+#ifdef DEBUG
+    ++dbg_live_checks;
+#endif
+    bool rv;
+    {
+        JniPendingExceptionScope pending(e);
+        rv = jni_module_is_open(e, module, (jstring)package, target);
+    }
+    if (rv) {
+        open.store(true, std::memory_order_release);
+    }
+    return rv;
+}
+
+bool JavaPackageAccess::isOpenToProgram(JNIEnv* e, const QoreProgram* call_pgm) const noexcept {
+#ifdef DEBUG
+    ++dbg_program_checks;
+#endif
+    JniPendingExceptionScope pending(e);
+    // the class loader of the Program; a Program without jni data has none yet: the call creates it (see
+    // exec_java_method() and exec_java_constructor() in QoreJniClassMap.cpp), and no code can have opened the package
+    // to the unnamed module of a class loader that does not exist yet, so the package is open to it only if it is open
+    // to every unnamed module, as it is to Globals::allUnnamedModule, the unnamed module of a class loader that no code
+    // is given; not answered as closed, which would let another overload be taken for the first calls of the Program
+    jobject loader = JniExternalProgramData::getProgramClassLoader(e, call_pgm);
+    if (!loader) {
+        return jni_module_is_open(e, module, (jstring)package, Globals::allUnnamedModule);
+    }
+    jobject mod = e->CallObjectMethod(loader, Globals::methodClassLoaderGetUnnamedModule);
+    e->DeleteLocalRef(loader);
+    if (e->ExceptionCheck()) {
+        e->ExceptionClear();
+        return false;
+    }
+    // not cached: the package is checked for each call of the other Program, which only the objects of a Qore class
+    // of a Program that inherits a Java class of another Program make
+    bool rv = mod && jni_module_is_open(e, module, (jstring)package, mod);
+    if (mod) {
+        e->DeleteLocalRef(mod);
+    }
+    return rv;
+}
+
+void BaseMethod::initPackageAccess(Env& env, const JniAccessTarget& access_target) {
+    jobject target = access_target.module;
+    assert(target);
+    assert(!package_access);
+    // without QCF_CONDITIONAL_ACCESS, the variants cannot be marked, so the state would never be used
+#ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
+    // only a member with package access (no access modifier) can be in a package that is not open
+    if (mods & (JVM_ACC_PUBLIC | JVM_ACC_PROTECTED | JVM_ACC_PRIVATE)) {
+        return;
+    }
+    // the class that declares the member: the class of a constructor, the declaring class of a method
+    LocalReference<jclass> decl_ref;
+    jclass decl = cls->getJavaObject();
+    if (kind != Kind::Constructor) {
+        decl_ref = env.callObjectMethod(method, Globals::methodMethodGetDeclaringClass, nullptr).as<jclass>();
+        decl = decl_ref;
+    }
+    LocalReference<jobject> mod = env.callObjectMethod(decl, Globals::methodClassGetModule, nullptr);
+    LocalReference<jstring> pkg = env.callObjectMethod(decl, Globals::methodClassGetPackageName,
+        nullptr).as<jstring>();
+    std::vector<jvalue> jargs(2);
+    jargs[0].l = pkg;
+    jargs[1].l = target;
+    bool open = env.callBooleanMethod(mod, Globals::methodModuleIsOpen, &jargs[0]);
+    if (open) {
+#ifdef _QORE_HAS_VARIANT_CALLABLE_OBJECT_CHECK
+        // A package opened to the building Program before import need not be open to a subclass's
+        // Program. Only skip the object check if every unnamed module can call the member (qore#8566).
+        if (isStatic() || env.isSameObject(target, Globals::allUnnamedModule)) {
+            return;
+        }
+        jargs[1].l = Globals::allUnnamedModule;
+        if (env.callBooleanMethod(mod, Globals::methodModuleIsOpen, &jargs[0])) {
+            return;
+        }
+#else
+        return;
+#endif
+    }
+    // a member of a class of the shared class loader is not checked again (see JavaPackageAccess)
+    if (env.isSameObject(target, Globals::allUnnamedModule)) {
+        package_access.reset(new JavaPackageAccess);
+        return;
+    }
+    package_access.reset(new JavaPackageAccess(mod.makeGlobal(), pkg.makeGlobal(),
+        GlobalReference<jobject>::fromLocal(target), access_target.pgm, open));
+#endif
+}
+
 void BaseMethod::init(Env &env) {
     bool is_constructor = kind == Kind::Constructor;
     if (is_constructor) {

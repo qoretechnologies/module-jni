@@ -90,7 +90,9 @@ public class BusyLightConnection inherits MqttDataProvider::MqttConnection {
     */
     AbstractDataProvider getDataProvider(*hash<auto> constructor_options) {
         @debug {
-            LoggerWrapper::debug("BusyLightConnection::getDataProvider() constructor_options: %y", constructor_options);
+            # the values of sensitive options and the credentials of URLs are masked (qore#9331)
+            LoggerWrapper::debug("BusyLightConnection::getDataProvider() constructor_options: %y",
+                MqttConnection::getMaskedDebugOptions(constructor_options, BusyLightDataProvider::ConstructorOptions));
         }
         # the data provider is created from the members that the connection's creator set and only with options that
         # cannot change its target, for code that the host lent the connection to and that is restricted from a

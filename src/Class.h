@@ -2,7 +2,7 @@
 //
 //  Qore Programming Language
 //
-//  Copyright (C) 2016 - 2022 Qore Technologies, s.r.o.
+//  Copyright (C) 2016 - 2026 Qore Technologies, s.r.o.
 //
 //  Permission is hereby granted, free of charge, to any person obtaining a
 //  copy of this software and associated documentation files (the "Software"),
@@ -101,7 +101,16 @@ public:
         return mods;
     }
 
-    DLLLOCAL void trackMethod(BaseMethod* m);
+    //! Allocates the slot of a method that the class will keep with trackMethod()
+    /** Called before the method is used by a variant of the %Qore class, so that trackMethod() cannot fail after
+        that: the method would otherwise be leaked, or freed while the variant uses it (qore#8737)
+
+        @throw std::bad_alloc the slot cannot be allocated
+    */
+    DLLLOCAL void reserveMethod();
+
+    //! The class keeps the method \a m; its slot was allocated with reserveMethod()
+    DLLLOCAL void trackMethod(BaseMethod* m) noexcept;
 
     // returns a local reference to the jclass
     DLLLOCAL jclass toLocal() {

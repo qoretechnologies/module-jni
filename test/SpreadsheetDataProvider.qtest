@@ -8,6 +8,8 @@
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires DataProvider
 %requires Logger
@@ -20,7 +22,7 @@
 %requires FsUtil
 
 # the fixture helper, with the classpath of the module, after the module so that it shares its POI classpath
-%module-cmd(jni) add-relative-classpath ../qlib/SpreadsheetDataProvider/jar/qore-dataprovider-spreadsheet.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-spreadsheet.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-5.5.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar

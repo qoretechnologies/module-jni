@@ -239,6 +239,8 @@ void enforce_jvm_stack_on_primary_thread(const JavaVMInitArgs& vm_args) {
 
 JavaVM* Jvm::vm = nullptr;
 thread_local JNIEnv* Jvm::env;
+thread_local bool Jvm::attached_without_context = false;
+thread_local bool Jvm::known_thread_without_context = false;
 bool Jvm::native_access_option_enabled = false;
 bool Jvm::forked_child = false;
 std::atomic<bool> Jvm::exiting{false};
@@ -621,17 +623,40 @@ JNIEnv *Jvm::attachAndGetEnv() {
         throw UnableToAttachException(JNI_ERR);
     }
 
-    if (env == nullptr) {
-        jint err = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
-        if (err != JNI_OK) {
-            throw UnableToAttachException(err);
-        }
-        printd(LogLevel, "JNI - thread %d attached, env: %p\n", q_gettid(), env);
+    if (env == nullptr && attachThread()) {
+        // the attach context is set by the next Env that sets it (qore#8285): ex: the variant search attaches a
+        // thread to check a member, and the call can take a variant that is not a Java member, so the thread's next
+        // Java code would otherwise run without the class loader context of its Program
+        attached_without_context = true;
     }
     return env;
 }
 
-JNIEnv* Jvm::attachAndGetEnv(bool& new_attach) {
+bool Jvm::attachThread() {
+    assert(!env);
+    // a thread that the JVM already knows (ex: the Java thread that loads the module in JVM-primary mode) is not
+    // attached here, and is not marked as attached without a context (qore#8285): the module may not be initialized
+    // enough to set one (Globals::init() uses Env objects before the QoreURLClassLoader class is defined); a native
+    // thread that attached itself and runs the module's code with a KnownThreadContextHelper (the NativeCleanup
+    // thread, which no Java code calls) counts as attached here
+    jint err = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_21);
+    if (err == JNI_OK) {
+        return known_thread_without_context;
+    }
+    env = nullptr;
+    if (err != JNI_EDETACHED) {
+        throw UnableToAttachException(err);
+    }
+    err = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
+    if (err != JNI_OK) {
+        env = nullptr;
+        throw UnableToAttachException(err);
+    }
+    printd(LogLevel, "JNI - thread %d attached, env: %p\n", q_gettid(), env);
+    return true;
+}
+
+JNIEnv* Jvm::attachAndGetEnv(bool& new_attach, bool take_context) {
     if (forked_child) {
         throw ForkedChildException();
     }
@@ -640,12 +665,18 @@ JNIEnv* Jvm::attachAndGetEnv(bool& new_attach) {
     }
 
     if (env == nullptr) {
-        jint err = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
-        if (err != JNI_OK) {
-            throw UnableToAttachException(err);
-        }
+        // the first use on the thread is new for this module, as before, also for a thread that the JVM knows
         new_attach = true;
-        printd(LogLevel, "JNI - thread %d attached, env: %p\n", q_gettid(), env);
+        if (attachThread()) {
+            // a caller that does not set the attach context of a thread attached here leaves it to the next one
+            // that does (qore#8285)
+            attached_without_context = !take_context;
+        }
+    } else if (take_context && attached_without_context) {
+        // attached without a context: the caller sets it (qore#8285); the mark is cleared first, so a context that
+        // cannot be set is not tried again
+        attached_without_context = false;
+        new_attach = true;
     } else {
         new_attach = false;
     }
@@ -662,6 +693,7 @@ void Jvm::threadCleanup() {
         }
         env = nullptr;
     }
+    attached_without_context = false;
 }
 
 } // namespace jni

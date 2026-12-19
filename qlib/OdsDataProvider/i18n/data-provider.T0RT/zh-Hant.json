@@ -52,7 +52,7 @@
           "message": "要分析的試算表內容，可為位元組或 Base64 字串；不可與 `path` 同時使用"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "試算表資料"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -64,7 +64,7 @@
           "message": "每個工作表中包含欄位名稱的列（從 1 起算），若工作表沒有則為 `0`；未指定時，會從工作表的內容判斷標頭列。當熟悉檔案的人指出欄位名稱所在位置時使用"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "標頭列"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "每個工作表讀取並分析的最大列數；仍會回報總列數，且 `partial_profile` 發現會指出工作表還有更多列"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "最大列數"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -88,7 +88,7 @@
           "message": "每個工作表傳回的範例資料列數"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "範例列"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -100,7 +100,7 @@
           "message": "要分析的試算表位置，例如 `file:///data/stock.xlsx` 或 `sftp://` 位置；不可與 `data` 同時使用"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.display_name": {
-          "source": "Spreadsheet Location",
+          "source": "Spreadsheet location",
           "message": "試算表位置"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cGF0aA.short_desc": {
@@ -112,7 +112,7 @@
           "message": "若為 `True`（預設），範例值與反例會遮蔽為其形狀：字母變為 `x` 或 `X`，數字變為 `9`，因此可以在不包含資料的情況下分享分析結果"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "遮蔽範例"
         },
         "app.T0RT.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
@@ -310,6 +310,18 @@
         "app.T0RT.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
           "source": "How the cells of merged ranges are read",
           "message": "合併範圍的儲存格的讀取方式"
+        },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number in the sheet — the row number shown in the spreadsheet application, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering restarts at `1` for each sheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the sheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "若為 `True`，會在每筆傳回的記錄中（以及在工作表具有標頭時於提供者的記錄類型中）加入整數欄位 `source_row`，其值為工作表中以 1 為基底的實體列號——即試算表應用程式中顯示的列號，計入標題列、標頭列與空白列（無論略過或保留）。在多工作表文件中，每個工作表的編號皆會重新從 `1` 開始。\n\n若為 `False`（預設值），記錄與記錄類型保持不變。\n\n若輸入已包含名為 `source_row` 的欄，或 `headers`、`formula_field`、`error_field` 使用 `source_row` 作為名稱，提供者會引發 `ODS-READ-OPTION-ERROR`，而非覆寫或靜默重新命名該欄：`headers`、`formula_field` 與 `error_field` 的衝突會在建構時引發，而透過 `header_names` 或 `header_cells` 從工作表讀取標頭時，則會在首次呼叫 `getRecordType()` 或讀取（`searchRecords()`）時引發。除非 `tolwr` 為 `True`，否則衝突檢查區分大小寫（未啟用 `tolwr` 時 `Source_Row` 不構成衝突）。"
+        },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "包含來源列"
+        },
+        "app.T0RT.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based sheet row number in each record",
+          "message": "在每筆記錄中包含以 1 為基底的工作表實體列號"
         },
         "app.T0RT.action.cmVhZA.option.cGF0aA.desc": {
           "source": "The location of the ODS data; mutually exclusive with `data` and `stream`.\n\nResolved with a call to [FileLocationHandler::getBinaryStreamFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a29c2338efc901a6b8f24542505e2a094)",
@@ -598,6 +610,18 @@
         "app.T0RT.action.cmVhZC1kYXRh.option.bWVyZ2VkX2NlbGxz.short_desc": {
           "source": "How the cells of merged ranges are read",
           "message": "合併範圍的儲存格的讀取方式"
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the sheet has headers) containing the physical 1-based row number in the sheet — the row number shown in the spreadsheet application, counting title rows, header rows, and blank rows (skipped or preserved).  In a multi-sheet document, numbering restarts at `1` for each sheet.\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the input already has a column named `source_row`, or if `headers`, `formula_field`, or `error_field` uses the name `source_row`, the provider raises `ODS-READ-OPTION-ERROR` rather than overwriting or silently renaming the column: at construction for `headers`, `formula_field`, and `error_field` collisions, and at the first `getRecordType()` or read (`searchRecords()`) when headers are read from the sheet via `header_names` or `header_cells`.  The collision check is case-sensitive unless `tolwr` is `True` (`Source_Row` without `tolwr` is not a collision).",
+          "message": "若為 `True`，會在每筆傳回的記錄中（以及在工作表具有標頭時於提供者的記錄類型中）加入整數欄位 `source_row`，其值為工作表中以 1 為基底的實體列號——即試算表應用程式中顯示的列號，計入標題列、標頭列與空白列（無論略過或保留）。在多工作表文件中，每個工作表的編號皆會重新從 `1` 開始。\n\n若為 `False`（預設值），記錄與記錄類型保持不變。\n\n若輸入已包含名為 `source_row` 的欄，或 `headers`、`formula_field`、`error_field` 使用 `source_row` 作為名稱，提供者會引發 `ODS-READ-OPTION-ERROR`，而非覆寫或靜默重新命名該欄：`headers`、`formula_field` 與 `error_field` 的衝突會在建構時引發，而透過 `header_names` 或 `header_cells` 從工作表讀取標頭時，則會在首次呼叫 `getRecordType()` 或讀取（`searchRecords()`）時引發。除非 `tolwr` 為 `True`，否則衝突檢查區分大小寫（未啟用 `tolwr` 時 `Source_Row` 不構成衝突）。"
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "包含來源列"
+        },
+        "app.T0RT.action.cmVhZC1kYXRh.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based sheet row number in each record",
+          "message": "在每筆記錄中包含以 1 為基底的工作表實體列號"
         },
         "app.T0RT.action.cmVhZC1kYXRh.option.cHJlc2VydmVfZW1wdHlfcm93cw.desc": {
           "source": "If `True`, return empty rows through the last stored worksheet row, within `data_cells`. Use this to verify exports containing records whose fields are all empty. Takes precedence over `ignore_empty`; `False` by default.",
