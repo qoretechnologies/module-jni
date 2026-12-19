@@ -2374,7 +2374,8 @@ Comment: com.github.librepdf:openpdf:1.3.32
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/openpdf-1.3.32.jar.txt.
 
-Files: qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5.jar
+Files: qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar
+       third-party/paho-mqttv5-client/paho-1.2.5-qore.patch
        vendor/sources/paho-mqtt-java-1.2.5.tar.gz
        vendor/poms/org.eclipse.paho.mqttv5.client-1.2.5.pom
        vendor/sources/org.eclipse.paho.mqttv5.client-1.2.5-sources.jar
@@ -2392,9 +2393,14 @@ Copyright: Copyright (c) 2009, 2012 IBM Corp.
            Copyright (c) 2016, 2018 IBM Corp.
            Copyright (c) 2016, 2019 IBM Corp.
            Copyright (c) 2017 BMW Car IT GmbH.
+           Copyright (c) 2026 Qore Technologies, s.r.o.
 License: BSD-3-Clause
 Comment: org.eclipse.paho:org.eclipse.paho.mqttv5.client:1.2.5
  Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/paho/org.eclipse.paho.mqttv5.client/1.2.5/org.eclipse.paho.mqttv5.client-1.2.5.jar
+ Modified by Qore Technologies: the CommsCallback and ClientComms classes are
+ compiled from the upstream v1.2.5 source with the patch in
+ third-party/paho-mqttv5-client (see its README.md); all other members match
+ the upstream binary.
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/org.eclipse.paho.mqttv5.client-1.2.5.jar.txt.
 

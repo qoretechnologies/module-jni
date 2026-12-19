@@ -3057,13 +3057,14 @@
           "url": "https://www.eclipse.org/org/documents/edl-v10.php"
         }
       ],
+      "modification": "Qore patch third-party/paho-mqttv5-client/paho-1.2.5-qore.patch: the CommsCallback, ClientState and ClientComms classes (org/eclipse/paho/mqttv5/client/internal) are compiled from the upstream v1.2.5 source (sources/paho-mqtt-java-1.2.5.tar.gz) with the patch, which starts a new callback thread when a connect starts while the earlier one is still finishing a callback, acknowledges a message only on its own connection, makes a manual acknowledgment only while connected, and names a connect thread when it is created; CommsCallback$1.class is added, the Eclipse signature and the manifest digests are removed, Bundle-Version is 1.2.5.qore1, and META-INF/QORE-MODIFICATIONS.txt is added; all remaining archive members match the Maven Central artifact. third-party/paho-mqttv5-client/build-patched-jar.py rebuilds it.",
       "notice_archives": [
         "sources/paho-mqtt-java-1.2.5.tar.gz"
       ],
       "paths": [
-        "qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5.jar"
+        "qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar"
       ],
-      "sha256": "d71fe7fcd63dbeb5241b415c25af621acc55fc5e6ec65c036115d16a8e790188",
+      "sha256": "f23c6426096bea85506a16dd0ff28c922e94302391f83c8182236011d7915462",
       "upstream": {
         "sha256": "d71fe7fcd63dbeb5241b415c25af621acc55fc5e6ec65c036115d16a8e790188",
         "size": 280760,

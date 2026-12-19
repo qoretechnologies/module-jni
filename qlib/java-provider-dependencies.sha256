@@ -127,7 +127,7 @@ a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a  qlib/KafkaData
 deca6c04ed35515a0a911fa44c0e836bee92c0c59d2e8fa9bab8ffbc464a9ba7  qlib/KafkaDataProvider/jar/slf4j-nop-2.0.16.jar
 4c766cb3f855415ee734b2392949a0b6f12a60879334a74518deaf6270d32e36  qlib/KafkaDataProvider/jar/snappy-java-1.1.10.7.jar
 e122143e2abb041b6384e43c9a79980fe3d2ff3d9610ea20b29231ea518772b2  qlib/KafkaDataProvider/jar/zstd-jni-1.5.6-9.jar
-d71fe7fcd63dbeb5241b415c25af621acc55fc5e6ec65c036115d16a8e790188  qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5.jar
+f23c6426096bea85506a16dd0ff28c922e94302391f83c8182236011d7915462  qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar
 fb395852f3d65b8c089f5a60f8314dff02ca98297494c9aedbe18de8bda4780f  qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.common-1.2.5.jar
 3b4860ad6159437c2e218a2b6247e0eeaeed193267e930b17396c31ef45ad616  qlib/OdsDataProvider/jar/RoaringBitmap-1.0.0.jar
 82cf3a2af766c3bc874f6d36b9f20a8b99a8f09762dc776e8a227a45d8daaafb  qlib/OdsDataProvider/jar/bcprov-jdk18on-1.83.jar
