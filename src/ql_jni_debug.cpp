@@ -763,6 +763,13 @@ static QoreValue f_dbg_jni_package_access_live_checks(const QoreListNode* args, 
     return jni::JavaPackageAccess::dbg_live_checks.load();
 }
 
+//! Returns the number of checks of members with package access for the calls of the objects of another Program than
+//! the one that created their Java class, against the module of that Program's class loader (qore#8566)
+static QoreValue f_dbg_jni_package_access_program_checks(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    return jni::JavaPackageAccess::dbg_program_checks.load();
+}
+
 //! Returns the number of global references to class loaders made for the cache of canonical class loaders that are
 //! neither in the cache nor deleted: references that are leaked (qore#8737)
 static QoreValue f_dbg_jni_canonical_loader_leaked_refs(const QoreListNode* args, RuntimeConfig& rtcfg,
@@ -2142,6 +2149,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_package_access_live_checks", f_dbg_jni_package_access_live_checks, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_package_access_program_checks", f_dbg_jni_package_access_program_checks,
+        QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_canonical_loader_leaked_refs", f_dbg_jni_canonical_loader_leaked_refs, QCF_NO_FLAGS,
         QDOM_DEFAULT, bigIntTypeInfo);
     ns.addBuiltinVariant("dbg_jni_live_count", f_dbg_jni_live_count, QCF_NO_FLAGS, QDOM_DEFAULT, bigIntTypeInfo, 1,
