@@ -1723,41 +1723,68 @@ qore_external_binary_module(${module_name} ${PROJECT_VERSION})
 # and QORE_QMOD_COMPILE_DEPENDS_<module> (qore#8654), so qcc resolves first-party Java classes
 # without copying generated JARs into the source tree (qore#8631 part B).
 # For a sibling bridge module whose .qm references ../<Provider>/jar/qore-dataprovider-<x>.jar,
-# call configure_jni_qlib_jar_compile(<Bridge> ${<PROVIDER>_JAR}) before qore_external_user_module()
+# call configure_jni_qlib_jar_compile(<Bridge> ${<PROVIDER>_JAR} <provider-jar-target> ...) before qore_external_user_module()
 # and add_jni_qlib_jar_dependency(<Bridge> <jar-target>) after it.
 if (QORE_BUILD_AOT_MODULES AND NOT QORE_HAVE_QMOD_COMPILE_ENV)
     message(FATAL_ERROR "QORE_BUILD_AOT_MODULES=ON requires Qore with QORE_HAVE_QMOD_COMPILE_ENV (qore#8654) "
         "to compile Java provider qmods without writing generated JARs into the source tree")
 endif()
+# configure_jni_qlib_jar_compile(<module> <jar> <jar-target> [<jar> <jar-target>...]): each generated JAR is given
+# with the target that writes it.  The JARs form the compile's QORE_JNI_CLASSPATH; the JARs and their targets are
+# QORE_QMOD_COMPILE_DEPENDS_<module>, so the qmod is rebuilt when a JAR changes and every target that compiles the
+# qmod (<module>-qmod-main, <module>-qmod-optional-check) is ordered after the JAR's target.  Without the target, the
+# JAR's custom command is copied into each of those targets, which a parallel build then runs concurrently with the
+# JAR's own target, into the same class directory (one run deletes the classes that the other is packing).
 function(configure_jni_qlib_jar_compile _module)
-    set(_jars ${ARGN})
-    if (NOT _jars)
+    set(_args ${ARGN})
+    list(LENGTH _args _n)
+    if (_n EQUAL 0)
         return()
     endif()
+    math(EXPR _odd "${_n} % 2")
+    if (_odd)
+        message(FATAL_ERROR "configure_jni_qlib_jar_compile(${_module}): expected <jar> <jar-target> pairs, got: ${_args}")
+    endif()
+    set(_jars "")
+    set(_depends "")
+    math(EXPR _last "${_n} - 1")
+    foreach(_i RANGE 0 ${_last} 2)
+        math(EXPR _j "${_i} + 1")
+        list(GET _args ${_i} _jar)
+        list(GET _args ${_j} _jar_target)
+        if (NOT IS_ABSOLUTE "${_jar}")
+            message(FATAL_ERROR "configure_jni_qlib_jar_compile(${_module}): JAR ${_jar} is not an absolute path")
+        endif()
+        if (IS_ABSOLUTE "${_jar_target}" OR NOT TARGET ${_jar_target})
+            message(FATAL_ERROR "configure_jni_qlib_jar_compile(${_module}): ${_jar_target} (for ${_jar}) is not a target")
+        endif()
+        list(APPEND _jars "${_jar}")
+        list(APPEND _depends "${_jar}" ${_jar_target})
+    endforeach()
     string(JOIN ":" _cp ${_jars})
     set(QORE_QMOD_COMPILE_ENV_${_module} "QORE_JNI_CLASSPATH=${_cp}" PARENT_SCOPE)
-    set(QORE_QMOD_COMPILE_DEPENDS_${_module} ${_jars} PARENT_SCOPE)
+    set(QORE_QMOD_COMPILE_DEPENDS_${_module} ${_depends} PARENT_SCOPE)
 endfunction()
 
-configure_jni_qlib_jar_compile(ExcelDataProvider ${EXCEL_JAR})
-configure_jni_qlib_jar_compile(KafkaDataProvider ${KAFKA_JAR})
-configure_jni_qlib_jar_compile(WordDataProvider ${WORD_JAR} ${EXCEL_JAR})
-configure_jni_qlib_jar_compile(VisioDataProvider ${VISIO_JAR} ${EXCEL_JAR})
-configure_jni_qlib_jar_compile(AccessDataProvider ${ACCESS_JAR})
-configure_jni_qlib_jar_compile(EmailDataProvider ${EMAIL_JAR} ${EXCEL_JAR})
-configure_jni_qlib_jar_compile(PowerPointDataProvider ${POWERPOINT_JAR} ${EXCEL_JAR})
-configure_jni_qlib_jar_compile(OdsDataProvider ${ODS_JAR})
-configure_jni_qlib_jar_compile(OdtDataProvider ${ODT_JAR} ${ODS_JAR})
-configure_jni_qlib_jar_compile(OdpDataProvider ${ODP_JAR} ${ODS_JAR})
-configure_jni_qlib_jar_compile(VcfDataProvider ${VCF_JAR})
-configure_jni_qlib_jar_compile(IcsDataProvider ${ICS_JAR})
-configure_jni_qlib_jar_compile(AvroDataProvider ${AVRO_JAR})
-configure_jni_qlib_jar_compile(JasperReportsDataProvider ${JASPER_JAR})
-configure_jni_qlib_jar_compile(FlywayDataProvider ${FLYWAY_JAR})
-configure_jni_qlib_jar_compile(TikaDataProvider ${TIKA_JAR})
-configure_jni_qlib_jar_compile(JdbcDataProvider ${JDBC_DP_JAR})
-configure_jni_qlib_jar_compile(CamelDataProvider ${CAMEL_JAR})
-configure_jni_qlib_jar_compile(OpcUaDataProvider ${OPCUA_JAR})
+configure_jni_qlib_jar_compile(ExcelDataProvider ${EXCEL_JAR} qore-excel-jar)
+configure_jni_qlib_jar_compile(KafkaDataProvider ${KAFKA_JAR} qore-kafka-jar)
+configure_jni_qlib_jar_compile(WordDataProvider ${WORD_JAR} qore-word-jar ${EXCEL_JAR} qore-excel-jar)
+configure_jni_qlib_jar_compile(VisioDataProvider ${VISIO_JAR} qore-visio-jar ${EXCEL_JAR} qore-excel-jar)
+configure_jni_qlib_jar_compile(AccessDataProvider ${ACCESS_JAR} qore-access-jar)
+configure_jni_qlib_jar_compile(EmailDataProvider ${EMAIL_JAR} qore-email-jar ${EXCEL_JAR} qore-excel-jar)
+configure_jni_qlib_jar_compile(PowerPointDataProvider ${POWERPOINT_JAR} qore-powerpoint-jar ${EXCEL_JAR} qore-excel-jar)
+configure_jni_qlib_jar_compile(OdsDataProvider ${ODS_JAR} qore-ods-jar)
+configure_jni_qlib_jar_compile(OdtDataProvider ${ODT_JAR} qore-odt-jar ${ODS_JAR} qore-ods-jar)
+configure_jni_qlib_jar_compile(OdpDataProvider ${ODP_JAR} qore-odp-jar ${ODS_JAR} qore-ods-jar)
+configure_jni_qlib_jar_compile(VcfDataProvider ${VCF_JAR} qore-vcf-jar)
+configure_jni_qlib_jar_compile(IcsDataProvider ${ICS_JAR} qore-ics-jar)
+configure_jni_qlib_jar_compile(AvroDataProvider ${AVRO_JAR} qore-avro-jar)
+configure_jni_qlib_jar_compile(JasperReportsDataProvider ${JASPER_JAR} qore-jasper-jar)
+configure_jni_qlib_jar_compile(FlywayDataProvider ${FLYWAY_JAR} qore-flyway-jar)
+configure_jni_qlib_jar_compile(TikaDataProvider ${TIKA_JAR} qore-tika-jar)
+configure_jni_qlib_jar_compile(JdbcDataProvider ${JDBC_DP_JAR} qore-jdbc-dp-jar)
+configure_jni_qlib_jar_compile(CamelDataProvider ${CAMEL_JAR} qore-camel-jar)
+configure_jni_qlib_jar_compile(OpcUaDataProvider ${OPCUA_JAR} qore-opcua-jar)
 
 qore_external_user_module("qlib/MqttDataProvider" "")
 qore_external_user_module("qlib/OpcUaDataProvider" "")
@@ -1919,14 +1946,24 @@ stage_jni_provider_jar(JdbcDataProvider "${JDBC_DP_JAR}" qore-jdbc-dp-jar)
 stage_jni_provider_jar(CamelDataProvider "${CAMEL_JAR}" qore-camel-jar)
 stage_jni_provider_jar(OpcUaDataProvider "${OPCUA_JAR}" qore-opcua-jar)
 
+# orders <module>-qmod after the given targets (staged JARs, sibling qmods) and, with a Qore that compiles the .qmod
+# in <module>-qmod-main and checks optional modules in <module>-qmod-optional-check (qore#9306), those targets after
+# the staged JARs; a sibling's <sibling>-qmod is left to <module>-qmod there, since QoreMacros already orders the
+# compile after <sibling>-qmod-main and <sibling>-qmod would also wait for the sibling's optional-module variants
 function(add_jni_qlib_jar_dependency _module)
-    if (TARGET ${_module}-qmod)
-        foreach(_dep IN LISTS ARGN)
-            if (TARGET ${_dep})
-                add_dependencies(${_module}-qmod ${_dep})
-            endif()
-        endforeach()
-    endif()
+    foreach(_suffix IN ITEMS -qmod -qmod-main -qmod-optional-check)
+        if (TARGET ${_module}${_suffix})
+            foreach(_dep IN LISTS ARGN)
+                if (NOT TARGET ${_dep})
+                    continue()
+                endif()
+                if (NOT _suffix STREQUAL "-qmod" AND _dep MATCHES "-qmod$")
+                    continue()
+                endif()
+                add_dependencies(${_module}${_suffix} ${_dep})
+            endforeach()
+        endif()
+    endforeach()
 endfunction()
 
 add_jni_qlib_jar_dependency(ExcelDataProvider stage-jni-jar-ExcelDataProvider)
@@ -2232,3 +2269,11 @@ add_test(NAME build_dir_classes
         -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreJniBuildDirClasses.cmake
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/build-dir-classes-test
         -P ${CMAKE_SOURCE_DIR}/test/test-build-dir-classes.cmake)
+# every Java provider's .qmod compile is ordered after the targets that write its generated JARs (qore#9306)
+add_test(NAME jni_qlib_jar_dependencies
+    COMMAND ${CMAKE_COMMAND}
+        -DPROJECT_LISTS=${CMAKE_SOURCE_DIR}/CMakeLists.txt
+        -DQLIB_DIR=${CMAKE_SOURCE_DIR}/qlib
+        -DBUILD_DIR=${CMAKE_BINARY_DIR}
+        "-DGENERATOR=${CMAKE_GENERATOR}"
+        -P ${CMAKE_SOURCE_DIR}/test/test-jni-qlib-jar-dependencies.cmake)
