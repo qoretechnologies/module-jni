@@ -47,6 +47,8 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         const ProviderInfo = <DataProviderInfo>{
             "type": "ExcelReadDataProvider",
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
             "supports_children": True,
             "constructor_options": ConstructorOptions,

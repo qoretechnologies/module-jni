@@ -31,6 +31,8 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         const ProviderInfo = <DataProviderInfo>{
             "type": "AccessTableReadDataProvider",
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
             "constructor_options": AccessReadDataProvider::ConstructorOptions,
             "search_options": AccessReadDataProvider::SearchOptions,

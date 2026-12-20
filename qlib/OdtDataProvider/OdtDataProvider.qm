@@ -65,7 +65,7 @@
 %module-cmd(jni) import org.qore.dataprovider.odt.OdtWriter
 
 module OdtDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for reading and writing ODT documents";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -392,6 +392,10 @@ module OdtDataProvider {
 */
 
 /** @page odtdataproviderreleasenotes OdtDataProvider Release Notes
+
+    @section OdtDataProvider_v1_1 OdtDataProvider Module Version 1.1
+    - enabled DPQL search expressions for OdtReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section OdtDataProvider_v1_0 OdtDataProvider Module Version 1.0
     - initial release

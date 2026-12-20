@@ -40,7 +40,7 @@
 %module-cmd(jni) import org.qore.dataprovider.access.AccessIterator
 
 module AccessDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for reading Access databases";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -212,6 +212,10 @@ module AccessDataProvider {
 */
 
 /** @page accessdataproviderreleasenotes AccessDataProvider Release Notes
+
+    @section AccessDataProvider_v1_1 AccessDataProvider Module Version 1.1
+    - enabled DPQL search expressions for AccessReadDataProvider and AccessTableReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section AccessDataProvider_v1_0 AccessDataProvider Module Version 1.0
     - initial release

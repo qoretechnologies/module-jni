@@ -68,7 +68,7 @@
 %module-cmd(jni) import org.qore.dataprovider.tika.TikaExtractor
 
 module TikaDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for universal content detection and extraction "
         "using Apache Tika";
     author = "David Nichols <david@qore.org>";
@@ -277,6 +277,10 @@ module TikaDataProvider {
 */
 
 /** @page tikadataproviderreleasenotes TikaDataProvider Release Notes
+
+    @section TikaDataProvider_v1_1 TikaDataProvider Module Version 1.1
+    - enabled DPQL search expressions for TikaReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section TikaDataProvider_v1_0 TikaDataProvider Module Version 1.0
     - initial release

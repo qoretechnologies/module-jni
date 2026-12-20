@@ -1,0 +1,57 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%enable-all-warnings
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires FsUtil
+%requires DataProvider
+%requires ExcelDataProvider
+%requires OdsDataProvider
+
+%exec-class SpreadsheetDpqlTest
+
+class SpreadsheetDpqlTest inherits QUnit::Test {
+    constructor() : Test("SpreadsheetDpql", "1.0", \ARGV) {
+        addTestCase("Excel workbook and worksheet", \excelTest());
+        addTestCase("ODS workbook and worksheet", \odsTest());
+        set_return_value(main());
+    }
+
+    excelTest() {
+        TmpDir dir();
+        string path = dir.path + "/orders.xlsx";
+        writeRows(new ExcelWriteDataProvider(path, {"headers": ("id", "region", "amount")}));
+        checkReaders(new ExcelReadDataProvider(path, {"header_names": True}));
+    }
+
+    odsTest() {
+        TmpDir dir();
+        string path = dir.path + "/orders.ods";
+        writeRows(new OdsWriteDataProvider(path, {"headers": ("id", "region", "amount")}));
+        checkReaders(new OdsReadDataProvider(path, {"header_names": True}));
+    }
+
+    private writeRows(AbstractDataProvider writer) {
+        writer.createRecord({"id": 1, "region": "EU", "amount": 120});
+        writer.createRecord({"id": 2, "region": "US", "amount": 80});
+        writer.createRecord({"id": 3, "region": "EU", "amount": 40});
+        writer.commit();
+    }
+
+    private checkReaders(AbstractDataProvider workbook) {
+        AbstractDataProvider sheet = workbook.getChildProvider(workbook.getChildProviderNames()[0]);
+        foreach AbstractDataProvider reader in (workbook, sheet) {
+            assertTrue(reader.supportsSearchExpressions(), reader.className());
+            assertEq((1,), map $1.id, reader.searchRecords('@region == "EU" && @amount >= 100'));
+            assertEq((1, 2), map $1.id, reader.searchRecords('@region == "US" || @amount > 100'));
+            assertEq((2, 3), map $1.id, reader.searchRecords('@amount <= 80'));
+            assertThrows("DATA-PROVIDER-EXPRESSION-ERROR", \reader.searchRecords(),
+                {"id": {"op": "no-such-op", "arg": 1}});
+        }
+    }
+}

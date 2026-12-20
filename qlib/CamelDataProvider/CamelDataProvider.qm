@@ -98,7 +98,7 @@
 %requires Util
 
 module CamelDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for enterprise integration patterns "
         "via Apache Camel";
     author = "David Nichols <david@qore.org>";
@@ -218,6 +218,10 @@ module CamelDataProvider {
 */
 
 /** @page cameldataproviderreleasenotes CamelDataProvider Release Notes
+
+    @section cameldataprovider_v1_1 CamelDataProvider Module Version 1.1
+    - enabled DPQL search expressions for CamelRoutesDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section cameldataprovider_v1_0 CamelDataProvider Module Version 1.0
     - initial release

@@ -55,12 +55,14 @@ public class JdbcTablesDataProvider inherits DataProvider::AbstractDataProvider 
             "desc": "Data provider for listing JDBC database tables; each table is a child provider",
             "supports_children": True,
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
         };
 
         #! Provider summary info
         const ProviderSummaryInfo = cast<hash<DataProviderSummaryInfo>>(ProviderInfo{
-            "name", "desc", "supports_children", "supports_read",
+            "name", "desc", "supports_children", "supports_read", "supports_search_expressions",
         });
 
         #! Record field descriptions for table listing
@@ -197,6 +199,8 @@ public class JdbcTableDataProvider inherits DataProvider::AbstractDataProvider {
             "name": "table",
             "desc": "Data provider for a single JDBC database table",
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
         };
     }

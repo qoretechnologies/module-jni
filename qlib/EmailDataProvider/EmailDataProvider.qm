@@ -63,7 +63,7 @@
 %module-cmd(jni) import org.qore.dataprovider.email.MboxIterator
 
 module EmailDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for reading and writing email messages in EML, MSG, and MBOX formats";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -449,6 +449,10 @@ module EmailDataProvider {
 */
 
 /** @page emaildataproviderreleasenotes EmailDataProvider Release Notes
+
+    @section EmailDataProvider_v1_1 EmailDataProvider Module Version 1.1
+    - enabled DPQL search expressions for EmlReadDataProvider, MboxReadDataProvider, and MsgReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section EmailDataProvider_v1_0 EmailDataProvider Module Version 1.0
     - initial release
