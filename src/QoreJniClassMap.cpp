@@ -3257,19 +3257,22 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
 
     // loads the class by its name; if that is another class than the actual class of the type, of the same name from
     // another class loader, the actual class is used (qore#8072); a type of a class of the global map is loaded only
-    // by the builtin class loader, which loads the classes that the Java class itself can name, so its actual class
-    // is a class of the base class loaders, and a class of the class loader of a Program is never taken for it
-    // (qore#8887): a type that the builtin class loader cannot load is reported by the caller, which uses "auto"
+    // by the builtin class loader, and its actual class is taken only if it is a class of the base class loaders: a
+    // class of another class loader (of a Program, or another loader that isBaseClass() does not count) is never
+    // taken for it (qore#8887); such a type, like one that the builtin class loader cannot load, raises an exception,
+    // which the caller reports, and the caller uses "auto" for the type
     auto load = [&] (bool& base) -> Class* {
         SimpleRefHolder<Class> c(global_build ? loadBuiltinClass(env, jname, base, jpc) : loadClass(env, jname, base,
             jpc));
         if (actual && !env.isSameObject(c->getJavaObject(), actual)) {
             bool actual_base = isBaseClass(env, actual);
-            if (!global_build || actual_base) {
-                base = actual_base;
-                LocalReference<jclass> jc(static_cast<jclass>(env.newLocalRef(actual)));
-                return new Class(jc);
+            if (global_build && !actual_base) {
+                throw QoreJniException("JNI-IMPORT-ERROR", "type '%s' of a class of the global class map is a class "
+                    "of another class loader than the base class loaders", jname);
             }
+            base = actual_base;
+            LocalReference<jclass> jc(static_cast<jclass>(env.newLocalRef(actual)));
+            return new Class(jc);
         }
         return c.release();
     };
