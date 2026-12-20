@@ -1362,6 +1362,9 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/HandOutFailParent.java
     test/java/src/org/qore/jni/test/HandOutFailChild.java
     test/java/src/org/qore/jni/test/HandOutFailUser.java
+    test/java/src/org/qore/jni/test/CopyHandOutBase.java
+    test/java/src/org/qore/jni/test/CopyHandOutChild.java
+    test/java/src/org/qore/jni/test/CopyHandOutIface.java
     test/java/src/org/qore/jni/test/HandOutTypeClass.java
     test/java/src/org/qore/jni/test/HandOutTypeUser.java
     test/java/src/org/qore/jni/test/HandOutTypeImpl.java

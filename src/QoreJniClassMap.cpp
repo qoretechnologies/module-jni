@@ -2618,6 +2618,43 @@ void jni_release_unowned_hand_out(const QoreNamespace& ns, QoreClassHolder& qc_h
     }
 }
 
+//! The copy method of the Qore class of every Java class that is not an interface (qore#8753, qore#8814)
+/** A Java object cannot be copied by Qore, and without a copy method Qore makes a copy of the object with no Java
+    object behind it, which raises OBJECT-INCOMPATIBLE in every call of a Java method: the copy fails closed instead;
+    the copy is destroyed as any object whose copy failed (the destructors of its classes run), and no object is
+    returned.  Qore runs the copy methods of the base classes of a class that are not virtual before its own: for a
+    Java class that extends a Qore class, the copy method of the Qore class has run when the exception is raised
+    (qore#8753).  Whether the Java class extends a Qore class is read when the copy is made, as the method is given
+    to the class before its base classes are added (see jni_set_java_copy())
+*/
+static void exec_java_copy(const QoreClass& thisclass, const void* ptr, QoreObject* self, QoreObject* old,
+        AbstractPrivateData* private_data, RuntimeConfig& rc, ExceptionSink* xsink) {
+    // a Java class that extends a Qore class, directly or through other Java classes, has a link to the generated
+    // class (see jni_set_java_subclass_link())
+    qore_classid_t ctor_cid;
+    if (jni_get_java_subclass_ctor_class(thisclass.getID(), ctor_cid)) {
+        xsink->raiseException("JNI-ERROR", "cannot copy an object of Java class '%s', which extends a Qore class: its "
+            "Java object cannot be copied", thisclass.getName());
+        return;
+    }
+    xsink->raiseException("JNI-ERROR", "cannot copy an object of Java class '%s': its Java object cannot be copied",
+        thisclass.getName());
+}
+
+//! Gives the new Qore class \a qc of the Java class \a jc the copy method that refuses a copy (qore#8814)
+/** Called before the base classes are added, so that an object of the class that a static initializer gives to other
+    code while the class is built (ex: the static initializer of a superclass, which runs when the Qore class of the
+    superclass is made) cannot be copied either.  The class of a Java interface has none: an object of a Java class
+    always has the Qore class of its class, which refuses, and an object of a Qore class that implements the interface
+    has no Java object to copy (its Java object is made when it is given to Java)
+*/
+static void jni_set_java_copy(JniQoreClass& qc, const Class& jc) {
+    assert(!qc.hasCopy());
+    if (!(jc.getModifiers() & JVM_ACC_INTERFACE)) {
+        qc.setCopy(nullptr, exec_java_copy);
+    }
+}
+
 //! Publishes the partial class of a build that failed after it was given to other code (qore#7985)
 /** Called while the error of the build propagates; a pending Java exception is kept for the caller.
 
@@ -3806,6 +3843,9 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
         // build the class WITHOUT m held (only the caller's per-Program parse lock, which is safe to
         // hold across a module load).  Same-thread recursion that reaches this jpath resolves to the
         // partial via the marker; cross-thread creators block on class_create_cond.
+        // a Java object cannot be copied (qore#8814): the copy method is given before the base classes are added,
+        // whose static initializers can give an object of the class to other code
+        jni_set_java_copy(*qc, *jc);
         addSuperClasses(qc, jc, jpath, pgm, jpc);
 
         // initialize now that all parents are set up; this must happen before
@@ -4035,18 +4075,6 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
 #endif
 
     return committed;
-}
-
-//! The copy method of the Qore class of a Java class that extends a Qore class (qore#8753)
-/** The Java object cannot be copied, and a copy without it would raise an exception in every call of a Java method.
-    Qore runs the copy methods of the base classes of a class before its own, as for any class, so the copy method of
-    the Qore class has run when the exception is raised; the copy is then destroyed as any object whose copy failed:
-    the destructors of its classes run, and no object is returned
-*/
-static void exec_java_subclass_copy(const QoreClass& thisclass, const void* ptr, QoreObject* self, QoreObject* old,
-        AbstractPrivateData* private_data, RuntimeConfig& rc, ExceptionSink* xsink) {
-    xsink->raiseException("JNI-ERROR", "cannot copy an object of Java class '%s', which extends a Qore class: its Java "
-        "object cannot be copied", thisclass.getName());
 }
 
 void QoreJniClassMap::addSuperClasses(JniQoreClass* qc, Class* jc, const char* jpath, QoreProgram* pgm,
@@ -4346,8 +4374,7 @@ void QoreJniClassMap::addIndirectQoreBaseClass(Env& env, JniQoreClass& qc, jclas
         "Java superclasses\n", qc.getName(), qc.getID(), qore_parent->getName(), qore_parent->getID());
     qc.addBaseClass(qore_parent, false);
     jni_keep_java_object_for_base_destructors(qc);
-    // the Java object cannot be copied
-    qc.setCopy(nullptr, exec_java_subclass_copy);
+    // the Java object cannot be copied: the class has the copy method of a Java class (see exec_java_copy())
 }
 
 void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* parent, bool interface, QoreProgram* pgm,
@@ -4381,8 +4408,8 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
                     // whichever created it (qore#8753)
                     qc.addBaseClass(qore_parent, false);
                     jni_keep_java_object_for_base_destructors(qc);
-                    // the Java object cannot be copied
-                    qc.setCopy(nullptr, exec_java_subclass_copy);
+                    // the Java object cannot be copied: the class has the copy method of a Java class (see
+                    // exec_java_copy())
                     qc.addBuiltinVirtualBaseClass(QC_OBJECT);
                     return;
                 }
