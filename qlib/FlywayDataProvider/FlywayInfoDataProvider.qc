@@ -54,12 +54,14 @@ public class FlywayInfoDataProvider inherits DataProvider::AbstractDataProvider 
             "name": "info",
             "desc": "Data provider for retrieving Flyway migration information",
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
         };
 
         #! Provider summary info
         const ProviderSummaryInfo = cast<hash<DataProviderSummaryInfo>>(ProviderInfo{
-            "name", "desc", "supports_read",
+            "name", "desc", "supports_read", "supports_search_expressions",
         });
 
         #! Record field descriptions

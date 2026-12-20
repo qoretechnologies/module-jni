@@ -31,6 +31,8 @@ public class OdsWorksheetReadDataProvider inherits DataProvider::AbstractDataPro
         const ProviderInfo = <DataProviderInfo>{
             "type": "OdsWorksheetReadDataProvider",
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
             "constructor_options": OdsReadDataProvider::ConstructorOptions,
             "search_options": OdsReadDataProvider::SearchOptions,
