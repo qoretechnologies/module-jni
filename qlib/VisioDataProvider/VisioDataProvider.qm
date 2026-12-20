@@ -52,7 +52,7 @@
 %module-cmd(jni) import org.qore.dataprovider.visio.VisioIterator
 
 module VisioDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for reading Visio documents";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -176,6 +176,10 @@ module VisioDataProvider {
 */
 
 /** @page visiodataproviderreleasenotes VisioDataProvider Release Notes
+
+    @section VisioDataProvider_v1_1 VisioDataProvider Module Version 1.1
+    - enabled DPQL search expressions for VisioReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section VisioDataProvider_v1_0 VisioDataProvider Module Version 1.0
     - initial release

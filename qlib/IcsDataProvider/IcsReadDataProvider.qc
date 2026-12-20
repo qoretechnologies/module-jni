@@ -31,6 +31,8 @@ public class IcsReadDataProvider inherits DataProvider::AbstractDataProvider {
         const ProviderInfo = <DataProviderInfo>{
             "type": "IcsReadDataProvider",
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
             "constructor_options": ConstructorOptions,
         };

@@ -47,7 +47,7 @@
 %module-cmd(jni) import org.qore.dataprovider.avro.AvroWriter
 
 module AvroDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for reading and writing Apache Avro data files";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -297,6 +297,10 @@ module AvroDataProvider {
 */
 
 /** @page avrodataproviderreleasenotes AvroDataProvider Release Notes
+
+    @section AvroDataProvider_v1_1 AvroDataProvider Module Version 1.1
+    - enabled DPQL search expressions for AvroReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section AvroDataProvider_v1_0 AvroDataProvider Module Version 1.0
     - initial release

@@ -31,6 +31,8 @@ public class AccessReadDataProvider inherits DataProvider::AbstractDataProvider 
         const ProviderInfo = <DataProviderInfo>{
             "type": "AccessReadDataProvider",
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
             "supports_children": True,
             "constructor_options": ConstructorOptions,
