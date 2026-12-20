@@ -46,7 +46,7 @@
 %requires Util
 
 module FlywayDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for Flyway database schema migration";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -245,6 +245,10 @@ module FlywayDataProvider {
 */
 
 /** @page flywaydataproviderreleasenotes FlywayDataProvider Release Notes
+
+    @section flywaydataprovider_v1_1 FlywayDataProvider Module Version 1.1
+    - enabled DPQL search expressions for FlywayInfoDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section flywaydataprovider_v1_0 FlywayDataProvider Module Version 1.0
     - initial release

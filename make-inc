@@ -97,27 +97,50 @@ class MakeInc {
         cmd += sprintf("%y", file);
         system(cmd);
 
-        #FileInputStream f(file);
-        StreamWriter w(new FileOutputStream(outname));
+        writeOutput(outname, sub (StreamWriter w) {
+            if (!opts.verbose) {
+                printf("generating %s: ", orig_outname);
+            }
 
-        if (!opts.verbose) {
-            printf("generating %s: ", orig_outname);
+            pstart = now_us();
+
+            # scan dirs
+            scanDirs(w, tmp.path);
+
+            if (!opts.verbose) {
+                # one summary line instead of a progress character per class
+                int len = foldl $1 + $2, (map $1.len, jar_classes) ?? 0;
+                int compressed_len = foldl $1 + $2, (map $1.compressed_len, jar_classes) ?? 0;
+                printf("%d class%s, %d bytes compressed to %d in %.2fs\n", jar_classes.size(),
+                    jar_classes.size() == 1 ? "" : "es", len, compressed_len,
+                    (now_us() - pstart).durationSecondsFloat());
+            }
+
+            # output class map
+            w.print("DLLLOCAL cmap_t jar_cmap = {\n");
+            map w.printf("    {%y, {%d, %d, %s}},\n", $1.bname, $1.compressed_len, $1.len, $1.class_data_var_name),
+                jar_classes;
+            w.print("};\n");
+        });
+    }
+
+    #! Writes the output file \a outname with \a write, through a temporary file in its directory
+    /** The temporary file replaces \a outname by a rename once it is complete, so the output is never left
+        incomplete, and an output that the user cannot write but can replace (as one left by a build run as root in
+        the user's build directory) is replaced; the temporary file is removed when anything fails (qore#9532)
+    */
+    private static writeOutput(string outname, code write) {
+        string tmpname = sprintf("%s.%d.tmp", outname, getpid());
+        {
+            FileOutputStream os(tmpname);
+            on_error unlink(tmpname);
+            {
+                StreamWriter w(os);
+                write(w);
+            }
+            os.close();
+            rename(tmpname, outname);
         }
-
-        pstart = now_us();
-
-        # scan dirs
-        scanDirs(w, tmp.path);
-
-        if (!opts.verbose) {
-            print(" done\n");
-        }
-
-        # output class map
-        w.print("DLLLOCAL cmap_t jar_cmap = {\n");
-        map w.printf("    {%y, {%d, %d, %s}},\n", $1.bname, $1.compressed_len, $1.len, $1.class_data_var_name),
-            jar_classes;
-        w.print("};\n");
     }
 
     private scanDirs(StreamWriter w, string path, *string jpath) {
@@ -147,7 +170,7 @@ class MakeInc {
         map processClass(w, path, jpath, $1), targ;
     }
 
-    private processClass(StreamWriter w, string path, string jpath, string name) {
+    private processClass(StreamWriter w, string path, *string jpath, string name) {
         if (opts.test && (now_us() - pstart) > 2s) {
             return;
         }
@@ -160,9 +183,6 @@ class MakeInc {
         string file = path + "/" + name;
         if (opts.verbose) {
             printf("processing %y: ", jname);
-        } else {
-            print(".");
-            flush();
         }
 
         string bname = jname;
@@ -204,7 +224,6 @@ class MakeInc {
         }
 
         FileInputStream f(file);
-        StreamWriter w(new FileOutputStream(outname));
 
         string cpp_var = basename(file);
         {
@@ -216,11 +235,13 @@ class MakeInc {
         cpp_var =~ s/\$/_/g;
         cpp_var = sprintf("java_org_qore_jni_%s_class", cpp_var);
 
-        int len = doClassFile(f, w, file, cpp_var);
+        writeOutput(outname, sub (StreamWriter w) {
+            int len = doClassFile(f, w, file, cpp_var);
 
-        string oname = basename(file);
-        oname =~ s/[\.\$]/_/g;
-        w.printf("\nstatic unsigned int java_org_qore_jni_%s_len = %d;\n", oname, len);
+            string oname = basename(file);
+            oname =~ s/[\.\$]/_/g;
+            w.printf("\nstatic unsigned int java_org_qore_jni_%s_len = %d;\n", oname, len);
+        });
     }
 
     private int doClassFile(InputStream f, StreamWriter w, string file, string cpp_var, *bool compress, *reference<int> orig_size) {

@@ -53,7 +53,7 @@
 %module-cmd(jni) import org.qore.dataprovider.powerpoint.PowerPointWriter
 
 module PowerPointDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for reading and writing PowerPoint presentations";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -346,6 +346,10 @@ module PowerPointDataProvider {
 */
 
 /** @page powerpointdataproviderreleasenotes PowerPointDataProvider Release Notes
+
+    @section PowerPointDataProvider_v1_1 PowerPointDataProvider Module Version 1.1
+    - enabled DPQL search expressions for PowerPointReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section PowerPointDataProvider_v1_0 PowerPointDataProvider Module Version 1.0
     - initial release

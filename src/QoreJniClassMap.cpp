@@ -882,7 +882,8 @@ void QoreJniClassMap::initIntern(QoreProgram* pgm) {
         // populate all classes in the vector
         for (auto& i : cvec) {
             // the classes of the shared class loader: their members are called by every Program (qore#8285)
-            populateQoreClass(*i, static_cast<Class*>(i->getManagedUserData()), pgm, Globals::allUnnamedModule);
+            populateQoreClass(*i, static_cast<Class*>(i->getManagedUserData()), pgm,
+                JniAccessTarget{Globals::allUnnamedModule, nullptr});
         }
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
         if (build_depth.end(true)) {
@@ -1334,6 +1335,73 @@ static void jni_check_java_names(Class* jc) {
     LocalReference<jobjectArray> constructors = jc->getDeclaredConstructors();
 }
 
+namespace {
+//! How the entry of a class map with a key is for a Java class (qore#8072)
+enum class JniKeyMatch {
+    None,   //!< the map has no entry with the key
+    Same,   //!< the entry is for the class
+    Other,  //!< the entry is for another class of the same name
+};
+
+//! Returns true if the Qore class is for the Java class, or if its Java class is not known (qore#8072)
+bool jni_is_class_of(Env& env, const JniQoreClass& qc, jclass jc) {
+    const Class* c = static_cast<const Class*>(qc.getManagedUserData());
+    return !c || env.isSameObject(c->getJavaObject(), jc);
+}
+
+//! Returns how the entry of the map with the key is for the Java class; called with QoreJniClassMap::m held
+JniKeyMatch jni_class_key_match(Env& env, const QoreJniClassMapBase& map, const std::string& key, jclass jc) {
+    // an entry whose Java class is not known is taken to be for the class
+    auto match = [&env, jc] (const Class* c) {
+        return !c || env.isSameObject(c->getJavaObject(), jc) ? JniKeyMatch::Same : JniKeyMatch::Other;
+    };
+    if (const JniQoreClass* qc = map.findInternal(key.c_str())) {
+        return jni_is_class_of(env, *qc, jc) ? JniKeyMatch::Same : JniKeyMatch::Other;
+    }
+    QoreJniClassMapBase::in_progress_class_map_t::const_iterator i = map.jcmap_inprogress.find(key);
+    if (i != map.jcmap_inprogress.end()) {
+        return match(i->second->jc);
+    }
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    QoreJniClassMapBase::pending_class_map_t::const_iterator pi = map.pending_classes.find(key);
+    if (pi != map.pending_classes.end()) {
+        return match(pi->second.jc);
+    }
+#endif
+    // the marker of an unusable class does not keep its Java class: the key is the class's, and the class cannot be
+    // used (qore#8872)
+    if (map.findUnusable(key)) {
+        return JniKeyMatch::Same;
+    }
+    return JniKeyMatch::None;
+}
+}  // namespace
+
+std::string QoreJniClassMap::getClassKey(Env& env, const QoreJniClassMapBase& map, const char* jpath, jclass jc) {
+    assert(jc);
+    std::string key(jpath);
+    if (jni_class_key_match(env, map, key, jc) != JniKeyMatch::Other) {
+        return key;
+    }
+    // the key of the class among the keys of the other classes of the same name, or the first that is not used
+    std::string prefix(jpath);
+    prefix += ';';
+    std::set<std::string> keys;
+    map.getKeys(prefix, keys);
+    for (const std::string& k : keys) {
+        if (jni_class_key_match(env, map, k, jc) == JniKeyMatch::Same) {
+            return k;
+        }
+    }
+    for (size_t n = 1; ; ++n) {
+        key = prefix;
+        key += std::to_string(n);
+        if (keys.find(key) == keys.end()) {
+            return key;
+        }
+    }
+}
+
 JniQoreClass* QoreJniClassMap::findCreateQoreClass(Env& env, LocalReference<jclass>& jc, QoreProgram* pgm) {
     LocalReference<jstring> clsName = env.callObjectMethod(jc, Globals::methodClassGetName, nullptr).as<jstring>();
     Env::GetStringUtfChars tname(env, clsName);
@@ -1348,16 +1416,38 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClass(Env& env, LocalReference<jcla
     QoreString jpath(tname.c_str());
     jpath.replaceAll(".", "/");
 
+    bool base = isBaseClass(env, jc);
+    printd(5, "QoreJniClassMap::findCreateQoreClass() '%s' base: %d\n", jpath.c_str(), base);
+    return findCreateQoreClass(env, cname, jpath.c_str(), new Class(jc), base, pgm);
+}
+
+bool QoreJniClassMap::isBaseClass(Env& env, jclass jc) const {
     // see if class is a builtin class or loaded by our custom classloader; a class of the JVM's system class loader
     // (the JVM's classpath) is a global class, as it is when it is loaded by name (see loadClass()): it would
     // otherwise get a second class in the Program, whose objects the global class's types do not accept, and which
     // the Program owns (ex: the value of a plain enum constant of a global class, converted while the class is built)
     LocalReference<jobject> cl = env.callObjectMethod(jc, Globals::methodClassGetClassLoader, nullptr);
-    bool base = (!baseClassLoader && !cl) || (cl && baseClassLoader && env.isSameObject(baseClassLoader, cl))
+    return (!baseClassLoader && !cl) || (cl && baseClassLoader && env.isSameObject(baseClassLoader, cl))
         || (cl && systemClassLoader && env.isSameObject(systemClassLoader, cl));
-    printd(5, "QoreJniClassMap::findCreateQoreClass() '%s' base: %d\n", jpath.c_str(), base);
-    return findCreateQoreClass(env, cname, jpath.c_str(), new Class(jc), base, pgm);
 }
+
+namespace {
+//! Adds an underscore to the Qore name of a Java class whose name is taken in its namespace
+/** @param name the Qore name of the class, with its package
+    @param ic_idx the offset of the separator of an inner class name, which is two underscores, or -1 for a class that
+    is not an inner class
+
+    An inner class gets the underscore after its separator; another class at the end of its name, so that the name of
+    its package is unchanged (qore#8072)
+*/
+void jni_add_class_name_underscore(QoreString& name, qore_offset_t ic_idx) {
+    if (ic_idx == -1) {
+        name.concat('_');
+    } else {
+        name.insertch('_', ic_idx + 2, 1);
+    }
+}
+}  // namespace
 
 JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, const char* jpath, Class* c, QoreProgram* pgm) {
     SimpleRefHolder<Class> cls(c);
@@ -1397,12 +1487,20 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, co
         assert(jpc);
     }
 
+    // the Java internal name of the class
+    std::string jname(jpath);
+    std::replace(jname.begin(), jname.end(), '.', '/');
+    Env env;
+    // the key of the class in the Program's map: a class of the same name from another class loader is another class
+    // (qore#8072)
+    std::string key;
     {
         // brief m for the program-local class-map lookup (never returns a half-built class)
         JniClassMapLocker al;
         // before the map is searched (qore#7985)
         checkUsable(jpath);
-        if (JniQoreClass* qc = jpc->find(jpath)) {
+        key = getClassKey(env, *jpc, jname.c_str(), cls->getJavaObject());
+        if (JniQoreClass* qc = jpc->findInternal(key.c_str())) {
             return qc;
         }
     }
@@ -1436,7 +1534,7 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, co
     // (qore#7703)
     {
         JniClassMapLocker al;
-        if (PendingClassEntry* pe = jpc->findPending(jpath)) {
+        if (PendingClassEntry* pe = jpc->findPending(key.c_str())) {
             int dot = name.rfind('.');
             jni_name_from_class_path(pe->path.c_str(), name);
             sn = name.c_str() + (dot != -1 ? dot + 1 : 0);
@@ -1457,11 +1555,11 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, co
                 QoreString rpath;
                 jni_make_class_path(name, rpath);
                 JniClassMapLocker al;
-                if (!jpc->isPathReservedForOther(rpath.c_str(), jpath)) {
+                if (!jpc->isPathReservedForOther(rpath.c_str(), key.c_str())) {
                     break;
                 }
                 // add an underscore
-                name.insertch('_', ic_idx + 2, 1);
+                jni_add_class_name_underscore(name, ic_idx);
                 sn = name.c_str() + (dot != -1 ? dot + 1 : 0);
                 continue;
 #else
@@ -1478,13 +1576,14 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, co
                     "with that name already exists in the Jni namespace", jni_utf8_to_default(name.c_str()).c_str());
             }
             qc = static_cast<JniQoreClass*>(ec);
-            // make sure the class is not already a representation of the new class
-            if (qc->getJavaName() == name.c_str()) {
+            // make sure the class is not already a representation of the new class: a class of the same name from
+            // another class loader is another class (qore#8072)
+            if (qc->getJavaName() == name.c_str() && jni_is_class_of(env, *qc, cls->getJavaObject())) {
                 return qc;
             }
 
             // add an underscore
-            name.insertch('_', ic_idx + 2, 1);
+            jni_add_class_name_underscore(name, ic_idx);
             sn = name.c_str() + (dot != -1 ? dot + 1 : 0);
         }
     }
@@ -1506,7 +1605,7 @@ JniQoreClass* QoreJniClassMap::findCreateQoreClassInProgram(QoreString& name, co
     assert(qc->isSystem());
     // use the return value: createClassInNamespace() may delete qc and return a pre-existing class
     // on a name collision — using the freed qc afterwards would be a use-after-free
-    qc = createClassInNamespace(ns, *jpc->getJniNamespace(), jpath, cls.release(), qc, *jpc, pgm);
+    qc = createClassInNamespace(ns, *jpc->getJniNamespace(), key.c_str(), cls.release(), qc, *jpc, pgm);
 
     return qc;
 }
@@ -3143,7 +3242,7 @@ bool QoreJniClassMap::typeNameNamesUnboundPending(const char* name, JniExternalP
 }
 
 bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jname, QoreProgram* pgm,
-        JniExternalProgramData* jpc, TypeClass& rv) {
+        JniExternalProgramData* jpc, TypeClass& rv, jclass actual) {
     // the caller has read the jni data of the Program
     assert(pgm);
     JniThreadBuildState& st = jni_build_state;
@@ -3155,6 +3254,25 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
     // names, so they are found or created in the global map
     const bool global_build = jni_current_class_build && jni_current_class_build->global;
     JniExternalProgramData* const type_jpc = global_build ? nullptr : jpc;
+
+    // loads the class by its name; if that is another class than the actual class of the type, of the same name from
+    // another class loader, the actual class is used (qore#8072); a type of a class of the global map is loaded only
+    // by the builtin class loader, which loads the classes that the Java class itself can name, so its actual class
+    // is a class of the base class loaders, and a class of the class loader of a Program is never taken for it
+    // (qore#8887): a type that the builtin class loader cannot load is reported by the caller, which uses "auto"
+    auto load = [&] (bool& base) -> Class* {
+        SimpleRefHolder<Class> c(global_build ? loadBuiltinClass(env, jname, base, jpc) : loadClass(env, jname, base,
+            jpc));
+        if (actual && !env.isSameObject(c->getJavaObject(), actual)) {
+            bool actual_base = isBaseClass(env, actual);
+            if (!global_build || actual_base) {
+                base = actual_base;
+                LocalReference<jclass> jc(static_cast<jclass>(env.newLocalRef(actual)));
+                return new Class(jc);
+            }
+        }
+        return c.release();
+    };
 
     // rules 1 to 3: the class maps, and the builds in progress
     auto check_maps = [&] (bool& done) -> PendingClassEntry* {
@@ -3226,7 +3344,7 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
     if (!no_create && !st.depth) {
         // no class is built on the thread: the class is created
         bool base;
-        SimpleRefHolder<Class> cls(loadClass(env, jname, base, jpc));
+        SimpleRefHolder<Class> cls(load(base));
         QoreString cstr(cname);
         rv.qc = findCreateQoreClass(env, cstr, jname, cls.release(), base, pgm);
         assert(rv.qc);
@@ -3235,11 +3353,7 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
     }
 
     bool base;
-    // a type of a class of the global map is loaded only by the builtin class loader, which loads the classes that
-    // the Java class itself can name; a type that it cannot load is not loaded by the class loader of a Program,
-    // whose classes the class must not take (qore#8887): the exception is reported by the caller, which uses "auto"
-    SimpleRefHolder<Class> cls(global_build ? loadBuiltinClass(env, jname, base, jpc) : loadClass(env, jname, base,
-        jpc));
+    SimpleRefHolder<Class> cls(load(base));
 
     if (base) {
         // the fixed substitutions of findCreateQoreClassInBase()
@@ -3289,7 +3403,8 @@ bool QoreJniClassMap::getTypeClass(Env& env, const char* cname, const char* jnam
         const QoreClass* existing = pgm->findClass(full_path.c_str(), &xsink);
         xsink.clear();
         if (existing && !strcmp(existing->getLanguage(), "Java")
-                && static_cast<const JniQoreClass*>(existing)->getJavaName() == name.c_str()) {
+                && static_cast<const JniQoreClass*>(existing)->getJavaName() == name.c_str()
+                && jni_is_class_of(env, *static_cast<const JniQoreClass*>(existing), cls->getJavaObject())) {
             rv.qc = const_cast<JniQoreClass*>(static_cast<const JniQoreClass*>(existing));
             rv.or_nothing_type = rv.qc->getOrNothingTypeInfo();
             return true;
@@ -3735,14 +3850,15 @@ JniQoreClass* QoreJniClassMap::createClassInNamespace(QoreNamespace* ns, QoreNam
             // Program's class loader, in the unnamed module of that loader; the members of a class of the shared
             // class loader are called by every Program, so its package must be open to every unnamed module
             LocalReference<jobject> pgm_module;
-            jobject access_target = Globals::allUnnamedModule;
+            JniAccessTarget access_target{Globals::allUnnamedModule, nullptr};
 #ifdef _QORE_HAS_QCF_CONDITIONAL_ACCESS
             if (&map != static_cast<QoreJniClassMapBase*>(this)) {
-                jobject loader = static_cast<JniExternalProgramData&>(map).getClassLoader();
+                JniExternalProgramData& pgm_map = static_cast<JniExternalProgramData&>(map);
+                jobject loader = pgm_map.getClassLoader();
                 if (loader) {
                     Env env;
                     pgm_module = env.callObjectMethod(loader, Globals::methodClassLoaderGetUnnamedModule, nullptr);
-                    access_target = pgm_module;
+                    access_target = {pgm_module, pgm_map.getProgram()};
                 }
             }
 #endif
@@ -4326,13 +4442,14 @@ void QoreJniClassMap::addSuperClass(Env& env, JniQoreClass& qc, jni::Class* pare
             }
         }
 
-        if (cls) {
+        if (cls && env.isSameObject(cls->getJavaObject(), parent->getJavaObject())) {
             QoreString cstr(chars.c_str());
             pc = findCreateQoreClass(env, cstr, jpath.c_str(), cls.release(), base, pgm);
         } else {
             // the parent is not visible by name to the module's and the Program's class loaders, only to the class
             // loader of the class (ex: an interface loaded by an isolated class loader, implemented by a proxy class
-            // made with implement_interface(), qore#7739): the Qore class is made from the parent class itself
+            // made with implement_interface(), qore#7739), or its name loads another class of the same name from
+            // another class loader (qore#8072): the Qore class is made from the parent class itself
             LocalReference<jclass> pjc = parent->getJavaObjectRef();
             pc = findCreateQoreClass(env, pjc, pgm);
         }
@@ -4358,7 +4475,8 @@ std::atomic<int64> QoreJniClassMap::dbg_warnings_after_unlock{0};
 std::atomic<int64> QoreJniClassMap::dbg_warnings_locked{0};
 #endif
 
-void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
+void QoreJniClassMap::populateQoreClass(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target) {
 #ifdef _QORE_HAS_CLASS_OWNER_MODULE_HELPER
     // the members of a class have the owner of the class, also when they are added after it was created; a class
     // with no owner (a class of a Program's own class loader created outside of a module) gives its members the module
@@ -4927,7 +5045,8 @@ static void jni_add_loose_varargs_variants(std::vector<JniLooseVariant>& variant
     }
 }
 
-void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
+void QoreJniClassMap::doConstructors(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target) {
     Env env;
 
     // get constructor methods
@@ -5441,89 +5560,98 @@ const QoreTypeInfo* QoreJniClassMap::getQoreTypeIntern(Env& env, jclass cls, con
 
     printd(LogLevel, "QoreJniClassMap::getQoreType() class: '%s' jname: '%s'\n", cname.c_str(), jname.c_str());
 
+    // a class of the global map never takes a type from the map of a Program (qore#8887): see getTypeClass()
+    const bool global_build = jni_current_class_build && jni_current_class_build->global;
+    // a class of the Program with the name of another class of the Program's map, from another class loader, has a
+    // key of its own, and is not found by its name (qore#8072); not for a class of the global map, whose types are
+    // classes of the base class loaders, found by their names
+    const QoreTypeInfo* class_type = nullptr;
+    if (!jpc || global_build || !getOwnKeyClassType(env, cls, cname.c_str(), jname.c_str(), pgm, jpc, class_type)) {
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
-    // the class of the type, or its pending class type (qore#7703)
-    TypeClass tc;
-    try {
-        getTypeClass(env, cname.c_str(), jname.c_str(), pgm, jpc, tc);
-    } catch (JniClassCreationCycleException&) {
-        // the creation of the class fails: its type must not depend on the order in which threads ran
-        // (qore#8135)
-        throw;
-    } catch (JniPartialClassRefused&) {
-        // the value of a constant is read when it is used (qore#7703)
-        throw;
-    } catch (jni::Exception& e) {
-        // see below
-        printd(5, "QoreJniClassMap::getQoreType() failed to load '%s'; using auto type\n", jname.c_str());
-        ExceptionSink xsink;
-        e.convert(&xsink);
-        {
-            QoreStringValueHelper err(xsink.getExceptionErr());
-            QoreStringValueHelper desc(xsink.getExceptionDesc());
-            reportClassLoadRelaxation(jname.c_str(), err->c_str(), desc->c_str());
+        // the class of the type, or its pending class type (qore#7703)
+        TypeClass tc;
+        try {
+            getTypeClass(env, cname.c_str(), jname.c_str(), pgm, jpc, tc, cls);
+        } catch (JniClassCreationCycleException&) {
+            // the creation of the class fails: its type must not depend on the order in which threads ran
+            // (qore#8135)
+            throw;
+        } catch (JniPartialClassRefused&) {
+            // the value of a constant is read when it is used (qore#7703)
+            throw;
+        } catch (jni::Exception& e) {
+            // see below
+            printd(5, "QoreJniClassMap::getQoreType() failed to load '%s'; using auto type\n", jname.c_str());
+            ExceptionSink xsink;
+            e.convert(&xsink);
+            {
+                QoreStringValueHelper err(xsink.getExceptionErr());
+                QoreStringValueHelper desc(xsink.getExceptionDesc());
+                reportClassLoadRelaxation(jname.c_str(), err->c_str(), desc->c_str());
+            }
+            xsink.clear();
+            return autoTypeInfo;
         }
-        xsink.clear();
-        return autoTypeInfo;
-    }
-    // the or-nothing type of the class, or of its pending class type; a type in the no-create mode that cannot be
-    // resolved is not used (see JniTypeNoCreateScope)
-    const QoreTypeInfo* class_type = tc.or_nothing_type ? tc.or_nothing_type : autoTypeInfo;
+        // the or-nothing type of the class, or of its pending class type; a type in the no-create mode that cannot be
+        // resolved is not used (see JniTypeNoCreateScope)
+        class_type = tc.or_nothing_type ? tc.or_nothing_type : autoTypeInfo;
 #else
-    // find or create a class for the type; use the coordinated lookup so a type that refers back to
-    // the class currently being created on this thread resolves to the in-progress partial instead
-    // of re-entering creation (which would copy a half-built class)
-    JniQoreClass* qc = findClassOrSelfPartial(*this, jname.c_str());
-    if (!qc) {
-        // try to find mapping in Program-specific class map, but not for a class of the global map, which must
-        // never take a type from the map of a Program (qore#8887)
-        const bool global_build = jni_current_class_build && jni_current_class_build->global;
-        if (jpc && !global_build) {
-            assert(static_cast<QoreJniClassMapBase*>(jpc) != static_cast<QoreJniClassMapBase*>(this));
-            qc = findClassOrSelfPartial(*jpc, jname.c_str());
-        }
-
+        // find or create a class for the type; use the coordinated lookup so a type that refers back to
+        // the class currently being created on this thread resolves to the in-progress partial instead
+        // of re-entering creation (which would copy a half-built class)
+        JniQoreClass* qc = findClassOrSelfPartial(*this, jname.c_str());
         if (!qc) {
-            printd(LogLevel, "QoreJniClassMap::getQoreType() creating cname: '%s' jname: '%s'\n", cname.c_str(),
-                jname.c_str());
-            try {
-                bool base;
-                // a class of the global map loads its types with the builtin class loader only (see getTypeClass())
-                SimpleRefHolder<Class> cls(global_build ? loadBuiltinClass(env, jname.c_str(), base, jpc)
-                    : loadClass(env, jname.c_str(), base, jpc));
-                qc = findCreateQoreClass(env, cname, jname.c_str(), cls.release(), base, pgm);
-                assert(qc);
-            } catch (JniClassCreationCycleException&) {
-                // the creation of the class fails: its type must not depend on the order in which threads ran
-                // (qore#8135)
-                throw;
-            } catch (jni::Exception& e) {
-                // A type that appears only in a signature and cannot be loaded must not make the
-                // class being built unimportable: Java itself loads and uses such a class as long as
-                // the members mentioning the missing type are not called, and optional dependencies
-                // are common.  The type is therefore relaxed to "auto" and class creation continues.
-                //
-                // This is one of the few places where an exception is deliberately not propagated, so
-                // it is always reported: relaxing the type changes the class signature, which means a
-                // class built here does not compare equal to the same Java class built where the
-                // dependency did resolve, and objects of one will not satisfy declared types of the
-                // other.  Reported once per class so a missing optional JAR cannot flood the output.
-                printd(5, "QoreJniClassMap::getQoreType() failed to load '%s'; using auto type\n",
+            // try to find mapping in Program-specific class map, but not for a class of the global map, which must
+            // never take a type from the map of a Program (qore#8887)
+            if (jpc && !global_build) {
+                assert(static_cast<QoreJniClassMapBase*>(jpc) != static_cast<QoreJniClassMapBase*>(this));
+                qc = findClassOrSelfPartial(*jpc, jname.c_str());
+            }
+
+            if (!qc) {
+                printd(LogLevel, "QoreJniClassMap::getQoreType() creating cname: '%s' jname: '%s'\n", cname.c_str(),
                     jname.c_str());
-                ExceptionSink xsink;
-                e.convert(&xsink);
-                {
-                    QoreStringValueHelper err(xsink.getExceptionErr());
-                    QoreStringValueHelper desc(xsink.getExceptionDesc());
-                    reportClassLoadRelaxation(jname.c_str(), err->c_str(), desc->c_str());
+                try {
+                    bool base;
+                    // a class of the global map loads its types with the builtin class loader only (see
+                    // getTypeClass())
+                    SimpleRefHolder<Class> cls(global_build ? loadBuiltinClass(env, jname.c_str(), base, jpc)
+                        : loadClass(env, jname.c_str(), base, jpc));
+                    qc = findCreateQoreClass(env, cname, jname.c_str(), cls.release(), base, pgm);
+                    assert(qc);
+                } catch (JniClassCreationCycleException&) {
+                    // the creation of the class fails: its type must not depend on the order in which threads ran
+                    // (qore#8135)
+                    throw;
+                } catch (jni::Exception& e) {
+                    // A type that appears only in a signature and cannot be loaded must not make the
+                    // class being built unimportable: Java itself loads and uses such a class as long as
+                    // the members mentioning the missing type are not called, and optional dependencies
+                    // are common.  The type is therefore relaxed to "auto" and class creation continues.
+                    //
+                    // This is one of the few places where an exception is deliberately not propagated, so
+                    // it is always reported: relaxing the type changes the class signature, which means a
+                    // class built here does not compare equal to the same Java class built where the
+                    // dependency did resolve, and objects of one will not satisfy declared types of the
+                    // other.  Reported once per class so a missing optional JAR cannot flood the output.
+                    printd(5, "QoreJniClassMap::getQoreType() failed to load '%s'; using auto type\n",
+                        jname.c_str());
+                    ExceptionSink xsink;
+                    e.convert(&xsink);
+                    {
+                        QoreStringValueHelper err(xsink.getExceptionErr());
+                        QoreStringValueHelper desc(xsink.getExceptionDesc());
+                        reportClassLoadRelaxation(jname.c_str(), err->c_str(), desc->c_str());
+                    }
+                    xsink.clear();
+                    return autoTypeInfo;
                 }
-                xsink.clear();
-                return autoTypeInfo;
             }
         }
-    }
-    const QoreTypeInfo* class_type = qc->getOrNothingTypeInfo();
+        class_type = qc->getOrNothingTypeInfo();
 #endif
+    }
+    assert(class_type);
 
     // Java lists and maps
     if (const QoreTypeInfo* ti = jni_get_collection_type(env, cls, class_type, altType, use, member)) {
@@ -5569,8 +5697,66 @@ const QoreTypeInfo* QoreJniClassMap::getQoreTypeIntern(Env& env, jclass cls, con
     return class_type;
 }
 
+bool QoreJniClassMap::getOwnKeyClassType(Env& env, jclass cls, const char* cname, const char* jname,
+        QoreProgram* pgm, JniExternalProgramData* jpc, const QoreTypeInfo*& class_type) {
+    {
+        JniClassMapLocker al;
+        // before the maps are searched (qore#7985)
+        checkUsable(jname);
+        std::string key = getClassKey(env, *jpc, jname, cls);
+        if (key == jname) {
+            return false;
+        }
+        if (JniQoreClass* qc = jpc->findInternal(key.c_str())) {
+            class_type = qc->getOrNothingTypeInfo();
+            return true;
+        }
+        in_progress_class_map_t::const_iterator i = jpc->jcmap_inprogress.find(key);
+        if (i != jpc->jcmap_inprogress.end()) {
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+            if (i->second == jni_current_class_build) {
+                // the class's own type; the class is complete when it is published
+                class_type = i->second->partial->getOrNothingTypeInfo();
+                return true;
+            }
+#else
+            if (i->second->tid == q_gettid()) {
+                // the class's own type, or that of a class that refers back to it while it is built
+                class_type = i->second->partial->getOrNothingTypeInfo();
+                return true;
+            }
+#endif
+        }
+    }
+    // a class of the base class loaders is a global class, which is found by its name
+    if (isBaseClass(env, cls)) {
+        return false;
+    }
+#ifdef _QORE_HAS_PENDING_CLASS_TYPE
+    if (jni_type_no_create) {
+        // no type of a Qore method can name the class (see JniTypeNoCreateScope)
+        jni_type_no_match = true;
+        class_type = autoTypeInfo;
+        return true;
+    }
+    if (jni_build_state.depth) {
+        // a class is built on the thread: the class is not created here, as it could wait for another class, and the
+        // pending class types are for the classes found by their names; the type is relaxed
+        class_type = autoTypeInfo;
+        return true;
+    }
+#endif
+    // the class is created now
+    QoreString name(cname);
+    LocalReference<jclass> jc(static_cast<jclass>(env.newLocalRef(cls)));
+    JniQoreClass* qc = findCreateQoreClassInProgram(name, jname, new Class(jc), pgm);
+    assert(qc);
+    class_type = qc->getOrNothingTypeInfo();
+    return true;
+}
+
 void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env,
-        jobjectArray mArray, jobject access_target, MethodOrigin origin) {
+        jobjectArray mArray, const JniAccessTarget& access_target, MethodOrigin origin) {
     bool abstract_class = jc->getModifiers() & JVM_ACC_ABSTRACT;
 
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
@@ -5752,7 +5938,8 @@ void QoreJniClassMap::doMethodsIntern(JniQoreClass& qc, jni::Class* jc, QoreProg
 }
 
 bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class* jc, const char* name,
-        bool is_static, const type_vec_t& params, QoreProgram* pgm, int64 partial_flags, jobject access_target) {
+        bool is_static, const type_vec_t& params, QoreProgram* pgm, int64 partial_flags,
+        const JniAccessTarget& access_target) {
     // find the public Java methods with fixed parameters that have the parameter types; Class.getMethods() returns
     // the inherited public methods as well
     std::vector<std::unique_ptr<JniMethodEntry>> entries;
@@ -5845,7 +6032,8 @@ bool QoreJniClassMap::addInheritedFixedArityVariant(JniQoreClass& qc, jni::Class
     return true;
 }
 
-void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, jobject access_target) {
+void QoreJniClassMap::doMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm,
+        const JniAccessTarget& access_target) {
     Env env;
 
     LocalReference<jobjectArray> mArray = jc->getDeclaredMethods();
@@ -5877,7 +6065,7 @@ static std::string jni_get_package_name(Env& env, jclass cls) {
 }
 
 void QoreJniClassMap::doIntermediateMethods(JniQoreClass& qc, Class* jc, QoreProgram* pgm, Env& env,
-        jobject access_target) {
+        const JniAccessTarget& access_target) {
     LocalReference<jclass> parent = env.callObjectMethod(jc->getJavaObject(), Globals::methodClassGetSuperClass,
         nullptr).as<jclass>();
     if (!parent) {
@@ -5900,7 +6088,7 @@ void QoreJniClassMap::doIntermediateMethods(JniQoreClass& qc, Class* jc, QorePro
 }
 
 void QoreJniClassMap::doInheritedDefaultMethods(JniQoreClass& qc, jni::Class* jc, QoreProgram* pgm, Env& env,
-        jobject access_target) {
+        const JniAccessTarget& access_target) {
     jvalue jarg;
     jarg.l = jc->getJavaObject();
     LocalReference<jobjectArray> dArray = env.callStaticObjectMethod(Globals::classJavaCollectionTypes,
@@ -8517,6 +8705,31 @@ int64 JniExternalProgramData::getCompilationCacheSizeForTest(const QoreProgram* 
     return rv;
 }
 #endif
+
+jobject JniExternalProgramData::getProgramClassLoader(JNIEnv* e, const QoreProgram* pgm) noexcept {
+    if (Jvm::isForkedChild()) {
+        return nullptr;
+    }
+    try {
+        JniProgramDataRegistry& reg = jni_pgm_data();
+        // the data is kept alive by the lock, as its destructor, which can run at the same time, unregisters it first
+        std::lock_guard<std::mutex> guard(reg.lock);
+        auto range = reg.pgms.equal_range(pgm);
+        for (auto i = range.first; i != range.second; ++i) {
+            jobject loader = i->second->getClassLoader();
+            if (loader) {
+                jobject rv = e->NewLocalRef(loader);
+                if (e->ExceptionCheck()) {
+                    e->ExceptionClear();
+                    return nullptr;
+                }
+                return rv;
+            }
+        }
+    } catch (...) {
+    }
+    return nullptr;
+}
 
 bool JniExternalProgramData::hasProgramData(const QoreProgram* pgm) {
     if (Jvm::isForkedChild()) {

@@ -68,7 +68,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ods.OdsWriter
 
 module OdsDataProvider {
-    version = "1.1";
+    version = "1.2";
     desc = "user module providing a data provider API for reading and writing ODS spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -539,6 +539,10 @@ module OdsDataProvider {
 */
 
 /** @page odsdataproviderreleasenotes OdsDataProvider Release Notes
+
+    @section OdsDataProvider_v1_2 OdsDataProvider Module Version 1.2
+    - enabled DPQL search expressions for OdsReadDataProvider and OdsWorksheetReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section OdsDataProvider_v1_1 OdsDataProvider Module Version 1.1
     - added the opt-in \c source_row read option (default \c False) to include each record's physical 1-based sheet

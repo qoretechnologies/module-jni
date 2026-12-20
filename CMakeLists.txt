@@ -21,6 +21,25 @@ if (POLICY CMP0042)
     cmake_policy(SET CMP0042 NEW)
 endif()
 
+# a configure run as root in a build tree that another user owns would leave root-owned files there (qore#9532)
+include(${CMAKE_SOURCE_DIR}/cmake/QoreJniBuildOwner.cmake)
+qore_jni_current_uid(_qore_jni_configure_uid)
+if(NOT _qore_jni_configure_uid STREQUAL "")
+    qore_jni_check_configure_owner("${_qore_jni_configure_uid}" "${CMAKE_BINARY_DIR}")
+endif()
+# the install target installs the outputs of the last build without building, so that "sudo make install" cannot
+# rebuild the tree as root (as the Qore CMake macros of recent Qore versions also set for a standalone module); an
+# explicit -DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=OFF is kept (qore#9532)
+if (NOT DEFINED CMAKE_SKIP_INSTALL_ALL_DEPENDENCY)
+    set(CMAKE_SKIP_INSTALL_ALL_DEPENDENCY ON CACHE BOOL "Install built module files without rebuilding all")
+endif()
+# and a build step run as root in a build tree that another user owns, as "sudo make install" of a tree that is not up
+# to date runs with CMAKE_SKIP_INSTALL_ALL_DEPENDENCY=OFF, fails before its command (qore#9532); set before any target
+# is added
+if (UNIX)
+    qore_jni_setup_root_build_guard("${CMAKE_BINARY_DIR}" "${CMAKE_SOURCE_DIR}/cmake/qore-jni-root-build-guard.sh")
+endif()
+
 # a Qore build tree named by QORE_GIT_ROOT, if any (cached: see the helper)
 include(${CMAKE_SOURCE_DIR}/cmake/QoreDirFromGitRoot.cmake)
 # accessor-backed static class variables (QoreClass::addBuiltinStaticVarWithAccessors()) and union types are
@@ -238,7 +257,25 @@ endif()
 message(STATUS "Qore getReferencedPrivateDataIfExists() support: ${QORE_JNI_HAVE_PRIVATE_DATA_IF_EXISTS}")
 
 SET(_qore_jni_sentinel ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.sentinel)
+# javac writes the classes of qore-jni-qore.jar into a directory of their own, and the jar is made of the whole
+# directory: its rule does not depend on what an earlier build left in the build tree, so a reconfigure does not
+# change it (qore#9532)
+SET(QORE_JNI_CLASS_DIR ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-classes)
+# and the classes of the compiler that the module embeds into one of their own: no rule writes a class file into the
+# build directory itself, which add_jar() puts on the classpath of every jar without an OUTPUT_DIR, so a jar can only
+# compile against the classes of the jars that it names in INCLUDE_JARS (qore#9532)
+SET(QORE_JNI_COMPILER_CLASS_DIR ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-compiler-classes)
 SET(_qore_jni_compiler_sentinel ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-compiler.sentinel)
+# the classes that builds before qore#9532 compiled into the build directory itself would still be on the classpath
+# of those jars, so that a missing INCLUDE_JARS would not fail in such a build tree; nothing makes them anymore, and
+# they are removed when that is safe (see the helper)
+include(${CMAKE_SOURCE_DIR}/cmake/QoreJniBuildDirClasses.cmake)
+qore_jni_remove_build_dir_classes(_qore_jni_removed_org "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+if (NOT _qore_jni_removed_org STREQUAL "")
+    message(STATUS "Removed the classes of an earlier build in ${_qore_jni_removed_org} (qore#9532)")
+elseif (EXISTS ${CMAKE_BINARY_DIR}/org)
+    message(STATUS "Left ${CMAKE_BINARY_DIR}/org in place: ${_qore_jni_removed_org_reason} (qore#9532)")
+endif()
 
 # adds a make rule for java -> class generation annd class -> inc generation
 MACRO(GENERATE_JAVA _input)
@@ -250,13 +287,13 @@ MACRO(GENERATE_JAVA _input)
     SET(_inc_outfile ${CMAKE_CURRENT_BINARY_DIR}/JavaClass${_base}.inc)
     add_custom_command(
         OUTPUT ${_inc_outfile}
-        COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${CMAKE_CURRENT_BINARY_DIR}/${_class_file} ${_inc_outfile}
-        DEPENDS jni-sentinel ${CMAKE_CURRENT_BINARY_DIR}/${_class_file}
+        COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${QORE_JNI_CLASS_DIR}/${_class_file} ${_inc_outfile}
+        DEPENDS jni-sentinel ${QORE_JNI_CLASS_DIR}/${_class_file}
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         VERBATIM
     )
 
-    SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${_class_file})
+    SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${QORE_JNI_CLASS_DIR}/${_class_file})
     SET(JAVA_JAR_SRC ${JAVA_JAR_SRC} ${CMAKE_SOURCE_DIR}/src/java/${_input})
     SET(QORE_INC_FILES ${QORE_INC_FILES} ${_inc_outfile})
 
@@ -285,13 +322,14 @@ MACRO(GENERATE_JAVA _input)
         endif()
         add_custom_command(
             OUTPUT ${_inc_outfile}
-            COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${_inc_infile} ${_inc_outfile}
-            DEPENDS jni-sentinel ${_inc_infile}
+            COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${QORE_JNI_CLASS_DIR}/${_inc_infile}
+                ${_inc_outfile}
+            DEPENDS jni-sentinel ${QORE_JNI_CLASS_DIR}/${_inc_infile}
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
             VERBATIM
         )
 
-        SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${_inc_infile})
+        SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${QORE_JNI_CLASS_DIR}/${_inc_infile})
         SET(QORE_INC_FILES ${QORE_INC_FILES} ${_inc_outfile})
     endforeach()
 ENDMACRO(GENERATE_JAVA)
@@ -314,19 +352,6 @@ MACRO(GENERATE_JAR _input _output)
     SET(QORE_INC_FILES ${QORE_INC_FILES} ${_inc_outfile})
 ENDMACRO(GENERATE_JAR)
 
-
-# adds a make rule for java -> jar generation using qjava2jar
-MACRO(MAKE_QJAR _output _classpath _root)
-    add_custom_command(
-        OUTPUT ${_output}
-        COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
-            --root=${_root} -d ${CMAKE_CURRENT_BINARY_DIR} ${_output} ${ARGN} -cp ${_classpath}
-        DEPENDS ${module_name} ${ARGN}
-        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-        VERBATIM
-    )
-ENDMACRO(MAKE_QJAR)
-
 # Shared spreadsheet display format code parser, column types and worksheet name rules (compiled into the Excel
 # and ODS data provider jars)
 set(SPREADSHEET_FORMAT_SOURCES
@@ -348,15 +373,12 @@ set(QORE_AOT_QMOD_DIR ${CMAKE_BINARY_DIR}/qlib-qmod)
 set(QORE_STAGED_QLIB_DIR ${CMAKE_BINARY_DIR}/qlib)
 
 # Refuse stale generated provider JARs left in the source tree by pre-#8631 builds: they would
-# shadow build-tree JARs during qcc/AOT copy_directory staging and install(FILES ...) globs.
-file(GLOB _stale_src_provider_jars "${CMAKE_SOURCE_DIR}/qlib/*/jar/qore-dataprovider-*.jar")
-if (_stale_src_provider_jars)
-    string(JOIN "\n  " _stale_list ${_stale_src_provider_jars})
-    message(FATAL_ERROR
-        "Stale generated provider JAR(s) found in source tree qlib/:\n  ${_stale_list}\n"
-        "Generated JARs are staged in the build tree only (qore#8631); remove these untracked files "
-        "(e.g. rm -f qlib/*/jar/qore-dataprovider-*.jar) and re-run cmake.")
-endif()
+# shadow build-tree JARs during qcc/AOT copy_directory staging and install(FILES ...) globs.  By default, the ones that
+# git reports as untracked and ignored are moved into ${CMAKE_BINARY_DIR}/stale-source-jars/ first (qore#9532).
+option(QORE_JNI_QUARANTINE_STALE_SOURCE_JARS
+    "Move stale generated provider jars that git reports as untracked and ignored out of the source qlib/" ON)
+include(${CMAKE_SOURCE_DIR}/cmake/QoreJniStaleSourceJars.cmake)
+qore_jni_handle_stale_source_jars("${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}" ${QORE_JNI_QUARANTINE_STALE_SOURCE_JARS})
 
 # Every data provider jar generated below stays in the build tree: it is emitted as
 # ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-<name>.jar and staged into
@@ -408,7 +430,7 @@ add_custom_target(qore-excel-jar
 )
 
 # install the Excel jar file manually
-install(FILES ${EXCEL_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/ExcelDataProvider/jar)
+qore_jni_install_provider_jar(${EXCEL_JAR} ExcelDataProvider)
 
 # Word data provider jar
 set(WORD_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-word.jar)
@@ -438,7 +460,7 @@ add_custom_target(qore-word-jar
 )
 
 # install the Word jar file manually
-install(FILES ${WORD_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/WordDataProvider/jar)
+qore_jni_install_provider_jar(${WORD_JAR} WordDataProvider)
 
 # Visio data provider jar
 set(VISIO_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-visio.jar)
@@ -465,7 +487,7 @@ add_custom_target(qore-visio-jar
 )
 
 # install the Visio jar file manually
-install(FILES ${VISIO_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/VisioDataProvider/jar)
+qore_jni_install_provider_jar(${VISIO_JAR} VisioDataProvider)
 
 # Access data provider jar
 set(ACCESS_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-access.jar)
@@ -492,7 +514,7 @@ add_custom_target(qore-access-jar
 )
 
 # install the Access jar file manually
-install(FILES ${ACCESS_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/AccessDataProvider/jar)
+qore_jni_install_provider_jar(${ACCESS_JAR} AccessDataProvider)
 
 # Email data provider jar
 set(EMAIL_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-email.jar)
@@ -522,7 +544,7 @@ add_custom_target(qore-email-jar
 )
 
 # install the Email jar file manually
-install(FILES ${EMAIL_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/EmailDataProvider/jar)
+qore_jni_install_provider_jar(${EMAIL_JAR} EmailDataProvider)
 
 # OPC UA data provider jar (first-party schema resolver and server runtime compiled against the bundled Milo and
 # Netty jars; GenericServer serves an OS-assigned port through a Netty channel)
@@ -557,7 +579,7 @@ add_custom_target(qore-opcua-jar
 )
 
 # install the OPC UA jar file manually
-install(FILES ${OPCUA_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/OpcUaDataProvider/jar)
+qore_jni_install_provider_jar(${OPCUA_JAR} OpcUaDataProvider)
 
 # PowerPoint data provider jar
 set(POWERPOINT_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-powerpoint.jar)
@@ -585,7 +607,7 @@ add_custom_target(qore-powerpoint-jar
 )
 
 # install the PowerPoint jar file manually
-install(FILES ${POWERPOINT_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/PowerPointDataProvider/jar)
+qore_jni_install_provider_jar(${POWERPOINT_JAR} PowerPointDataProvider)
 
 # ODS data provider jar
 set(ODS_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-ods.jar)
@@ -617,7 +639,7 @@ add_custom_target(qore-ods-jar
 )
 
 # install the ODS jar file manually
-install(FILES ${ODS_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/OdsDataProvider/jar)
+qore_jni_install_provider_jar(${ODS_JAR} OdsDataProvider)
 
 # ODT data provider jar
 set(ODT_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-odt.jar)
@@ -645,7 +667,7 @@ add_custom_target(qore-odt-jar
 )
 
 # install the ODT jar file manually
-install(FILES ${ODT_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/OdtDataProvider/jar)
+qore_jni_install_provider_jar(${ODT_JAR} OdtDataProvider)
 
 # ODP data provider jar
 set(ODP_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-odp.jar)
@@ -673,7 +695,7 @@ add_custom_target(qore-odp-jar
 )
 
 # install the ODP jar file manually
-install(FILES ${ODP_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/OdpDataProvider/jar)
+qore_jni_install_provider_jar(${ODP_JAR} OdpDataProvider)
 
 # ICS (iCalendar) data provider jar
 set(ICS_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-ics.jar)
@@ -701,7 +723,7 @@ add_custom_target(qore-ics-jar
 )
 
 # install the ICS jar file manually
-install(FILES ${ICS_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/IcsDataProvider/jar)
+qore_jni_install_provider_jar(${ICS_JAR} IcsDataProvider)
 
 # VCF (vCard) data provider jar
 set(VCF_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-vcf.jar)
@@ -729,7 +751,7 @@ add_custom_target(qore-vcf-jar
 )
 
 # install the VCF jar file manually
-install(FILES ${VCF_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/VcfDataProvider/jar)
+qore_jni_install_provider_jar(${VCF_JAR} VcfDataProvider)
 
 # Apache Avro data provider jar
 set(AVRO_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-avro.jar)
@@ -757,7 +779,7 @@ add_custom_target(qore-avro-jar
 )
 
 # install the Avro jar file manually
-install(FILES ${AVRO_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/AvroDataProvider/jar)
+qore_jni_install_provider_jar(${AVRO_JAR} AvroDataProvider)
 
 # JasperReports data provider jar
 set(JASPER_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-jasperreports.jar)
@@ -784,7 +806,7 @@ add_custom_target(qore-jasper-jar
 )
 
 # install the JasperReports jar file manually
-install(FILES ${JASPER_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/JasperReportsDataProvider/jar)
+qore_jni_install_provider_jar(${JASPER_JAR} JasperReportsDataProvider)
 
 # Flyway data provider jar
 set(FLYWAY_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-flyway.jar)
@@ -810,7 +832,7 @@ add_custom_target(qore-flyway-jar
 )
 
 # install the Flyway jar file manually
-install(FILES ${FLYWAY_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/FlywayDataProvider/jar)
+qore_jni_install_provider_jar(${FLYWAY_JAR} FlywayDataProvider)
 
 # Apache Tika data provider jar
 set(TIKA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-tika.jar)
@@ -839,7 +861,7 @@ add_custom_target(qore-tika-jar
 )
 
 # install the Tika jar file manually
-install(FILES ${TIKA_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/TikaDataProvider/jar)
+qore_jni_install_provider_jar(${TIKA_JAR} TikaDataProvider)
 
 # JDBC generic data provider jar (no external deps — JDBC is JDK built-in)
 set(JDBC_DP_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-jdbc.jar)
@@ -866,7 +888,7 @@ add_custom_target(qore-jdbc-dp-jar
 )
 
 # install the JDBC data provider jar file manually
-install(FILES ${JDBC_DP_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/JdbcDataProvider/jar)
+qore_jni_install_provider_jar(${JDBC_DP_JAR} JdbcDataProvider)
 
 # Apache Camel data provider jar
 set(CAMEL_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-camel.jar)
@@ -893,7 +915,7 @@ add_custom_target(qore-camel-jar
 )
 
 # install the Camel jar file manually
-install(FILES ${CAMEL_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/CamelDataProvider/jar)
+qore_jni_install_provider_jar(${CAMEL_JAR} CamelDataProvider)
 
 set(KAFKA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-kafka.jar)
 set(KAFKA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/zstd-jni-1.5.6-9.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/lz4-java-1.8.0.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/snappy-java-1.1.10.7.jar:${CMAKE_SOURCE_DIR}/qlib/KafkaDataProvider/jar/kafka-clients-3.9.0.jar)
@@ -924,14 +946,17 @@ add_custom_target(qore-kafka-jar
 )
 
 # install the Kafka jar file manually
-install(FILES ${KAFKA_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/KafkaDataProvider/jar)
+qore_jni_install_provider_jar(${KAFKA_JAR} KafkaDataProvider)
+
+# the jars installed above are the ones that a build before qore#8631 left in the source tree
+qore_jni_check_provider_jar_list()
 
 # adds a make rule for java -> class generation
 MACRO(ADD_JAVA_SOURCE _input)
     GET_FILENAME_COMPONENT(_base ${_input} NAME_WE)
     GET_FILENAME_COMPONENT(_pkgdir ${_input} PATH)
     SET(_class_file ${_pkgdir}/${_base}.class)
-    SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${_class_file})
+    SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${QORE_JNI_CLASS_DIR}/${_class_file})
     SET(JAVA_JAR_SRC ${JAVA_JAR_SRC} ${CMAKE_SOURCE_DIR}/src/java/${_input})
 
     # issue #3158: get list of source files for documentation
@@ -940,20 +965,9 @@ MACRO(ADD_JAVA_SOURCE _input)
     # generate rules for inner classes (if any)
     foreach (it ${ARGN})
         SET(_inc_infile ${_pkgdir}/${_base}$${it}.class)
-        SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${_inc_infile})
+        SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${QORE_JNI_CLASS_DIR}/${_inc_infile})
     endforeach()
 ENDMACRO(ADD_JAVA_SOURCE)
-
-MACRO(ADD_JAR_TARGETS)
-    foreach (it ${ARGN})
-        file(GLOB _files "${CMAKE_CURRENT_BINARY_DIR}/${it}/*.class")
-        foreach (_file ${_files})
-            string(REPLACE "${CMAKE_CURRENT_BINARY_DIR}/" "" _class_file ${_file})
-            SET(JAVA_JAR_CLASSES ${JAVA_JAR_CLASSES} ${_class_file})
-            #message(STATUS "ADDED ${_class_file}")
-        endforeach()
-    endforeach()
-ENDMACRO(ADD_JAR_TARGETS)
 
 # adds a make rule for java -> class generation for the compiler
 MACRO(ADD_JAVA_COMPILER_SOURCE _input)
@@ -965,13 +979,14 @@ MACRO(ADD_JAVA_COMPILER_SOURCE _input)
     SET(_inc_outfile ${CMAKE_CURRENT_BINARY_DIR}/JavaClass${_base}.inc)
     add_custom_command(
         OUTPUT ${_inc_outfile}
-        COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${_class_file} ${_inc_outfile}
-        DEPENDS jni-compiler-sentinel ${_class_file}
+        COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${QORE_JNI_COMPILER_CLASS_DIR}/${_class_file}
+            ${_inc_outfile}
+        DEPENDS jni-compiler-sentinel ${QORE_JNI_COMPILER_CLASS_DIR}/${_class_file}
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         VERBATIM
     )
     SET(QORE_INC_FILES ${QORE_INC_FILES} ${_inc_outfile})
-    SET(JAVA_JAR_COMPILER_CLASSES ${JAVA_JAR_COMPILER_CLASSES} ${_class_file})
+    SET(JAVA_JAR_COMPILER_CLASSES ${JAVA_JAR_COMPILER_CLASSES} ${QORE_JNI_COMPILER_CLASS_DIR}/${_class_file})
     SET(JAVA_JAR_COMPILER_SRC ${JAVA_JAR_COMPILER_SRC} ${CMAKE_SOURCE_DIR}/src/java/${_input})
 
     # issue #3158: get list of source files for documentation
@@ -996,12 +1011,13 @@ MACRO(ADD_JAVA_COMPILER_SOURCE _input)
 
         add_custom_command(
             OUTPUT ${_inc_outfile}
-            COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${_inc_infile} ${_inc_outfile}
-            DEPENDS jni-compiler-sentinel ${_inc_infile}
+            COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${QORE_JNI_COMPILER_CLASS_DIR}/${_inc_infile}
+                ${_inc_outfile}
+            DEPENDS jni-compiler-sentinel ${QORE_JNI_COMPILER_CLASS_DIR}/${_inc_infile}
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
             VERBATIM
         )
-        SET(JAVA_JAR_COMPILER_CLASSES ${JAVA_JAR_COMPILER_CLASSES} ${_inc_infile})
+        SET(JAVA_JAR_COMPILER_CLASSES ${JAVA_JAR_COMPILER_CLASSES} ${QORE_JNI_COMPILER_CLASS_DIR}/${_inc_infile})
         SET(QORE_INC_FILES ${QORE_INC_FILES} ${_inc_outfile})
     endforeach()
 ENDMACRO(ADD_JAVA_COMPILER_SOURCE)
@@ -1123,9 +1139,25 @@ add_custom_target(jni-sentinel
     DEPENDS ${JAVA_JAR_SRC} ${_qore_jni_sentinel}
 )
 
+# fails before the Java chain, naming a file of the build tree that the user building it does not own (for example
+# one left by "sudo make install"), instead of failing in its middle with "permission denied" (qore#9532)
+if (UNIX)
+    # it runs on every build, also in an install as root, for which it returns at once: the root build guard does not
+    # check it
+    add_custom_target(jni-build-owner-check
+        COMMAND ${QORE_JNI_ROOT_BUILD_GUARD_EXEMPT} ${CMAKE_COMMAND} -DQORE_JNI_BUILD_DIR=${CMAKE_BINARY_DIR}
+            -P ${CMAKE_SOURCE_DIR}/cmake/QoreJniBuildOwner.cmake
+        VERBATIM
+    )
+    add_dependencies(jni-sentinel jni-build-owner-check)
+endif()
+
+# the class directory is emptied first, so that the jar made of it has no class of a removed source
 add_custom_command(
     OUTPUT ${JAVA_JAR_CLASSES} ${_qore_jni_sentinel}
-    COMMAND ${Java_JAVAC_EXECUTABLE} ${CMAKE_JAVA_COMPILE_FLAGS} -d ${CMAKE_CURRENT_BINARY_DIR} ${JAVA_JAR_SRC}
+    COMMAND ${CMAKE_COMMAND} -E remove_directory ${QORE_JNI_CLASS_DIR}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_JNI_CLASS_DIR}
+    COMMAND ${Java_JAVAC_EXECUTABLE} ${CMAKE_JAVA_COMPILE_FLAGS} -d ${QORE_JNI_CLASS_DIR} ${JAVA_JAR_SRC}
         -cp ${BYTE_BUDDY_JAR}
     COMMAND ${CMAKE_COMMAND} -E touch ${_qore_jni_sentinel}
     DEPENDS ${JAVA_JAR_SRC}
@@ -1134,54 +1166,58 @@ add_custom_command(
 )
 
 # Set up classpath for compiler jar - include kotlin-compiler.jar if available
-set(COMPILER_CLASSPATH "qore-jni.jar")
+set(COMPILER_CLASSPATH "${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar")
 if (HAVE_KOTLIN_COMPILER)
     set(COMPILER_CLASSPATH "${COMPILER_CLASSPATH}:${KOTLIN_COMPILER_JAR}")
 endif()
 
+# the compiler classes that the module embeds (see ADD_JAVA_COMPILER_SOURCE); qore-jni-compiler.jar is made by the
+# add_jar() below
 add_custom_command(
     OUTPUT ${_qore_jni_compiler_sentinel} ${JAVA_JAR_COMPILER_CLASSES}
-    COMMAND ${Java_JAVAC_EXECUTABLE} ${CMAKE_JAVA_COMPILE_FLAGS} -d ${CMAKE_CURRENT_BINARY_DIR}
+    COMMAND ${CMAKE_COMMAND} -E remove_directory ${QORE_JNI_COMPILER_CLASS_DIR}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${QORE_JNI_COMPILER_CLASS_DIR}
+    COMMAND ${Java_JAVAC_EXECUTABLE} ${CMAKE_JAVA_COMPILE_FLAGS} -d ${QORE_JNI_COMPILER_CLASS_DIR}
         ${JAVA_JAR_COMPILER_SRC} -cp ${COMPILER_CLASSPATH}
     COMMAND ${CMAKE_COMMAND} -E touch ${_qore_jni_compiler_sentinel}
-    DEPENDS ${JAVA_JAR_COMPILER_SRC} qore-jni.jar
+    DEPENDS ${JAVA_JAR_COMPILER_SRC} ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
 
 add_custom_target(jni-compiler-sentinel
-    DEPENDS ${JAVA_JAR_COMPILER_SRC} qore-jni.jar ${_qore_jni_compiler_sentinel}
+    DEPENDS ${JAVA_JAR_COMPILER_SRC} ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar ${_qore_jni_compiler_sentinel}
 )
 # Ensure qore-jni.jar is built before compiling the compiler sources
 add_dependencies(jni-compiler-sentinel qore-jni-jar)
 
-add_jar_targets(
-    org/qore/lang
-    org/qore/lang/sqlutil
-    org/qore/lang/mapper
-    org/qore/lang/tablemapper
-    org/qore/jni/QoreJavaDynamicApi.java
-)
-
-# generate jar manually
+# generate jar manually: every class that javac wrote (also the anonymous and inner classes that the lists above do
+# not name), and nothing else, in the sorted order of a list of the files, not in the order of the directory listing
+# (qore#9532)
 add_custom_command(
-    OUTPUT qore-jni-qore.jar
-    COMMAND ${Java_JAR_EXECUTABLE} cf qore-jni-qore.jar ${JAVA_JAR_CLASSES}
-    DEPENDS ${JAVA_JAR_CLASSES} jni-sentinel
-    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar
+    COMMAND ${CMAKE_COMMAND} -DDIR=${QORE_JNI_CLASS_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar.files
+        -P ${CMAKE_SOURCE_DIR}/cmake/QoreJniJarFileList.cmake
+    COMMAND ${Java_JAR_EXECUTABLE} cf ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar
+        @${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar.files
+    DEPENDS ${_qore_jni_sentinel} jni-sentinel ${CMAKE_SOURCE_DIR}/cmake/QoreJniJarFileList.cmake
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar.files
+    WORKING_DIRECTORY ${QORE_JNI_CLASS_DIR}
     VERBATIM
 )
 
 add_custom_target(qore-jni-qore-jar
-    DEPENDS qore-jni-qore.jar
+    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar
 )
 
-# combine jars into final jar
+# combine jars into final jar; the rule depends on the qore-jni-qore-jar target, not on its jar, so that the jar's
+# rule is in that target only and cannot run in several targets at once; the sentinel, which is newer than
+# qore-jni.jar exactly when qore-jni-qore.jar is made again, is the file dependency (qore#9532)
 add_custom_command(
     OUTPUT qore-jni.jar
     COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-jar -o qore-jni.jar ${BYTE_BUDDY_JAR}
         ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar
-    DEPENDS ${BYTE_BUDDY_JAR} ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar qore-jni-qore-jar
+    DEPENDS ${BYTE_BUDDY_JAR} ${_qore_jni_sentinel} qore-jni-qore-jar
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -1194,18 +1230,19 @@ add_custom_target(qore-jni-jar
 add_custom_target(qore-jni ALL DEPENDS qore-jni-jar qore-jni-compiler.jar qore-excel-jar qore-kafka-jar qore-word-jar qore-powerpoint-jar qore-ods-jar qore-odt-jar qore-odp-jar qore-email-jar qore-ics-jar qore-vcf-jar qore-visio-jar qore-access-jar qore-avro-jar qore-jasper-jar qore-flyway-jar qore-tika-jar qore-jdbc-dp-jar qore-camel-jar qore-opcua-jar)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar DESTINATION ${CMAKE_INSTALL_PREFIX}/share/qore/java)
 
+# add_jar() runs javac in the source directory, so a jar of the build tree is given with its absolute path; it is not
+# given as the qore-jni-jar target, which add_jar() cannot use, as it is not an add_jar() target (qore#9532)
 if (HAVE_KOTLIN_COMPILER)
     add_jar(qore-jni-compiler ${JAVA_JAR_COMPILER_SRC}
-        INCLUDE_JARS qore-jni.jar ${KOTLIN_COMPILER_JAR}
-        DEPENDS qore-jni.jar
+        INCLUDE_JARS ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar ${KOTLIN_COMPILER_JAR}
     )
 else()
     add_jar(qore-jni-compiler ${JAVA_JAR_COMPILER_SRC}
-        INCLUDE_JARS qore-jni.jar
-        DEPENDS qore-jni.jar
+        INCLUDE_JARS ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar
     )
 endif()
 
+# qore-jni.jar is made before the compiler classes are compiled against it
 add_dependencies(qore-jni-compiler qore-jni)
 
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-compiler.jar DESTINATION ${CMAKE_INSTALL_PREFIX}/share/qore/java)
@@ -1398,16 +1435,19 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/lang/test/QoreJavaLangApiTest.java
 )
 
+# the tests also use the compiler classes (org.qore.jni.compiler.QoreJavaCompiler)
 add_jar(qore-jni-test ${JAVA_TEST_JAR_SRC}
-    INCLUDE_JARS ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar
+    INCLUDE_JARS ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar qore-jni-compiler
 )
 
 add_dependencies(qore-jni-test qore-jni)
 
+# the POST_BUILD commands of an add_jar() target, a custom target, run on every build of the Makefile generator, and
+# copy the same jar in an up-to-date tree: the root build guard does not check them
 add_custom_command(
     TARGET qore-jni-test
     POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar ${CMAKE_SOURCE_DIR}/test
+    COMMAND ${QORE_JNI_ROOT_BUILD_GUARD_EXEMPT} ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-test.jar ${CMAKE_SOURCE_DIR}/test
 )
 
 # an interface in a jar that is on no classpath, which test/jni-implement-interface-call.qtest loads through an
@@ -1419,7 +1459,7 @@ add_jar(jni-isolated-iface test/java/isolated/src/org/qore/jni/test/isolated/Iso
 add_custom_command(
     TARGET jni-isolated-iface
     POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-isolated-jar/jni-isolated-iface.jar
+    COMMAND ${QORE_JNI_ROOT_BUILD_GUARD_EXEMPT} ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-isolated-jar/jni-isolated-iface.jar
         ${CMAKE_SOURCE_DIR}/test
 )
 
@@ -1434,7 +1474,8 @@ add_jar(jni-modfix test/java/modfix/src/module-info.java
 add_custom_command(
     TARGET jni-modfix
     POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-modfix-jar/jni-modfix.jar ${CMAKE_SOURCE_DIR}/test
+    COMMAND ${QORE_JNI_ROOT_BUILD_GUARD_EXEMPT}
+        ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/jni-modfix-jar/jni-modfix.jar ${CMAKE_SOURCE_DIR}/test
 )
 
 # the jars of the manifest Class-Path tests (test/jni-classpath-manifest-sandbox.qtest): each has one class, and
@@ -1461,8 +1502,11 @@ add_cpman_jar(cp-cycb CycB cp-cycb.mf)
 add_cpman_jar(cp-nesta NestA cp-nesta.mf)
 add_cpman_jar(cp-nestb NestB cp-nestb.mf)
 add_cpman_jar(cp-nestc NestC)
+# (it runs on every build, also in an install as root, and copies the same files in an up-to-date tree: the root build
+# guard does not check it)
 add_custom_target(jni-classpath-manifest-jars ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CPMAN_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-classpath-manifest-jars
+    COMMAND ${QORE_JNI_ROOT_BUILD_GUARD_EXEMPT}
+        ${CMAKE_COMMAND} -E copy_directory ${CPMAN_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-classpath-manifest-jars
 )
 add_dependencies(jni-classpath-manifest-jars ${CPMAN_JARS})
 
@@ -1482,8 +1526,11 @@ foreach(_provpath_name Refused JdbcUnrestricted JmsUnrestricted JdbcLent JmsLent
         OUTPUT_DIR ${PROVPATH_JAR_DIR})
     list(APPEND PROVPATH_JARS jni-provider-path-${_provpath_lower})
 endforeach()
+# (it runs on every build, also in an install as root, and copies the same files in an up-to-date tree: the root build
+# guard does not check it)
 add_custom_target(jni-provider-path-jars ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROVPATH_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-provider-path-jars
+    COMMAND ${QORE_JNI_ROOT_BUILD_GUARD_EXEMPT}
+        ${CMAKE_COMMAND} -E copy_directory ${PROVPATH_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-provider-path-jars
 )
 add_dependencies(jni-provider-path-jars ${PROVPATH_JARS})
 
@@ -1499,8 +1546,11 @@ add_jar(jni-provider-credentials
     test/java/provcred/UrlEchoLateConnectionFactory.java
     INCLUDE_JARS ${CMAKE_CURRENT_SOURCE_DIR}/qlib/JakartaJmsDataProvider/jar/jakarta.jms-api-3.1.0.jar
     OUTPUT_DIR ${PROVCRED_JAR_DIR})
+# (it runs on every build, also in an install as root, and copies the same files in an up-to-date tree: the root build
+# guard does not check it)
 add_custom_target(jni-provider-credentials-jars ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROVCRED_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-provider-credentials-jars
+    COMMAND ${QORE_JNI_ROOT_BUILD_GUARD_EXEMPT}
+        ${CMAKE_COMMAND} -E copy_directory ${PROVCRED_JAR_DIR} ${CMAKE_SOURCE_DIR}/test/jni-provider-credentials-jars
 )
 add_dependencies(jni-provider-credentials-jars jni-provider-credentials)
 
@@ -1999,6 +2049,14 @@ set_tests_properties(make_inc_reproducibility PROPERTIES TIMEOUT 120)
 add_test(NAME jni_native_catch COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-jni-native-catch.py ${CMAKE_SOURCE_DIR})
 set_tests_properties(jni_native_catch PROPERTIES TIMEOUT 30)
+# the bundled Paho client queues an acknowledgment only while it is connected, with the locks that make it atomic
+# with a disconnect (qore#9471, qore#9551); a static check of its classes, as the race cannot be tested
+# deterministically (see the test)
+add_test(NAME paho_ack_locking COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
+    ${CMAKE_SOURCE_DIR}/test/test-paho-ack-locking.py
+    --jar ${CMAKE_SOURCE_DIR}/qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar
+    --javac ${Java_JAVAC_EXECUTABLE})
+set_tests_properties(paho_ack_locking PROPERTIES TIMEOUT 60)
 add_test(NAME headless_class_import COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-headless-class-import.py
     --qore ${QORE_EXECUTABLE} --module $<TARGET_FILE:jni>)
@@ -2137,3 +2195,40 @@ add_test(NAME qore_build_module_path
         -DQORE_EXECUTABLE=${QORE_EXECUTABLE}
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/qore-build-module-path
         -P ${CMAKE_SOURCE_DIR}/test/test-qore-build-module-path.cmake)
+# stale generated provider jars in the source qlib/ are moved into the build tree only when that is safe, and the
+# configure fails on the others (qore#9532)
+add_test(NAME stale_source_jars
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreJniStaleSourceJars.cmake
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/stale-source-jars-test
+        -P ${CMAKE_SOURCE_DIR}/test/test-stale-source-jars.cmake)
+# the test needs CMake 3.21 (file(RENAME ... RESULT)), and says that it is skipped with an older one
+set_tests_properties(stale_source_jars PROPERTIES SKIP_REGULAR_EXPRESSION "QORE_JNI_TEST_SKIPPED")
+# a configure as root in a tree of another user, and a build by a user who does not own every file of the tree, fail
+# early (qore#9532)
+add_test(NAME build_tree_owner
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreJniBuildOwner.cmake
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/build-tree-owner-test
+        -P ${CMAKE_SOURCE_DIR}/test/test-build-tree-owner.cmake)
+# a build step run as root in a build tree that another user owns fails, but an install of an up-to-date tree works;
+# with a fake "id", in small projects of each generator found (qore#9532)
+add_test(NAME root_build_guard
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreJniBuildOwner.cmake
+        -DGUARD=${CMAKE_SOURCE_DIR}/cmake/qore-jni-root-build-guard.sh
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/root-build-guard-test
+        -P ${CMAKE_SOURCE_DIR}/test/test-root-build-guard.cmake)
+# the list of the files of qore-jni-qore.jar is sorted (qore#9532)
+add_test(NAME jar_file_list
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreJniJarFileList.cmake
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/jar-file-list-test
+        -DJAR=${Java_JAR_EXECUTABLE}
+        -P ${CMAKE_SOURCE_DIR}/test/test-jar-file-list.cmake)
+# the org/ classes of an earlier build are removed from the build directory only (qore#9532)
+add_test(NAME build_dir_classes
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPER=${CMAKE_SOURCE_DIR}/cmake/QoreJniBuildDirClasses.cmake
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/build-dir-classes-test
+        -P ${CMAKE_SOURCE_DIR}/test/test-build-dir-classes.cmake)

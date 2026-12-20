@@ -6,11 +6,62 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: an MqttDataProvider client with \c auto_reconnect that was released after its connection was lost
+      (also in the handler of its disconnected event, during a reconnect attempt, or while the loss was handled on
+      another thread) no longer leaves the Paho client's non-daemon \c "MQTT Reconnect" timer thread waiting
+      forever, which kept the process from exiting: the module reconnects the client of a data provider itself,
+      with Paho's delays but capped at \c max_reconnect_delay, in a daemon thread that a release always stops; each
+      loss of the connection starts the reconnect again (also a loss right after a reconnect attempt's CONNACK,
+      whose result Paho can drop), a client that only publishes is reconnected as well, a reconnect attempt whose
+      connect does not complete within \c connect_timeout is aborted (Paho has no CONNACK timeout; with several
+      \c server_uris, also Paho's own connect to the next URI, which the next attempt adopts; a provider's connect
+      is never aborted, and fails at once with \c MQTT-CONNECT-REFUSED while an abort is in progress or Paho's
+      connect thread of an aborted connect is still alive), and an error of the reconnect that no provider's error
+      handler receives is logged with the client's logger
+    - Fixed: an MqttDataProvider client's connect (a send or the start of events while it is disconnected, or a
+      reconnect attempt) no longer waits forever when it starts while Paho's callback thread of the earlier
+      connection still runs a handler of the providers' events, also when the handler itself sends: Paho 1.2.5 never
+      completes such a connect, and no Paho release fixes it, so the module now bundles a patched Paho client
+      (\c org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar) that starts a new callback thread then; the patch and
+      the command that rebuilds the jar are in \c third-party/paho-mqttv5-client; a message whose observers return
+      after its own connection was lost is not acknowledged, neither while the client is disconnected (which made
+      the next connect wait forever) nor on the new connection, with \c manual_acks and also with Paho's automatic
+      QoS 1 acknowledgment (the default); the broker sends such a message again when the client connects again with
+      its session (qore#9551)
+    - Fixed: a reconfigure of a built tree (also the one that <tt>sudo make install</tt> runs) no longer deletes
+      \c qore-jni-qore.jar and rebuilds the Java classes, their embedded include files and the module: the jar is
+      made of the directory that \c javac writes (its files in sorted order), so its rule does not change with the
+      classes that an earlier build left, and it has one rule only; \c make-inc writes its output through a temporary file that it renames over
+      the output, so a failed or interrupted run leaves no incomplete include file (this does not make a tree with
+      root-owned files buildable: the owner check below stops such a build first); a configure run as root in a build
+      tree that another user owns fails, as does a build by a user who does not own every file of the build tree,
+      before the Java classes are compiled; the install target builds nothing (\c CMAKE_SKIP_INSTALL_ALL_DEPENDENCY is
+      \c ON unless given, as the Qore CMake macros of recent Qore versions also set), so <tt>sudo make install</tt>
+      never rebuilds the tree as root; and in a build tree that a user other than root owns, a build step (a compile,
+      a link or a custom command) run as root fails before its command, as in <tt>sudo make install</tt> with
+      <tt>-DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=OFF</tt> (Makefile and Ninja generators; see the \c README for the
+      limits); these checks resolve a build directory
+      named by a symbolic link; and the stale generated
+      provider jars that builds before qore#8631 left in the source \c qlib/ are moved into the build tree when git
+      reports them as untracked and ignored (option \c QORE_JNI_QUARANTINE_STALE_SOURCE_JARS, \c ON by default; see
+      the \c README); no class is compiled into the build directory itself anymore, so \c qore-jni-compiler.jar
+      and the test jars compile against the jars that they name only, and a configure removes the classes that an
+      earlier build left there (only the \c org/ directory of the resolved build directory, when it is not a link,
+      has the classes of the module and only regular class files and directories, with no bracket or semicolon in a
+      name, the build directory is not the source
+      directory, \c org/ is not in the source tree other than through a build directory inside it, and the source
+      directory is not inside \c org/; when the user does not own its files, the configure fails, naming one and the
+      fix); the commands that these errors suggest quote the path for the shell
+      (<a href="https://github.com/qoretechnologies/qore/issues/9532">qore#9532</a>)
     - Kotlin code compiled with \c qkotlinc or \c org.qore.jni.compiler.QoreKotlinCompiler can
       now use the \c qoremod, \c python and \c pythonmod dynamic imports, names quoted in backticks (such as
       <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class
       imports were resolved, by \c QoreKotlinCompiler only, and \c qkotlinc resolved none
       (<a href="https://github.com/qoretechnologies/qore/issues/9436">issue 9436</a>)
+    - Fixed: Java classes of the same name from different class loaders now have a %Qore class each in a Program, also
+      in a child Program, which starts with a copy of its parent's classes (see @ref jni_same_name_classes); an object
+      of one could get the %Qore class of the other, and its method calls failed with \c JNI-ERROR
+      (<a href="https://github.com/qoretechnologies/qore/issues/8072">qore#8072</a>)
     - Fixed: a Java class of a %Python module (<tt>pythonmod.</tt><i>module</i><tt>.</tt><i>path</i>) is now found
       when Java code that uses it runs in a JVM with @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" (see
       @ref jni_dynamic_import_in_java); the %Python module was imported only when its package was listed, as by the
@@ -100,7 +151,11 @@
       \c protected members called from a %Qore subclass, public members of packages that are not exported and
       members of classes that are not public are not covered; the new
       @ref Jni::org::qore::jni::conditional_access_supported() "conditional_access_supported()" function tells
-      whether the module supports it; see @ref jni_package_private (qore#8285)
+      whether the module supports it; with a %Qore library that gives the check the object of the call, the members
+      of the objects of a %Qore class of another %Program that inherits the Java class are checked for that
+      %Program's class loader, which calls them
+      (@ref Jni::org::qore::jni::conditional_access_object_supported() "conditional_access_object_supported()"); see
+      @ref jni_package_private (qore#8285, qore#8566)
     - Fixed: with a %Qore library that has pending class types (\c _QORE_HAS_PENDING_CLASS_TYPE), the Java classes
       named in the signatures of the methods, constructors and fields of a class being built are no longer created
       while it is built, but once it is complete, and their types are pending class types until then (see
