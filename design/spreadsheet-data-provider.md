@@ -28,9 +28,12 @@ The jar is `qore-dataprovider-spreadsheet.jar`; Apache POI and its dependencies 
 
 Java classes are `QDOM_UNCONTROLLED_API`; a sandbox that refuses uncontrolled APIs (the default) refuses them to the
 code it governs, also when library module code calls them for that code.  Every Java call is therefore made in a
-system-policy capability (the 1-argument `SandboxManager::createSystemPolicyCall()`), one per fixed operation, which
-the `SpreadsheetJavaBridge` class creates in its static initializers, in one place (`capability()`), so no
-registration function is public.  A caller restricted from uncontrolled APIs (`PO_NO_UNCONTROLLED_APIS`) is relieved
+system-policy capability (`SandboxManager::createSystemPolicyCall(call, CapabilityDomains)`), one per fixed
+operation, which the `SpreadsheetJavaBridge` class creates in its static initializers, in one place (`capability()`),
+so no registration function is public.  `CapabilityDomains` is `DOM_EXTERNAL_PROCESS` only: the restriction class of
+a restricted or sandboxed caller that the runtime of the Java classes does not enforce (it enforces `FILESYSTEM`
+and `NETWORK` through the sandbox policy); `test/SpreadsheetDataProvider.qtest` pins it and that `capability()`
+passes it unchanged.  A caller restricted from uncontrolled APIs (`PO_NO_UNCONTROLLED_APIS`) is relieved
 for the bridge module's own code because the module declares `UNCONTROLLED_API` in its header (the library-module
 relief, qore#8523); the module code that a sandboxed caller loads first is still library code.
 
@@ -53,7 +56,17 @@ for every caller, so the declaring module is minimal:
 - the operations start no thread, pool task or asynchronous I/O (none of the POI, commons-compress or JDK XML code
   used does).
 
-The app declares no `external_io`: it does no I/O, so the catalog offers it to sandboxed callers.
+### The no-I/O invariant
+
+A system-policy capability is not governed by the sandbox of its caller: inside it, the bridge module's code could
+reach files, the network and processes through the Java classes and the Qore builtins, which the sandbox refuses to
+the caller directly.  The file-system and network policies of the caller's sandbox therefore protect nothing here;
+the safety of the bridge rests on its operations alone: they are fixed, take plain data only, and do no file,
+network or process I/O (temporary files are refused, XML parsing is hardened).  Every operation added to the bridge
+must keep this invariant, and so must every library that its Java code calls.
+
+The app declares no `external_io`: it does no I/O, so the catalog offers it to sandboxed callers (which holds only
+while the invariant above holds; `test/data-provider-external-io.qtest` expects `"Spreadsheet": False`).
 
 ## Callers with `PO_NO_UNCONTROLLED_APIS`
 

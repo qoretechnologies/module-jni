@@ -542,8 +542,10 @@ workbook may expand to when it is read; all parts read together may expand to fo
     restricted or sandboxed caller that the runtime of the Java classes does not enforce (it enforces the file-system
     and network restrictions through the sandbox policy), which the operations enforce by what they are: their Java
     code starts no process.  So such a caller can use the module while the Java classes themselves stay refused to
-    it; the relief grants no real domain, and the file-system and network policies of the bridge module's Program and
-    of the sandbox still apply.
+    it.  A system-policy capability is not governed by the sandbox of its caller: the file-system and network
+    policies of that sandbox do not apply to the bridge's code inside it.  The module is safe because the operations
+    are fixed, take plain data only, and do no file, network or process I/O (temporary files are refused and XML
+    parsing is hardened), not because of the sandbox policy.
     This needs a Qore library with declared capability domains (qore#8624, qore#8495;
     @ref Qore::Option::HAVE_SYSTEM_POLICY_CALL_RELIEF).  The SpreadsheetDataProvider
     module itself declares no such domain, so none of its own code is relieved.

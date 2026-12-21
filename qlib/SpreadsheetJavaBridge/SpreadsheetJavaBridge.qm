@@ -73,8 +73,13 @@ module SpreadsheetJavaBridge {
     capability (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()") that
     declares \c EXTERNAL_PROCESS, the restriction of a restricted or sandboxed caller that the runtime of the Java
     classes does not enforce (it enforces the file-system and network restrictions through the sandbox policy), as
-    the operations enforce it by what they are (see below).  The relief grants no real domain: the file-system and
-    network policies of the module's Program and of the sandbox that governs the call still apply.
+    the operations enforce it by what they are (see below).  A system-policy capability is not governed by the
+    sandbox of its caller: inside it, the module's code could reach files, the network and processes through the Java
+    classes and the Qore builtins, which the sandbox refuses to the caller directly.  The safety of the module rests on
+    its operations alone: they are fixed, take plain data only, and do no file, network or process I/O (temporary
+    files are refused and XML parsing is hardened); every new operation must keep this invariant (see
+    @c design/spreadsheet-data-provider.md).  The declared domains are
+    @ref SpreadsheetJavaBridge::CapabilityDomains "CapabilityDomains".
     The operations are:
 
     - reading a spreadsheet given as data: open, list the worksheets, open a worksheet, read records, read the raw
@@ -107,6 +112,12 @@ public const MaxSizeCeiling = 256 * 1024 * 1024;
 public const MaxUncompressedSizeCeiling = 1024 * 1024 * 1024;
 #! The most columns of a row
 public const MaxColumns = 16384;
+#! The functional domains that the capability of every operation declares (qore#8486)
+/** Only \c EXTERNAL_PROCESS: the restriction class of a restricted or sandboxed caller that the runtime of the Java
+    classes does not enforce, and that the operations, which start no process, need relieved; never
+    \c FILESYSTEM, \c NETWORK or \c UNCONTROLLED_API, which the operations do not use
+*/
+public const CapabilityDomains = DOM_EXTERNAL_PROCESS;
 
 #! The fixed Java operations of the SpreadsheetDataProvider module
 /** Each operation is a system-policy capability of the module, which declares the \c UNCONTROLLED_API domain; see
@@ -320,10 +331,11 @@ public final class SpreadsheetJavaBridge {
     # qore#8523), which covers the module's own code only; the capability declares EXTERNAL_PROCESS (qore#8624), the
     # restriction class of a restricted or sandboxed caller that the runtime of the Java classes does not enforce
     # (qore#7832; it enforces FILESYSTEM and NETWORK through the sandbox policy), as the operations enforce it by what
-    # they are: their Java code starts no process; the relief grants no real domain, covers the module's own code on
-    # the calling thread only, and the operations take plain data only, as it requires
+    # they are: their Java code starts no process; the capability is not governed by the caller's sandbox, so its
+    # safety rests on the operations: fixed, plain data only, and no file, network or process I/O (qore#8486); the
+    # relief covers the module's own code on the calling thread only
     private:internal static code capability(code call) {
-        return SandboxManager::createSystemPolicyCall(call, DOM_EXTERNAL_PROCESS);
+        return SandboxManager::createSystemPolicyCall(call, CapabilityDomains);
     }
 
     # the operations; each raises its errors with plain data only, outside the handler, so that an error does not

@@ -114,6 +114,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("catalog", \catalogTest());
         addTestCase("sandboxed caller", \sandboxTest());
         addTestCase("sandboxed caller with PO_NO_UNCONTROLLED_APIS", \sandboxNoUncontrolledApisTest());
+        addTestCase("the capabilities declare EXTERNAL_PROCESS only", \capabilityDomainsTest());
         addTestCase("xlsx XML external entities and DTDs", \xxeXlsxTest());
         addTestCase("ods XML external entities and DTDs", \xxeOdsTest());
         addTestCase("xlsx external links and OLE objects", \externalLinkXlsxTest());
@@ -1723,6 +1724,21 @@ hash<auto> sub readError(binary data, *hash<auto> opts) {
             assertThrows("INVALID-METHOD", \p4.parse(), ("auto sub f() { return ReadOnlyFile::readTextFile(\""
                 + path + "\"); }", "file"));
         }
+    }
+
+    #! the capabilities of the bridge declare EXTERNAL_PROCESS only (qore#8486)
+    /** A capability is not governed by the sandbox of its caller, and the operations do no file, network or process
+        I/O, so declaring more domains changes nothing that a call can observe: the set is pinned by the constant and
+        by the one place that creates the capabilities
+    */
+    capabilityDomainsTest() {
+        assertEq(DOM_EXTERNAL_PROCESS, SpreadsheetJavaBridge::CapabilityDomains);
+        string src = ReadOnlyFile::readTextFile(get_script_dir() + "/../qlib/SpreadsheetJavaBridge/"
+            "SpreadsheetJavaBridge.qm");
+        # the calls with arguments (the documentation names the method with empty parentheses)
+        list<string> args = (src =~ x/createSystemPolicyCall\(([^)]+)\)/g) ?? ();
+        assertEq(("call, CapabilityDomains",), args,
+            "the module creates its capabilities in one place, with CapabilityDomains");
     }
 
     sandboxTest() {
