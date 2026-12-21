@@ -70,7 +70,12 @@ module SpreadsheetJavaBridge {
     @ref spreadsheetdataproviderintro "SpreadsheetDataProvider" module, which uses it; it is not meant to be used
     directly.  It is a module of its own because it declares the \c UNCONTROLLED_API functional domain, which relieves
     every function of the module for every caller: it therefore holds only fixed operations, each a system-policy
-    capability (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()"):
+    capability (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()") that
+    declares \c EXTERNAL_PROCESS, the restriction of a restricted or sandboxed caller that the runtime of the Java
+    classes does not enforce (it enforces the file-system and network restrictions through the sandbox policy), as
+    the operations enforce it by what they are (see below).  The relief grants no real domain: the file-system and
+    network policies of the module's Program and of the sandbox that governs the call still apply.
+    The operations are:
 
     - reading a spreadsheet given as data: open, list the worksheets, open a worksheet, read records, read the raw
       grid of every worksheet, close
@@ -312,9 +317,13 @@ public final class SpreadsheetJavaBridge {
 
     # creates the capability of an operation; the only place where capabilities are created; a caller restricted from
     # uncontrolled APIs can use the capability as the module declares the domain (the library-module relief of
-    # qore#8523), which covers the module's own code only
+    # qore#8523), which covers the module's own code only; the capability declares EXTERNAL_PROCESS (qore#8624), the
+    # restriction class of a restricted or sandboxed caller that the runtime of the Java classes does not enforce
+    # (qore#7832; it enforces FILESYSTEM and NETWORK through the sandbox policy), as the operations enforce it by what
+    # they are: their Java code starts no process; the relief grants no real domain, covers the module's own code on
+    # the calling thread only, and the operations take plain data only, as it requires
     private:internal static code capability(code call) {
-        return SandboxManager::createSystemPolicyCall(call);
+        return SandboxManager::createSystemPolicyCall(call, DOM_EXTERNAL_PROCESS);
     }
 
     # the operations; each raises its errors with plain data only, outside the handler, so that an error does not

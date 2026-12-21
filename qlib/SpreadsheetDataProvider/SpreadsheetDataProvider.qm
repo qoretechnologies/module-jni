@@ -538,9 +538,14 @@ workbook may expand to when it is read; all parts read together may expand to fo
     a capability that the bridge module creates when its class is initialized
     (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()").  As the bridge
     module declares the domain, the Qore library relieves its own code of a caller's restriction from uncontrolled
-    APIs (\c PO_NO_UNCONTROLLED_APIS), so that such a caller can use the module while the Java classes themselves stay
-    refused to it; this needs a Qore library with the library-module relief deciding a module's own code by the
-    running code's Program (qore#8634) and run-time variants following it (qore#8495).  The SpreadsheetDataProvider
+    APIs (\c PO_NO_UNCONTROLLED_APIS); and each capability declares \c EXTERNAL_PROCESS, the restriction of a
+    restricted or sandboxed caller that the runtime of the Java classes does not enforce (it enforces the file-system
+    and network restrictions through the sandbox policy), which the operations enforce by what they are: their Java
+    code starts no process.  So such a caller can use the module while the Java classes themselves stay refused to
+    it; the relief grants no real domain, and the file-system and network policies of the bridge module's Program and
+    of the sandbox still apply.
+    This needs a Qore library with declared capability domains (qore#8624, qore#8495;
+    @ref Qore::Option::HAVE_SYSTEM_POLICY_CALL_RELIEF).  The SpreadsheetDataProvider
     module itself declares no such domain, so none of its own code is relieved.
 
     No operation is selected by a name that a caller gives, and no class, method, file, path or URL is taken from a
