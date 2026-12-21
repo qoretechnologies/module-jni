@@ -6,6 +6,15 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: \c copy() of an object that holds a Java object returned a copy with no Java object, whose first call
+      of a Java method raised \c OBJECT-INCOMPATIBLE: an object of a Java class (also one that a static initializer
+      gives to %Qore code while the %Qore class of its class is made), of a %Qore class that inherits a Java class
+      that is not an interface, or of @ref Jni::org::qore::jni::JavaArray "JavaArray" or
+      @ref Jni::org::qore::jni::QoreInvocationHandler "QoreInvocationHandler"; as a Java object cannot be copied,
+      \c copy() now raises a \c JNI-ERROR exception that names the class and returns no object, and the original
+      object is not affected.  An object of a %Qore class that implements Java interfaces only is still copied: it
+      has no Java object to copy
+      (<a href="https://github.com/qoretechnologies/qore/issues/8814">issue 8814</a>)
     - Fixed: an MqttDataProvider client with \c auto_reconnect that was released after its connection was lost
       (also in the handler of its disconnected event, during a reconnect attempt, or while the loss was handled on
       another thread) no longer leaves the Paho client's non-daemon \c "MQTT Reconnect" timer thread waiting
@@ -204,6 +213,11 @@
       then lost their outputs before they were installed; the choice is now cached in \c Qore_DIR, a later
       \c QORE_GIT_ROOT selects its build tree, a relative one is relative to the module's source directory, and one
       without a build tree is a warning (see the \c README; qore#8631)
+    - Fixed: with a %Qore whose build compiles each user module's \c .qmod in a separate target (qore#9306), a
+      parallel build could build a generated provider JAR twice at the same time into the same class directory,
+      so that the JAR build failed or left a JAR with missing classes, and the provider's \c .qmod could not be
+      compiled; every target that compiles or checks a provider's \c .qmod is now ordered after the targets that
+      build the JARs it compiles with
     - <b>Behavior change</b> with a %Qore library that has qore#8433: without \c %%strict-args, a method of a %Qore
       class implementing a Java varargs method with the array (ex: <tt>join(*string prefix, softlist&lt;auto&gt;
       values)</tt>) is no longer called with further separate arguments with a value, which it ignored; the class's
