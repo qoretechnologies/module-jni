@@ -38,6 +38,79 @@ for a checkout next to the qore one), whatever directory cmake runs in.
   QORE_GIT_ROOT (env -u QORE_GIT_ROOT cmake ..) or give -DQore_DIR=<prefix>/lib64/cmake/Qore
   (the configure prints the Qore_DIR that it uses).
 
+Building as a user, installing as root
+--------------------------------------
+
+Build as the owner of the build directory, and install as root without building:
+
+    cmake --build build
+    sudo cmake --install build
+
+"sudo make install" (or "sudo ninja install") also works: the configure sets
+CMAKE_SKIP_INSTALL_ALL_DEPENDENCY to ON unless it is given (as the Qore CMake macros of
+recent Qore versions also do for a standalone module), so the install target builds
+nothing; it installs the outputs of the last build, even when a source changed since.
+Build first when you changed something.  To keep a build tree usable (qore#9532):
+
+- A configure run as root in a build tree that another user owns fails, and says to
+  build as the owner and install with "sudo cmake --install".  (An install can still
+  reconfigure the tree when a CMakeLists.txt changed.)
+- A build checks first that the user building owns every file of the build tree; if
+  not, it fails before the Java classes are compiled, naming a file that the user does
+  not own.  Give the files back with "sudo chown -R <user>:<group> '<build dir>'", or
+  configure a fresh build directory.  The check passes for root.
+- In a build tree that a user other than root owns, every build step (a compile, a
+  link or a custom command) that runs as root fails before its command runs, naming
+  the build tree and the fix: build as the owner, then install.  This matters with
+  -DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=OFF, where the install target builds the tree
+  first, and for a "sudo make" or "sudo cmake --build".  The custom targets of the
+  module that run on every build and leave an up-to-date tree as it is (the owner check
+  above, the validation of the Java provider profiles, which writes nothing, and the
+  copies of the test jars into test/) and the install and reconfigure commands of CMake
+  are exempt.  Build trees that root owns (root configures and builds,
+  as in CI containers) get no guard.
+
+The checks look at the directory that the build directory names when it is a symbolic
+link.  Limits of the guard of build steps:
+
+- It needs the Makefile or Ninja generators, which have rule launchers (it is the
+  launcher of the compile, link and custom rules); other generators get no guard.
+- It is not set when the path of the build tree or of the source tree has a double
+  quote, a dollar sign, a backquote, a backslash, a number sign, a semicolon or a
+  newline.
+- With -DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=OFF, "sudo make install" fails even when the
+  tree is up to date: the checks of the AOT modules of the Qore CMake macros
+  (qore-qmod-source-check and <module>-qmod-optional-check) run on every build and
+  write stamp files, which root would own.
+- With the Makefile generator, make itself writes CMakeFiles/Progress/ as root before
+  the guard stops the build, and leaves it there; the owner check of the next build of
+  the owner names it ("sudo rm -r '<build dir>/CMakeFiles/Progress'" removes it).
+- With the Ninja generator, "sudo ninja install" may rewrite .ninja_log and .ninja_deps
+  as root (ninja records every run there, and compacts them now and then by writing
+  them anew), as "sudo cmake --install" does not; the owner check of the next build of
+  the owner then names one of them.  Give them back with
+  "sudo chown <user>:<group> '<build dir>/.ninja_log' '<build dir>/.ninja_deps'", or
+  install with "sudo cmake --install".
+
+Stale generated jars in the source tree
+---------------------------------------
+
+Builds of module-jni before qore#8631 copied the provider jars that the build generates
+into the source tree, as qlib/<module>/jar/qore-dataprovider-<name>.jar, for example
+when an old commit was built while bisecting.  Such a jar would be installed instead
+of the one that the build makes, so the configure fails on it.
+
+With the option QORE_JNI_QUARANTINE_STALE_SOURCE_JARS (ON by default), the configure
+first moves such jars into <build dir>/stale-source-jars/<module>/ (it never deletes
+them) and logs each move; it moves only a file that has exactly the name of a jar that
+the build generates in that module's jar/ directory, and that git reports as untracked
+and ignored.  Any other qore-dataprovider-*.jar in a qlib/*/jar/ directory, a jar that
+git tracks, and every such jar when the source tree is not a git checkout or git is
+not available, is left in place, and the configure fails on it with the reason.
+Configure with -DQORE_JNI_QUARANTINE_STALE_SOURCE_JARS=OFF to have the configure fail
+on every stale jar without moving any.  The move needs CMake 3.21 or later: with an
+older CMake, the configure moves no jar, logs that reason for each, and fails on them.
+
 macOS
 -----
 

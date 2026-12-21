@@ -875,6 +875,13 @@ protected:
     DLLLOCAL JniQoreClass* findCreateQoreClassInBase(Env& env, QoreString& name, const char* jpath, Class* c, QoreProgram* pgm);
     DLLLOCAL Class* loadClass(Env& env, const char* name, bool& base, JniExternalProgramData* jpc = nullptr);
 
+    //! Loads a class with the builtin class loader only, with no fallback to the class loader of a Program
+    /** used for the types of a class of the global class map (qore#8887); sets \a base to true
+
+        @throw jni::JavaException the class cannot be loaded by the builtin class loader
+    */
+    DLLLOCAL Class* loadBuiltinClass(Env& env, const char* name, bool& base, JniExternalProgramData* jpc);
+
 public:
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
     //! The class of a Java type in a signature: a class, or the pending class type of a class that cannot be created

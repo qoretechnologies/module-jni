@@ -57,7 +57,7 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
-    version = "1.2";
+    version = "1.3";
     desc = "user module providing a data provider API for reading and writing Excel spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -734,6 +734,10 @@ module ExcelDataProvider {
 */
 
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
+
+    @section ExcelDataProvider_v1_3 ExcelDataProvider v1.3
+    - enabled DPQL search expressions for ExcelReadDataProvider and ExcelWorksheetReadDataProvider
+      (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
 
     @section ExcelDataProvider_v1_2 ExcelDataProvider v1.2
     - added the opt-in \c source_row read option (default \c False) to include each record's physical 1-based

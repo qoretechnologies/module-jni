@@ -107,8 +107,10 @@ function(qore_finalize_java_provider_profiles)
     if(TARGET stage-jni-qlib)
         list(APPEND _staging_deps stage-jni-qlib)
     endif()
+    # it runs on every build and writes nothing (no --report): the root build guard of the module does not check it
+    # (QORE_JNI_ROOT_BUILD_GUARD_EXEMPT, cmake/QoreJniBuildOwner.cmake; empty when that file is not included)
     add_custom_target(validate-java-provider-profiles ALL
-        COMMAND "${QORE_JAVA_PROVIDER_PYTHON}"
+        COMMAND ${QORE_JNI_ROOT_BUILD_GUARD_EXEMPT} "${QORE_JAVA_PROVIDER_PYTHON}"
             "${CMAKE_SOURCE_DIR}/test/docker_test/validate-java-provider-profiles.py"
             --profiles "${QORE_JAVA_PROVIDER_PROFILE_FILE}"
             --root "${CMAKE_SOURCE_DIR}/qlib"

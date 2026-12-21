@@ -65,7 +65,10 @@ for jar in qore-log4q.jar qore-log4q-test.jar; do
     fi
 done
 python3 "$MODULE_SRC_DIR/test/test_connection_option_labels.py"
-ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$|qore_dir_from_git_root$|qore_build_module_path$|log4q_)'
+ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$|qore_dir_from_git_root$|qore_build_module_path$|stale_source_jars$|build_tree_owner$|root_build_guard$|build_dir_classes$|jar_file_list$|paho_ack_locking$|log4q_|jni_qlib_jar_dependencies$)'
+# a reconfigure and installs of the built tree run no build step and keep its outputs (qore#9532)
+${MODULE_SRC_DIR}/test/docker_test/check-build-idempotence.sh ${MODULE_SRC_DIR} ${MODULE_SRC_DIR}/build \
+    /tmp/check-build-idempotence
 make install
 
 # Verify that source-owned provider presentation catalogs match this checkout.

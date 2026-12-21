@@ -6,6 +6,62 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: \c copy() of an object that holds a Java object returned a copy with no Java object, whose first call
+      of a Java method raised \c OBJECT-INCOMPATIBLE: an object of a Java class (also one that a static initializer
+      gives to %Qore code while the %Qore class of its class is made), of a %Qore class that inherits a Java class
+      that is not an interface, or of @ref Jni::org::qore::jni::JavaArray "JavaArray" or
+      @ref Jni::org::qore::jni::QoreInvocationHandler "QoreInvocationHandler"; as a Java object cannot be copied,
+      \c copy() now raises a \c JNI-ERROR exception that names the class and returns no object, and the original
+      object is not affected.  An object of a %Qore class that implements Java interfaces only is still copied: it
+      has no Java object to copy
+      (<a href="https://github.com/qoretechnologies/qore/issues/8814">issue 8814</a>)
+    - Fixed: an MqttDataProvider client with \c auto_reconnect that was released after its connection was lost
+      (also in the handler of its disconnected event, during a reconnect attempt, or while the loss was handled on
+      another thread) no longer leaves the Paho client's non-daemon \c "MQTT Reconnect" timer thread waiting
+      forever, which kept the process from exiting: the module reconnects the client of a data provider itself,
+      with Paho's delays but capped at \c max_reconnect_delay, in a daemon thread that a release always stops; each
+      loss of the connection starts the reconnect again (also a loss right after a reconnect attempt's CONNACK,
+      whose result Paho can drop), a client that only publishes is reconnected as well, a reconnect attempt whose
+      connect does not complete within \c connect_timeout is aborted (Paho has no CONNACK timeout; with several
+      \c server_uris, also Paho's own connect to the next URI, which the next attempt adopts; a provider's connect
+      is never aborted, and fails at once with \c MQTT-CONNECT-REFUSED while an abort is in progress or Paho's
+      connect thread of an aborted connect is still alive), and an error of the reconnect that no provider's error
+      handler receives is logged with the client's logger
+    - Fixed: an MqttDataProvider client's connect (a send or the start of events while it is disconnected, or a
+      reconnect attempt) no longer waits forever when it starts while Paho's callback thread of the earlier
+      connection still runs a handler of the providers' events, also when the handler itself sends: Paho 1.2.5 never
+      completes such a connect, and no Paho release fixes it, so the module now bundles a patched Paho client
+      (\c org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar) that starts a new callback thread then; the patch and
+      the command that rebuilds the jar are in \c third-party/paho-mqttv5-client; a message whose observers return
+      after its own connection was lost is not acknowledged, neither while the client is disconnected (which made
+      the next connect wait forever) nor on the new connection, with \c manual_acks and also with Paho's automatic
+      QoS 1 acknowledgment (the default); the broker sends such a message again when the client connects again with
+      its session (qore#9551)
+    - Fixed: a reconfigure of a built tree (also the one that <tt>sudo make install</tt> runs) no longer deletes
+      \c qore-jni-qore.jar and rebuilds the Java classes, their embedded include files and the module: the jar is
+      made of the directory that \c javac writes (its files in sorted order), so its rule does not change with the
+      classes that an earlier build left, and it has one rule only; \c make-inc writes its output through a temporary file that it renames over
+      the output, so a failed or interrupted run leaves no incomplete include file (this does not make a tree with
+      root-owned files buildable: the owner check below stops such a build first); a configure run as root in a build
+      tree that another user owns fails, as does a build by a user who does not own every file of the build tree,
+      before the Java classes are compiled; the install target builds nothing (\c CMAKE_SKIP_INSTALL_ALL_DEPENDENCY is
+      \c ON unless given, as the Qore CMake macros of recent Qore versions also set), so <tt>sudo make install</tt>
+      never rebuilds the tree as root; and in a build tree that a user other than root owns, a build step (a compile,
+      a link or a custom command) run as root fails before its command, as in <tt>sudo make install</tt> with
+      <tt>-DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=OFF</tt> (Makefile and Ninja generators; see the \c README for the
+      limits); these checks resolve a build directory
+      named by a symbolic link; and the stale generated
+      provider jars that builds before qore#8631 left in the source \c qlib/ are moved into the build tree when git
+      reports them as untracked and ignored (option \c QORE_JNI_QUARANTINE_STALE_SOURCE_JARS, \c ON by default; see
+      the \c README); no class is compiled into the build directory itself anymore, so \c qore-jni-compiler.jar
+      and the test jars compile against the jars that they name only, and a configure removes the classes that an
+      earlier build left there (only the \c org/ directory of the resolved build directory, when it is not a link,
+      has the classes of the module and only regular class files and directories, with no bracket or semicolon in a
+      name, the build directory is not the source
+      directory, \c org/ is not in the source tree other than through a build directory inside it, and the source
+      directory is not inside \c org/; when the user does not own its files, the configure fails, naming one and the
+      fix); the commands that these errors suggest quote the path for the shell
+      (<a href="https://github.com/qoretechnologies/qore/issues/9532">qore#9532</a>)
     - Kotlin code compiled with \c qkotlinc or \c org.qore.jni.compiler.QoreKotlinCompiler can
       now use the \c qoremod, \c python and \c pythonmod dynamic imports, names quoted in backticks (such as
       <tt>`$Functions`</tt>), aliases and \c .* imports (see @ref jni_dynamic_imports_kotlin); only \c qore class
@@ -53,6 +109,11 @@
       a class in such a namespace can use it with no reference to it
       (<a href="https://github.com/qoretechnologies/qore/issues/8872">issue 8872</a>)
       (<a href="https://github.com/qoretechnologies/qore/issues/8737">issue 8737</a>)
+    - fixed a use of freed memory: a class built in the module's own namespace (ex: a class of the JDK) could take
+      as a type of its methods the class that a Program built with the same Java name (ex: with \c define-class),
+      which was freed with the Program; such a class now takes its types only from the module's own class map, and a
+      type that only the class loader of a Program could load is reported and relaxed to \c auto
+      (<a href="https://github.com/qoretechnologies/qore/issues/8887">issue 8887</a>)
     - @ref Jni::org::qore::jni::set_save_object_callback() "set_save_object_callback()" now returns the callback that
       it replaces (atomically, also when several threads set callbacks at once), so that a callback can forward the
       objects to the one set before and set it again when done; the callback replaced is released when the value
@@ -158,6 +219,11 @@
       does no file or network I/O, so sandboxed callers can use it; its \c read, \c write and \c profile actions
       take the options of the ExcelDataProvider module with the same names and meaning, and its Java operations are
       in the new SpreadsheetJavaBridge module (qore#8486)
+    - Fixed: with a %Qore whose build compiles each user module's \c .qmod in a separate target (qore#9306), a
+      parallel build could build a generated provider JAR twice at the same time into the same class directory,
+      so that the JAR build failed or left a JAR with missing classes, and the provider's \c .qmod could not be
+      compiled; every target that compiles or checks a provider's \c .qmod is now ordered after the targets that
+      build the JARs it compiles with
     - <b>Behavior change</b> with a %Qore library that has qore#8433: without \c %%strict-args, a method of a %Qore
       class implementing a Java varargs method with the array (ex: <tt>join(*string prefix, softlist&lt;auto&gt;
       values)</tt>) is no longer called with further separate arguments with a value, which it ignored; the class's

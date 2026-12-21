@@ -68,6 +68,15 @@ QoreInvocationHandler::constructor(code dispatcher) [dom=UNCONTROLLED_API;flags=
     }
 }
 
+//! Copying is not supported: the Java object of the invocation handler cannot be copied (qore#8814)
+/**
+    @throw JNI-ERROR always thrown
+ */
+QoreInvocationHandler::copy() {
+    xsink->raiseException("JNI-ERROR", "cannot copy an object of class '%s': its Java object cannot be copied",
+        "QoreInvocationHandler");
+}
+
 //! Explicitly destroys the invocation handler even if it is still reachable from Java.
 /**
  */

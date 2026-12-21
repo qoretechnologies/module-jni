@@ -34,12 +34,14 @@ public class CamelRoutesDataProvider inherits DataProvider::AbstractDataProvider
             "name": "routes",
             "desc": "Data provider for listing active Apache Camel routes",
             "supports_read": True,
+            "supports_search_expressions": True,
+            "expressions": AbstractDataProvider::GenericExpressions,
             "has_record": True,
         };
 
         #! Provider summary info
         const ProviderSummaryInfo = cast<hash<DataProviderSummaryInfo>>(ProviderInfo{
-            "name", "desc", "supports_read",
+            "name", "desc", "supports_read", "supports_search_expressions",
         });
 
         #! Record field descriptions

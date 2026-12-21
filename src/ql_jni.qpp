@@ -958,6 +958,8 @@ Jni::java::lang::Class load_class(string class_name) [dom=UNCONTROLLED_API;flags
     } catch (jni::Exception& e) {
         e.convert(xsink);
     }
+    // qpp adds no fallback return to a function that returns a value (qore#9319)
+    return QoreValue();
 }
 
 //! Invokes a method with the given arguments in a virtual way; meaning that the method in the most derived class is executed; not necessarily the method passed as an argument

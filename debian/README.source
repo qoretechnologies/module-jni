@@ -26,7 +26,11 @@ Every third-party provider JAR remains byte-for-byte unchanged from the tracked
 input. Xerces has the documented upstream Qore removal of service registrations
 needed to avoid Kotlin conflicts; all remaining members match Maven Central.
 The Paho common JAR is the exact pinned snapshot published by Eclipse, despite
-its shorter checked-in filename. No dependency is resolved from a floating URL.
+its shorter checked-in filename. The Paho client JAR (1.2.5-qore1) has the
+documented Qore patch of its CommsCallback and ClientComms classes, compiled
+from the upstream v1.2.5 source; all remaining members match Maven Central,
+and third-party/paho-mqttv5-client/build-patched-jar.py rebuilds it. No
+dependency is resolved from a floating URL.
 
 The source component includes the corresponding source JARs and full LGPL
 project source archives. Users can obtain it alongside this package from the
