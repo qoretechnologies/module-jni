@@ -297,7 +297,8 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
     /** Call this method when you are done adding records to generate the report.
         This is also called automatically in the destructor if records were created.
 
-        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source, or it names a compiled subreport
+        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source in the format of JasperReports 7, or it
+        names a compiled subreport
 
         @note With no output path, no report is generated, and the template is not read; an error reading the template
         location is raised here
@@ -344,7 +345,8 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         @note This is an alternative to using output_path - get the data directly
 
         @throw JASPERREPORTS-GENERATE-ERROR generator has already been committed
-        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source, or it names a compiled subreport
+        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source in the format of JasperReports 7, or it
+        names a compiled subreport
 
         @note An error reading the template location is raised here
     */

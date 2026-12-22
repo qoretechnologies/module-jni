@@ -33,9 +33,10 @@
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-avro.jar
 %module-cmd(jni) add-relative-classpath ./jar/avro-1.12.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/jackson-core-2.17.2.jar
-%module-cmd(jni) add-relative-classpath ./jar/jackson-databind-2.17.2.jar
-%module-cmd(jni) add-relative-classpath ./jar/jackson-annotations-2.17.2.jar
+# the class path that every Program shares: a class of Jackson must always come from the same class loader (qore#9706)
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-core-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-databind-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-annotations-2.23.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-compress-1.26.2.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-codec-1.17.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-io-2.16.1.jar

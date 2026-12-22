@@ -36,7 +36,8 @@
 %module-cmd(jni) add-relative-classpath ./jar/vinnie-2.0.2.jar
 %module-cmd(jni) add-relative-classpath ./jar/jsoup-1.16.1.jar
 %module-cmd(jni) add-relative-classpath ./jar/freemarker-2.3.32.jar
-%module-cmd(jni) add-relative-classpath ./jar/jackson-core-2.15.2.jar
+# the class path that every Program shares: a class of Jackson must always come from the same class loader (qore#9706)
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-core-2.23.1.jar
 
 %module-cmd(jni) import org.qore.dataprovider.vcard.VcfIterator
 %module-cmd(jni) import org.qore.dataprovider.vcard.VcfWriter

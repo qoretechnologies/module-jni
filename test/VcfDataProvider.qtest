@@ -31,7 +31,7 @@
 %module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/vinnie-2.0.2.jar
 %module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/jsoup-1.16.1.jar
 %module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/freemarker-2.3.32.jar
-%module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/jackson-core-2.15.2.jar
+%module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/jackson-core-2.23.1.jar
 
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"

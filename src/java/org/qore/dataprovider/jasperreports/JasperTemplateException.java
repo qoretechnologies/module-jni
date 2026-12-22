@@ -22,7 +22,8 @@
 package org.qore.dataprovider.jasperreports;
 
 /**
- * Thrown when a report template, or a subreport that a template names, is refused because it is not JRXML source.
+ * Thrown when a report template, or a subreport that a template names, is refused because it is not JRXML source
+ * that JasperReports can load.
  */
 public class JasperTemplateException extends RuntimeException {
     private static final long serialVersionUID = 1L;

@@ -30,11 +30,11 @@
 # because Flyway uses JDBC connections that persist through thread pools
 %module-cmd(jni) global-add-relative-classpath ./jar/flyway-core-10.20.0.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/flyway-database-postgresql-10.20.0.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-annotations-2.15.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-core-2.15.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-databind-2.15.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-dataformat-toml-2.15.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-datatype-jsr310-2.15.2.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-annotations-2.23.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-core-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-databind-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-dataformat-toml-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-datatype-jsr310-2.23.1.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/qore-dataprovider-flyway.jar
 
 %module-cmd(jni) import org.qore.dataprovider.flyway.QoreFlywayRunner

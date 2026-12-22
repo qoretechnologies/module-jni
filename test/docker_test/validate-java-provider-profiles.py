@@ -22,6 +22,10 @@ PROVIDER_JAR_PATTERNS = (
     re.compile(r"^logback-classic-"),
     re.compile(r"^log4j-slf4j2-impl-"),
 )
+# the artifacts of Jackson are released together and work only with each other; the annotations have no patch version
+JACKSON_RE = re.compile(r"^(?P<artifact>jackson-[a-z][a-z0-9-]*)-(?P<minor>\d+\.\d+)(?P<patch>(?:\.\d+)*)\.jar$")
+# a JAR that a provider adds to its own class path
+PRIVATE_JAR_RE = re.compile(r"^[ \t]*%module-cmd\(jni\)[ \t]+add-relative-classpath[ \t]+(?:\S*/)?([^/\s]+)", re.M)
 BRIDGE_CYCLES = (
     ("log4j-to-slf4j-", "log4j-slf4j2-impl-"),
     ("jcl-over-slf4j-", "slf4j-jcl-"),
@@ -179,6 +183,46 @@ def validate_logging(module, policy, paths, errors):
         inbound_jars = [name for name in names if name.startswith(inbound)]
         if outbound_jars and inbound_jars:
             fail(errors, f"{module}: logging bridge cycle: {outbound_jars} with {inbound_jars}")
+
+
+def validate_jackson(profiles, root, errors):
+    """The JARs of some providers are shared by all Programs, so one Jackson must serve all providers.
+
+    A class must also always come from the same class loader: a provider that has a JAR of Jackson in its own class
+    path gets the classes that it has not used yet from the shared one as soon as another provider adds the JAR there.
+    """
+    versions = defaultdict(set)
+    minor_versions = set()
+    full_versions = set()
+    artifacts = defaultdict(set)
+    for module, profile in profiles.items():
+        for runtime_jar in profile["jars"]:
+            name = Path(runtime_jar).name
+            if not name.startswith("jackson-"):
+                continue
+            match = JACKSON_RE.match(name)
+            if not match:
+                fail(errors, f"{module}: cannot read the version of the Jackson JAR {name}")
+                continue
+            version = "".join(match.group("minor", "patch"))
+            versions[version].add(module)
+            minor_versions.add(match.group("minor"))
+            artifacts[match.group("artifact")].add(module)
+            if match.group("artifact") != "jackson-annotations":
+                full_versions.add(version)
+    if len(minor_versions) > 1 or len(full_versions) > 1:
+        fail(errors, "providers with different versions of Jackson cannot be loaded together: " + "; ".join(
+            f"{version}: {', '.join(sorted(modules))}" for version, modules in sorted(versions.items())))
+
+    for module in sorted(profiles):
+        source = root / module / f"{module}.qm"
+        if not source.is_file():
+            continue
+        for name in PRIVATE_JAR_RE.findall(source.read_text(encoding="utf-8")):
+            match = JACKSON_RE.match(name)
+            if match and len(artifacts[match.group("artifact")]) > 1:
+                fail(errors, f"{module}: {name} must be added with global-add-relative-classpath, as other providers "
+                     "have it too")
 
 
 def committed_paths(repo, errors):
@@ -347,6 +391,8 @@ def main():
                             and reference_digest != staged_digest):
                         fail(errors, f"{module}: staged runtime JAR differs from source: {runtime_jar}")
         validate_logging(module, profile["policy"], resolved, errors)
+
+    validate_jackson(profiles, args.root, errors)
 
     if require_inventory:
         unreferenced = sorted(committed - seen_committed)

@@ -4,6 +4,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,6 +65,72 @@ class JavaProviderProfileTest(unittest.TestCase):
             "slf4j-api-2.0.16.jar", "slf4j-nop-2.0.16.jar"))
         result = self.run_validator()
         self.assertEqual(0, result.returncode, result.stderr)
+
+    def run_jackson(self, *names):
+        """Validate one provider for each group of JAR names."""
+        lines = []
+        for number, group in enumerate(names):
+            module = f"Example{number}DataProvider"
+            self.jar_dir = self.root / module / "jar"
+            self.jar_dir.mkdir(parents=True)
+            for name in group:
+                self.make_jar(name)
+                lines.append(f"{module}\tnone\t./jar/{name}")
+        self.profiles.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return self.run_validator()
+
+    def test_one_jackson_version_is_accepted(self):
+        result = self.run_jackson(
+            ("jackson-annotations-2.23.jar", "jackson-core-2.23.1.jar", "jackson-dataformat-xml-2.23.1.jar"),
+            ("jackson-annotations-2.23.jar", "jackson-databind-2.23.1.jar", "jackson-datatype-jsr310-2.23.1.jar"),
+            ("jackson-core-2.23.1.jar",))
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_jackson_versions_of_different_providers_are_rejected(self):
+        result = self.run_jackson(("jackson-core-2.23.1.jar",), ("jackson-dataformat-yaml-2.17.2.jar",))
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("2.17.2: Example1DataProvider; 2.23.1: Example0DataProvider", result.stderr)
+
+    def test_jackson_patch_versions_are_rejected(self):
+        result = self.run_jackson(("jackson-core-2.23.1.jar", "jackson-databind-2.23.0.jar"))
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("different versions of Jackson", result.stderr)
+
+    def test_other_jackson_annotations_are_rejected(self):
+        result = self.run_jackson(("jackson-core-2.23.1.jar", "jackson-annotations-2.22.jar"))
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("different versions of Jackson", result.stderr)
+
+    def test_unknown_jackson_version_is_rejected(self):
+        for name in ("jackson-core-2.23.1-rc1.jar", "jackson-core.jar"):
+            with self.subTest(name):
+                result = self.run_jackson((name,))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"cannot read the version of the Jackson JAR {name}", result.stderr)
+                shutil.rmtree(self.root / "Example0DataProvider")
+
+    def run_jackson_class_paths(self, *commands):
+        """Validate two providers that add jackson-core with the given commands."""
+        for number, command in enumerate(commands):
+            module = f"Example{number}DataProvider"
+            (self.root / module).mkdir()
+            (self.root / module / f"{module}.qm").write_text(
+                f"%module-cmd(jni) {command} ./jar/jackson-core-2.23.1.jar\n", encoding="utf-8")
+        return self.run_jackson(*(("jackson-core-2.23.1.jar",) for _ in commands))
+
+    def test_shared_jackson_is_accepted(self):
+        result = self.run_jackson_class_paths("global-add-relative-classpath", "global-add-relative-classpath")
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_private_jackson_of_one_provider_is_accepted(self):
+        result = self.run_jackson_class_paths("add-relative-classpath")
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_private_jackson_that_others_have_is_rejected(self):
+        result = self.run_jackson_class_paths("global-add-relative-classpath", "add-relative-classpath")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Example1DataProvider: jackson-core-2.23.1.jar must be added with global-add", result.stderr)
+        self.assertNotIn("Example0DataProvider: jackson", result.stderr)
 
     def test_version_mismatch_is_rejected(self):
         self.make_jar("slf4j-api-2.0.16.jar")
