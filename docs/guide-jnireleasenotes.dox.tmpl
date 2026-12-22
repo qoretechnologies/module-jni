@@ -312,8 +312,13 @@
     - AvroDataProvider, CamelDataProvider, FlywayDataProvider and VcfDataProvider use Jackson 2.23.1, the version of
       JasperReportsDataProvider, and all five add it to the class path that every Program shares, so Java code of a
       Program that has another version of Jackson in its own class path must use 2.23.1 as well (qore#9706)
-    - IcsDataProvider uses ical4j 4.5.0, which has security fixes (qore#9745); the time zone name
-      \c "Pacific Standard Time" now has the rules of Los Angeles instead of those of the Pacific time in Canada
+    - the data providers use new versions of Java libraries, which have security fixes: Apache Camel 4.8.9
+      (CamelDataProvider), FreeMarker 2.3.35 and jsoup 1.24.1 (VcfDataProvider), ical4j 4.5.0 (IcsDataProvider), Netty
+      4.1.142.Final (OpcUaDataProvider), Bouncy Castle 1.87 (OdsDataProvider and OpcUaDataProvider), org.json 20261213
+      (OdsDataProvider), Log4j API 2.25.6 (ExcelDataProvider), zstd-jni 1.6.0-2 (KafkaDataProvider) and Commons Lang
+      3.20.0 (AccessDataProvider, AvroDataProvider, ExcelDataProvider and IcsDataProvider) (qore#9745, qore#9752);
+      the time zone name \c "Pacific Standard Time" now has the rules of Los Angeles instead of those
+      of the Pacific time in Canada
     - KafkaDataProvider uses the Kafka client 3.9.2 (CVE-2026-35554, CVE-2026-33558), snappy-java
       1.1.10.12 (CVE-2026-90559, CVE-2026-93451, CVE-2026-108106, CVE-2026-116590) and lz4-java 1.16.0
       (CVE-2025-66566) from its maintained successor \c at.yawk.lz4 (qore#9752)

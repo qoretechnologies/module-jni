@@ -32,17 +32,17 @@
 %module-cmd(jni) global-add-relative-classpath ./jar/milo-sdk-server-1.1.4.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/milo-stack-core-1.1.4.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/milo-transport-1.1.4.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/netty-buffer-4.1.133.Final.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/netty-buffer-4.1.142.Final.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/netty-channel-fsm-1.0.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/netty-codec-4.1.133.Final.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/netty-common-4.1.133.Final.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/netty-handler-4.1.133.Final.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/netty-resolver-4.1.133.Final.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/netty-transport-4.1.133.Final.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/netty-transport-native-unix-common-4.1.133.Final.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/bcprov-jdk18on-1.84.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/bcpkix-jdk18on-1.84.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/bcutil-jdk18on-1.84.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/netty-codec-4.1.142.Final.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/netty-common-4.1.142.Final.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/netty-handler-4.1.142.Final.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/netty-resolver-4.1.142.Final.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/netty-transport-4.1.142.Final.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/netty-transport-native-unix-common-4.1.142.Final.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/bcprov-jdk18on-1.87.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/bcpkix-jdk18on-1.87.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/bcutil-jdk18on-1.87.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/strict-machine-1.0.0.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/jspecify-1.0.0.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.18.jar
@@ -561,6 +561,8 @@ module OpcUaDataProvider {
 /** @page opcuadataproviderreleasenotes OpcUaDataProvider Release Notes
 
     @section opcuadataproviderv1100 OpcUaDataProvider Module Version 1.10.0
+    - uses Netty 4.1.142.Final and Bouncy Castle 1.87, which have security fixes
+      (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
     - <b>Behavior change</b>: the data providers of the module (AbstractOpcUaDataProvider and its subclasses) cannot be
       serialized: serialization raises \c SERIALIZATION-ERROR, as the serialized data of the \c devices child gave the
       options of its parent with the password, also to restricted code that the provider was lent to; the members that

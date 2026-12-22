@@ -29,15 +29,16 @@
 %module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-vcf.jar
 %module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/ez-vcard-0.12.1.jar
 %module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/vinnie-2.0.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/jsoup-1.16.1.jar
-%module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/freemarker-2.3.32.jar
-%module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/jackson-core-2.23.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/jsoup-1.24.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/VcfDataProvider/jar/freemarker-2.3.35.jar
+%module-cmd(jni) global-add-relative-classpath ../qlib/VcfDataProvider/jar/jackson-core-2.23.1.jar
 
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 %requires VcfDataProvider
@@ -48,17 +49,12 @@
 
 public class VcfDataProviderTest inherits QUnit::Test {
     private {
-        string test_data_dir;
+        # the directory of this run, so that the test can run in several processes at a time
+        TmpDir tmp_dir("qore-vcf-");
+        string test_data_dir = tmp_dir.path;
     }
 
     constructor() : Test("VcfDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/vcf-test-data";
-
         addTestCase("test setup", \testSetup());
         addTestCase("basic read from path", \testBasicReadPath());
         addTestCase("read from stream", \testReadStream());
@@ -92,11 +88,6 @@ public class VcfDataProviderTest inherits QUnit::Test {
     }
 
     testSetup() {
-        # Create test data directory
-        if (!is_dir(test_data_dir)) {
-            mkdir(test_data_dir);
-        }
-
         # Create all test VCF files using Java helper
         VcfTestHelper::createSimpleVcf(test_data_dir + "/simple.vcf");
         VcfTestHelper::createDetailedVcf(test_data_dir + "/detailed.vcf");

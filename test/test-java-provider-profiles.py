@@ -115,7 +115,7 @@ class JavaProviderProfileTest(unittest.TestCase):
             module = f"Example{number}DataProvider"
             (self.root / module).mkdir()
             (self.root / module / f"{module}.qm").write_text(
-                f"%module-cmd(jni) {command} ./jar/jackson-core-2.23.1.jar\n", encoding="utf-8")
+                f"%requires jni\n%module-cmd(jni) {command} ./jar/jackson-core-2.23.1.jar\n", encoding="utf-8")
         return self.run_jackson(*(("jackson-core-2.23.1.jar",) for _ in commands))
 
     def test_shared_jackson_is_accepted(self):

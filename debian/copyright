@@ -734,17 +734,8 @@ Comment: org.bouncycastle:bcjmail-jdk18on:1.87
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/bcjmail-jdk18on-1.87.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/bcpkix-jdk18on-1.84.jar
-       vendor/poms/bcpkix-jdk18on-1.84.pom
-       vendor/sources/bcpkix-jdk18on-1.84-sources.jar
-Copyright: Copyright (c) 2000-2023 The Legion Of The Bouncy Castle Inc. (https://www.bouncycastle.org)
-License: MIT
-Comment: org.bouncycastle:bcpkix-jdk18on:1.84
- Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.84/bcpkix-jdk18on-1.84.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/bcpkix-jdk18on-1.84.jar.txt.
-
-Files: qlib/TikaDataProvider/jar/bcpkix-jdk18on-1.87.jar
+Files: qlib/OpcUaDataProvider/jar/bcpkix-jdk18on-1.87.jar
+       qlib/TikaDataProvider/jar/bcpkix-jdk18on-1.87.jar
        vendor/poms/bcpkix-jdk18on-1.87.pom
        vendor/sources/bcpkix-jdk18on-1.87-sources.jar
 Copyright: Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
@@ -754,27 +745,9 @@ Comment: org.bouncycastle:bcpkix-jdk18on:1.87
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/bcpkix-jdk18on-1.87.jar.txt.
 
-Files: qlib/OdsDataProvider/jar/bcprov-jdk18on-1.83.jar
-       vendor/poms/bcprov-jdk18on-1.83.pom
-       vendor/sources/bcprov-jdk18on-1.83-sources.jar
-Copyright: Copyright (c) 2000-2023 The Legion Of The Bouncy Castle Inc. (https://www.bouncycastle.org)
-License: MIT
-Comment: org.bouncycastle:bcprov-jdk18on:1.83
- Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.83/bcprov-jdk18on-1.83.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/bcprov-jdk18on-1.83.jar.txt.
-
-Files: qlib/OpcUaDataProvider/jar/bcprov-jdk18on-1.84.jar
-       vendor/poms/bcprov-jdk18on-1.84.pom
-       vendor/sources/bcprov-jdk18on-1.84-sources.jar
-Copyright: Copyright (c) 2000-2023 The Legion Of The Bouncy Castle Inc. (https://www.bouncycastle.org)
-License: MIT
-Comment: org.bouncycastle:bcprov-jdk18on:1.84
- Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.84/bcprov-jdk18on-1.84.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/bcprov-jdk18on-1.84.jar.txt.
-
-Files: qlib/TikaDataProvider/jar/bcprov-jdk18on-1.87.jar
+Files: qlib/OdsDataProvider/jar/bcprov-jdk18on-1.87.jar
+       qlib/OpcUaDataProvider/jar/bcprov-jdk18on-1.87.jar
+       qlib/TikaDataProvider/jar/bcprov-jdk18on-1.87.jar
        vendor/poms/bcprov-jdk18on-1.87.pom
        vendor/sources/bcprov-jdk18on-1.87-sources.jar
 Copyright: Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
@@ -784,17 +757,8 @@ Comment: org.bouncycastle:bcprov-jdk18on:1.87
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/bcprov-jdk18on-1.87.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/bcutil-jdk18on-1.84.jar
-       vendor/poms/bcutil-jdk18on-1.84.pom
-       vendor/sources/bcutil-jdk18on-1.84-sources.jar
-Copyright: Copyright (c) 2000-2023 The Legion Of The Bouncy Castle Inc. (https://www.bouncycastle.org)
-License: MIT
-Comment: org.bouncycastle:bcutil-jdk18on:1.84
- Upstream binary: https://repo.maven.apache.org/maven2/org/bouncycastle/bcutil-jdk18on/1.84/bcutil-jdk18on-1.84.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/bcutil-jdk18on-1.84.jar.txt.
-
-Files: qlib/TikaDataProvider/jar/bcutil-jdk18on-1.87.jar
+Files: qlib/OpcUaDataProvider/jar/bcutil-jdk18on-1.87.jar
+       qlib/TikaDataProvider/jar/bcutil-jdk18on-1.87.jar
        vendor/poms/bcutil-jdk18on-1.87.pom
        vendor/sources/bcutil-jdk18on-1.87-sources.jar
 Copyright: Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
@@ -830,445 +794,445 @@ Comment: com.github.ben-manes.caffeine:caffeine:3.1.8
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/caffeine-3.1.8.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-api-4.8.0.jar
-       vendor/poms/camel-api-4.8.0.pom
-       vendor/sources/camel-api-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-api-4.8.9.jar
+       vendor/poms/camel-api-4.8.9.pom
+       vendor/sources/camel-api-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-api:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-api/4.8.0/camel-api-4.8.0.jar
+Comment: org.apache.camel:camel-api:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-api/4.8.9/camel-api-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-api-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-api-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-base-4.8.0.jar
-       vendor/poms/camel-base-4.8.0.pom
-       vendor/sources/camel-base-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-base-4.8.9.jar
+       vendor/poms/camel-base-4.8.9.pom
+       vendor/sources/camel-base-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-base:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-base/4.8.0/camel-base-4.8.0.jar
+Comment: org.apache.camel:camel-base:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-base/4.8.9/camel-base-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-base-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-base-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-base-engine-4.8.0.jar
-       vendor/poms/camel-base-engine-4.8.0.pom
-       vendor/sources/camel-base-engine-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-base-engine-4.8.9.jar
+       vendor/poms/camel-base-engine-4.8.9.pom
+       vendor/sources/camel-base-engine-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-base-engine:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-base-engine/4.8.0/camel-base-engine-4.8.0.jar
+Comment: org.apache.camel:camel-base-engine:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-base-engine/4.8.9/camel-base-engine-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-base-engine-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-base-engine-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-bean-4.8.0.jar
-       vendor/poms/camel-bean-4.8.0.pom
-       vendor/sources/camel-bean-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-bean-4.8.9.jar
+       vendor/poms/camel-bean-4.8.9.pom
+       vendor/sources/camel-bean-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-bean:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-bean/4.8.0/camel-bean-4.8.0.jar
+Comment: org.apache.camel:camel-bean:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-bean/4.8.9/camel-bean-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-bean-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-bean-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-browse-4.8.0.jar
-       vendor/poms/camel-browse-4.8.0.pom
-       vendor/sources/camel-browse-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-browse-4.8.9.jar
+       vendor/poms/camel-browse-4.8.9.pom
+       vendor/sources/camel-browse-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-browse:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-browse/4.8.0/camel-browse-4.8.0.jar
+Comment: org.apache.camel:camel-browse:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-browse/4.8.9/camel-browse-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-browse-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-browse-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-cluster-4.8.0.jar
-       vendor/poms/camel-cluster-4.8.0.pom
-       vendor/sources/camel-cluster-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-cluster-4.8.9.jar
+       vendor/poms/camel-cluster-4.8.9.pom
+       vendor/sources/camel-cluster-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-cluster:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-cluster/4.8.0/camel-cluster-4.8.0.jar
+Comment: org.apache.camel:camel-cluster:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-cluster/4.8.9/camel-cluster-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-cluster-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-cluster-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-controlbus-4.8.0.jar
-       vendor/poms/camel-controlbus-4.8.0.pom
-       vendor/sources/camel-controlbus-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-controlbus-4.8.9.jar
+       vendor/poms/camel-controlbus-4.8.9.pom
+       vendor/sources/camel-controlbus-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-controlbus:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-controlbus/4.8.0/camel-controlbus-4.8.0.jar
+Comment: org.apache.camel:camel-controlbus:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-controlbus/4.8.9/camel-controlbus-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-controlbus-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-controlbus-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-core-4.8.0.jar
-       vendor/poms/camel-core-4.8.0.pom
-       vendor/sources/camel-core-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-core-4.8.9.jar
+       vendor/poms/camel-core-4.8.9.pom
+       vendor/sources/camel-core-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-core:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core/4.8.0/camel-core-4.8.0.jar
+Comment: org.apache.camel:camel-core:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core/4.8.9/camel-core-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-core-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-core-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-core-catalog-4.8.0.jar
-       vendor/poms/camel-core-catalog-4.8.0.pom
-       vendor/sources/camel-core-catalog-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-core-catalog-4.8.9.jar
+       vendor/poms/camel-core-catalog-4.8.9.pom
+       vendor/sources/camel-core-catalog-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-core-catalog:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-catalog/4.8.0/camel-core-catalog-4.8.0.jar
+Comment: org.apache.camel:camel-core-catalog:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-catalog/4.8.9/camel-core-catalog-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-core-catalog-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-core-catalog-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-core-engine-4.8.0.jar
-       vendor/poms/camel-core-engine-4.8.0.pom
-       vendor/sources/camel-core-engine-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-core-engine-4.8.9.jar
+       vendor/poms/camel-core-engine-4.8.9.pom
+       vendor/sources/camel-core-engine-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-core-engine:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-engine/4.8.0/camel-core-engine-4.8.0.jar
+Comment: org.apache.camel:camel-core-engine:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-engine/4.8.9/camel-core-engine-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-core-engine-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-core-engine-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-core-languages-4.8.0.jar
-       vendor/poms/camel-core-languages-4.8.0.pom
-       vendor/sources/camel-core-languages-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-core-languages-4.8.9.jar
+       vendor/poms/camel-core-languages-4.8.9.pom
+       vendor/sources/camel-core-languages-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-core-languages:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-languages/4.8.0/camel-core-languages-4.8.0.jar
+Comment: org.apache.camel:camel-core-languages:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-languages/4.8.9/camel-core-languages-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-core-languages-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-core-languages-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-core-model-4.8.0.jar
-       vendor/poms/camel-core-model-4.8.0.pom
-       vendor/sources/camel-core-model-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-core-model-4.8.9.jar
+       vendor/poms/camel-core-model-4.8.9.pom
+       vendor/sources/camel-core-model-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-core-model:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-model/4.8.0/camel-core-model-4.8.0.jar
+Comment: org.apache.camel:camel-core-model:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-model/4.8.9/camel-core-model-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-core-model-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-core-model-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-core-processor-4.8.0.jar
-       vendor/poms/camel-core-processor-4.8.0.pom
-       vendor/sources/camel-core-processor-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-core-processor-4.8.9.jar
+       vendor/poms/camel-core-processor-4.8.9.pom
+       vendor/sources/camel-core-processor-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-core-processor:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-processor/4.8.0/camel-core-processor-4.8.0.jar
+Comment: org.apache.camel:camel-core-processor:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-processor/4.8.9/camel-core-processor-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-core-processor-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-core-processor-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-core-reifier-4.8.0.jar
-       vendor/poms/camel-core-reifier-4.8.0.pom
-       vendor/sources/camel-core-reifier-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-core-reifier-4.8.9.jar
+       vendor/poms/camel-core-reifier-4.8.9.pom
+       vendor/sources/camel-core-reifier-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-core-reifier:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-reifier/4.8.0/camel-core-reifier-4.8.0.jar
+Comment: org.apache.camel:camel-core-reifier:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-reifier/4.8.9/camel-core-reifier-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-core-reifier-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-core-reifier-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-dataformat-4.8.0.jar
-       vendor/poms/camel-dataformat-4.8.0.pom
-       vendor/sources/camel-dataformat-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-dataformat-4.8.9.jar
+       vendor/poms/camel-dataformat-4.8.9.pom
+       vendor/sources/camel-dataformat-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-dataformat:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataformat/4.8.0/camel-dataformat-4.8.0.jar
+Comment: org.apache.camel:camel-dataformat:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataformat/4.8.9/camel-dataformat-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-dataformat-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-dataformat-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-dataset-4.8.0.jar
-       vendor/poms/camel-dataset-4.8.0.pom
-       vendor/sources/camel-dataset-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-dataset-4.8.9.jar
+       vendor/poms/camel-dataset-4.8.9.pom
+       vendor/sources/camel-dataset-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-dataset:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataset/4.8.0/camel-dataset-4.8.0.jar
+Comment: org.apache.camel:camel-dataset:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataset/4.8.9/camel-dataset-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-dataset-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-dataset-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-direct-4.8.0.jar
-       vendor/poms/camel-direct-4.8.0.pom
-       vendor/sources/camel-direct-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-direct-4.8.9.jar
+       vendor/poms/camel-direct-4.8.9.pom
+       vendor/sources/camel-direct-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-direct:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-direct/4.8.0/camel-direct-4.8.0.jar
+Comment: org.apache.camel:camel-direct:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-direct/4.8.9/camel-direct-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-direct-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-direct-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-file-4.8.0.jar
-       vendor/poms/camel-file-4.8.0.pom
-       vendor/sources/camel-file-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-file-4.8.9.jar
+       vendor/poms/camel-file-4.8.9.pom
+       vendor/sources/camel-file-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-file:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-file/4.8.0/camel-file-4.8.0.jar
+Comment: org.apache.camel:camel-file:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-file/4.8.9/camel-file-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-file-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-file-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-health-4.8.0.jar
-       vendor/poms/camel-health-4.8.0.pom
-       vendor/sources/camel-health-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-health-4.8.9.jar
+       vendor/poms/camel-health-4.8.9.pom
+       vendor/sources/camel-health-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-health:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-health/4.8.0/camel-health-4.8.0.jar
+Comment: org.apache.camel:camel-health:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-health/4.8.9/camel-health-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-health-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-health-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-language-4.8.0.jar
-       vendor/poms/camel-language-4.8.0.pom
-       vendor/sources/camel-language-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-language-4.8.9.jar
+       vendor/poms/camel-language-4.8.9.pom
+       vendor/sources/camel-language-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-language:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-language/4.8.0/camel-language-4.8.0.jar
+Comment: org.apache.camel:camel-language:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-language/4.8.9/camel-language-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-language-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-language-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-log-4.8.0.jar
-       vendor/poms/camel-log-4.8.0.pom
-       vendor/sources/camel-log-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-log-4.8.9.jar
+       vendor/poms/camel-log-4.8.9.pom
+       vendor/sources/camel-log-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-log:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-log/4.8.0/camel-log-4.8.0.jar
+Comment: org.apache.camel:camel-log:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-log/4.8.9/camel-log-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-log-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-log-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-main-4.8.0.jar
-       vendor/poms/camel-main-4.8.0.pom
-       vendor/sources/camel-main-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-main-4.8.9.jar
+       vendor/poms/camel-main-4.8.9.pom
+       vendor/sources/camel-main-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-main:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-main/4.8.0/camel-main-4.8.0.jar
+Comment: org.apache.camel:camel-main:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-main/4.8.9/camel-main-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-main-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-main-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-management-api-4.8.0.jar
-       vendor/poms/camel-management-api-4.8.0.pom
-       vendor/sources/camel-management-api-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-management-api-4.8.9.jar
+       vendor/poms/camel-management-api-4.8.9.pom
+       vendor/sources/camel-management-api-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-management-api:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-management-api/4.8.0/camel-management-api-4.8.0.jar
+Comment: org.apache.camel:camel-management-api:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-management-api/4.8.9/camel-management-api-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-management-api-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-management-api-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-mock-4.8.0.jar
-       vendor/poms/camel-mock-4.8.0.pom
-       vendor/sources/camel-mock-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-mock-4.8.9.jar
+       vendor/poms/camel-mock-4.8.9.pom
+       vendor/sources/camel-mock-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-mock:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-mock/4.8.0/camel-mock-4.8.0.jar
+Comment: org.apache.camel:camel-mock:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-mock/4.8.9/camel-mock-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-mock-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-mock-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-ref-4.8.0.jar
-       vendor/poms/camel-ref-4.8.0.pom
-       vendor/sources/camel-ref-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-ref-4.8.9.jar
+       vendor/poms/camel-ref-4.8.9.pom
+       vendor/sources/camel-ref-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-ref:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-ref/4.8.0/camel-ref-4.8.0.jar
+Comment: org.apache.camel:camel-ref:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-ref/4.8.9/camel-ref-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-ref-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-ref-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-rest-4.8.0.jar
-       vendor/poms/camel-rest-4.8.0.pom
-       vendor/sources/camel-rest-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-rest-4.8.9.jar
+       vendor/poms/camel-rest-4.8.9.pom
+       vendor/sources/camel-rest-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-rest:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-rest/4.8.0/camel-rest-4.8.0.jar
+Comment: org.apache.camel:camel-rest:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-rest/4.8.9/camel-rest-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-rest-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-rest-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-saga-4.8.0.jar
-       vendor/poms/camel-saga-4.8.0.pom
-       vendor/sources/camel-saga-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-saga-4.8.9.jar
+       vendor/poms/camel-saga-4.8.9.pom
+       vendor/sources/camel-saga-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-saga:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-saga/4.8.0/camel-saga-4.8.0.jar
+Comment: org.apache.camel:camel-saga:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-saga/4.8.9/camel-saga-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-saga-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-saga-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-scheduler-4.8.0.jar
-       vendor/poms/camel-scheduler-4.8.0.pom
-       vendor/sources/camel-scheduler-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-scheduler-4.8.9.jar
+       vendor/poms/camel-scheduler-4.8.9.pom
+       vendor/sources/camel-scheduler-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-scheduler:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-scheduler/4.8.0/camel-scheduler-4.8.0.jar
+Comment: org.apache.camel:camel-scheduler:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-scheduler/4.8.9/camel-scheduler-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-scheduler-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-scheduler-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-seda-4.8.0.jar
-       vendor/poms/camel-seda-4.8.0.pom
-       vendor/sources/camel-seda-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-seda-4.8.9.jar
+       vendor/poms/camel-seda-4.8.9.pom
+       vendor/sources/camel-seda-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-seda:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-seda/4.8.0/camel-seda-4.8.0.jar
+Comment: org.apache.camel:camel-seda:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-seda/4.8.9/camel-seda-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-seda-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-seda-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-stub-4.8.0.jar
-       vendor/poms/camel-stub-4.8.0.pom
-       vendor/sources/camel-stub-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-stub-4.8.9.jar
+       vendor/poms/camel-stub-4.8.9.pom
+       vendor/sources/camel-stub-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-stub:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-stub/4.8.0/camel-stub-4.8.0.jar
+Comment: org.apache.camel:camel-stub:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-stub/4.8.9/camel-stub-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-stub-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-stub-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-support-4.8.0.jar
-       vendor/poms/camel-support-4.8.0.pom
-       vendor/sources/camel-support-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-support-4.8.9.jar
+       vendor/poms/camel-support-4.8.9.pom
+       vendor/sources/camel-support-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-support:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-support/4.8.0/camel-support-4.8.0.jar
+Comment: org.apache.camel:camel-support:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-support/4.8.9/camel-support-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-support-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-support-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-timer-4.8.0.jar
-       vendor/poms/camel-timer-4.8.0.pom
-       vendor/sources/camel-timer-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-timer-4.8.9.jar
+       vendor/poms/camel-timer-4.8.9.pom
+       vendor/sources/camel-timer-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-timer:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-timer/4.8.0/camel-timer-4.8.0.jar
+Comment: org.apache.camel:camel-timer:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-timer/4.8.9/camel-timer-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-timer-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-timer-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-tooling-model-4.8.0.jar
-       vendor/poms/camel-tooling-model-4.8.0.pom
-       vendor/sources/camel-tooling-model-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-tooling-model-4.8.9.jar
+       vendor/poms/camel-tooling-model-4.8.9.pom
+       vendor/sources/camel-tooling-model-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-tooling-model:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-tooling-model/4.8.0/camel-tooling-model-4.8.0.jar
+Comment: org.apache.camel:camel-tooling-model:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-tooling-model/4.8.9/camel-tooling-model-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-tooling-model-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-tooling-model-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-util-4.8.0.jar
-       vendor/poms/camel-util-4.8.0.pom
-       vendor/sources/camel-util-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-util-4.8.9.jar
+       vendor/poms/camel-util-4.8.9.pom
+       vendor/sources/camel-util-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-util:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-util/4.8.0/camel-util-4.8.0.jar
+Comment: org.apache.camel:camel-util:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-util/4.8.9/camel-util-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-util-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-util-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-util-json-4.8.0.jar
-       vendor/poms/camel-util-json-4.8.0.pom
-       vendor/sources/camel-util-json-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-util-json-4.8.9.jar
+       vendor/poms/camel-util-json-4.8.9.pom
+       vendor/sources/camel-util-json-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-util-json:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-util-json/4.8.0/camel-util-json-4.8.0.jar
+Comment: org.apache.camel:camel-util-json:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-util-json/4.8.9/camel-util-json-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-util-json-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-util-json-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-validator-4.8.0.jar
-       vendor/poms/camel-validator-4.8.0.pom
-       vendor/sources/camel-validator-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-validator-4.8.9.jar
+       vendor/poms/camel-validator-4.8.9.pom
+       vendor/sources/camel-validator-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-validator:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-validator/4.8.0/camel-validator-4.8.0.jar
+Comment: org.apache.camel:camel-validator:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-validator/4.8.9/camel-validator-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-validator-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-validator-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-xml-io-4.8.0.jar
-       vendor/poms/camel-xml-io-4.8.0.pom
-       vendor/sources/camel-xml-io-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-xml-io-4.8.9.jar
+       vendor/poms/camel-xml-io-4.8.9.pom
+       vendor/sources/camel-xml-io-4.8.9-sources.jar
 Copyright: Copyright (c) 2003 Extreme! Lab, Indiana University. All rights reserved.
 License: Apache-2.0
-Comment: org.apache.camel:camel-xml-io:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io/4.8.0/camel-xml-io-4.8.0.jar
+Comment: org.apache.camel:camel-xml-io:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io/4.8.9/camel-xml-io-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-io-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-io-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-xml-io-util-4.8.0.jar
-       vendor/poms/camel-xml-io-util-4.8.0.pom
-       vendor/sources/camel-xml-io-util-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-xml-io-util-4.8.9.jar
+       vendor/poms/camel-xml-io-util-4.8.9.pom
+       vendor/sources/camel-xml-io-util-4.8.9-sources.jar
 Copyright: Copyright 2004 Sun Microsystems, Inc.
 License: Apache-2.0
-Comment: org.apache.camel:camel-xml-io-util:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io-util/4.8.0/camel-xml-io-util-4.8.0.jar
+Comment: org.apache.camel:camel-xml-io-util:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io-util/4.8.9/camel-xml-io-util-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-io-util-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-io-util-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-xml-jaxb-4.8.0.jar
-       vendor/poms/camel-xml-jaxb-4.8.0.pom
-       vendor/sources/camel-xml-jaxb-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-xml-jaxb-4.8.9.jar
+       vendor/poms/camel-xml-jaxb-4.8.9.pom
+       vendor/sources/camel-xml-jaxb-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-xml-jaxb:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxb/4.8.0/camel-xml-jaxb-4.8.0.jar
+Comment: org.apache.camel:camel-xml-jaxb:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxb/4.8.9/camel-xml-jaxb-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-jaxb-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-jaxb-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-xml-jaxp-4.8.0.jar
-       vendor/poms/camel-xml-jaxp-4.8.0.pom
-       vendor/sources/camel-xml-jaxp-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-xml-jaxp-4.8.9.jar
+       vendor/poms/camel-xml-jaxp-4.8.9.pom
+       vendor/sources/camel-xml-jaxp-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-xml-jaxp:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp/4.8.0/camel-xml-jaxp-4.8.0.jar
+Comment: org.apache.camel:camel-xml-jaxp:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp/4.8.9/camel-xml-jaxp-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-jaxp-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-jaxp-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-xml-jaxp-util-4.8.0.jar
-       vendor/poms/camel-xml-jaxp-util-4.8.0.pom
-       vendor/sources/camel-xml-jaxp-util-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-xml-jaxp-util-4.8.9.jar
+       vendor/poms/camel-xml-jaxp-util-4.8.9.pom
+       vendor/sources/camel-xml-jaxp-util-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-xml-jaxp-util:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp-util/4.8.0/camel-xml-jaxp-util-4.8.0.jar
+Comment: org.apache.camel:camel-xml-jaxp-util:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp-util/4.8.9/camel-xml-jaxp-util-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-jaxp-util-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-xml-jaxp-util-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-xpath-4.8.0.jar
-       vendor/poms/camel-xpath-4.8.0.pom
-       vendor/sources/camel-xpath-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-xpath-4.8.9.jar
+       vendor/poms/camel-xpath-4.8.9.pom
+       vendor/sources/camel-xpath-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-xpath:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xpath/4.8.0/camel-xpath-4.8.0.jar
+Comment: org.apache.camel:camel-xpath:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xpath/4.8.9/camel-xpath-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-xpath-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-xpath-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-xslt-4.8.0.jar
-       vendor/poms/camel-xslt-4.8.0.pom
-       vendor/sources/camel-xslt-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-xslt-4.8.9.jar
+       vendor/poms/camel-xslt-4.8.9.pom
+       vendor/sources/camel-xslt-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-xslt:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xslt/4.8.0/camel-xslt-4.8.0.jar
+Comment: org.apache.camel:camel-xslt:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-xslt/4.8.9/camel-xslt-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-xslt-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-xslt-4.8.9.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/camel-yaml-io-4.8.0.jar
-       vendor/poms/camel-yaml-io-4.8.0.pom
-       vendor/sources/camel-yaml-io-4.8.0-sources.jar
+Files: qlib/CamelDataProvider/jar/camel-yaml-io-4.8.9.jar
+       vendor/poms/camel-yaml-io-4.8.9.pom
+       vendor/sources/camel-yaml-io-4.8.9-sources.jar
 Copyright: The Apache Software Foundation and contributors
 License: Apache-2.0
-Comment: org.apache.camel:camel-yaml-io:4.8.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-yaml-io/4.8.0/camel-yaml-io-4.8.0.jar
+Comment: org.apache.camel:camel-yaml-io:4.8.9
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/camel/camel-yaml-io/4.8.9/camel-yaml-io-4.8.9.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/camel-yaml-io-4.8.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/camel-yaml-io-4.8.9.jar.txt.
 
 Files: qlib/OdsDataProvider/jar/checker-qual-3.37.0.jar
        vendor/poms/checker-qual-3.37.0.pom
@@ -1470,38 +1434,11 @@ Comment: commons-io:commons-io:2.22.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-io-2.22.0.jar.txt.
 
-Files: qlib/AccessDataProvider/jar/commons-lang3-3.10.jar
-       vendor/poms/commons-lang3-3.10.pom
-       vendor/sources/commons-lang3-3.10-sources.jar
-Copyright: Copyright 2001-2020 The Apache Software Foundation
-License: Apache-2.0
-Comment: org.apache.commons:commons-lang3:3.10
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.10/commons-lang3-3.10.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-lang3-3.10.jar.txt.
-
-Files: qlib/AvroDataProvider/jar/commons-lang3-3.14.0.jar
-       qlib/IcsDataProvider/jar/commons-lang3-3.14.0.jar
-       vendor/poms/commons-lang3-3.14.0.pom
-       vendor/sources/commons-lang3-3.14.0-sources.jar
-Copyright: Copyright 2001-2023 The Apache Software Foundation
-License: Apache-2.0
-Comment: org.apache.commons:commons-lang3:3.14.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.14.0/commons-lang3-3.14.0.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-lang3-3.14.0.jar.txt.
-
-Files: qlib/ExcelDataProvider/jar/commons-lang3-3.18.0.jar
-       vendor/poms/commons-lang3-3.18.0.pom
-       vendor/sources/commons-lang3-3.18.0-sources.jar
-Copyright: Copyright 2001-2025 The Apache Software Foundation
-License: Apache-2.0
-Comment: org.apache.commons:commons-lang3:3.18.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.18.0/commons-lang3-3.18.0.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-lang3-3.18.0.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/commons-lang3-3.20.0.jar
+Files: qlib/AccessDataProvider/jar/commons-lang3-3.20.0.jar
+       qlib/AvroDataProvider/jar/commons-lang3-3.20.0.jar
+       qlib/ExcelDataProvider/jar/commons-lang3-3.20.0.jar
+       qlib/IcsDataProvider/jar/commons-lang3-3.20.0.jar
+       qlib/JasperReportsDataProvider/jar/commons-lang3-3.20.0.jar
        qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar
        vendor/poms/commons-lang3-3.20.0.pom
        vendor/sources/commons-lang3-3.20.0-sources.jar
@@ -1789,15 +1726,15 @@ Comment: org.apache.pdfbox:fontbox:3.0.8
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/fontbox-3.0.8.jar.txt.
 
-Files: qlib/VcfDataProvider/jar/freemarker-2.3.32.jar
-       vendor/poms/freemarker-2.3.32.pom
-       vendor/sources/freemarker-2.3.32-sources.jar
+Files: qlib/VcfDataProvider/jar/freemarker-2.3.35.jar
+       vendor/poms/freemarker-2.3.35.pom
+       vendor/sources/freemarker-2.3.35-sources.jar
 Copyright: Copyright 2015-2018 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.freemarker:freemarker:2.3.32
- Upstream binary: https://repo.maven.apache.org/maven2/org/freemarker/freemarker/2.3.32/freemarker-2.3.32.jar
+Comment: org.freemarker:freemarker:2.3.35
+ Upstream binary: https://repo.maven.apache.org/maven2/org/freemarker/freemarker/2.3.35/freemarker-2.3.35.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/freemarker-2.3.32.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/freemarker-2.3.35.jar.txt.
 
 Files: qlib/IcsDataProvider/jar/ical4j-4.5.0.jar
        vendor/poms/ical4j-4.5.0.pom
@@ -2068,27 +2005,18 @@ Comment: org.apache.jena:jena-iri:4.10.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jena-iri-4.10.0.jar.txt.
 
-Files: qlib/OdsDataProvider/jar/json-20251224.jar
-       vendor/poms/json-20251224.pom
-       vendor/sources/json-20251224-sources.jar
+Files: qlib/OdsDataProvider/jar/json-20261213.jar
+       vendor/poms/json-20261213.pom
+       vendor/sources/json-20261213-sources.jar
 Copyright: No copyright claimed; public domain
 License: Public-domain
-Comment: org.json:json:20251224
- Upstream binary: https://repo.maven.apache.org/maven2/org/json/json/20251224/json-20251224.jar
+Comment: org.json:json:20261213
+ Upstream binary: https://repo.maven.apache.org/maven2/org/json/json/20261213/json-20261213.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/json-20251224.jar.txt.
-
-Files: qlib/VcfDataProvider/jar/jsoup-1.16.1.jar
-       vendor/poms/jsoup-1.16.1.pom
-       vendor/sources/jsoup-1.16.1-sources.jar
-Copyright: Copyright (c) 2009-2023 Jonathan Hedley
-License: MIT
-Comment: org.jsoup:jsoup:1.16.1
- Upstream binary: https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.16.1/jsoup-1.16.1.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jsoup-1.16.1.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/json-20261213.jar.txt.
 
 Files: qlib/TikaDataProvider/jar/jsoup-1.24.1.jar
+       qlib/VcfDataProvider/jar/jsoup-1.24.1.jar
        vendor/poms/jsoup-1.24.1.pom
        vendor/sources/jsoup-1.24.1-sources.jar
 Copyright: Copyright (c) 2009-2026 Jonathan Hedley <https://jsoup.org/>
@@ -2125,25 +2053,25 @@ Comment: com.github.albfernandez:juniversalchardet:2.5.2
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/juniversalchardet-2.5.2.jar.txt.
 
-Files: qlib/ExcelDataProvider/jar/log4j-api-2.24.3.jar
-       vendor/poms/log4j-api-2.24.3.pom
-       vendor/sources/log4j-api-2.24.3-sources.jar
-Copyright: Copyright 1999-2024 The Apache Software Foundation
+Files: qlib/ExcelDataProvider/jar/log4j-api-2.25.6.jar
+       vendor/poms/log4j-api-2.25.6.pom
+       vendor/sources/log4j-api-2.25.6-sources.jar
+Copyright: Copyright 1999-2026 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.logging.log4j:log4j-api:2.24.3
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.24.3/log4j-api-2.24.3.jar
+Comment: org.apache.logging.log4j:log4j-api:2.25.6
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.25.6/log4j-api-2.25.6.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/log4j-api-2.24.3.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/log4j-api-2.25.6.jar.txt.
 
-Files: qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.24.3.jar
-       vendor/poms/log4j-to-slf4j-2.24.3.pom
-       vendor/sources/log4j-to-slf4j-2.24.3-sources.jar
-Copyright: Copyright 1999-2024 The Apache Software Foundation
+Files: qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.25.6.jar
+       vendor/poms/log4j-to-slf4j-2.25.6.pom
+       vendor/sources/log4j-to-slf4j-2.25.6-sources.jar
+Copyright: Copyright 1999-2026 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.logging.log4j:log4j-to-slf4j:2.24.3
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.24.3/log4j-to-slf4j-2.24.3.jar
+Comment: org.apache.logging.log4j:log4j-to-slf4j:2.25.6
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.25.6/log4j-to-slf4j-2.25.6.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/log4j-to-slf4j-2.24.3.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/log4j-to-slf4j-2.25.6.jar.txt.
 
 Files: qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.4.jar
        vendor/poms/milo-sdk-client-1.1.4.pom
@@ -2203,9 +2131,9 @@ Comment: org.eclipse.milo:milo-transport:1.1.4
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/milo-transport-1.1.4.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/netty-buffer-4.1.133.Final.jar
-       vendor/poms/netty-buffer-4.1.133.Final.pom
-       vendor/sources/netty-buffer-4.1.133.Final-sources.jar
+Files: qlib/OpcUaDataProvider/jar/netty-buffer-4.1.142.Final.jar
+       vendor/poms/netty-buffer-4.1.142.Final.pom
+       vendor/sources/netty-buffer-4.1.142.Final-sources.jar
 Copyright: Copyright 2012 The Netty Project
            Copyright 2013 The Netty Project
            Copyright 2014 The Netty Project
@@ -2216,10 +2144,10 @@ Copyright: Copyright 2012 The Netty Project
            Copyright 2022 The Netty Project
            Copyright 2024 The Netty Project
 License: Apache-2.0
-Comment: io.netty:netty-buffer:4.1.133.Final
- Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-buffer/4.1.133.Final/netty-buffer-4.1.133.Final.jar
+Comment: io.netty:netty-buffer:4.1.142.Final
+ Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-buffer/4.1.142.Final/netty-buffer-4.1.142.Final.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/netty-buffer-4.1.133.Final.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/netty-buffer-4.1.142.Final.jar.txt.
 
 Files: qlib/OpcUaDataProvider/jar/netty-channel-fsm-1.0.2.jar
        vendor/poms/netty-channel-fsm-1.0.2.pom
@@ -2231,9 +2159,9 @@ Comment: com.digitalpetri.netty:netty-channel-fsm:1.0.2
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/netty-channel-fsm-1.0.2.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/netty-codec-4.1.133.Final.jar
-       vendor/poms/netty-codec-4.1.133.Final.pom
-       vendor/sources/netty-codec-4.1.133.Final-sources.jar
+Files: qlib/OpcUaDataProvider/jar/netty-codec-4.1.142.Final.jar
+       vendor/poms/netty-codec-4.1.142.Final.pom
+       vendor/sources/netty-codec-4.1.142.Final-sources.jar
 Copyright: Copyright 2012 The Netty Project
            Copyright 2013 The Netty Project
            Copyright 2014 The Netty Project
@@ -2244,14 +2172,14 @@ Copyright: Copyright 2012 The Netty Project
            Copyright 2023 The Netty Project
            Copyright 2024 The Netty Project
 License: Apache-2.0
-Comment: io.netty:netty-codec:4.1.133.Final
- Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-codec/4.1.133.Final/netty-codec-4.1.133.Final.jar
+Comment: io.netty:netty-codec:4.1.142.Final
+ Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-codec/4.1.142.Final/netty-codec-4.1.142.Final.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/netty-codec-4.1.133.Final.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/netty-codec-4.1.142.Final.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/netty-common-4.1.133.Final.jar
-       vendor/poms/netty-common-4.1.133.Final.pom
-       vendor/sources/netty-common-4.1.133.Final-sources.jar
+Files: qlib/OpcUaDataProvider/jar/netty-common-4.1.142.Final.jar
+       vendor/poms/netty-common-4.1.142.Final.pom
+       vendor/sources/netty-common-4.1.142.Final-sources.jar
 Copyright: Copyright (c) 2004-2011 QOS.ch
            Copyright 2012 The Netty Project
            Copyright 2013 The Netty Project
@@ -2267,14 +2195,14 @@ Copyright: Copyright (c) 2004-2011 QOS.ch
            Copyright 2025 The Netty Project
            Copyright 2026 The Netty Project
 License: Apache-2.0
-Comment: io.netty:netty-common:4.1.133.Final
- Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-common/4.1.133.Final/netty-common-4.1.133.Final.jar
+Comment: io.netty:netty-common:4.1.142.Final
+ Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-common/4.1.142.Final/netty-common-4.1.142.Final.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/netty-common-4.1.133.Final.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/netty-common-4.1.142.Final.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/netty-handler-4.1.133.Final.jar
-       vendor/poms/netty-handler-4.1.133.Final.pom
-       vendor/sources/netty-handler-4.1.133.Final-sources.jar
+Files: qlib/OpcUaDataProvider/jar/netty-handler-4.1.142.Final.jar
+       vendor/poms/netty-handler-4.1.142.Final.pom
+       vendor/sources/netty-handler-4.1.142.Final-sources.jar
 Copyright: Copyright 2011 The Netty Project
            Copyright 2012 The Netty Project
            Copyright 2013 The Netty Project
@@ -2290,29 +2218,30 @@ Copyright: Copyright 2011 The Netty Project
            Copyright 2023 The Netty Project
            Copyright 2024 The Netty Project
            Copyright 2025 The Netty Project
+           Copyright 2026 The Netty Project
 License: Apache-2.0
-Comment: io.netty:netty-handler:4.1.133.Final
- Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-handler/4.1.133.Final/netty-handler-4.1.133.Final.jar
+Comment: io.netty:netty-handler:4.1.142.Final
+ Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-handler/4.1.142.Final/netty-handler-4.1.142.Final.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/netty-handler-4.1.133.Final.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/netty-handler-4.1.142.Final.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/netty-resolver-4.1.133.Final.jar
-       vendor/poms/netty-resolver-4.1.133.Final.pom
-       vendor/sources/netty-resolver-4.1.133.Final-sources.jar
+Files: qlib/OpcUaDataProvider/jar/netty-resolver-4.1.142.Final.jar
+       vendor/poms/netty-resolver-4.1.142.Final.pom
+       vendor/sources/netty-resolver-4.1.142.Final-sources.jar
 Copyright: Copyright 2014 The Netty Project
            Copyright 2015 The Netty Project
            Copyright 2016 The Netty Project
            Copyright 2017 The Netty Project
            Copyright 2021 The Netty Project
 License: Apache-2.0
-Comment: io.netty:netty-resolver:4.1.133.Final
- Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-resolver/4.1.133.Final/netty-resolver-4.1.133.Final.jar
+Comment: io.netty:netty-resolver:4.1.142.Final
+ Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-resolver/4.1.142.Final/netty-resolver-4.1.142.Final.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/netty-resolver-4.1.133.Final.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/netty-resolver-4.1.142.Final.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/netty-transport-4.1.133.Final.jar
-       vendor/poms/netty-transport-4.1.133.Final.pom
-       vendor/sources/netty-transport-4.1.133.Final-sources.jar
+Files: qlib/OpcUaDataProvider/jar/netty-transport-4.1.142.Final.jar
+       vendor/poms/netty-transport-4.1.142.Final.pom
+       vendor/sources/netty-transport-4.1.142.Final-sources.jar
 Copyright: Copyright 2012 The Netty Project
            Copyright 2013 The Netty Project
            Copyright 2014 The Netty Project
@@ -2327,14 +2256,14 @@ Copyright: Copyright 2012 The Netty Project
            Copyright 2023 The Netty Project
            Copyright 2024 The Netty Project
 License: Apache-2.0
-Comment: io.netty:netty-transport:4.1.133.Final
- Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-transport/4.1.133.Final/netty-transport-4.1.133.Final.jar
+Comment: io.netty:netty-transport:4.1.142.Final
+ Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-transport/4.1.142.Final/netty-transport-4.1.142.Final.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/netty-transport-4.1.133.Final.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/netty-transport-4.1.142.Final.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/netty-transport-native-unix-common-4.1.133.Final.jar
-       vendor/poms/netty-transport-native-unix-common-4.1.133.Final.pom
-       vendor/sources/netty-transport-native-unix-common-4.1.133.Final-sources.jar
+Files: qlib/OpcUaDataProvider/jar/netty-transport-native-unix-common-4.1.142.Final.jar
+       vendor/poms/netty-transport-native-unix-common-4.1.142.Final.pom
+       vendor/sources/netty-transport-native-unix-common-4.1.142.Final-sources.jar
 Copyright: Copyright 2014 The Netty Project
            Copyright 2015 The Netty Project
            Copyright 2016 The Netty Project
@@ -2343,10 +2272,10 @@ Copyright: Copyright 2014 The Netty Project
            Copyright 2021 The Netty Project
            Copyright 2022 The Netty Project
 License: Apache-2.0
-Comment: io.netty:netty-transport-native-unix-common:4.1.133.Final
- Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-transport-native-unix-common/4.1.133.Final/netty-transport-native-unix-common-4.1.133.Final.jar
+Comment: io.netty:netty-transport-native-unix-common:4.1.142.Final
+ Upstream binary: https://repo.maven.apache.org/maven2/io/netty/netty-transport-native-unix-common/4.1.142.Final/netty-transport-native-unix-common-4.1.142.Final.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/netty-transport-native-unix-common-4.1.133.Final.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/netty-transport-native-unix-common-4.1.142.Final.jar.txt.
 
 Files: qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar
        vendor/poms/odfdom-java-0.13.0.pom
@@ -2925,18 +2854,18 @@ Comment: org.apache.pdfbox:xmpbox:3.0.8
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/xmpbox-3.0.8.jar.txt.
 
-Files: qlib/KafkaDataProvider/jar/zstd-jni-1.5.6-9.jar
-       vendor/sources/zstd-jni-1.5.6-9.tar.gz
-       vendor/poms/zstd-jni-1.5.6-9.pom
-       vendor/sources/zstd-jni-1.5.6-9-sources.jar
+Files: qlib/KafkaDataProvider/jar/zstd-jni-1.6.0-2.jar
+       vendor/sources/zstd-jni-1.6.0-2.tar.gz
+       vendor/poms/zstd-jni-1.6.0-2.pom
+       vendor/sources/zstd-jni-1.6.0-2-sources.jar
 Copyright: Copyright (C) 1989, 1991 Free Software Foundation, Inc.,
            Copyright (c) 2015-present, Luben Karavelov/ All rights reserved.
            Copyright (c) 2016-present, Facebook, Inc. All rights reserved.
 License: BSD-2-Clause and BSD-3-Clause
-Comment: com.github.luben:zstd-jni:1.5.6-9
- Upstream binary: https://repo.maven.apache.org/maven2/com/github/luben/zstd-jni/1.5.6-9/zstd-jni-1.5.6-9.jar
+Comment: com.github.luben:zstd-jni:1.6.0-2
+ Upstream binary: https://repo.maven.apache.org/maven2/com/github/luben/zstd-jni/1.6.0-2/zstd-jni-1.6.0-2.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/zstd-jni-1.5.6-9.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/zstd-jni-1.6.0-2.jar.txt.
 
 Files: vendor/kotlin/* vendor/sources/kotlin* vendor/poms/kotlin*
 Copyright: JetBrains s.r.o. and the contributors named in the upstream notices

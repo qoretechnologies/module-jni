@@ -127,11 +127,8 @@ public final class Log4qAppender extends AbstractAppender {
                 data.put("exception", thrown.getClass().getName());
                 data.put("description", thrown.getMessage());
                 data.put("stackTrace", stack.toString());
-            } else if (event.getThrownProxy() != null) {
-                var proxy = event.getThrownProxy();
-                data.put("exception", proxy.getName());
-                data.put("description", proxy.getMessage());
-                data.put("stackTrace", proxy.getExtendedStackTraceAsString());
+            } else {
+                addThrownProxy(event, data);
             }
             target.accept(data);
         } catch (RuntimeException failure) {
@@ -144,6 +141,18 @@ public final class Log4qAppender extends AbstractAppender {
                 release = takeCleanup();
             }
             finish(release);
+        }
+    }
+
+    // An event that was made from a stored one can have only the proxy, which Log4j deprecates since 2.25 without
+    // another way to get the exception of such an event.
+    @SuppressWarnings("deprecation")
+    private static void addThrownProxy(LogEvent event, Map<String, Object> data) {
+        var proxy = event.getThrownProxy();
+        if (proxy != null) {
+            data.put("exception", proxy.getName());
+            data.put("description", proxy.getMessage());
+            data.put("stackTrace", proxy.getExtendedStackTraceAsString());
         }
     }
 

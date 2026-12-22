@@ -23,9 +23,9 @@ transitive runtime set (verified against Maven Central):
 ```
 milo-sdk-client-1.1.4   milo-sdk-core-1.1.4   milo-sdk-server-1.1.4
 milo-stack-core-1.1.4   milo-transport-1.1.4
-netty-buffer/codec/common/handler/resolver/transport/transport-native-unix-common-4.1.133.Final
+netty-buffer/codec/common/handler/resolver/transport/transport-native-unix-common-4.1.142.Final
 netty-channel-fsm-1.0.2
-bcpkix/bcprov/bcutil-jdk18on-1.84
+bcpkix/bcprov/bcutil-jdk18on-1.87
 slf4j-api-2.0.18   jspecify-1.0.0   strict-machine-1.0.0
 ```
 

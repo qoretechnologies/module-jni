@@ -34,8 +34,8 @@
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-vcf.jar
 %module-cmd(jni) add-relative-classpath ./jar/ez-vcard-0.12.1.jar
 %module-cmd(jni) add-relative-classpath ./jar/vinnie-2.0.2.jar
-%module-cmd(jni) add-relative-classpath ./jar/jsoup-1.16.1.jar
-%module-cmd(jni) add-relative-classpath ./jar/freemarker-2.3.32.jar
+%module-cmd(jni) add-relative-classpath ./jar/jsoup-1.24.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/freemarker-2.3.35.jar
 # the class path that every Program shares: a class of Jackson must always come from the same class loader (qore#9706)
 %module-cmd(jni) global-add-relative-classpath ./jar/jackson-core-2.23.1.jar
 
@@ -298,6 +298,8 @@ module VcfDataProvider {
     @section VcfDataProvider_v1_1 VcfDataProvider Module Version 1.1
     - enabled DPQL search expressions for VcfReadDataProvider
       (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
+    - uses FreeMarker 2.3.35 and jsoup 1.24.1, which have security fixes
+      (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
 
     @section VcfDataProvider_v1_0 VcfDataProvider Module Version 1.0
     - initial release

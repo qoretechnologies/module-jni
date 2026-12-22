@@ -8,6 +8,27 @@
   <artifactId>odfdom-download</artifactId>
   <version>1.0</version>
 
+  <dependencyManagement>
+    <dependencies>
+      <!-- newer than the versions that the dependencies below ask for; all providers have the same versions -->
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-lang3</artifactId>
+        <version>3.20.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcprov-jdk18on</artifactId>
+        <version>1.87</version>
+      </dependency>
+      <dependency>
+        <groupId>org.json</groupId>
+        <artifactId>json</artifactId>
+        <version>20261213</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>org.odftoolkit</groupId>

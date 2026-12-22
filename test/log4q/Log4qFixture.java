@@ -1,15 +1,20 @@
 // Copyright 2026 Qore Technologies, s.r.o.
 package org.qore.log4q.test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import org.apache.logging.log4j.CloseableThreadContext;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.impl.Log4jLogEvent;
-import org.apache.logging.log4j.core.impl.ThrowableProxy;
 import org.apache.logging.log4j.message.SimpleMessage;
 import org.apache.logging.log4j.status.StatusData;
 import org.apache.logging.log4j.status.StatusListener;
 import org.apache.logging.log4j.status.StatusLogger;
 import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.config.DefaultConfiguration;
 import org.apache.logging.log4j.core.config.LoggerConfig;
@@ -45,10 +50,21 @@ public final class Log4qFixture implements AutoCloseable {
         logger.log(Level.forName("LOG4Q_NOTICE", 350), "custom");
     }
 
-    public void emitProxyOnly() {
+    /** Logs an event that was stored and read again, which has only the proxy of its exception. */
+    public void emitProxyOnly() throws IOException, ClassNotFoundException {
         var cause = new IllegalArgumentException("saved", new IllegalStateException("earlier"));
-        config.log(Log4jLogEvent.newBuilder().setLoggerName(category).setLevel(Level.ERROR)
-                .setMessage(new SimpleMessage("replayed")).setThrownProxy(new ThrowableProxy(cause)).build());
+        var stored = new ByteArrayOutputStream();
+        try (var out = new ObjectOutputStream(stored)) {
+            out.writeObject(Log4jLogEvent.newBuilder().setLoggerName(category).setLevel(Level.ERROR)
+                    .setMessage(new SimpleMessage("replayed")).setThrown(cause).build());
+        }
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(stored.toByteArray()))) {
+            var event = (LogEvent)in.readObject();
+            if (event.getThrown() != null) {
+                throw new IllegalStateException("the event has its exception");
+            }
+            config.log(event);
+        }
     }
 
     public String emitAndCaptureError() {

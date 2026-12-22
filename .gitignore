@@ -30,7 +30,6 @@ test/ics-test-data/
 test/odp-test-data/
 test/ods-test-data/
 test/odt-test-data/
-test/vcf-test-data/
 test/visio-test-data/
 
 # JVM crash logs
