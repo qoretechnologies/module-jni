@@ -4,8 +4,8 @@
     "ko": {
       "messages": {
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.desc": {
-          "source": "Generate a report from a JasperReports template (`.jrxml` or `.jasper`) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
-          "message": "특정 파일 위치의 JasperReports 템플릿(`.jrxml` 또는 `.jasper`)에서 보고서를 생성합니다.\n\n생성된 각 레코드는 보고서에 포함될 단일 데이터 행을 나타냅니다. 보고서는 공급자가 커밋되거나 파기될 때 생성됩니다.\n\n지원되는 출력 형식: `pdf`, `xlsx`, `html`, `csv`."
+          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
+          "message": "특정 파일 위치의 JasperReports 템플릿(`.jrxml`; 컴파일된 `.jasper` 템플릿은 거부됩니다)에서 보고서를 생성합니다.\n\n생성된 각 레코드는 보고서에 포함될 단일 데이터 행을 나타냅니다. 보고서는 공급자가 커밋되거나 파기될 때 생성됩니다.\n\n지원되는 출력 형식: `pdf`, `xlsx`, `html`, `csv`."
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.display_name": {
           "source": "Generate Report from Template File",
@@ -72,8 +72,8 @@
           "message": "보고서 출력 형식"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.option.dGVtcGxhdGU.desc": {
-          "source": "The path to the JasperReports template file (.jrxml or .jasper); mutually exclusive with `template_data`; the input location is handled by a call to [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)",
-          "message": "JasperReports 템플릿 파일(.jrxml 또는 .jasper)의 경로입니다. `template_data`와(과) 상호 배제됩니다. 입력 위치는 [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6) 호출을 통해 처리됩니다."
+          "source": "The path to the JasperReports template file (.jrxml; a compiled .jasper template is refused); mutually exclusive with `template_data`; the input location is handled by a call to [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)",
+          "message": "JasperReports 템플릿 파일(.jrxml; 컴파일된 .jasper 템플릿은 거부됩니다)의 경로입니다. `template_data`와(과) 상호 배제됩니다. 입력 위치는 [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6) 호출을 통해 처리됩니다."
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.option.dGVtcGxhdGU.display_name": {
           "source": "Template Path",
@@ -156,8 +156,8 @@
           "message": "보고서 출력 형식"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0LWRhdGE.option.dGVtcGxhdGVfZGF0YQ.desc": {
-          "source": "Inline binary JasperReports template data (.jrxml or .jasper); mutually exclusive with `template`",
-          "message": "인라인 바이너리 JasperReports 템플릿 데이터(.jrxml 또는 .jasper)입니다. `template`와(과) 상호 배제됩니다."
+          "source": "Inline binary JasperReports template data (.jrxml; a compiled .jasper template is refused); mutually exclusive with `template`",
+          "message": "인라인 바이너리 JasperReports 템플릿 데이터(.jrxml; 컴파일된 .jasper 템플릿은 거부됩니다)입니다. `template`와(과) 상호 배제됩니다."
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0LWRhdGE.option.dGVtcGxhdGVfZGF0YQ.display_name": {
           "source": "Template Data",

@@ -4,8 +4,8 @@
     "uk": {
       "messages": {
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.desc": {
-          "source": "Generate a report from a JasperReports template (`.jrxml` or `.jasper`) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
-          "message": "Створити звіт із шаблону JasperReports (`.jrxml` або `.jasper`) у вказаному файловому розташуванні.\n\nКожен створений запис представляє один рядок даних для включення до звіту. Звіт генерується під час фіксації або знищення провайдера.\n\nПідтримувані формати виводу: `pdf`, `xlsx`, `html`, `csv`."
+          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
+          "message": "Створити звіт із шаблону JasperReports (`.jrxml`; скомпільований шаблон `.jasper` відхиляється) у вказаному файловому розташуванні.\n\nКожен створений запис представляє один рядок даних для включення до звіту. Звіт генерується під час фіксації або знищення провайдера.\n\nПідтримувані формати виводу: `pdf`, `xlsx`, `html`, `csv`."
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.display_name": {
           "source": "Generate Report from Template File",
@@ -72,8 +72,8 @@
           "message": "Формат виводу звіту"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.option.dGVtcGxhdGU.desc": {
-          "source": "The path to the JasperReports template file (.jrxml or .jasper); mutually exclusive with `template_data`; the input location is handled by a call to [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)",
-          "message": "Шлях до файлу шаблону JasperReports (.jrxml або .jasper); взаємно виключається з `template_data`; вхідне розташування обробляється викликом [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)"
+          "source": "The path to the JasperReports template file (.jrxml; a compiled .jasper template is refused); mutually exclusive with `template_data`; the input location is handled by a call to [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)",
+          "message": "Шлях до файлу шаблону JasperReports (.jrxml; скомпільований шаблон .jasper відхиляється); взаємно виключається з `template_data`; вхідне розташування обробляється викликом [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.option.dGVtcGxhdGU.display_name": {
           "source": "Template Path",
@@ -156,8 +156,8 @@
           "message": "Формат виводу звіту"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0LWRhdGE.option.dGVtcGxhdGVfZGF0YQ.desc": {
-          "source": "Inline binary JasperReports template data (.jrxml or .jasper); mutually exclusive with `template`",
-          "message": "Вбудовані бінарні дані шаблону JasperReports (.jrxml або .jasper); взаємно виключається з `template`"
+          "source": "Inline binary JasperReports template data (.jrxml; a compiled .jasper template is refused); mutually exclusive with `template`",
+          "message": "Вбудовані бінарні дані шаблону JasperReports (.jrxml; скомпільований шаблон .jasper відхиляється); взаємно виключається з `template`"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0LWRhdGE.option.dGVtcGxhdGVfZGF0YQ.display_name": {
           "source": "Template Data",

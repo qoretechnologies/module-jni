@@ -24,10 +24,11 @@ package org.qore.dataprovider.jasperreports;
 import net.sf.jasperreports.engine.JRDataSource;
 import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.JRField;
-import net.sf.jasperreports.engine.JasperCompileManager;
 import net.sf.jasperreports.engine.JasperFillManager;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperReport;
+import net.sf.jasperreports.engine.SimpleJasperReportsContext;
+import net.sf.jasperreports.engine.design.JasperDesign;
 import net.sf.jasperreports.engine.export.HtmlExporter;
 import net.sf.jasperreports.engine.export.JRCsvExporter;
 import net.sf.jasperreports.export.SimpleExporterInput;
@@ -36,63 +37,69 @@ import net.sf.jasperreports.export.SimpleOutputStreamExporterOutput;
 import net.sf.jasperreports.export.SimpleWriterExporterOutput;
 import net.sf.jasperreports.engine.export.JRPdfExporter;
 import net.sf.jasperreports.engine.export.ooxml.JRXlsxExporter;
+import net.sf.jasperreports.engine.xml.JRXmlLoader;
+import net.sf.jasperreports.repo.RepositoryService;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
-import java.io.ObjectInputStream;
 import java.io.OutputStream;
 import java.io.StringWriter;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.qore.jni.Hash;
 
 /**
  * Wraps JasperReports to compile templates and generate reports in various formats.
- * Accepts JRXML source or pre-compiled .jasper bytes and produces output as PDF, XLSX,
- * HTML, or CSV.
+ * Accepts JRXML source only and produces output as PDF, XLSX, HTML, or CSV.
  * Implements Closeable to ensure proper resource cleanup.
  */
 public class JasperReportGenerator implements Closeable {
-    private JasperReport jasperReport;
+    private volatile JasperReport jasperReport;
     private ArrayList<Hash> records = new ArrayList<>();
     private HashMap<String, Object> parameters = new HashMap<>();
 
     /**
-     * Creates a new JasperReportGenerator from template data.
-     * Auto-detects whether the data is a compiled .jasper file (serialized Java object)
-     * or JRXML source that needs compilation.
-     *
-     * @param templateData JRXML source bytes or compiled .jasper bytes
-     * @throws JRException if compilation or deserialization fails
-     * @throws IOException if an I/O error occurs
-     * @throws ClassNotFoundException if the serialized class is not found
+     * The JasperReports context of all generators, created when the first template is compiled: the default context,
+     * but compiled subreports are refused.
      */
-    public JasperReportGenerator(byte[] templateData) throws JRException, IOException, ClassNotFoundException {
-        if (templateData.length >= 2
-                && (templateData[0] & 0xFF) == 0xAC
-                && (templateData[1] & 0xFF) == 0xED) {
-            // Compiled .jasper file (serialized Java object)
-            try (ByteArrayInputStream bais = new ByteArrayInputStream(templateData);
-                 ObjectInputStream ois = new ObjectInputStream(bais)) {
-                jasperReport = (JasperReport) ois.readObject();
-            }
-        } else {
-            // JRXML source - compile it
-            try (ByteArrayInputStream bais = new ByteArrayInputStream(templateData)) {
-                jasperReport = JasperCompileManager.compileReport(bais);
-            } catch (JRException e) {
-                // Print full stack trace to stderr for debugging
-                System.err.println("=== JasperReports JRXML compilation error ===");
-                e.printStackTrace(System.err);
-                System.err.println("=== End JasperReports error ===");
-                throw new RuntimeException("Failed to compile JRXML template ("
-                    + templateData.length + " bytes): " + e.getMessage(), e);
-            }
+    private static final class ContextHolder {
+        private static final SimpleJasperReportsContext CONTEXT = new SimpleJasperReportsContext();
+
+        static {
+            CONTEXT.setExtensions(RepositoryService.class, List.of(new JasperRepository()));
+        }
+    }
+
+    /**
+     * Creates a generator without a template; see {@link #setTemplate(byte[])}.
+     */
+    public JasperReportGenerator() {
+    }
+
+    /**
+     * Compiles the template of the report; must be called before a report is generated.
+     *
+     * @param templateData JRXML source
+     * @throws JasperTemplateException if the data is not JRXML source; compiled templates are refused
+     */
+    public void setTemplate(byte[] templateData) {
+        JasperTemplateSource.check(templateData);
+        try (ByteArrayInputStream bais = new ByteArrayInputStream(templateData)) {
+            JasperDesign design = JRXmlLoader.load(ContextHolder.CONTEXT, bais);
+            jasperReport = new JasperSourceCompiler(ContextHolder.CONTEXT).compileReport(design);
+        } catch (JRException | IOException e) {
+            // Print full stack trace to stderr for debugging
+            System.err.println("=== JasperReports JRXML compilation error ===");
+            e.printStackTrace(System.err);
+            System.err.println("=== End JasperReports error ===");
+            throw new RuntimeException("Failed to compile JRXML template ("
+                + templateData.length + " bytes): " + e.getMessage(), e);
         }
     }
 
@@ -101,7 +108,7 @@ public class JasperReportGenerator implements Closeable {
      *
      * @param data The record data as a Hash
      */
-    public void addRecord(Hash data) {
+    public synchronized void addRecord(Hash data) {
         records.add(data);
     }
 
@@ -111,7 +118,7 @@ public class JasperReportGenerator implements Closeable {
      * @param name The parameter name
      * @param value The parameter value
      */
-    public void setParameter(String name, Object value) {
+    public synchronized void setParameter(String name, Object value) {
         parameters.put(name, value);
     }
 
@@ -141,8 +148,7 @@ public class JasperReportGenerator implements Closeable {
      * @throws IllegalArgumentException if the format is not supported
      */
     public void generateToStream(String format, OutputStream stream) throws JRException, IOException {
-        HashListDataSource dataSource = new HashListDataSource(records);
-        JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, parameters, dataSource);
+        JasperPrint jasperPrint = fill();
 
         String fmt = format.toLowerCase();
         switch (fmt) {
@@ -178,6 +184,23 @@ public class JasperReportGenerator implements Closeable {
                 throw new IllegalArgumentException("Unsupported export format: " + format
                     + "; supported formats are: pdf, xlsx, html, csv");
         }
+    }
+
+    /**
+     * Fills the report with the records added so far.
+     */
+    private JasperPrint fill() throws JRException {
+        if (jasperReport == null) {
+            throw new IllegalStateException("the report has no template");
+        }
+        // JasperReports sets the data source in the parameters, so each report has its own
+        HashListDataSource dataSource;
+        HashMap<String, Object> reportParameters;
+        synchronized (this) {
+            dataSource = new HashListDataSource(new ArrayList<>(records));
+            reportParameters = new HashMap<>(parameters);
+        }
+        return JasperFillManager.getInstance(ContextHolder.CONTEXT).fill(jasperReport, reportParameters, dataSource);
     }
 
     /**

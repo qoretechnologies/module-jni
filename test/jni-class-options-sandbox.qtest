@@ -484,8 +484,8 @@ string sub get_context(object c) {
 
     jasperTest() {
         string cls = "JasperReportsDataProvider::JasperReportsDataProvider";
-        # the trusted run of an in-memory template is not made here: it would compile the placeholder template
-        checkAppRefused("template_data", "new " + cls + "({\"template_data\": <00>, \"output_format\": "
+        # a template is read and compiled when a report is generated, so no trusted run touches the placeholder
+        checkAppAllowed("template_data", "new " + cls + "({\"template_data\": <00>, \"output_format\": "
             "\"pdf\"});");
         checkAppOption("template option", "new " + cls + "({\"template\": "
             "\"/nonexistent-qore-test-dir/x.jrxml\", \"output_format\": \"pdf\"});");
