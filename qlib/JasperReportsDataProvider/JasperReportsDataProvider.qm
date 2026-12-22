@@ -76,7 +76,7 @@
 %module-cmd(jni) import org.qore.dataprovider.jasperreports.JasperTemplateException
 
 module JasperReportsDataProvider {
-    version = "1.1";
+    version = "1.2";
     desc = "user module providing a data provider API for generating reports from JasperReports templates";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -300,6 +300,33 @@ module JasperReportsDataProvider {
     names in turn with a location string is refused; one that it gives as a file, a URL or a stream is loaded by
     JasperReports.
 
+    @subsection JasperReportsDataProvider_locations Resource Locations
+
+    Images and fonts whose location is not a constant of the template need the \c allow_resource_locations option.
+    Without it, the report is refused with \c JASPERREPORTS-TEMPLATE-ERROR.  A constant is:
+    - a string literal in the expression of an image or of a style template, also one of several that it chooses from,
+      as in <tt>$F{ok} ? "yes.png" : "no.png"</tt>; literals that are joined with each other, as in
+      <tt>"images/" + "logo.png"</tt>, are one constant
+    - the name of a PDF font in a style, in an element or in constant styled text
+    - the value of a \c net.sf.jasperreports property, and the default value of a \c net.sf.jasperreports parameter, if
+      it is a string literal
+
+    The constants of a subreport that is compiled in an expression, and the files that the template's data adapters and
+    style templates name, can be used as well.  Resource bundles, the fonts of the font extensions of JasperReports and
+    image data in a record need no option.
+
+    An expression such as <tt>$P{DIR} + "/logo.png"</tt>, a parameter and a field are not constants:
+
+    @code{.py}
+    JasperReportsDataProvider dp({
+        "template": "report.jrxml",
+        "output_format": "pdf",
+        "allow_resource_locations": True,
+    });
+    @endcode
+
+    External style sheets of HTML text are not used.
+
     @section JasperReportsDataProvider_formats Supported Output Formats
 
     The following output formats are supported:
@@ -313,7 +340,8 @@ module JasperReportsDataProvider {
     Common exceptions:
     - \c JASPERREPORTS-OPTION-ERROR: Invalid or missing options
     - \c JASPERREPORTS-TEMPLATE-ERROR: The template is not JRXML source in the format of JasperReports 7,
-      or it names a compiled subreport
+      it names a compiled subreport, or the location of a resource is not a constant of the template (see
+      @ref JasperReportsDataProvider_locations)
     - \c JASPERREPORTS-GENERATE-ERROR: commit() was already called
     - \c JNI-ERROR: A Java error when the report is generated, for example in an expression; also raised for every
       report if the configuration of JasperReports in the process turns off its class filter or makes it allow every
@@ -325,6 +353,10 @@ module JasperReportsDataProvider {
 */
 
 /** @page jasperreportsdataproviderreleasenotes JasperReportsDataProvider Release Notes
+
+    @section JasperReportsDataProvider_v1_2 JasperReportsDataProvider Module Version 1.2
+    - <b>compatibility</b>: images and fonts whose location is not a constant of the template need the option
+      \c allow_resource_locations (see @ref JasperReportsDataProvider_locations)
 
     @section JasperReportsDataProvider_v1_1 JasperReportsDataProvider Module Version 1.1
     - the report template is read and compiled when the first report is generated, and no longer when the data provider

@@ -307,6 +307,8 @@
     - <b>Behavior change</b>: JasperReportsDataProvider uses JasperReports 7.1.1 (CVE-2026-6009, CVE-2025-10492), which
       cannot load templates made for JasperReports 6 or earlier: such a template is refused and must be converted (see
       @ref JasperReportsDataProvider_templates; qore#9706).
+    - <b>Behavior change</b>: in JasperReportsDataProvider, images and fonts whose location is not a constant of the
+      template need the option \c allow_resource_locations (see @ref JasperReportsDataProvider_locations).
     - AvroDataProvider, CamelDataProvider, FlywayDataProvider and VcfDataProvider use Jackson 2.23.1, the version of
       JasperReportsDataProvider, and all five add it to the class path that every Program shares, so Java code of a
       Program that has another version of Jackson in its own class path must use 2.23.1 as well (qore#9706)

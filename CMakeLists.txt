@@ -832,6 +832,9 @@ set(JASPER_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/JasperReportsDataProvider/jar/bati
 set(JASPER_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(JASPER_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/)
 set(JASPER_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperHtmlMarkup.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperLiterals.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperPdfExporter.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperReportGenerator.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperRepository.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperSourceCompiler.java
