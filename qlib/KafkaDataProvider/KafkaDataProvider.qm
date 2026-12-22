@@ -27,12 +27,12 @@
 %modern
 
 # import Kafka Java Client Library: JAR must be added to the global classloader
-%module-cmd(jni) global-add-relative-classpath ./jar/kafka-clients-3.9.0.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/kafka-clients-3.9.2.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.16.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.16.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/zstd-jni-1.5.6-9.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/lz4-java-1.8.0.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/snappy-java-1.1.10.7.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/lz4-java-1.16.0.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/snappy-java-1.1.10.12.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/qore-dataprovider-kafka.jar
 
 # implements a data provider for Kafka functionality
@@ -269,6 +269,8 @@ module KafkaDataProvider {
       a value that is valid UTF-8 as a string and any other value as a binary
     - the \c key of a producer request is optional; a record without a key is distributed over the topic's
       partitions by the producer, and a \c partition is honored with or without a key
+    - updated the Kafka client to 3.9.2, \c snappy-java to 1.1.10.12 and \c lz4-java to 1.16.0, which have security
+      fixes (<a href="https://github.com/qoretechnologies/qore/issues/9752">issue 9752</a>)
     - fixed the runtime classpath to include the committed \c lz4-java dependency already used by the compile
       classpath, preventing LZ4-compressed records from depending on an unrelated classloader having loaded it first
     - added AsyncAPI 3.0 validation support for producer request values and consumer event values via the

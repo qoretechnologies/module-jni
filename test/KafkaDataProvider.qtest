@@ -46,8 +46,10 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("action registration", \actionRegistrationTest());
         addTestCase("event data types", \eventDataTypeTest());
         addTestCase("refusal redelivery in the provider info", \refusalRedeliveryInfoTest());
+        addTestCase("Kafka servers", \kafkaServersTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
+        addTestCase("Kafka record compression", \kafkaCompressionTest());
         addTestCase("Kafka refused record redelivery", \kafkaRefusalTest());
         addTestCase("Kafka restart after a refusal", \kafkaRefusalRestartTest());
         addTestCase("Kafka consumer options", \kafkaConsumerOptionsTest());
@@ -266,6 +268,54 @@ public class KafkaDataProviderTest inherits QUnit::Test {
     refusalRedeliveryInfoTest() {
         assertTrue(KafkaConsumerDataProvider::ProviderInfo.supports_refusal_redelivery);
         assertTrue(KafkaConsumerDataProvider::ProviderInfo.supports_observable);
+    }
+
+    #! Servers with anything before the host, such as a user name and a password, are refused
+    kafkaServersTest() {
+        # no connection is made when a client is created; nothing listens on this port
+        string server = "127.0.0.1:1";
+        foreach string servers in ((server, "[::1]:1", server + ",[::1]:1")) {
+            KafkaConnection conn({"name": "kafka-servers", "url": "kafka://" + servers});
+            KafkaProducerDataProvider prod(conn, NOTHING);
+            assertEq("KafkaProducerDataProvider", prod.className(), "producer: " + servers);
+            KafkaConsumerDataProvider cons(conn, {"topics": "t"});
+            assertEq("KafkaConsumerDataProvider", cons.className(), "consumer: " + servers);
+        }
+
+        # the client ignores what is before the host since 3.9.2
+        foreach string servers in ((
+                "user:pass@" + server,
+                "user@" + server,
+                "a " + server,
+                server + ",user:pass@" + server,
+            )) {
+            KafkaConnection conn({"name": "kafka-servers", "url": "kafka://" + servers});
+            foreach code c in ((
+                    sub () { KafkaProducerDataProvider p(conn, NOTHING); },
+                    sub () { KafkaConsumerDataProvider p(conn, {"topics": "t"}); },
+                )) {
+                assertThrows("JNI-ERROR", "Invalid url in bootstrap.servers", c, NOTHING,
+                    sprintf("%s: %s", $# ? "consumer" : "producer", servers));
+            }
+        }
+
+        # the error does not show the text of the server, which can be a part of a password
+        foreach string userinfo in (("user:first,last", "user:first last", "first,last")) {
+            KafkaConnection conn({"name": "kafka-servers", "url": "kafka://" + userinfo + "@" + server});
+            foreach code c in ((
+                    sub () { KafkaProducerDataProvider p(conn, NOTHING); },
+                    sub () { KafkaConsumerDataProvider p(conn, {"topics": "t"}); },
+                )) {
+                string desc;
+                try {
+                    c();
+                } catch (hash<ExceptionInfo> ex) {
+                    desc = ex.desc;
+                }
+                assertRegex("server [12] cannot be used; give each server as host:port", desc, userinfo);
+                assertNothing(desc =~ x/(first|last)/, userinfo);
+            }
+        }
     }
 
     kafkaIntegrationTest() {
@@ -551,6 +601,39 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         assertEq("value-2", received.value);
         assertNothing(received.key, "a message sent without a key has none");
         assertEq({}, received.headers, "a message sent without headers has none");
+    }
+
+    #! Records are delivered as they were sent with each compression type that the producer offers (qore#9752)
+    kafkaCompressionTest() {
+        KafkaConnection conn = getIntegrationConnection();
+        list<string> types = map $1.value,
+            KafkaProducerDataProvider::ConstructorOptions."compression.type".allowed_values;
+        assertEq(("gzip", "lz4", "none", "snappy", "zstd"), sort(types));
+
+        # values that compress well, that LZ4 and Snappy cannot compress, and that are longer than a block of LZ4 or
+        # Snappy (64 KiB); the test checks what is delivered, not how the broker stores it
+        list<string> values = (
+            "short",
+            strmul("compressible ", 20000),
+            get_random_string(150000),
+        );
+        foreach string type in (types) {
+            string topic = "qore-test-" + get_random_string(12);
+            KafkaProducerDataProvider producer(conn, {"compression.type": type});
+            map producer.doRequest({"topic": topic, "partition": 0, "value": $1}), values;
+
+            KafkaConsumerDataProvider consumer = getConsumer(conn, topic, "qore-test-" + get_random_string(12));
+            on_exit consumer.stopEvents();
+            Queue msg_queue();
+            KafkaTestObserver obs(msg_queue);
+            consumer.registerObserver(obs);
+            consumer.observersReady();
+            foreach string value in (values) {
+                hash<auto> received = getDelivery(msg_queue, sprintf("%s: record %d", type, $#));
+                # a comparison without the values in the message, as they are long
+                assertTrue(value === received.value, sprintf("%s: record %d is delivered as it was sent", type, $#));
+            }
+        }
     }
 
     private usageIntern() {
