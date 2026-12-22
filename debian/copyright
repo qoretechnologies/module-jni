@@ -1760,9 +1760,9 @@ Comment: org.freemarker:freemarker:2.3.32
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/freemarker-2.3.32.jar.txt.
 
-Files: qlib/IcsDataProvider/jar/ical4j-4.0.8.jar
-       vendor/poms/ical4j-4.0.8.pom
-       vendor/sources/ical4j-4.0.8-sources.jar
+Files: qlib/IcsDataProvider/jar/ical4j-4.5.0.jar
+       vendor/poms/ical4j-4.5.0.pom
+       vendor/sources/ical4j-4.5.0-sources.jar
 Copyright: Copyright (c) 2004-2021, Ben Fortuna
            Copyright (c) 2004-2024, Ben Fortuna
            Copyright (c) 2010, Ben Fortuna
@@ -1770,18 +1770,19 @@ Copyright: Copyright (c) 2004-2021, Ben Fortuna
            Copyright (c) 2012-2024, Ben Fortuna
            Copyright (c) 2014 1&1 Internet AG. All rights reserved.
            Copyright (c) 2014-2024, Ben Fortuna
-           Copyright (c) 2017, Ben Fortuna
            Copyright (c) 2021, Ben Fortuna
            Copyright (c) 2022, Ben Fortuna
            Copyright (c) 2022-2022, Ben Fortuna
            Copyright (c) 2023, Ben Fortuna
            Copyright (c) 2024, Ben Fortuna
            Copyright (c) 2024-2024, Ben Fortuna
+           Copyright (c) 2025, Ben Fortuna
+           Copyright (c) 2026, Ben Fortuna
 License: BSD-3-Clause
-Comment: org.mnode.ical4j:ical4j:4.0.8
- Upstream binary: https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.0.8/ical4j-4.0.8.jar
+Comment: org.mnode.ical4j:ical4j:4.5.0
+ Upstream binary: https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.0/ical4j-4.5.0.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/ical4j-4.0.8.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/ical4j-4.5.0.jar.txt.
 
 Files: qlib/CamelDataProvider/jar/istack-commons-runtime-4.1.2.jar
        qlib/TikaDataProvider/jar/istack-commons-runtime-4.1.2.jar

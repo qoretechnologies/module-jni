@@ -309,6 +309,8 @@
       @ref JasperReportsDataProvider_templates; qore#9706).
     - AvroDataProvider, CamelDataProvider, FlywayDataProvider and VcfDataProvider use Jackson 2.23.1, the version of
       JasperReportsDataProvider, and all five add it to the class path that every Program shares (qore#9706)
+    - IcsDataProvider uses ical4j 4.5.0, which has security fixes (qore#9745); the time zone name
+      \c "Pacific Standard Time" now has the rules of Los Angeles instead of those of the Pacific time in Canada
     - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
       shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
       used them first in the process, so that compiled modules that use them load in any order; see

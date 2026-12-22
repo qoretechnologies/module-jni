@@ -33,7 +33,7 @@
 
 # iCal4j JARs
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-ics.jar
-%module-cmd(jni) add-relative-classpath ./jar/ical4j-4.0.8.jar
+%module-cmd(jni) add-relative-classpath ./jar/ical4j-4.5.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-codec-1.17.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-lang3-3.14.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/slf4j-api-2.0.12.jar
@@ -256,6 +256,8 @@ module IcsDataProvider {
     @section IcsDataProvider_v1_1 IcsDataProvider Module Version 1.1
     - enabled DPQL search expressions for IcsReadDataProvider
       (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
+    - uses ical4j 4.5.0, which has security fixes
+      (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
 
     @section IcsDataProvider_v1_0 IcsDataProvider Module Version 1.0
     - initial release

@@ -100,7 +100,7 @@ d7c6f0c47401a6bad366d53b8629ffb0dfee99984c8ddcddbbfe6a565759dd48  qlib/FlywayDat
 fbc23ad6b34329ca7a7722e0f6d8a646d619e0f561f5b102ff36f8a99a8ad2c5  qlib/FlywayDataProvider/jar/jackson-datatype-jsr310-2.23.1.jar
 f700de80ac270d0344fdea7468201d8b9c805e5c648331c3619f2ee067ccfc59  qlib/IcsDataProvider/jar/commons-codec-1.17.0.jar
 7b96bf3ee68949abb5bc465559ac270e0551596fa34523fddf890ec418dde13c  qlib/IcsDataProvider/jar/commons-lang3-3.14.0.jar
-0fbbf5cee117aa504bb80390739595f126b50f8d788100559a1e3466a0b52ffe  qlib/IcsDataProvider/jar/ical4j-4.0.8.jar
+c51adf96d07ffbb944395c0066575108b1186945899081eacba0caa6da9a2e67  qlib/IcsDataProvider/jar/ical4j-4.5.0.jar
 a79502b8abdfbd722846a27691226a4088682d6d35654f9b80e2a9ccacf7ed47  qlib/IcsDataProvider/jar/slf4j-api-2.0.12.jar
 828d622a52538efd2a460552d8cc345a7a19a9fd686390ced8040e30462897f2  qlib/IcsDataProvider/jar/slf4j-nop-2.0.12.jar
 51e4d21edc4e9447f7760c050e0baee75d7d973f387ba605a17abdc4d24fd6d8  qlib/IcsDataProvider/jar/threeten-extra-1.8.0.jar

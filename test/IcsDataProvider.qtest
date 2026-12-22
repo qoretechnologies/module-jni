@@ -36,13 +36,15 @@
 # Add classpaths for iCal4j and the test helper BEFORE loading IcsDataProvider
 # so they share the same classloader context
 %module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-ics.jar
-%module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/ical4j-4.0.8.jar
+%module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/ical4j-4.5.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/commons-codec-1.17.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/commons-lang3-3.14.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/slf4j-api-2.0.12.jar
 %module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/slf4j-nop-2.0.12.jar
 %module-cmd(jni) add-relative-classpath ../qlib/IcsDataProvider/jar/threeten-extra-1.8.0.jar
 %module-cmd(jni) import org.qore.dataprovider.ical.IcsTestHelper
+%module-cmd(jni) import java.time.ZoneId
+%module-cmd(jni) import java.time.ZonedDateTime
 
 %requires IcsDataProvider
 
@@ -97,6 +99,13 @@ public class IcsDataProviderTest inherits QUnit::Test {
         addTestCase("todo: content type default", \testContentTypeDefault());
 
         addTestCase("write-data action returns the generated data", \testWriteDataAction());
+        addTestCase("time zones that the calendar does not define are those of Java", \testJavaTimeZones());
+        addTestCase("a time zone that the calendar defines has precedence", \testCalendarTimeZones());
+        addTestCase("the rules of a time zone that the calendar defines", \testCalendarTimeZoneRules());
+        addTestCase("a calendar with many time zones", \testManyTimeZones());
+        addTestCase("time zones do not depend on other calendars", \testTimeZonesOfOtherCalendars());
+        addTestCase("an invalid time zone definition is refused", \testInvalidTimeZones());
+        addTestCase("local times in properties with a time in UTC", \testLocalTimesInUtcProperties());
         set_return_value(main());
     }
 
@@ -1228,5 +1237,178 @@ public class IcsDataProviderTest inherits QUnit::Test {
         assertEq("BEGIN:VCALENDAR", output.data.substr(0, 15).toString());
         IcsReadDataProvider rdp({"data": output.data});
         assertEq(("Pickup", "Delivery"), (map $1.summary, rdp.searchRecords()));
+    }
+
+    # returns a calendar with the given time zone definition and an event and a to-do for each local time
+    private static binary getZoneCalendar(string tzid, list<string> times, string vtimezone = "") {
+        string cal = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Qore//IcsDataProviderTest//EN\r\n" + vtimezone;
+        foreach string t in (times) {
+            cal += sprintf("BEGIN:VEVENT\r\nUID:%s\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=%s:%s\r\nSUMMARY:e\r\n"
+                "DTEND;TZID=%s:%s\r\nEND:VEVENT\r\n", t, tzid, t, tzid, t);
+            cal += sprintf("BEGIN:VTODO\r\nUID:%s\r\nDTSTAMP:20260101T000000Z\r\nDUE;TZID=%s:%s\r\nSUMMARY:t\r\n"
+                "END:VTODO\r\n", t, tzid, t);
+        }
+        return binary(cal + "END:VCALENDAR\r\n");
+    }
+
+    testJavaTimeZones() {
+        # winter and summer, a time that does not exist in Prague and one that exists twice there, and later years
+        const list<string> Times = ("19750715T120000", "20240115T120000", "20240331T023000", "20241027T023000",
+            "20260715T120000", "20261105T120000", "20300715T120000", "20401105T120000");
+        foreach string tzid in (("Europe/Prague", "America/New_York", "America/Vancouver", "America/Winnipeg",
+            "Africa/Cairo", "Africa/Casablanca", "Asia/Kolkata", "Etc/GMT+5")) {
+            binary data = getZoneCalendar(tzid, Times);
+            list<auto> expected = map ZonedDateTime::of($1.substr(0, 4).toInt(), $1.substr(4, 2).toInt(),
+                $1.substr(6, 2).toInt(), $1.substr(9, 2).toInt(), $1.substr(11, 2).toInt(), 0, 0, ZoneId::of(tzid)),
+                Times;
+            IcsReadDataProvider events({"data": data});
+            list<hash<auto>> recs = map $1, events.searchRecords();
+            assertEq(expected, (map $1.dtstart, recs), tzid + " dtstart");
+            assertEq(expected, (map $1.dtend, recs), tzid + " dtend");
+            IcsReadDataProvider todos({"data": data, "content_type": "todos"});
+            assertEq(expected, (map $1.due, todos.searchRecords()), tzid + " due");
+        }
+    }
+
+    testCalendarTimeZones() {
+        const list<string> Times = ("20240115T120000", "20240715T120000");
+        # five and a half hours all year, which is not the time zone of Java with this name
+        const string Rule = "BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0530\r\nTZOFFSETTO:+0530\r\n"
+            "END:STANDARD\r\n";
+        foreach string tzid in (("Europe/Prague", "Our Office")) {
+            IcsReadDataProvider dp({"data": getZoneCalendar(tzid, Times, "BEGIN:VTIMEZONE\r\nTZID:" + tzid + "\r\n"
+                + Rule + "END:VTIMEZONE\r\n")});
+            assertEq((2024-01-15T06:30:00Z, 2024-07-15T06:30:00Z), (map $1.dtstart, dp.searchRecords()), tzid);
+        }
+        # a definition of another time zone does not matter
+        IcsReadDataProvider dp({"data": getZoneCalendar("Europe/Prague", Times, "BEGIN:VTIMEZONE\r\nTZID:Our Office\r\n"
+            + Rule + "END:VTIMEZONE\r\n")});
+        assertEq((2024-01-15T11:00:00Z, 2024-07-15T10:00:00Z), (map $1.dtstart, dp.searchRecords()), "other");
+    }
+
+    #! Returns the definition of a time zone with the same offset all year
+    private static string getZone(string tzid, string offset) {
+        return sprintf("BEGIN:VTIMEZONE\r\nTZID:%s\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:%s\r\n"
+            "TZOFFSETTO:%s\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n", tzid, offset, offset);
+    }
+
+    #! Returns the start times in the calendar as strings with the time and the offset
+    private static list<string> getStarts(binary data) {
+        IcsReadDataProvider dp({"data": data});
+        return map $1.dtstart.format("YYYYMMDD HH:mm:SS Z"), dp.searchRecords();
+    }
+
+    testCalendarTimeZoneRules() {
+        const string Rules = "BEGIN:VTIMEZONE\r\nTZID:Our Office\r\n"
+            "BEGIN:STANDARD\r\nDTSTART:19701025T040000\r\nTZOFFSETFROM:+0630\r\nTZOFFSETTO:+0530\r\n"
+            "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\n"
+            "BEGIN:DAYLIGHT\r\nDTSTART:19700329T020000\r\nTZOFFSETFROM:+0530\r\nTZOFFSETTO:+0630\r\n"
+            "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n";
+        # winter, summer, a time that does not exist, one that exists twice, and later years
+        const list<string> Times = ("20240115T120000", "20240715T120000", "20240331T023000", "20241027T033000",
+            "20300115T120000", "20300715T120000");
+        assertEq(("20240115 12:00:00 +05:30", "20240715 12:00:00 +06:30", "20240331 03:30:00 +06:30",
+            "20241027 03:30:00 +06:30", "20300115 12:00:00 +05:30", "20300715 12:00:00 +06:30"),
+            getStarts(getZoneCalendar("Our Office", Times, Rules)));
+        # the last definition is used
+        assertEq(("20240115 12:00:00 +04:00",), getStarts(getZoneCalendar("Our Office", ("20240115T120000",),
+            Rules + getZone("Our Office", "+0400"))), "last");
+    }
+
+    testManyTimeZones() {
+        string zones;
+        for (int i = 0; i < 150; ++i) {
+            zones += getZone("Zone " + i, sprintf("+%02d15", i % 12));
+        }
+        zones += getZone("Our Office", "+0530") + getZone("Europe/Prague", "+0530");
+        foreach string tzid in (("Our Office", "Europe/Prague")) {
+            assertEq(("20240115 12:00:00 +05:30",), getStarts(getZoneCalendar(tzid, ("20240115T120000",), zones)),
+                tzid);
+        }
+        assertEq(("20240115 12:00:00 +05:15",), getStarts(getZoneCalendar("Zone 149", ("20240115T120000",), zones)));
+    }
+
+    testTimeZonesOfOtherCalendars() {
+        # ical4j has 1500 ids for the time zones of all calendars in the process, and gives 100 of them to a calendar:
+        # hold more calendars than it has ids for
+        string zones;
+        for (int i = 0; i < 100; ++i) {
+            zones += getZone("Zone " + i, "+0100");
+        }
+        binary many = getZoneCalendar("Zone 1", ("20240115T120000",), zones);
+        list<AbstractDataProviderRecordIterator> held;
+        for (int i = 0; i < 20; ++i) {
+            IcsReadDataProvider dp({"data": many});
+            AbstractDataProviderRecordIterator it = dp.searchRecords();
+            assertTrue(it.next());
+            held += it;
+        }
+
+        const int Threads = 8;
+        const int Calendars = 25;
+        Mutex m();
+        hash<string, int> results;
+        Counter c(Threads);
+        for (int i = 0; i < Threads; ++i) {
+            string offset = sprintf("+%02d30", i);
+            background sub () {
+                on_exit c.dec();
+                for (int j = 0; j < Calendars; ++j) {
+                    string result;
+                    try {
+                        result = getStarts(getZoneCalendar("Our Office", ("20240115T120000",),
+                            getZone("Our Office", offset)))[0];
+                    } catch (hash<ExceptionInfo> ex) {
+                        result = sprintf("%s: %s", ex.err, ex.desc);
+                    }
+                    AutoLock al(m);
+                    ++results{result};
+                }
+            }();
+        }
+        c.waitForZero();
+        assertEq((map {sprintf("20240115 12:00:00 +%02d:30", $1): Calendars}, xrange(Threads)), results);
+        assertEq(20, (map $1, held, $1.valid()).size());
+    }
+
+    testInvalidTimeZones() {
+        foreach string rules in (("", "BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nEND:STANDARD\r\n")) {
+            foreach string tzid in (("Our Office", "Europe/Prague")) {
+                assertThrows("JNI-ERROR", "invalid definition of the time zone \"" + tzid + "\"", \getStarts(),
+                    getZoneCalendar(tzid, ("20240115T120000",), "BEGIN:VTIMEZONE\r\nTZID:" + tzid + "\r\n" + rules
+                    + "END:VTIMEZONE\r\n"));
+            }
+        }
+    }
+
+    testLocalTimesInUtcProperties() {
+        ZoneId server = ZoneId::systemDefault();
+        date expected = ZonedDateTime::of(2024, 1, 15, 12, 0, 0, 0, server);
+        # as before, the time zone of these properties is not used
+        foreach string tz in (("", ";TZID=Our Office", ";TZID=Europe/Prague")) {
+            foreach bool before in ((True, False)) {
+                string zone = getZone("Our Office", "+0530");
+                string cal = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Qore//EN\r\n" + (before ? zone : "")
+                    + "BEGIN:VEVENT\r\nUID:1\r\nSUMMARY:e\r\nDTSTAMP" + tz + ":20240115T120000\r\n"
+                    "DTSTART;TZID=Our Office:20240115T120000\r\nCREATED" + tz + ":20240115T120000\r\n"
+                    "LAST-MODIFIED" + tz + ":20240115T120000Z\r\nEND:VEVENT\r\n"
+                    "BEGIN:VTODO\r\nUID:2\r\nSUMMARY:t\r\nDTSTAMP:20240115T120000Z\r\n"
+                    "COMPLETED" + tz + ":20240115T120000\r\nEND:VTODO\r\n" + (before ? "" : zone) + "END:VCALENDAR\r\n";
+                IcsReadDataProvider events({"data": binary(cal)});
+                hash<auto> h = (map $1, events.searchRecords())[0];
+                assertEq(2024-01-15T06:30:00Z, h.dtstart, "dtstart" + tz);
+                assertEq(expected, h.created, "created" + tz);
+                assertEq(2024-01-15T12:00:00Z, h.last_modified, "last_modified" + tz);
+                IcsReadDataProvider todos({"data": binary(cal), "content_type": "todos"});
+                assertEq(expected, (map $1, todos.searchRecords())[0].completed, "completed" + tz);
+            }
+        }
+        # a calendar cannot set the parameter that the reader uses for such a time
+        IcsReadDataProvider dp({"data": binary("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Qore//EN\r\nBEGIN:VEVENT\r\n"
+            "UID:1\r\nDTSTAMP:20240115T120000Z\r\nDTSTART;X-QORE-LOCAL-VALUE=20200101T000000:20240115T120000Z\r\n"
+            "CREATED;x-qore-local-value=20200101T000000:20240115T120000Z\r\nSUMMARY:e\r\nEND:VEVENT\r\n"
+            "END:VCALENDAR\r\n")});
+        hash<auto> h = (map $1, dp.searchRecords())[0];
+        assertEq((2024-01-15T12:00:00Z, 2024-01-15T12:00:00Z), (h.dtstart, h.created), "parameter");
     }
 }
