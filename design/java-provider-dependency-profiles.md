@@ -33,6 +33,8 @@ therefore be invisible to the committed third-party checksum inventory.
   or incompatible 1.x/2.x service mechanisms;
 - a logging artifact under the `none` policy;
 - a two-way Log4j, JUL, or Commons Logging bridge cycle;
+- different versions of Jackson in any two providers, or an artifact of Jackson that more than one provider has and that
+  one of them adds to its own class path (see below);
 - a build/AOT/install copy whose SHA-256 differs from the source inventory.
 
 Generated first-party `qore-dataprovider-*.jar` files are compared across staging roots but are intentionally omitted
@@ -59,6 +61,25 @@ cmake --build build --target validate-java-provider-profiles --parallel 4
 Use the installation prefix of the Qore installation being built against. CTest covers generated-JAR ordering,
 profile installation, switching AOT modes, and rejection of missing qmod targets, missing JARs, and changed
 dependency checksums. The Ubuntu and Alpine CI scripts run these profile tests after building.
+
+### Libraries shared by providers
+
+A provider that adds its JARs with `add-relative-classpath` has them in the class path of its own module. The JARs that
+a provider adds with `global-add-relative-classpath` (Camel and Flyway, for example) are in the class path that every
+Program shares. A class that a provider has not used yet is taken from there, if it is there, and not from the provider's
+own JARs; a class that the provider has already loaded from its own JARs stays. Two things follow when a provider has a
+library in its own class path that another provider adds to the shared one:
+
+- the provider can get another version of the library;
+- if the other provider is loaded after the library has been used, some of its classes come from the one class loader and
+  the rest from the other. The JVM treats them as different classes, and fails with a `LinkageError`, also if both JARs
+  are identical.
+
+So Jackson, which several providers have, is always added with `global-add-relative-classpath`, and in the same version,
+as its artifacts work only with artifacts of the same version. The Maven files take it from `jackson-bom`: update them
+together. An artifact that only one provider has can stay in its own class path. The validator checks both rules. The
+test cases "reports with other Java data providers" and "reports before and after other Java data providers are loaded"
+of `test/JasperReportsDataProvider.qtest` load the providers together, in both orders.
 
 ## Dynamic qualification
 

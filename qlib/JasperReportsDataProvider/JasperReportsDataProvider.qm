@@ -32,22 +32,45 @@
 %requires Util
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-jasperreports.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-beanutils-1.9.4.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-collections-3.2.2.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-collections4-4.2.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-digester-2.1.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-logging-1.1.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-anim-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-awt-util-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-bridge-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-constants-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-css-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-dom-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-ext-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-gvt-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-i18n-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-parser-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-script-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-shared-resources-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-svg-dom-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-svggen-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-util-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/batik-xml-1.20.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-beanutils2-2.0.0-M2.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-collections4-4.5.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-lang3-3.20.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-logging-1.3.5.jar
 %module-cmd(jni) add-relative-classpath ./jar/ecj-3.21.0.jar
-%module-cmd(jni) add-relative-classpath ./jar/jackson-annotations-2.15.3.jar
-%module-cmd(jni) add-relative-classpath ./jar/jackson-core-2.15.3.jar
-%module-cmd(jni) add-relative-classpath ./jar/jackson-databind-2.15.3.jar
-%module-cmd(jni) add-relative-classpath ./jar/jackson-dataformat-xml-2.15.3.jar
-%module-cmd(jni) add-relative-classpath ./jar/jasperreports-6.21.3.jar
-%module-cmd(jni) add-relative-classpath ./jar/jcommon-1.0.23.jar
-%module-cmd(jni) add-relative-classpath ./jar/jfreechart-1.0.19.jar
-%module-cmd(jni) add-relative-classpath ./jar/openpdf-1.3.32.jar
-%module-cmd(jni) add-relative-classpath ./jar/stax2-api-4.2.1.jar
-%module-cmd(jni) add-relative-classpath ./jar/woodstox-core-6.5.1.jar
+# the class path that every Program shares: a class of Jackson must always come from the same class loader (qore#9706)
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-annotations-2.23.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-core-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-databind-2.23.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jackson-dataformat-xml-2.23.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jasperreports-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jasperreports-charts-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jasperreports-data-adapters-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jasperreports-jdt-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jasperreports-json-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jasperreports-pdf-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jasperreports-pdf-core-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/jfreechart-1.5.6.jar
+%module-cmd(jni) add-relative-classpath ./jar/openpdf-1.3.43.jar
+%module-cmd(jni) add-relative-classpath ./jar/stax2-api-4.3.1.jar
+%module-cmd(jni) add-relative-classpath ./jar/woodstox-core-7.3.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/xml-apis-ext-1.3.04.jar
+%module-cmd(jni) add-relative-classpath ./jar/xmlgraphics-commons-2.12.jar
 
 %module-cmd(jni) import org.qore.dataprovider.jasperreports.JasperReportGenerator
 %module-cmd(jni) import org.qore.dataprovider.jasperreports.JasperTemplateException
@@ -149,7 +172,7 @@ module JasperReportsDataProvider {
 
     The %JasperReportsDataProvider module provides a data provider API for generating reports from
     JasperReports templates through the @ref dataproviderintro "DataProvider" API. It supports
-    JasperReports 6.21 using the
+    JasperReports 7.1.1 using the
     <a href="https://community.jaspersoft.com/download-jaspersoft/community-edition/">JasperReports</a> Java
     library.
 
@@ -241,7 +264,11 @@ module JasperReportsDataProvider {
     A template is JRXML source (\c .jrxml), with Java expressions, in any encoding that an XML parser detects.  The
     format is recognized by the content and not by the name: a compiled template (\c .jasper) is refused with a
     \c JASPERREPORTS-TEMPLATE-ERROR exception, because it is a serialized Java object, as is any other data that is not
-    JRXML source.
+    JRXML source and a template with a document type declaration (<tt>&lt;!DOCTYPE</tt>).
+
+    A template must have the JRXML format of JasperReports 7: a template that was made for version 6 or earlier is
+    refused with a \c JASPERREPORTS-TEMPLATE-ERROR exception; open it in Jaspersoft Studio 7 or later and save it to
+    convert it.
 
     The template is read and compiled when the first report is generated (getData(), commit() with an output path, or the
     end of an action), and not when the provider is created or gives information, or when it is destroyed without having
@@ -253,26 +280,31 @@ module JasperReportsDataProvider {
     - the location is checked for the restrictions of the code that creates the provider when it is created, and the
       sandbox of the code that generates the report applies when it is read
 
+    Maps, sort components, OLAP cubes and barcodes are not supported, as the module does not have their libraries.  An
+    image can be SVG, but not SVG that contains a PNG or JPEG image.
+
     A template can name other resources, which JasperReports loads itself when the report is generated: images, style
     templates (\c .jrtx), data adapters, resource bundles and data files.  A subreport that is given by a location, a
     file, a URL or an input stream is refused with \c JASPERREPORTS-TEMPLATE-ERROR, because JasperReports loads it as a
     compiled template.  Compile a subreport from its source in the subreport expression instead:
 
     @verbatim
-<subreportExpression><![CDATA[
-    net.sf.jasperreports.engine.JasperCompileManager.compileReport("/reports/sub.jrxml")
-]]></subreportExpression>
+<element kind="subreport" x="0" y="0" width="500" height="20">
+    <expression><![CDATA[
+        net.sf.jasperreports.engine.JasperCompileManager.compileReport("/reports/sub.jrxml")
+    ]]></expression>
+</element>
     @endverbatim
 
-    A report that an expression compiles in this way is made by the Java code of the template, and the check of files,
-    URLs and streams does not cover the subreports that it names in turn; subreports that it gives by location strings
-    are refused.
+    A report that an expression compiles in this way is made by the Java code of the template.  A subreport that it
+    names in turn with a location string is refused; one that it gives as a file, a URL or a stream is loaded by
+    JasperReports.
 
     @section JasperReportsDataProvider_formats Supported Output Formats
 
     The following output formats are supported:
     - \c pdf: PDF format using OpenPDF
-    - \c xlsx: Excel 2007+ format using Apache POI
+    - \c xlsx: Excel 2007+ format
     - \c html: HTML format
     - \c csv: CSV (comma-separated values) format
 
@@ -280,8 +312,12 @@ module JasperReportsDataProvider {
 
     Common exceptions:
     - \c JASPERREPORTS-OPTION-ERROR: Invalid or missing options
-    - \c JASPERREPORTS-TEMPLATE-ERROR: The template is not JRXML source, or it names a compiled subreport
-    - \c JASPERREPORTS-GENERATE-ERROR: Error during report generation
+    - \c JASPERREPORTS-TEMPLATE-ERROR: The template is not JRXML source in the format of JasperReports 7,
+      or it names a compiled subreport
+    - \c JASPERREPORTS-GENERATE-ERROR: commit() was already called
+    - \c JNI-ERROR: A Java error when the report is generated, for example in an expression; also raised for every
+      report if the configuration of JasperReports in the process turns off its class filter or makes it allow every
+      class; name single classes in its settings, as a pattern can allow more classes than intended
 
     @anchor JasperReportsDataProvider_relnotes
 
@@ -310,6 +346,10 @@ module JasperReportsDataProvider {
       \c output_format option was missing
       (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
     - reports generated at the same time by one data provider no longer share the position in the data
+    - updated to JasperReports 7.1.1 (CVE-2026-6009, CVE-2025-10492); a template made for JasperReports 6 or earlier
+      must be converted, and maps, sort components and OLAP cubes are no longer supported (see
+      @ref JasperReportsDataProvider_templates)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9706">issue 9706</a>)
 
     @section JasperReportsDataProvider_v1_0 JasperReportsDataProvider Module Version 1.0
     - initial release

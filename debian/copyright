@@ -19,6 +19,571 @@ Files: debian/preserve-aot-metadata.py debian/tests/test_aot_metadata.py
 Copyright: 2026 Qore Technologies, s.r.o.
 License: MIT
 
+Files: qlib/JasperReportsDataProvider/jar/batik-anim-1.20.jar
+       vendor/poms/batik-anim-1.20.pom
+       vendor/sources/batik-anim-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-anim:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-anim/1.20/batik-anim-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-anim-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-awt-util-1.20.jar
+       vendor/poms/batik-awt-util-1.20.pom
+       vendor/sources/batik-awt-util-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-awt-util:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-awt-util/1.20/batik-awt-util-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-awt-util-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-bridge-1.20.jar
+       vendor/poms/batik-bridge-1.20.pom
+       vendor/sources/batik-bridge-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-bridge:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-bridge/1.20/batik-bridge-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-bridge-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-constants-1.20.jar
+       vendor/poms/batik-constants-1.20.pom
+       vendor/sources/batik-constants-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-constants:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-constants/1.20/batik-constants-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-constants-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-css-1.20.jar
+       vendor/poms/batik-css-1.20.pom
+       vendor/sources/batik-css-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-css:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-css/1.20/batik-css-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-css-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-dom-1.20.jar
+       vendor/poms/batik-dom-1.20.pom
+       vendor/sources/batik-dom-1.20-sources.jar
+Copyright: Copyright (c) 2005 World Wide Web Consortium,
+           Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-dom:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-dom/1.20/batik-dom-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-dom-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-ext-1.20.jar
+       vendor/poms/batik-ext-1.20.pom
+       vendor/sources/batik-ext-1.20-sources.jar
+Copyright: Copyright (c) 2006 World Wide Web Consortium,
+           Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-ext:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-ext/1.20/batik-ext-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-ext-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-gvt-1.20.jar
+       vendor/poms/batik-gvt-1.20.pom
+       vendor/sources/batik-gvt-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-gvt:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-gvt/1.20/batik-gvt-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-gvt-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-i18n-1.20.jar
+       vendor/poms/batik-i18n-1.20.pom
+       vendor/sources/batik-i18n-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-i18n:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-i18n/1.20/batik-i18n-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-i18n-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-parser-1.20.jar
+       vendor/poms/batik-parser-1.20.pom
+       vendor/sources/batik-parser-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-parser:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-parser/1.20/batik-parser-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-parser-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-script-1.20.jar
+       vendor/poms/batik-script-1.20.pom
+       vendor/sources/batik-script-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-script:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-script/1.20/batik-script-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-script-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-shared-resources-1.20.jar
+       vendor/poms/batik-shared-resources-1.20.pom
+       vendor/sources/batik-shared-resources-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-shared-resources:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-shared-resources/1.20/batik-shared-resources-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-shared-resources-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-svg-dom-1.20.jar
+       vendor/poms/batik-svg-dom-1.20.pom
+       vendor/sources/batik-svg-dom-1.20-sources.jar
+Copyright: Copyright (c) 2005 World Wide Web Consortium,
+           Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-svg-dom:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-svg-dom/1.20/batik-svg-dom-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-svg-dom-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-svggen-1.20.jar
+       vendor/poms/batik-svggen-1.20.pom
+       vendor/sources/batik-svggen-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-svggen:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-svggen/1.20/batik-svggen-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-svggen-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-util-1.20.jar
+       vendor/poms/batik-util-1.20.pom
+       vendor/sources/batik-util-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-util:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-util/1.20/batik-util-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-util-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/batik-xml-1.20.jar
+       vendor/poms/batik-xml-1.20.pom
+       vendor/sources/batik-xml-1.20-sources.jar
+Copyright: Copyright 1999-2022 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:batik-xml:1.20
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/batik-xml/1.20/batik-xml-1.20.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/batik-xml-1.20.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/commons-beanutils2-2.0.0-M2.jar
+       vendor/poms/commons-beanutils2-2.0.0-M2.pom
+       vendor/sources/commons-beanutils2-2.0.0-M2-sources.jar
+Copyright: Copyright 2000-2025 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.commons:commons-beanutils2:2.0.0-M2
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-beanutils2/2.0.0-M2/commons-beanutils2-2.0.0-M2.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/commons-beanutils2-2.0.0-M2.jar.txt.
+
+Files: qlib/AvroDataProvider/jar/jackson-annotations-2.23.jar
+       qlib/CamelDataProvider/jar/jackson-annotations-2.23.jar
+       qlib/FlywayDataProvider/jar/jackson-annotations-2.23.jar
+       qlib/JasperReportsDataProvider/jar/jackson-annotations-2.23.jar
+       vendor/poms/jackson-annotations-2.23.pom
+       vendor/sources/jackson-annotations-2.23-sources.jar
+Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+License: Apache-2.0
+Comment: com.fasterxml.jackson.core:jackson-annotations:2.23
+ Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.23/jackson-annotations-2.23.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jackson-annotations-2.23.jar.txt.
+
+Files: qlib/AvroDataProvider/jar/jackson-core-2.23.1.jar
+       qlib/CamelDataProvider/jar/jackson-core-2.23.1.jar
+       qlib/FlywayDataProvider/jar/jackson-core-2.23.1.jar
+       qlib/JasperReportsDataProvider/jar/jackson-core-2.23.1.jar
+       qlib/VcfDataProvider/jar/jackson-core-2.23.1.jar
+       vendor/poms/jackson-core-2.23.1.pom
+       vendor/sources/jackson-core-2.23.1-sources.jar
+Copyright: Copyright (c) 2007- Tatu Saloranta, tatu.saloranta@iki.fi
+           Copyright (c) 2021 The fast_float authors
+           Copyright (c) 2024 Werner Randelshofer, Switzerland.
+           Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+           Copyright 2018-2020 Raffaello Giulietti
+           Copyright 2022 Tim Buktu
+           Copyright © 2023 Werner Randelshofer, Switzerland. MIT License.
+           Copyright © 2024 Werner Randelshofer, Switzerland.
+           bigint, Copyright 2020 Tim Buktu. 2-clause BSD License.
+           fast_double_parser, Copyright (c) 2022 Daniel Lemire. Boost Software License.
+           fast_float, Copyright (c) 2021 The fast_float authors. MIT License.
+License: Apache-2.0
+Comment: com.fasterxml.jackson.core:jackson-core:2.23.1
+ Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.23.1/jackson-core-2.23.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jackson-core-2.23.1.jar.txt.
+
+Files: qlib/AvroDataProvider/jar/jackson-databind-2.23.1.jar
+       qlib/CamelDataProvider/jar/jackson-databind-2.23.1.jar
+       qlib/FlywayDataProvider/jar/jackson-databind-2.23.1.jar
+       qlib/JasperReportsDataProvider/jar/jackson-databind-2.23.1.jar
+       vendor/poms/jackson-databind-2.23.1.pom
+       vendor/sources/jackson-databind-2.23.1-sources.jar
+Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+           Copyright 2010 Google Inc. All Rights Reserved.
+           Copyright 2011 Google Inc. All Rights Reserved.
+License: Apache-2.0
+Comment: com.fasterxml.jackson.core:jackson-databind:2.23.1
+ Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.23.1/jackson-databind-2.23.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jackson-databind-2.23.1.jar.txt.
+
+Files: qlib/FlywayDataProvider/jar/jackson-dataformat-toml-2.23.1.jar
+       vendor/poms/jackson-dataformat-toml-2.23.1.pom
+       vendor/sources/jackson-dataformat-toml-2.23.1-sources.jar
+Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+License: Apache-2.0
+Comment: com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.23.1
+ Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-toml/2.23.1/jackson-dataformat-toml-2.23.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jackson-dataformat-toml-2.23.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jackson-dataformat-xml-2.23.1.jar
+       vendor/poms/jackson-dataformat-xml-2.23.1.pom
+       vendor/sources/jackson-dataformat-xml-2.23.1-sources.jar
+Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+License: Apache-2.0
+Comment: com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.23.1
+ Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-xml/2.23.1/jackson-dataformat-xml-2.23.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jackson-dataformat-xml-2.23.1.jar.txt.
+
+Files: qlib/CamelDataProvider/jar/jackson-dataformat-yaml-2.23.1.jar
+       vendor/poms/jackson-dataformat-yaml-2.23.1.pom
+       vendor/sources/jackson-dataformat-yaml-2.23.1-sources.jar
+Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+License: Apache-2.0
+Comment: com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.23.1
+ Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.23.1/jackson-dataformat-yaml-2.23.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jackson-dataformat-yaml-2.23.1.jar.txt.
+
+Files: qlib/FlywayDataProvider/jar/jackson-datatype-jsr310-2.23.1.jar
+       vendor/poms/jackson-datatype-jsr310-2.23.1.pom
+       vendor/sources/jackson-datatype-jsr310-2.23.1-sources.jar
+Copyright: Copyright 2013 FasterXML.com
+License: Apache-2.0
+Comment: com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.1
+ Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.23.1/jackson-datatype-jsr310-2.23.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jackson-datatype-jsr310-2.23.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jasperreports-7.1.1.jar
+       vendor/poms/jasperreports-7.1.1.pom
+       vendor/sources/jasperreports-7.1.1-sources.jar
+       vendor/sources/jasperreports-7.1.1.tar.gz
+Copyright: Copyright (C) 2001 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2005 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2005 Works, Inc. All rights reserved.
+           Copyright (C) 2006 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2006 Works, Inc. All rights reserved.
+           Copyright (C) 2007 Free Software Foundation, Inc.
+License: LGPL-3+
+Comment: net.sf.jasperreports:jasperreports:7.1.1
+ Upstream binary: https://repo.maven.apache.org/maven2/net/sf/jasperreports/jasperreports/7.1.1/jasperreports-7.1.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jasperreports-7.1.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jasperreports-charts-7.1.1.jar
+       vendor/poms/jasperreports-charts-7.1.1.pom
+       vendor/sources/jasperreports-charts-7.1.1-sources.jar
+Copyright: Copyright (C) 2001 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2007 Free Software Foundation, Inc.
+License: LGPL-3+
+Comment: net.sf.jasperreports:jasperreports-charts:7.1.1
+ Upstream binary: https://repo.maven.apache.org/maven2/net/sf/jasperreports/jasperreports-charts/7.1.1/jasperreports-charts-7.1.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jasperreports-charts-7.1.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jasperreports-data-adapters-7.1.1.jar
+       vendor/poms/jasperreports-data-adapters-7.1.1.pom
+       vendor/sources/jasperreports-data-adapters-7.1.1-sources.jar
+Copyright: Copyright (C) 2001 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2007 Free Software Foundation, Inc.
+License: LGPL-3+
+Comment: net.sf.jasperreports:jasperreports-data-adapters:7.1.1
+ Upstream binary: https://repo.maven.apache.org/maven2/net/sf/jasperreports/jasperreports-data-adapters/7.1.1/jasperreports-data-adapters-7.1.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jasperreports-data-adapters-7.1.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jasperreports-jdt-7.1.1.jar
+       vendor/poms/jasperreports-jdt-7.1.1.pom
+       vendor/sources/jasperreports-jdt-7.1.1-sources.jar
+Copyright: Copyright (C) 2001 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2007 Free Software Foundation, Inc.
+License: LGPL-3+
+Comment: net.sf.jasperreports:jasperreports-jdt:7.1.1
+ Upstream binary: https://repo.maven.apache.org/maven2/net/sf/jasperreports/jasperreports-jdt/7.1.1/jasperreports-jdt-7.1.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jasperreports-jdt-7.1.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jasperreports-json-7.1.1.jar
+       vendor/poms/jasperreports-json-7.1.1.pom
+       vendor/sources/jasperreports-json-7.1.1-sources.jar
+Copyright: Copyright (C) 2001 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2007 Free Software Foundation, Inc.
+License: LGPL-3+
+Comment: net.sf.jasperreports:jasperreports-json:7.1.1
+ Upstream binary: https://repo.maven.apache.org/maven2/net/sf/jasperreports/jasperreports-json/7.1.1/jasperreports-json-7.1.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jasperreports-json-7.1.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jasperreports-pdf-7.1.1.jar
+       vendor/poms/jasperreports-pdf-7.1.1.pom
+       vendor/sources/jasperreports-pdf-7.1.1-sources.jar
+Copyright: Copyright (C) 2001 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2007 Free Software Foundation, Inc.
+License: LGPL-3+
+Comment: net.sf.jasperreports:jasperreports-pdf:7.1.1
+ Upstream binary: https://repo.maven.apache.org/maven2/net/sf/jasperreports/jasperreports-pdf/7.1.1/jasperreports-pdf-7.1.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jasperreports-pdf-7.1.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jasperreports-pdf-core-7.1.1.jar
+       vendor/poms/jasperreports-pdf-core-7.1.1.pom
+       vendor/sources/jasperreports-pdf-core-7.1.1-sources.jar
+Copyright: Copyright (C) 2001 - 2026 Actian Corporation, a division of HCL Software. All rights reserved.
+           Copyright (C) 2007 Free Software Foundation, Inc.
+License: LGPL-3+
+Comment: net.sf.jasperreports:jasperreports-pdf-core:7.1.1
+ Upstream binary: https://repo.maven.apache.org/maven2/net/sf/jasperreports/jasperreports-pdf-core/7.1.1/jasperreports-pdf-core-7.1.1.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jasperreports-pdf-core-7.1.1.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/jfreechart-1.5.6.jar
+       vendor/poms/jfreechart-1.5.6.pom
+       vendor/sources/jfreechart-1.5.6-sources.jar
+       vendor/sources/jfreechart-1.5.6.tar.gz
+Copyright: (C) Copyright 2000-present, by Andrzej Porebski and Contributors.
+           (C) Copyright 2000-present, by Bryan Scott and Contributors.
+           (C) Copyright 2000-present, by David Berry and Contributors.
+           (C) Copyright 2000-present, by David Berry and Contributors;
+           (C) Copyright 2000-present, by David Gilbert and Contributors.
+           (C) Copyright 2000-present, by David Gilbert.
+           (C) Copyright 2000-present, by Hari and Contributors.
+           (C) Copyright 2000-present, by Matthew Wright and Contributors.
+           (C) Copyright 2000-present, by Richard Atkinson and Contributors.
+           (C) Copyright 2000-present, by Yuri Blankenstein and Contributors.
+           (C) Copyright 2001-present, by Achilleus Mantzios and Contributors.
+           (C) Copyright 2001-present, by Anthony Boulestreau and Contributors.
+           (C) Copyright 2001-present, by Bill Kelemen and Contributors.
+           (C) Copyright 2001-present, by David Gilbert and Contributors.
+           (C) Copyright 2001-present, by David Gilbert.
+           (C) Copyright 2002-present, by Anthony Boulestreau and Contributors.
+           (C) Copyright 2002-present, by Bryan Scott and Contributors.
+           (C) Copyright 2002-present, by Dan Rivett (d.rivett@ukonline.co.uk) and
+           (C) Copyright 2002-present, by David Gilbert and Contributors.
+           (C) Copyright 2002-present, by David Gilbert.
+           (C) Copyright 2002-present, by Eduard Martinescu and Contributors.
+           (C) Copyright 2002-present, by Hari and Contributors.
+           (C) Copyright 2002-present, by I. H. Thomae and Contributors.
+           (C) Copyright 2002-present, by Jeremy Bowman and Contributors.
+           (C) Copyright 2002-present, by Jon Iles and Contributors.
+           (C) Copyright 2002-present, by Pascal Collet and Contributors.
+           (C) Copyright 2002-present, by Richard Atkinson and Contributors.
+           (C) Copyright 2002-present, by Roger Studner and Contributors.
+           (C) Copyright 2002-present, by the Australian Antarctic Division and
+           (C) Copyright 2003-present, by Arnaud Lelievre and Contributors.
+           (C) Copyright 2003-present, by Barak Naveh and Contributors.
+           (C) Copyright 2003-present, by Cameron Riley and Contributors.
+           (C) Copyright 2003-present, by David Browning and Contributors.
+           (C) Copyright 2003-present, by David Gilbert and Contributors.
+           (C) Copyright 2003-present, by David Gilbert and contributors.
+           (C) Copyright 2003-present, by David Gilbert.
+           (C) Copyright 2003-present, by Jelai Wang and Contributors.
+           (C) Copyright 2003-present, by Matthias Rose and Contributors.
+           (C) Copyright 2003-present, by Nicolas Brodu and Contributors.
+           (C) Copyright 2003-present, by Ondax, Inc. and Contributors.
+           (C) Copyright 2003-present, by Paolo Cova and Contributors.
+           (C) Copyright 2003-present, by Richard Atkinson and Contributors.
+           (C) Copyright 2003-present, by Robert Redburn and Contributors.
+           (C) Copyright 2003-present, by Sylvain Vieujot and Contributors.
+           (C) Copyright 2004-present, by Andreas Schroeder and Contributors.
+           (C) Copyright 2004-present, by Brian Cole and Contributors.
+           (C) Copyright 2004-present, by David Basten and Contributors.
+           (C) Copyright 2004-present, by David Browning and Contributors.
+           (C) Copyright 2004-present, by David Gilbert and Contributors.
+           (C) Copyright 2004-present, by David Gilbert.
+           (C) Copyright 2004-present, by Hari and Contributors.
+           (C) Copyright 2004-present, by Richard Atkinson and Contributors.
+           (C) Copyright 2004-present, by Solution Engineering, Inc. and
+           (C) Copyright 2004-present, by Solution Engineering, Inc. and Contributors.
+           (C) Copyright 2005-present, by David Gilbert and Contributors.
+           (C) Copyright 2005-present, by David Gilbert.
+           (C) Copyright 2005-present, by Heaps of Flavour Pty Ltd and Contributors.
+           (C) Copyright 2006-present, by Anthony Boulestreau and Contributors.
+           (C) Copyright 2006-present, by David Gilbert and Contributors.
+           (C) Copyright 2006-present, by David Gilbert.
+           (C) Copyright 2006-present, by David Gilbert;
+           (C) Copyright 2007-present, by Christo Zietsman and Contributors.
+           (C) Copyright 2007-present, by David Forslund and Contributors.
+           (C) Copyright 2007-present, by David Gilbert and Contributors.
+           (C) Copyright 2007-present, by David Gilbert.
+           (C) Copyright 2007-present, by Klaus Rheinwald and Contributors.
+           (C) Copyright 2007-present, by Richard West and Contributors.
+           (C) Copyright 2008-present by Andreas Haumer, xS+S and Contributors.
+           (C) Copyright 2008-present, by David Gilbert and Contributors.
+           (C) Copyright 2008-present, by David Gilbert.
+           (C) Copyright 2008-present, by Diego Pierangeli and Contributors.
+           (C) Copyright 2009-present, by David Gilbert and Contributors.
+           (C) Copyright 2009-present, by David Gilbert.
+           (C) Copyright 2009-present, by Peter Kolb and Contributors.
+           (C) Copyright 2011-present, by DaveLaw and Contributors.
+           (C) Copyright 2011-present, by David Gilbert.
+           (C) Copyright 2013-present, by David Gilbert and Contributors.
+           (C) Copyright 2013-present, by Peter Kolb and Contributors.
+           (C) Copyright 2014-present, by David Gilbert and Contributors.
+           (C) Copyright 2014-present, by David Gilbert.
+           (C) Copyright 2015-present, by David Gilbert.
+           (C) Copyright 2021-present, by David Gilbert and Contributors.
+           (C) Copyright 2021-present, by Javier Robes and Contributors.
+           (C) Copyright 2021-present, by Yuri Blankenstein and Contributors.
+           (C) Copyright 2022, by David Gilbert and Contributors.
+           (C) Copyright 2022-present, by David Gilbert and Contributors.
+License: LGPL-2.1+
+Comment: org.jfree:jfreechart:1.5.6
+ Upstream binary: https://repo.maven.apache.org/maven2/org/jfree/jfreechart/1.5.6/jfreechart-1.5.6.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/jfreechart-1.5.6.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/openpdf-1.3.43.jar
+       vendor/poms/openpdf-1.3.43.pom
+       vendor/sources/openpdf-1.3.43-sources.jar
+Copyright: $Id$ $Name$ Copyright 2001, 2002 Paulo Soares The contents of this file are subject to the
+           Contributions copyright 2014 Tizra Inc.
+           Copyright (C) 2001 Dr. Heinz M. Kabutz
+           Copyright (C) 2002 Mark Thompson
+           Copyright (c) 1999, 2000, 2001, 2002 Bruno Lowagie.
+           Copyright (c) 2001, 2002 Bruno Lowagie.
+           Copyright (c) 2003-2006, www.pdfbox.org
+           Copyright (c) 2005 Sun Microsystems, Inc. All  Rights Reserved.
+           Copyright (c) 2005, www.fontbox.org All rights reserved.
+           Copyright (c) 2005-2006, www.fontbox.org All rights reserved.
+           Copyright (c) 2008 by Bruno Lowagie
+           Copyright 1991 Ken Borgendale
+           Copyright 1999, 2000, 2001, 2002 Bruno Lowagie
+           Copyright 1999, 2000, 2001, 2002 Bruno Lowagie.
+           Copyright 1999, 2000, 2001, 2002 by Bruno Lowagie.
+           Copyright 1999, 2000, 2001, 2002 by Paulo Soares.
+           Copyright 1999-2004 The Apache Software Foundation.
+           Copyright 1999-2005 The Apache Software Foundation.
+           Copyright 1999-2006 Bruno Lowagie
+           Copyright 2000 by Bruno Lowagie.
+           Copyright 2000, 2001, 2002 by Bruno Lowagie.
+           Copyright 2000, 2001, 2002 by Paulo Soares.
+           Copyright 2000-2006 by Paulo Soares.
+           Copyright 2001, 2002 Bruno Lowagie
+           Copyright 2001, 2002 Paulo Soares
+           Copyright 2001, 2002 by Bruno Lowagie.
+           Copyright 2001, 2002 by Paulo Soares
+           Copyright 2001, 2002 by Paulo Soares.
+           Copyright 2001-2006 Paulo Soares
+           Copyright 2002 Bruno Lowagie
+           Copyright 2002 Mark Thompson
+           Copyright 2002 Paulo Soares
+           Copyright 2002 by Bruno Lowagie.
+           Copyright 2002 by Jeremy Bowman .
+           Copyright 2002 by Jim Moore .
+           Copyright 2002 by Josselin PUJO.
+           Copyright 2002 by Paulo Soares.
+           Copyright 2002 by Phillip Pan
+           Copyright 2002-2006 by Paulo Soares.
+           Copyright 2002-2008 by Paulo Soares.
+           Copyright 2003 Galo Gimenez
+           Copyright 2003 Paulo Soares
+           Copyright 2003 Sivan Toledo
+           Copyright 2003 by Michael Niedermair and 2007 Bruno Lowagie
+           Copyright 2003 by Michael Niedermair and 2007 Bruno Lowagie.
+           Copyright 2003 by Michael Niedermair.
+           Copyright 2003 by Paulo Soares.
+           Copyright 2003, 2004 by Paulo Soares.
+           Copyright 2003-2005 by Paulo Soares.
+           Copyright 2003-2007 Paulo Soares and Bruno Lowagie.
+           Copyright 2004 Oren Manor and Ygal Blum
+           Copyright 2004 Paulo Soares
+           Copyright 2004 Paulo Soares and Alexandru Carstoiu
+           Copyright 2004 Steve Appling
+           Copyright 2004 by Leonard Rosenthol.
+           Copyright 2004 by Paulo Soares.
+           Copyright 2004 by Takenori.
+           Copyright 2004-2006 by Paulo Soares.
+           Copyright 2005 Bruno Lowagie
+           Copyright 2005 Paulo Soares
+           Copyright 2005 by Bruno Lowagie
+           Copyright 2005 by Bruno Lowagie.
+           Copyright 2005 by David G. Durand.
+           Copyright 2005 by Michael Niedermair.
+           Copyright 2005 by Paulo Soares.
+           Copyright 2006 Bruno Lowagie
+           Copyright 2006 Bruno Lowagie (based on code by Paulo Soares)
+           Copyright 2006 Joakim Sandstroem
+           Copyright 2006 Paulo Soares
+           Copyright 2007 Bruno Lowagie and Wil
+           Copyright 2007 Michael Neuweiler and Bruno Lowagie
+           Copyright 2007 Paulo Soares
+           Copyright 2007 by Armin Haberling
+           Copyright 2007 by Bruno Lowagie.
+           Copyright 2007 by Paulo Soares.
+           Copyright 2008 Bruno Lowagie and Xavier Le Vourch
+           Copyright 2008 by Bruno Lowagie
+           Copyright 2008 by Bruno Lowagie.
+           Copyright 2008 by Kevin Day.
+           Copyright 2008 by Paulo Soares.
+           Copyright 2009 Bruno Lowagie
+           Copyright 2009 Bruno Lowagie (inspired by Paulo Soares)
+           Copyright 2009 Holger Plankermann (inspired by Paulo Soares)
+           Copyright 2009 Martin Brunecky
+           Copyright 2009 Martin Brunecky, Aiken Sam
+           Copyright 2009 Paulo Soares
+           Copyright 2009 by Bruno Lowagie.
+           Copyright 2009 by Kevin Day.
+           Copyright 2009 by Nigel Kerr.
+           Copyright 2009 by Paulo Soares.
+           Copyright 2014 by Tizra Inc.
+           Copyright 2014 by Tizra Inc. The contents of this file are subject to the Mozilla Public License Version 1.1 (the
+           Copyright 2018 Andreas Rosdal
+           Copyright 2020-2022 Volker Kunert.
+           Developer are Copyright (C) 1999, 2000, 2001, 2002 by Bruno Lowagie. All Rights Reserved.
+           This class by Mark Thompson. Copyright (C) 2002 Mark Thompson
+           This class written by Mark Thompson, Copyright (C) 2002 by Mark Thompson.
+           are Copyright (C) 2000, 2001, 2002 by Paulo Soares. All Rights Reserved.
+           are Copyright (C) 2000-2005 by Paulo Soares. All Rights Reserved.
+           are Copyright (C) 2000-2007 by Paulo Soares. All Rights Reserved.
+           are Copyright (C) 2000-2008 by Paulo Soares. All Rights Reserved.
+           are Copyright (C) 2000-2009 by Paulo Soares. All Rights Reserved.
+           are Copyright (C) 2008 by Paulo Soares. All Rights Reserved.
+           are Copyright (C) 2009 by Martin Brunecky. All Rights Reserved.
+           are Copyright (C) 2009 by Paulo Soares. All Rights Reserved.
+           pfm2afm - Copyright (C) IBM Corp., 1991
+           the Co-Developer are Copyright (C) 2000-2008 by Paulo Soares. All Rights Reserved.
+           the Initial Developer are Copyright (C) 1999, 2000, 2001, 2002 by Bruno Lowagie.
+           the Initial Developer are Copyright (C) 1999-2005 by Bruno Lowagie.
+           the Initial Developer are Copyright (C) 1999-2007 by Bruno Lowagie.
+           the Initial Developer are Copyright (C) 1999-2008 by Bruno Lowagie.
+           the Initial Developer are Copyright (C) 1999-2009 by Bruno Lowagie.
+           the Initial Developer are Copyright (C) 2009 by Bruno Lowagie.
+License: MPL-2.0 and Apache-2.0 and OpenPDF-notices
+Comment: com.github.librepdf:openpdf:1.3.43
+ Upstream binary: https://repo.maven.apache.org/maven2/com/github/librepdf/openpdf/1.3.43/openpdf-1.3.43.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/openpdf-1.3.43.jar.txt.
+
 Files: qlib/OdsDataProvider/jar/RoaringBitmap-1.0.0.jar
        vendor/sources/roaringbitmap-1.0.0.tar.gz
        vendor/poms/RoaringBitmap-1.0.0.pom
@@ -29,6 +594,17 @@ Comment: org.roaringbitmap:RoaringBitmap:1.0.0
  Upstream binary: https://repo.maven.apache.org/maven2/org/roaringbitmap/RoaringBitmap/1.0.0/RoaringBitmap-1.0.0.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/RoaringBitmap-1.0.0.jar.txt.
+
+Files: qlib/CamelDataProvider/jar/snakeyaml-2.5.jar
+       vendor/poms/snakeyaml-2.5.pom
+       vendor/sources/snakeyaml-2.5-sources.jar
+Copyright: Copyright (c) 2008 Google Inc.
+           Copyright (c) 2008, SnakeYAML
+License: Apache-2.0
+Comment: org.yaml:snakeyaml:2.5
+ Upstream binary: https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/snakeyaml-2.5.jar.txt.
 
 Files: qlib/ExcelDataProvider/jar/SparseBitSet-1.3.jar
        vendor/sources/sparsebitset-1.3.tar.gz
@@ -685,16 +1261,6 @@ Comment: commons-beanutils:commons-beanutils:1.11.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-beanutils-1.11.0.jar.txt.
 
-Files: qlib/JasperReportsDataProvider/jar/commons-beanutils-1.9.4.jar
-       vendor/poms/commons-beanutils-1.9.4.pom
-       vendor/sources/commons-beanutils-1.9.4-sources.jar
-Copyright: Copyright 2000-2019 The Apache Software Foundation
-License: Apache-2.0
-Comment: commons-beanutils:commons-beanutils:1.9.4
- Upstream binary: https://repo.maven.apache.org/maven2/commons-beanutils/commons-beanutils/1.9.4/commons-beanutils-1.9.4.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-beanutils-1.9.4.jar.txt.
-
 Files: qlib/OdsDataProvider/jar/commons-cli-1.5.0.jar
        vendor/poms/commons-cli-1.5.0.pom
        vendor/sources/commons-cli-1.5.0-sources.jar
@@ -750,8 +1316,7 @@ Comment: commons-codec:commons-codec:1.23.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-codec-1.23.0.jar.txt.
 
-Files: qlib/JasperReportsDataProvider/jar/commons-collections-3.2.2.jar
-       qlib/OdsDataProvider/jar/commons-collections-3.2.2.jar
+Files: qlib/OdsDataProvider/jar/commons-collections-3.2.2.jar
        vendor/poms/commons-collections-3.2.2.pom
        vendor/sources/commons-collections-3.2.2-sources.jar
 Copyright: Copyright 2001-2015 The Apache Software Foundation
@@ -760,17 +1325,6 @@ Comment: commons-collections:commons-collections:3.2.2
  Upstream binary: https://repo.maven.apache.org/maven2/commons-collections/commons-collections/3.2.2/commons-collections-3.2.2.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-collections-3.2.2.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/commons-collections4-4.2.jar
-       vendor/poms/commons-collections4-4.2.pom
-       vendor/sources/commons-collections4-4.2-sources.jar
-Copyright: Copyright 2001-2018 The Apache Software Foundation
-           Copyright 2013 The Apache Software Foundation.
-License: Apache-2.0
-Comment: org.apache.commons:commons-collections4:4.2
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-collections4/4.2/commons-collections4-4.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-collections4-4.2.jar.txt.
 
 Files: qlib/OdsDataProvider/jar/commons-collections4-4.4.jar
        vendor/poms/commons-collections4-4.4.pom
@@ -784,6 +1338,7 @@ Comment: org.apache.commons:commons-collections4:4.4
  /usr/share/doc/qore-jni-module/third-party-notices/commons-collections4-4.4.jar.txt.
 
 Files: qlib/ExcelDataProvider/jar/commons-collections4-4.5.0.jar
+       qlib/JasperReportsDataProvider/jar/commons-collections4-4.5.0.jar
        vendor/poms/commons-collections4-4.5.0.pom
        vendor/sources/commons-collections4-4.5.0-sources.jar
 Copyright: Copyright (c) 2008-2020, Hazelcast, Inc. All Rights Reserved.
@@ -835,8 +1390,7 @@ Comment: org.apache.commons:commons-csv:1.14.1
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-csv-1.14.1.jar.txt.
 
-Files: qlib/JasperReportsDataProvider/jar/commons-digester-2.1.jar
-       qlib/OdsDataProvider/jar/commons-digester-2.1.jar
+Files: qlib/OdsDataProvider/jar/commons-digester-2.1.jar
        vendor/poms/commons-digester-2.1.pom
        vendor/sources/commons-digester-2.1-sources.jar
 Copyright: Copyright 2001-2010 The Apache Software Foundation
@@ -908,7 +1462,8 @@ Comment: org.apache.commons:commons-lang3:3.18.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-lang3-3.18.0.jar.txt.
 
-Files: qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar
+Files: qlib/JasperReportsDataProvider/jar/commons-lang3-3.20.0.jar
+       qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar
        vendor/poms/commons-lang3-3.20.0.pom
        vendor/sources/commons-lang3-3.20.0-sources.jar
 Copyright: Copyright 2001-2025 The Apache Software Foundation
@@ -917,16 +1472,6 @@ Comment: org.apache.commons:commons-lang3:3.20.0
  Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-lang3-3.20.0.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/commons-logging-1.1.1.jar
-       vendor/poms/commons-logging-1.1.1.pom
-       vendor/sources/commons-logging-1.1.1-sources.jar
-Copyright: Copyright 2001-2007 The Apache Software Foundation
-License: Apache-2.0
-Comment: commons-logging:commons-logging:1.1.1
- Upstream binary: https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.1.1/commons-logging-1.1.1.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-logging-1.1.1.jar.txt.
 
 Files: qlib/AccessDataProvider/jar/commons-logging-1.2.jar
        vendor/poms/commons-logging-1.2.pom
@@ -938,7 +1483,8 @@ Comment: commons-logging:commons-logging:1.2
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-logging-1.2.jar.txt.
 
-Files: qlib/OdsDataProvider/jar/commons-logging-1.3.5.jar
+Files: qlib/JasperReportsDataProvider/jar/commons-logging-1.3.5.jar
+       qlib/OdsDataProvider/jar/commons-logging-1.3.5.jar
        vendor/poms/commons-logging-1.3.5.pom
        vendor/sources/commons-logging-1.3.5-sources.jar
 Copyright: Copyright 2001-2025 The Apache Software Foundation
@@ -1277,171 +1823,6 @@ Comment: com.healthmarketscience.jackcess:jackcess:4.0.7
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jackcess-4.0.7.jar.txt.
 
-Files: qlib/FlywayDataProvider/jar/jackson-annotations-2.15.2.jar
-       vendor/poms/jackson-annotations-2.15.2.pom
-       vendor/sources/jackson-annotations-2.15.2-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-annotations:2.15.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.15.2/jackson-annotations-2.15.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-annotations-2.15.2.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/jackson-annotations-2.15.3.jar
-       vendor/poms/jackson-annotations-2.15.3.pom
-       vendor/sources/jackson-annotations-2.15.3-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-annotations:2.15.3
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.15.3/jackson-annotations-2.15.3.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-annotations-2.15.3.jar.txt.
-
-Files: qlib/AvroDataProvider/jar/jackson-annotations-2.17.2.jar
-       qlib/CamelDataProvider/jar/jackson-annotations-2.17.2.jar
-       vendor/poms/jackson-annotations-2.17.2.pom
-       vendor/sources/jackson-annotations-2.17.2-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-annotations:2.17.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.17.2/jackson-annotations-2.17.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-annotations-2.17.2.jar.txt.
-
-Files: qlib/FlywayDataProvider/jar/jackson-core-2.15.2.jar
-       qlib/VcfDataProvider/jar/jackson-core-2.15.2.jar
-       vendor/poms/jackson-core-2.15.2.pom
-       vendor/sources/jackson-core-2.15.2-sources.jar
-Copyright: Copyright (c) 2007- Tatu Saloranta, tatu.saloranta@iki.fi
-           Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-           Copyright 2018-2020 Raffaello Giulietti
-           Copyright 2022 Tim Buktu
-           Copyright © 2023 Werner Randelshofer, Switzerland.
-           Copyright © 2023 Werner Randelshofer, Switzerland. MIT License.
-           bigint, Copyright 2020 Tim Buktu. 2-clause BSD License.
-           fast_double_parser, Copyright (c) 2022 Daniel Lemire. Apache 2.0 License.
-           fast_float, Copyright (c) 2021 The fast_float authors. Apache 2.0 License.
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-core:2.15.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.15.2/jackson-core-2.15.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-core-2.15.2.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/jackson-core-2.15.3.jar
-       vendor/poms/jackson-core-2.15.3.pom
-       vendor/sources/jackson-core-2.15.3-sources.jar
-Copyright: Copyright (c) 2007- Tatu Saloranta, tatu.saloranta@iki.fi
-           Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-           Copyright 2018-2020 Raffaello Giulietti
-           Copyright 2022 Tim Buktu
-           Copyright © 2023 Werner Randelshofer, Switzerland.
-           Copyright © 2023 Werner Randelshofer, Switzerland. MIT License.
-           bigint, Copyright 2020 Tim Buktu. 2-clause BSD License.
-           fast_double_parser, Copyright (c) 2022 Daniel Lemire. Apache 2.0 License.
-           fast_float, Copyright (c) 2021 The fast_float authors. Apache 2.0 License.
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-core:2.15.3
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.15.3/jackson-core-2.15.3.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-core-2.15.3.jar.txt.
-
-Files: qlib/AvroDataProvider/jar/jackson-core-2.17.2.jar
-       qlib/CamelDataProvider/jar/jackson-core-2.17.2.jar
-       vendor/poms/jackson-core-2.17.2.pom
-       vendor/sources/jackson-core-2.17.2-sources.jar
-Copyright: Copyright (c) 2007- Tatu Saloranta, tatu.saloranta@iki.fi
-           Copyright (c) 2021 The fast_float authors
-           Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-           Copyright 2018-2020 Raffaello Giulietti
-           Copyright 2022 Tim Buktu
-           Copyright © 2023 Werner Randelshofer, Switzerland.
-           Copyright © 2023 Werner Randelshofer, Switzerland. MIT License.
-           bigint, Copyright 2020 Tim Buktu. 2-clause BSD License.
-           fast_double_parser, Copyright (c) 2022 Daniel Lemire. BSL License.
-           fast_float, Copyright (c) 2021 The fast_float authors. MIT License.
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-core:2.17.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.17.2/jackson-core-2.17.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-core-2.17.2.jar.txt.
-
-Files: qlib/FlywayDataProvider/jar/jackson-databind-2.15.2.jar
-       vendor/poms/jackson-databind-2.15.2.pom
-       vendor/sources/jackson-databind-2.15.2-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-           Copyright 2010 Google Inc. All Rights Reserved.
-           Copyright 2011 Google Inc. All Rights Reserved.
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-databind:2.15.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.15.2/jackson-databind-2.15.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-databind-2.15.2.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/jackson-databind-2.15.3.jar
-       vendor/poms/jackson-databind-2.15.3.pom
-       vendor/sources/jackson-databind-2.15.3-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-           Copyright 2010 Google Inc. All Rights Reserved.
-           Copyright 2011 Google Inc. All Rights Reserved.
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-databind:2.15.3
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.15.3/jackson-databind-2.15.3.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-databind-2.15.3.jar.txt.
-
-Files: qlib/AvroDataProvider/jar/jackson-databind-2.17.2.jar
-       qlib/CamelDataProvider/jar/jackson-databind-2.17.2.jar
-       vendor/poms/jackson-databind-2.17.2.pom
-       vendor/sources/jackson-databind-2.17.2-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-           Copyright 2010 Google Inc. All Rights Reserved.
-           Copyright 2011 Google Inc. All Rights Reserved.
-License: Apache-2.0
-Comment: com.fasterxml.jackson.core:jackson-databind:2.17.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.17.2/jackson-databind-2.17.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-databind-2.17.2.jar.txt.
-
-Files: qlib/FlywayDataProvider/jar/jackson-dataformat-toml-2.15.2.jar
-       vendor/poms/jackson-dataformat-toml-2.15.2.pom
-       vendor/sources/jackson-dataformat-toml-2.15.2-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-License: Apache-2.0
-Comment: com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.15.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-toml/2.15.2/jackson-dataformat-toml-2.15.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-dataformat-toml-2.15.2.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/jackson-dataformat-xml-2.15.3.jar
-       vendor/poms/jackson-dataformat-xml-2.15.3.pom
-       vendor/sources/jackson-dataformat-xml-2.15.3-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-License: Apache-2.0
-Comment: com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.15.3
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-xml/2.15.3/jackson-dataformat-xml-2.15.3.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-dataformat-xml-2.15.3.jar.txt.
-
-Files: qlib/CamelDataProvider/jar/jackson-dataformat-yaml-2.17.2.jar
-       vendor/poms/jackson-dataformat-yaml-2.17.2.pom
-       vendor/sources/jackson-dataformat-yaml-2.17.2-sources.jar
-Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
-License: Apache-2.0
-Comment: com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.17.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.17.2/jackson-dataformat-yaml-2.17.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-dataformat-yaml-2.17.2.jar.txt.
-
-Files: qlib/FlywayDataProvider/jar/jackson-datatype-jsr310-2.15.2.jar
-       vendor/poms/jackson-datatype-jsr310-2.15.2.pom
-       vendor/sources/jackson-datatype-jsr310-2.15.2-sources.jar
-Copyright: Copyright 2013 FasterXML.com
-License: Apache-2.0
-Comment: com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.15.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.15.2/jackson-datatype-jsr310-2.15.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jackson-datatype-jsr310-2.15.2.jar.txt.
-
 Files: qlib/CamelDataProvider/jar/jakarta.activation-api-2.1.3.jar
        qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.3.jar
        vendor/poms/jakarta.activation-api-2.1.3.pom
@@ -1534,24 +1915,6 @@ Comment: jakarta.xml.bind:jakarta.xml.bind-api:4.0.5
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jakarta.xml.bind-api-4.0.5.jar.txt.
 
-Files: qlib/JasperReportsDataProvider/jar/jasperreports-6.21.3.jar
-       vendor/poms/jasperreports-6.21.3.pom
-       vendor/sources/jasperreports-6.21.3-sources.jar
-       vendor/sources/jasperreports-6.21.3.tar.gz
-Copyright: Copyright (C) 2001 - 2019 TIBCO Software Inc. All rights reserved.
-           Copyright (C) 2001 - 2022 TIBCO Software Inc. All rights reserved.
-           Copyright (C) 2001 - 2023 Cloud Software Group, Inc. All rights reserved.
-           Copyright (C) 2005 - 2023 Cloud Software Group, Inc. All rights reserved.
-           Copyright (C) 2005 Works, Inc. All rights reserved.
-           Copyright (C) 2006 - 2023 Cloud Software Group, Inc. All rights reserved.
-           Copyright (C) 2006 Works, Inc. All rights reserved.
-           Copyright (C) 2007 Free Software Foundation, Inc.
-License: LGPL-3+
-Comment: net.sf.jasperreports:jasperreports:6.21.3
- Upstream binary: https://repo.maven.apache.org/maven2/net/sf/jasperreports/jasperreports/6.21.3/jasperreports-6.21.3.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jasperreports-6.21.3.jar.txt.
-
 Files: qlib/OdsDataProvider/jar/java-rdfa-1.0.0-BETA1.jar
        vendor/poms/java-rdfa-1.0.0-BETA1.pom
        vendor/sources/java-rdfa-1.0.0-BETA1-sources.jar
@@ -1622,73 +1985,6 @@ Comment: org.glassfish.jaxb:jaxb-runtime:4.0.9
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jaxb-runtime-4.0.9.jar.txt.
 
-Files: qlib/JasperReportsDataProvider/jar/jcommon-1.0.23.jar
-       vendor/poms/jcommon-1.0.23.pom
-       vendor/sources/jcommon-1.0.23-sources.jar
-       vendor/sources/jcommon-1.0.23.tar.gz
-Copyright: (C) Copyright 2000-2003, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2003, by Object Refinery Limited.
-           (C) Copyright 2000-2004, by Andrzej Porebski.
-           (C) Copyright 2000-2004, by Nabuo Tamemasa and Contributors.
-           (C) Copyright 2000-2004, by Nobuo Tamemasa and Contributors.
-           (C) Copyright 2000-2004, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2004, by Object Refinery Limited.
-           (C) Copyright 2000-2005, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2005, by Object Refinery Limited.
-           (C) Copyright 2000-2005, by Object Refinery Limited;
-           (C) Copyright 2000-2006, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2007, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2008, by Andrzej Porebski and Contributors.
-           (C) Copyright 2000-2008, by Andrzej Porebski.
-           (C) Copyright 2000-2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2008, by Object Refinery Limited.
-           (C) Copyright 2000-2009, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2009, by Object Refinery Limited.
-           (C) Copyright 2000-2011, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2001-2003, by Object Refinery Limited.
-           (C) Copyright 2001-2004, by Object Refinery Limited.
-           (C) Copyright 2001-2004, by Thomas Morgner.
-           (C) Copyright 2001-2005, by Object Refinery Limited.
-           (C) Copyright 2001-2006, by Object Refinery Limited.
-           (C) Copyright 2001-2008, by Object Refinery Limited.
-           (C) Copyright 2001-2013, by Object Refinery Limited.
-           (C) Copyright 2002, 2003, by Object Refinery Limited.
-           (C) Copyright 2002-2004, by Object Refinery Limited.
-           (C) Copyright 2002-2005, by Object Refinery Limited.
-           (C) Copyright 2002-2005, by Thomas Morgner and Contributors.
-           (C) Copyright 2002-2006, by Object Refinery Limited.
-           (C) Copyright 2002-2008, by Object Refinery Limited.
-           (C) Copyright 2002-2011, by Object Refinery Limited.
-           (C) Copyright 2002-2014, by Object Refinery Limited.
-           (C) Copyright 2003, 2004, by Bryan Scott (for Australian Antarctic Division).
-           (C) Copyright 2003, 2004, by Object Refinery Limited and Contributors.
-           (C) Copyright 2003, 2004, by Object Refinery Limited.
-           (C) Copyright 2003, by Thomas Morgner and Contributors.
-           (C) Copyright 2003-2005, by Object Refinery Limited and Contributors.
-           (C) Copyright 2003-2005, by Object Refinery Limited.
-           (C) Copyright 2003-2005, by Thomas Morgner and Contributors.
-           (C) Copyright 2003-2007, by Object Refinery Limited.
-           (C) Copyright 2003-2008, by Object Refinery Limited.
-           (C) Copyright 2003-2011, by Object Refinery Limited.
-           (C) Copyright 2003-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2003-2013, by Object Refinery Limited.
-           (C) Copyright 2004, 2005, 2007, by Object Refinery Limited.
-           (C) Copyright 2004, 2005, by Object Refinery Limited and Contributors.
-           (C) Copyright 2004, 2005, by Object Refinery Limited.
-           (C) Copyright 2004, 2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2004, by Object Refinery Limited.
-           (C) Copyright 2004, by Thomas Morgner and Contributors.
-           (C) Copyright 2004-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2005, by Object Refinery Limited.
-           03-Mar-2005 : Updated copyright.
-License: LGPL-2.1+
-Comment: org.jfree:jcommon:1.0.23
- Upstream binary: https://repo.maven.apache.org/maven2/org/jfree/jcommon/1.0.23/jcommon-1.0.23.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jcommon-1.0.23.jar.txt.
-
 Files: qlib/TikaDataProvider/jar/jempbox-1.8.17.jar
        vendor/poms/jempbox-1.8.17.pom
        vendor/sources/jempbox-1.8.17-sources.jar
@@ -1731,204 +2027,6 @@ Comment: org.apache.jena:jena-iri:4.10.0
  Upstream binary: https://repo.maven.apache.org/maven2/org/apache/jena/jena-iri/4.10.0/jena-iri-4.10.0.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jena-iri-4.10.0.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/jfreechart-1.0.19.jar
-       vendor/poms/jfreechart-1.0.19.pom
-       vendor/sources/jfreechart-1.0.19-sources.jar
-       vendor/sources/jfreechart-1.0.19.tar.gz
-Copyright: (C) Copyright 2000-2008, Australian Antarctic Division and Contributors.
-           (C) Copyright 2000-2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2008, by Object Refinery Limited.
-           (C) Copyright 2000-2008, by Richard Atkinson and Contributors.
-           (C) Copyright 2000-2009, by Object Refinery Limited.
-           (C) Copyright 2000-2013, by Bryan Scott and Contributors.
-           (C) Copyright 2000-2013, by David Berry and Contributors.
-           (C) Copyright 2000-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2013, by Object Refinery Limited.
-           (C) Copyright 2000-2013, by Object Refinery and Contributors.
-           (C) Copyright 2000-2014, by Andrzej Porebski and Contributors.
-           (C) Copyright 2000-2014, by David Berry and Contributors.
-           (C) Copyright 2000-2014, by David Berry and Contributors;
-           (C) Copyright 2000-2014, by Hari and Contributors.
-           (C) Copyright 2000-2014, by Matthew Wright and Contributors.
-           (C) Copyright 2000-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2000-2014, by Object Refinery Limited.
-           (C) Copyright 2000-2014, by Serge V. Grachov and Contributors.
-           (C) Copyright 2001-2008, by Achilleus Mantzios and Contributors.
-           (C) Copyright 2001-2008, by Anthony Boulestreau and Contributors.
-           (C) Copyright 2001-2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2001-2008, by Object Refinery Limited.
-           (C) Copyright 2001-2009, by Bill Kelemen and Contributors.
-           (C) Copyright 2001-2009, by Bill Kelemen.
-           (C) Copyright 2001-2009, by Object Refinery Limited and Contributors.
-           (C) Copyright 2001-2009, by Object Refinery Limited.
-           (C) Copyright 2001-2009, by Serge V. Grachov and Contributors.
-           (C) Copyright 2001-2011, by Object Refinery Limited and Contributors.
-           (C) Copyright 2001-2012, by Object Refinery Limited and Contributors.
-           (C) Copyright 2001-2012, by Object Refinery Limited.
-           (C) Copyright 2001-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2001-2013, by Object Refinery Limited.
-           (C) Copyright 2001-2014, Object Refinery Limited and Contributors.
-           (C) Copyright 2001-2014, by Achilleus Mantzios and Contributors.
-           (C) Copyright 2001-2014, by Bill Kelemen and Contributors.
-           (C) Copyright 2001-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2001-2014, by Object Refinery Limited.
-           (C) Copyright 2001-2014, by Serge V. Grachov and Contributors.
-           (C) Copyright 2002-2008, by Bryan Scott and Contributors.
-           (C) Copyright 2002-2008, by David M. O'Donnell and Contributors.
-           (C) Copyright 2002-2008, by David M. O'Donnell.
-           (C) Copyright 2002-2008, by Eduard Martinescu and Contributors.
-           (C) Copyright 2002-2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2002-2008, by Object Refinery Limited.
-           (C) Copyright 2002-2008, by Richard Atkinson and Contributors.
-           (C) Copyright 2002-2008, by the Australian Antarctic Division and
-           (C) Copyright 2002-2009, by Bryan Scott and Contributors.
-           (C) Copyright 2002-2009, by Object Refinery Limited and Contributors.
-           (C) Copyright 2002-2009, by Object Refinery Limited.
-           (C) Copyright 2002-2009, by Pascal Collet and Contributors.
-           (C) Copyright 2002-2011, by Pascal Collet and Contributors.
-           (C) Copyright 2002-2013, by Jeremy Bowman and Contributors.
-           (C) Copyright 2002-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2002-2013, by Object Refinery Limited.
-           (C) Copyright 2002-2013, by Richard Atkinson and Contributors.
-           (C) Copyright 2002-2013, by the Australian Antarctic Division and
-           (C) Copyright 2002-2014, by Anthony Boulestreau and Contributors.
-           (C) Copyright 2002-2014, by Dan Rivett (d.rivett@ukonline.co.uk) and
-           (C) Copyright 2002-2014, by David M. O'Donnell and Contributors.
-           (C) Copyright 2002-2014, by Hari and Contributors.
-           (C) Copyright 2002-2014, by I. H. Thomae and Contributors.
-           (C) Copyright 2002-2014, by Jeremy Bowman.
-           (C) Copyright 2002-2014, by Jon Iles and Contributors.
-           (C) Copyright 2002-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2002-2014, by Object Refinery Limited.
-           (C) Copyright 2002-2014, by Pascal Collet and Contributors.
-           (C) Copyright 2002-2014, by Richard Atkinson and Contributors.
-           (C) Copyright 2002-2014, by Roger Studner and Contributors.
-           (C) Copyright 2003-2008, by Barak Naveh and Contributors.
-           (C) Copyright 2003-2008, by David Browning and Contributors.
-           (C) Copyright 2003-2008, by Jelai Wang and Contributors.
-           (C) Copyright 2003-2008, by Nicolas Brodu and Contributors.
-           (C) Copyright 2003-2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2003-2008, by Object Refinery Limited.
-           (C) Copyright 2003-2008, by Richard Atkinson and Contributors.
-           (C) Copyright 2003-2008, by Robert Redburn and Contributors.
-           (C) Copyright 2003-2009, by Object Refinery Limited.
-           (C) Copyright 2003-2009, by Richard Atkinson and Contributors.
-           (C) Copyright 2003-2010, by Object Refinery Limited.
-           (C) Copyright 2003-2011, by Cameron Riley and Contributors.
-           (C) Copyright 2003-2012, by Object Refinery Limited.
-           (C) Copyright 2003-2013,  by Object Refinery Limited and Contributors.
-           (C) Copyright 2003-2013, by David M. O'Donnell and Contributors.
-           (C) Copyright 2003-2013, by Jelai Wang and Contributors.
-           (C) Copyright 2003-2013, by Klaus Rheinwald and Contributors.
-           (C) Copyright 2003-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2003-2013, by Object Refinery Limited and contributors.
-           (C) Copyright 2003-2013, by Object Refinery Limited.
-           (C) Copyright 2003-2013, by Ondax, Inc. and Contributors.
-           (C) Copyright 2003-2013, by Richard Atkinson and Contributors.
-           (C) Copyright 2003-2014, by Arnaud Lelievre and Contributors.
-           (C) Copyright 2003-2014, by Barak Naveh and Contributors.
-           (C) Copyright 2003-2014, by Bill Kelemen and Contributors.
-           (C) Copyright 2003-2014, by David Browning and Contributors.
-           (C) Copyright 2003-2014, by Matthias Rose and Contributors.
-           (C) Copyright 2003-2014, by Nicolas Brodu and Contributors.
-           (C) Copyright 2003-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2003-2014, by Object Refinery Limited.
-           (C) Copyright 2003-2014, by Paolo Cova and Contributors.
-           (C) Copyright 2003-2014, by Richard Atkinson and Contributors.
-           (C) Copyright 2003-2014, by Sylvain Vieujot and Contributors.
-           (C) Copyright 2004-2008, by David Basten and Contributors.
-           (C) Copyright 2004-2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2004-2008, by Object Refinery Limited.
-           (C) Copyright 2004-2008, by Richard Atkinson and Contributors.
-           (C) Copyright 2004-2011, by Solution Engineering, Inc. and Contributors.
-           (C) Copyright 2004-2012, by Richard Atkinson and Contributors.
-           (C) Copyright 2004-2013, by Andreas Schroeder and Contributors.
-           (C) Copyright 2004-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2004-2013, by Object Refinery Limited.
-           (C) Copyright 2004-2013, by Richard Atkinson and Contributors.
-           (C) Copyright 2004-2013, by Solution Engineering, Inc. and
-           (C) Copyright 2004-2013, by Solution Engineering, Inc. and Contributors.
-           (C) Copyright 2004-2014, by Andreas Schroeder and Contributors.
-           (C) Copyright 2004-2014, by Brian Cole and Contributors.
-           (C) Copyright 2004-2014, by David Browning and Contributors.
-           (C) Copyright 2004-2014, by Hari and Contributors.
-           (C) Copyright 2004-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2004-2014, by Object Refinery Limited.
-           (C) Copyright 2004-2014, by Richard Atkinson and Contributors.
-           (C) Copyright 2004-2014, by Tobias Selb and Contributors.
-           (C) Copyright 2005-2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2005-2008, by Object Refinery Limited.
-           (C) Copyright 2005-2009, Object Refinery Limited and Contributors.
-           (C) Copyright 2005-2009, by Object Refinery Limited and Contributors.
-           (C) Copyright 2005-2011, by Object Refinery Limited and Contributors.
-           (C) Copyright 2005-2013, by David Gilbert and Contributors.
-           (C) Copyright 2005-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2005-2013, by Object Refinery Limited.
-           (C) Copyright 2005-2014, by Heaps of Flavour Pty Ltd and Contributors.
-           (C) Copyright 2005-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2006, 2007, by Object Refinery Limited.
-           (C) Copyright 2006, 2009, by Object Refinery Limited.
-           (C) Copyright 2006-2008, by Anthony Boulestreau and Contributors.
-           (C) Copyright 2006-2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2006-2008, by Object Refinery Limited.
-           (C) Copyright 2006-2009, by Object Refinery Limited and Contributors.
-           (C) Copyright 2006-2009, by Object Refinery Limited.
-           (C) Copyright 2006-2011, by Object Refinery Limited and Contributors.
-           (C) Copyright 2006-2013, by Object Refinery Limited.
-           (C) Copyright 2006-2013, by Object Refinery Limited;
-           (C) Copyright 2006-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2006-2014, by Object Refinery Limited.
-           (C) Copyright 2007, 2008 by Object Refinery Limited and Contributors.
-           (C) Copyright 2007, 2008, by David Forslund and Contributors.
-           (C) Copyright 2007, 2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2007, 2008, by Object Refinery Limited.
-           (C) Copyright 2007, 2008, by Richard West and Contributors.
-           (C) Copyright 2007, 2008, by Sergei Ivanov and Contributors.
-           (C) Copyright 2007-2009, by Object Refinery Limited.
-           (C) Copyright 2007-2011, by Object Refinery Limited and Contributors.
-           (C) Copyright 2007-2013, by David Forslund and Contributors.
-           (C) Copyright 2007-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2007-2013, by Object Refinery Limited.
-           (C) Copyright 2007-2014, by Christo Zietsman and Contributors.
-           (C) Copyright 2007-2014, by Klaus Rheinwald and Contributors.
-           (C) Copyright 2007-2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2007-2014, by Object Refinery Limited.
-           (C) Copyright 2008, 2009, by Object Refinery Limited.
-           (C) Copyright 2008, 2012 by Object Refinery Limited.
-           (C) Copyright 2008, 2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2008, by Diego Pierangeli and Contributors.
-           (C) Copyright 2008, by Object Refinery Limited and Contributors.
-           (C) Copyright 2008, by Object Refinery Limited.
-           (C) Copyright 2008-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2008-2013, by Object Refinery Limited.
-           (C) Copyright 2008-2014 by Andreas Haumer, xS+S and Contributors.
-           (C) Copyright 2008-2014, by Object Refinery Limited.
-           (C) Copyright 2009, 2011 by Object Refinery Limited and Contributors.
-           (C) Copyright 2009, 2011, by Object Refinery Limited and Contributors.
-           (C) Copyright 2009, by Object Refinery Limited and Contributors.
-           (C) Copyright 2009, by Object Refinery Limited.
-           (C) Copyright 2009-2013 by Object Refinery Limited and Contributors.
-           (C) Copyright 2009-2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2009-2013, by Object Refinery Limited.
-           (C) Copyright 2009-2014 by Object Refinery Limited and Contributors.
-           (C) Copyright 2009-2014, by Object Refinery Limited.
-           (C) Copyright 2011, by Object Refinery Limited.
-           (C) Copyright 2011-2013, by Object Refinery Limited.
-           (C) Copyright 2011-2014 by DaveLaw and Contributors.
-           (C) Copyright 2013, 2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2013, by Object Refinery Limited and Contributors.
-           (C) Copyright 2013-2014 by Peter Kolb and Contributors.
-           (C) Copyright 2014, by Object Refinery Limited and Contributors.
-           (C) Copyright 2014, by Object Refinery Limited.
-           21-Feb-2002 : Added static fields for INFO, COPYRIGHT, LICENCE, CONTRIBUTORS
-           Copyright (c) 2005-2014, Object Refinery Limited.
-           Copyright (c) 2014, Object Refinery Limited.
-License: LGPL-2.1+
-Comment: org.jfree:jfreechart:1.0.19
- Upstream binary: https://repo.maven.apache.org/maven2/org/jfree/jfreechart/1.0.19/jfreechart-1.0.19.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jfreechart-1.0.19.jar.txt.
 
 Files: qlib/OdsDataProvider/jar/json-20251224.jar
        vendor/poms/json-20251224.pom
@@ -2253,126 +2351,6 @@ Comment: org.odftoolkit:odfdom-java:0.13.0
  Upstream binary: https://repo.maven.apache.org/maven2/org/odftoolkit/odfdom-java/0.13.0/odfdom-java-0.13.0.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/odfdom-java-0.13.0.jar.txt.
-
-Files: qlib/JasperReportsDataProvider/jar/openpdf-1.3.32.jar
-       vendor/poms/openpdf-1.3.32.pom
-       vendor/sources/openpdf-1.3.32-sources.jar
-Copyright: /* $Id$ $Name$ Copyright 2001, 2002 Paulo Soares The contents of this file are subject to the
-           Contributions copyright 2014 Tizra Inc.
-           Copyright (C) 2001 Dr. Heinz M. Kabutz
-           Copyright (C) 2002 Mark Thompson
-           Copyright (c) 1999, 2000, 2001, 2002 Bruno Lowagie.
-           Copyright (c) 2001, 2002 Bruno Lowagie.
-           Copyright (c) 2003-2006, www.pdfbox.org
-           Copyright (c) 2005 Sun Microsystems, Inc. All  Rights Reserved.
-           Copyright (c) 2005, www.fontbox.org
-           Copyright (c) 2005-2006, www.fontbox.org
-           Copyright (c) 2008 by Bruno Lowagie
-           Copyright 1991 Ken Borgendale
-           Copyright 1999, 2000, 2001, 2002 Bruno Lowagie
-           Copyright 1999, 2000, 2001, 2002 Bruno Lowagie.
-           Copyright 1999, 2000, 2001, 2002 by Bruno Lowagie.
-           Copyright 1999, 2000, 2001, 2002 by Paulo Soares.
-           Copyright 1999-2004 The Apache Software Foundation.
-           Copyright 1999-2005 The Apache Software Foundation.
-           Copyright 1999-2006 Bruno Lowagie
-           Copyright 2000 by Bruno Lowagie.
-           Copyright 2000, 2001, 2002 by Bruno Lowagie.
-           Copyright 2000, 2001, 2002 by Paulo Soares.
-           Copyright 2000-2006 by Paulo Soares.
-           Copyright 2001, 2002 Bruno Lowagie
-           Copyright 2001, 2002 Paulo Soares
-           Copyright 2001, 2002 by Bruno Lowagie.
-           Copyright 2001, 2002 by Paulo Soares
-           Copyright 2001, 2002 by Paulo Soares.
-           Copyright 2001-2006 Paulo Soares
-           Copyright 2002 Bruno Lowagie
-           Copyright 2002 Mark Thompson
-           Copyright 2002 Paulo Soares
-           Copyright 2002 by Bruno Lowagie.
-           Copyright 2002 by Jeremy Bowman .
-           Copyright 2002 by Jim Moore .
-           Copyright 2002 by Josselin PUJO.
-           Copyright 2002 by Paulo Soares.
-           Copyright 2002 by Phillip Pan
-           Copyright 2002-2006 by Paulo Soares.
-           Copyright 2002-2008 by Paulo Soares.
-           Copyright 2003 Galo Gimenez
-           Copyright 2003 Paulo Soares
-           Copyright 2003 Sivan Toledo
-           Copyright 2003 by Michael Niedermair and 2007 Bruno Lowagie
-           Copyright 2003 by Michael Niedermair and 2007 Bruno Lowagie.
-           Copyright 2003 by Michael Niedermair.
-           Copyright 2003 by Paulo Soares.
-           Copyright 2003, 2004 by Paulo Soares.
-           Copyright 2003-2005 by Paulo Soares.
-           Copyright 2003-2007 Paulo Soares and Bruno Lowagie.
-           Copyright 2004 Oren Manor and Ygal Blum
-           Copyright 2004 Paulo Soares
-           Copyright 2004 Paulo Soares and Alexandru Carstoiu
-           Copyright 2004 Steve Appling
-           Copyright 2004 by Leonard Rosenthol.
-           Copyright 2004 by Paulo Soares.
-           Copyright 2004 by Takenori.
-           Copyright 2004-2006 by Paulo Soares.
-           Copyright 2005 Bruno Lowagie
-           Copyright 2005 Paulo Soares
-           Copyright 2005 by Bruno Lowagie
-           Copyright 2005 by Bruno Lowagie.
-           Copyright 2005 by David G. Durand.
-           Copyright 2005 by Michael Niedermair.
-           Copyright 2005 by Paulo Soares.
-           Copyright 2006 Bruno Lowagie
-           Copyright 2006 Bruno Lowagie (based on code by Paulo Soares)
-           Copyright 2006 Joakim Sandstroem
-           Copyright 2006 Paulo Soares
-           Copyright 2007 Bruno Lowagie and Wil
-           Copyright 2007 Michael Neuweiler and Bruno Lowagie
-           Copyright 2007 Paulo Soares
-           Copyright 2007 by Armin Haberling
-           Copyright 2007 by Bruno Lowagie.
-           Copyright 2007 by Paulo Soares.
-           Copyright 2008 Bruno Lowagie and Xavier Le Vourch
-           Copyright 2008 by Bruno Lowagie
-           Copyright 2008 by Bruno Lowagie.
-           Copyright 2008 by Kevin Day.
-           Copyright 2008 by Paulo Soares.
-           Copyright 2009 Bruno Lowagie
-           Copyright 2009 Bruno Lowagie (inspired by Paulo Soares)
-           Copyright 2009 Holger Plankermann (inspired by Paulo Soares)
-           Copyright 2009 Martin Brunecky
-           Copyright 2009 Martin Brunecky, Aiken Sam
-           Copyright 2009 Paulo Soares
-           Copyright 2009 by Bruno Lowagie.
-           Copyright 2009 by Kevin Day.
-           Copyright 2009 by Nigel Kerr.
-           Copyright 2009 by Paulo Soares.
-           Copyright 2014 by Tizra Inc.
-           Copyright 2018 Andreas Rosdal
-           Copyright 2020-2022 Volker Kunert.
-           Developer are Copyright (C) 1999, 2000, 2001, 2002 by Bruno Lowagie. All Rights Reserved.
-           This class by Mark Thompson. Copyright (C) 2002 Mark Thompson
-           This class written by Mark Thompson, Copyright (C) 2002 by Mark Thompson.
-           are Copyright (C) 2000, 2001, 2002 by Paulo Soares. All Rights Reserved.
-           are Copyright (C) 2000-2005 by Paulo Soares. All Rights Reserved.
-           are Copyright (C) 2000-2007 by Paulo Soares. All Rights Reserved.
-           are Copyright (C) 2000-2008 by Paulo Soares. All Rights Reserved.
-           are Copyright (C) 2000-2009 by Paulo Soares. All Rights Reserved.
-           are Copyright (C) 2008 by Paulo Soares. All Rights Reserved.
-           are Copyright (C) 2009 by Martin Brunecky. All Rights Reserved.
-           are Copyright (C) 2009 by Paulo Soares. All Rights Reserved.
-           pfm2afm - Copyright (C) IBM Corp., 1991                     *
-           the Initial Developer are Copyright (C) 1999, 2000, 2001, 2002 by Bruno Lowagie.
-           the Initial Developer are Copyright (C) 1999-2005 by Bruno Lowagie.
-           the Initial Developer are Copyright (C) 1999-2007 by Bruno Lowagie.
-           the Initial Developer are Copyright (C) 1999-2008 by Bruno Lowagie.
-           the Initial Developer are Copyright (C) 1999-2009 by Bruno Lowagie.
-           the Initial Developer are Copyright (C) 2009 by Bruno Lowagie.
-License: MPL-2.0 and Apache-2.0 and OpenPDF-notices
-Comment: com.github.librepdf:openpdf:1.3.32
- Upstream binary: https://repo.maven.apache.org/maven2/com/github/librepdf/openpdf/1.3.32/openpdf-1.3.32.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/openpdf-1.3.32.jar.txt.
 
 Files: qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar
        third-party/paho-mqttv5-client/paho-1.2.5-qore.patch
@@ -2720,17 +2698,6 @@ Comment: org.slf4j:slf4j-nop:2.0.20
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/slf4j-nop-2.0.20.jar.txt.
 
-Files: qlib/CamelDataProvider/jar/snakeyaml-2.2.jar
-       vendor/poms/snakeyaml-2.2.pom
-       vendor/sources/snakeyaml-2.2-sources.jar
-Copyright: Copyright (c) 2008 Google Inc.
-           Copyright (c) 2008, SnakeYAML
-License: Apache-2.0
-Comment: org.yaml:snakeyaml:2.2
- Upstream binary: https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.2/snakeyaml-2.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/snakeyaml-2.2.jar.txt.
-
 Files: qlib/KafkaDataProvider/jar/snappy-java-1.1.10.7.jar
        vendor/poms/snappy-java-1.1.10.7.pom
        vendor/sources/snappy-java-1.1.10.7-sources.jar
@@ -2743,18 +2710,18 @@ Comment: org.xerial.snappy:snappy-java:1.1.10.7
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/snappy-java-1.1.10.7.jar.txt.
 
-Files: qlib/JasperReportsDataProvider/jar/stax2-api-4.2.1.jar
-       vendor/poms/stax2-api-4.2.1.pom
-       vendor/sources/stax2-api-4.2.1-sources.jar
+Files: qlib/JasperReportsDataProvider/jar/stax2-api-4.3.1.jar
+       vendor/poms/stax2-api-4.3.1.pom
+       vendor/sources/stax2-api-4.3.1-sources.jar
 Copyright: Copyright (c) 2004- Tatu Saloranta, tatu.saloranta@iki.fi
            Copyright (c) 2005- Tatu Saloranta, tatu.saloranta@iki.fi
            Copyright (c) 2006- Tatu Saloranta, tatu.saloranta@iki.fi
            Copyright (c) 2008- Tatu Saloranta, tatu.saloranta@iki.fi
 License: BSD-2-Clause
-Comment: org.codehaus.woodstox:stax2-api:4.2.1
- Upstream binary: https://repo.maven.apache.org/maven2/org/codehaus/woodstox/stax2-api/4.2.1/stax2-api-4.2.1.jar
+Comment: org.codehaus.woodstox:stax2-api:4.3.1
+ Upstream binary: https://repo.maven.apache.org/maven2/org/codehaus/woodstox/stax2-api/4.3.1/stax2-api-4.3.1.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/stax2-api-4.2.1.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/stax2-api-4.3.1.jar.txt.
 
 Files: qlib/OpcUaDataProvider/jar/strict-machine-1.0.0.jar
        vendor/poms/strict-machine-1.0.0.pom
@@ -2874,17 +2841,17 @@ Comment: com.github.mangstadt:vinnie:2.0.2
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/vinnie-2.0.2.jar.txt.
 
-Files: qlib/JasperReportsDataProvider/jar/woodstox-core-6.5.1.jar
-       vendor/poms/woodstox-core-6.5.1.pom
-       vendor/sources/woodstox-core-6.5.1-sources.jar
+Files: qlib/JasperReportsDataProvider/jar/woodstox-core-7.3.0.jar
+       vendor/poms/woodstox-core-7.3.0.pom
+       vendor/sources/woodstox-core-7.3.0-sources.jar
 Copyright: Copyright (c) 2004 Tatu Saloranta, tatu.saloranta@iki.fi
            Copyright (c) 2004- Tatu Saloranta, tatu.saloranta@iki.fi
            Copyright (c) 2005 Tatu Saloranta, tatu.saloranta@iki.fi
 License: Apache-2.0
-Comment: com.fasterxml.woodstox:woodstox-core:6.5.1
- Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/woodstox/woodstox-core/6.5.1/woodstox-core-6.5.1.jar
+Comment: com.fasterxml.woodstox:woodstox-core:7.3.0
+ Upstream binary: https://repo.maven.apache.org/maven2/com/fasterxml/woodstox/woodstox-core/7.3.0/woodstox-core-7.3.0.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/woodstox-core-6.5.1.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/woodstox-core-7.3.0.jar.txt.
 
 Files: qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar
        vendor/poms/xercesImpl-2.12.2.pom
@@ -2901,6 +2868,19 @@ Comment: xerces:xercesImpl:2.12.2
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/xercesImpl-2.12.2.jar.txt.
  Upstream Qore commit 398d83c removes META-INF/services entries to prevent Kotlin compiler conflicts; all remaining archive members match the Maven Central artifact.
+
+Files: qlib/JasperReportsDataProvider/jar/xml-apis-ext-1.3.04.jar
+       vendor/poms/xml-apis-ext-1.3.04.pom
+       vendor/sources/xml-commons-external-1.3.04-src.tar.gz
+Copyright: - software copyright (c) 1999, IBM Corporation., http://www.ibm.com.
+           - software copyright (c) 1999, Sun Microsystems., http://www.sun.com.
+           - software copyright (c) 2000 World Wide Web Consortium, http://www.w3.org
+           Copyright 2006 The Apache Software Foundation.
+License: Apache-2.0 and W3C-notices
+Comment: xml-apis:xml-apis-ext:1.3.04
+ Upstream binary: https://repo.maven.apache.org/maven2/xml-apis/xml-apis-ext/1.3.04/xml-apis-ext-1.3.04.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/xml-apis-ext-1.3.04.jar.txt.
 
 Files: qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar
        vendor/poms/xmlbeans-5.3.0.pom
@@ -2923,6 +2903,16 @@ Comment: org.apache.xmlbeans:xmlbeans:5.3.0
  Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlbeans/xmlbeans/5.3.0/xmlbeans-5.3.0.jar
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/xmlbeans-5.3.0.jar.txt.
+
+Files: qlib/JasperReportsDataProvider/jar/xmlgraphics-commons-2.12.jar
+       vendor/poms/xmlgraphics-commons-2.12.pom
+       vendor/sources/xmlgraphics-commons-2.12-sources.jar
+Copyright: Copyright 2006-2026 The Apache Software Foundation
+License: Apache-2.0
+Comment: org.apache.xmlgraphics:xmlgraphics-commons:2.12
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/xmlgraphics/xmlgraphics-commons/2.12/xmlgraphics-commons-2.12.jar
+ Verbatim notices, including shaded dependencies, are installed in
+ /usr/share/doc/qore-jni-module/third-party-notices/xmlgraphics-commons-2.12.jar.txt.
 
 Files: qlib/TikaDataProvider/jar/xmpbox-3.0.8.jar
        vendor/poms/xmpbox-3.0.8.pom
@@ -3275,6 +3265,202 @@ License: OpenPDF-notices
  Steven Brandt's JavaWorld article, 'Java Tip 128: Create a quick-and-dirty XML parser.'
  We ask that you reference the author as the creator and JavaWorld as the original publisher
  of the code." Steven Brandt also agreed with the use of this class.
+
+License: W3C-notices
+ license/LICENSE.dom-documentation.txt
+ .
+ xml-commons/java/external/LICENSE.dom-documentation.txt $Id: LICENSE.dom-documentation.txt 226215 2005-06-03 22:49:13Z mrglavas $
+ .
+ This license came from: http://www.w3.org/Consortium/Legal/copyright-documents-20021231
+ .
+ W3C® DOCUMENT LICENSE
+ http://www.w3.org/Consortium/Legal/2002/copyright-documents-20021231
+ .
+ Public documents on the W3C site are provided by the copyright holders under
+ the following license. By using and/or copying this document, or the W3C
+ document from which this statement is linked, you (the licensee) agree that
+ you have read, understood, and will comply with the following terms and
+ conditions:
+ .
+ Permission to copy, and distribute the contents of this document, or the W3C
+ document from which this statement is linked, in any medium for any purpose
+ and without fee or royalty is hereby granted, provided that you include the
+ following on ALL copies of the document, or portions thereof, that you use:
+ .
+   1. A link or URL to the original W3C document.
+   2. The pre-existing copyright notice of the original author, or if it
+      doesn't exist, a notice (hypertext is preferred, but a textual
+      representation is permitted) of the form: "Copyright © [$date-of-document]
+      World Wide Web Consortium, (Massachusetts Institute of Technology,
+      European Research Consortium for Informatics and Mathematics, Keio
+      University). All Rights Reserved.
+      http://www.w3.org/Consortium/Legal/2002/copyright-documents-20021231"
+   3. If it exists, the STATUS of the W3C document.
+ .
+ When space permits, inclusion of the full text of this NOTICE should be
+ provided. We request that authorship attribution be provided in any software,
+ documents, or other items or products that you create pursuant to the
+ implementation of the contents of this document, or any portion thereof.
+ .
+ No right to create modifications or derivatives of W3C documents is granted
+ pursuant to this license. However, if additional requirements (documented in
+ the Copyright FAQ) are satisfied, the right to create modifications or
+ derivatives is sometimes granted by the W3C to individuals complying with
+ those requirements.
+ .
+ THIS DOCUMENT IS PROVIDED "AS IS," AND COPYRIGHT HOLDERS MAKE NO
+ REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED, INCLUDING, BUT NOT
+ LIMITED TO, WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE,
+ NON-INFRINGEMENT, OR TITLE; THAT THE CONTENTS OF THE DOCUMENT ARE SUITABLE
+ FOR ANY PURPOSE; NOR THAT THE IMPLEMENTATION OF SUCH CONTENTS WILL NOT
+ INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+ .
+ COPYRIGHT HOLDERS WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL OR
+ CONSEQUENTIAL DAMAGES ARISING OUT OF ANY USE OF THE DOCUMENT OR THE
+ PERFORMANCE OR IMPLEMENTATION OF THE CONTENTS THEREOF.
+ .
+ The name and trademarks of copyright holders may NOT be used in advertising
+ or publicity pertaining to this document or its contents without specific,
+ written prior permission. Title to copyright in this document will at all
+ times remain with copyright holders.
+ .
+ ----------------------------------------------------------------------------
+ .
+ This formulation of W3C's notice and license became active on December 31 2002.
+ This version removes the copyright ownership notice such that this license can
+ be used with materials other than those owned by the W3C, moves information on
+ style sheets, DTDs, and schemas to the Copyright FAQ, reflects that ERCIM is
+ now a host of the W3C, includes references to this specific dated version of
+ the license, and removes the ambiguous grant of "use". See the older
+ formulation for the policy prior to this date. Please see our Copyright FAQ for
+ common questions about using materials from our site, such as the translating
+ or annotating specifications. Other questions about this notice can be directed
+ to site-policy@w3.org.
+ .
+ Joseph Reagle
+ .
+ Last revised by Reagle $Date: 2005-06-03 18:49:13 -0400 (Fri, 03 Jun 2005) $
+ .
+ license/LICENSE.dom-software.txt
+ .
+ xml-commons/java/external/LICENSE.dom-software.txt $Id: LICENSE.dom-software.txt 226215 2005-06-03 22:49:13Z mrglavas $
+ .
+ This license came from: http://www.w3.org/Consortium/Legal/copyright-software-20021231
+ .
+ W3C® SOFTWARE NOTICE AND LICENSE
+ http://www.w3.org/Consortium/Legal/2002/copyright-software-20021231
+ .
+ This work (and included software, documentation such as READMEs, or other
+ related items) is being provided by the copyright holders under the following
+ license. By obtaining, using and/or copying this work, you (the licensee) agree
+ that you have read, understood, and will comply with the following terms and
+ conditions.
+ .
+ Permission to copy, modify, and distribute this software and its documentation,
+ with or without modification, for any purpose and without fee or royalty is
+ hereby granted, provided that you include the following on ALL copies of the
+ software and documentation or portions thereof, including modifications:
+ .
+   1. The full text of this NOTICE in a location viewable to users of the
+      redistributed or derivative work.
+   2. Any pre-existing intellectual property disclaimers, notices, or terms
+      and conditions. If none exist, the W3C Software Short Notice should be
+      included (hypertext is preferred, text is permitted) within the body
+      of any redistributed or derivative code.
+   3. Notice of any changes or modifications to the files, including the date
+      changes were made. (We recommend you provide URIs to the location from
+      which the code is derived.)
+ .
+ THIS SOFTWARE AND DOCUMENTATION IS PROVIDED "AS IS," AND COPYRIGHT HOLDERS MAKE
+ NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+ TO, WARRANTIES OF MERCHANTABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT
+ THE USE OF THE SOFTWARE OR DOCUMENTATION WILL NOT INFRINGE ANY THIRD PARTY
+ PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+ .
+ COPYRIGHT HOLDERS WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL OR
+ CONSEQUENTIAL DAMAGES ARISING OUT OF ANY USE OF THE SOFTWARE OR DOCUMENTATION.
+ .
+ The name and trademarks of copyright holders may NOT be used in advertising or
+ publicity pertaining to the software without specific, written prior permission.
+ Title to copyright in this software and any associated documentation will at
+ all times remain with copyright holders.
+ .
+ ____________________________________
+ .
+ This formulation of W3C's notice and license became active on December 31 2002.
+ This version removes the copyright ownership notice such that this license can
+ be used with materials other than those owned by the W3C, reflects that ERCIM
+ is now a host of the W3C, includes references to this specific dated version of
+ the license, and removes the ambiguous grant of "use". Otherwise, this version
+ is the same as the previous version and is written so as to preserve the Free
+ Software Foundation's assessment of GPL compatibility and OSI's certification
+ under the Open Source Definition. Please see our Copyright FAQ for common
+ questions about using materials from our site, including specific terms and
+ conditions for packages like libwww, Amaya, and Jigsaw. Other questions about
+ this notice can be directed to site-policy@w3.org.
+ .
+ Joseph Reagle
+ .
+ Last revised by Reagle $Date: 2005-06-03 18:49:13 -0400 (Fri, 03 Jun 2005) $
+ .
+ license/LICENSE.sac.html
+ .
+ W3C IPR SOFTWARE NOTICE
+ .
+ Copyright © 2002 World Wide Web Consortium, (Massachusetts Institute of
+ Technology, Institut National de Recherche en Informatique et en Automatique,
+ Keio University). All Rights Reserved.
+ .
+ Note: The original version of the W3C Software Copyright Notice and
+ License could be found at http://www.w3.org/Consortium/Legal/copyright-software-19980720
+ .
+ Copyright © 1994-2002 World Wide Web
+ Consortium, (Massachusetts Institute of
+ Technology, Institut National de Recherche
+ en Informatique et en Automatique, Keio
+ University). All Rights Reserved. http://www.w3.org/Consortium/Legal/
+ .
+ This W3C work (including software, documents, or other related items) is
+ being provided by the copyright holders under the following license. By
+ obtaining, using and/or copying this work, you (the licensee) agree that you
+ have read, understood, and will comply with the following terms and
+ conditions:
+ .
+ Permission to use, copy, and modify this software and its documentation,
+ with or without modification,  for any purpose and without fee or royalty is
+ hereby granted, provided that you include the following on ALL copies of the
+ software and documentation or portions thereof, including modifications, that
+ you make:
+ .
+   The full text of this NOTICE in a location viewable to users of the
+     redistributed or derivative work.
+   Any pre-existing intellectual property disclaimers, notices, or terms
+     and conditions. If none exist, a short notice of the following form
+     (hypertext is preferred, text is permitted) should be used within the body
+     of any redistributed or derivative code: "Copyright © 2002
+     World Wide Web Consortium, (Massachusetts Institute of Technology,
+     Institut National de Recherche en
+     Informatique et en Automatique, Keio
+     University).  All Rights Reserved.
+     http://www.w3.org/Consortium/Legal/"
+   Notice of any changes or modifications to the W3C files, including the
+     date changes were made. (We recommend you provide URIs to the location
+     from which the code is derived.)
+ .
+ THIS SOFTWARE AND DOCUMENTATION IS PROVIDED "AS IS," AND COPYRIGHT HOLDERS
+ MAKE NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+ LIMITED TO, WARRANTIES OF MERCHANTABILITY OR FITNESS FOR ANY PARTICULAR
+ PURPOSE OR THAT THE USE OF THE SOFTWARE OR DOCUMENTATION WILL NOT INFRINGE ANY
+ THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+ .
+ COPYRIGHT HOLDERS WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL OR
+ CONSEQUENTIAL DAMAGES ARISING OUT OF ANY USE OF THE SOFTWARE OR
+ DOCUMENTATION.
+ .
+ The name and trademarks of copyright holders may NOT be used in advertising
+ or publicity pertaining to the software without specific, written prior
+ permission. Title to copyright in this software and any associated
+ documentation will at all times remain with copyright holders.
 
 License: Kotlin-notices
  COPYRIGHT.txt

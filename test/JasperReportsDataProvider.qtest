@@ -27,22 +27,44 @@
 # Add classpaths BEFORE module requires to ensure the JNI classpath is available
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-jasperreports.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-beanutils-1.9.4.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-collections-3.2.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-collections4-4.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-digester-2.1.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-logging-1.1.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-anim-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-awt-util-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-bridge-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-constants-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-css-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-dom-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-ext-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-gvt-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-i18n-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-parser-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-script-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-shared-resources-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-svg-dom-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-svggen-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-util-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/batik-xml-1.20.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-beanutils2-2.0.0-M2.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-collections4-4.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-lang3-3.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/commons-logging-1.3.5.jar
 %module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/ecj-3.21.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jackson-annotations-2.15.3.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jackson-core-2.15.3.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jackson-databind-2.15.3.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jackson-dataformat-xml-2.15.3.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jasperreports-6.21.3.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jcommon-1.0.23.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jfreechart-1.0.19.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/openpdf-1.3.32.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/stax2-api-4.2.1.jar
-%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/woodstox-core-6.5.1.jar
+%module-cmd(jni) global-add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jackson-annotations-2.23.jar
+%module-cmd(jni) global-add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jackson-core-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jackson-databind-2.23.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jackson-dataformat-xml-2.23.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jasperreports-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jasperreports-charts-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jasperreports-data-adapters-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jasperreports-jdt-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jasperreports-json-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jasperreports-pdf-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jasperreports-pdf-core-7.1.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/jfreechart-1.5.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/openpdf-1.3.43.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/stax2-api-4.3.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/woodstox-core-7.3.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/xml-apis-ext-1.3.04.jar
+%module-cmd(jni) add-relative-classpath ../qlib/JasperReportsDataProvider/jar/xmlgraphics-commons-2.12.jar
 
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"
@@ -123,8 +145,18 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         #! the record of the reports whose content is checked
         const Record = {"name": "Alice", "age": 30, "email": "alice@example.com"};
 
-        #! the start of the element of a JRXML text, image or subreport
-        const ElementPos = "<reportElement x=\"0\" y=\"0\" width=\"500\" height=\"20\"/>";
+        #! the position attributes of a JRXML element
+        const ElementPos = "x=\"0\" y=\"0\" width=\"500\" height=\"20\"";
+
+        #! the detail element of a subreport with a text
+        const SubreportText = "<element kind=\"staticText\" " + ElementPos
+            + "><text><![CDATA[subreport text]]></text></element>";
+
+        #! the element of JRXML up to JasperReports 6 that has the position
+        const OldElementPos = "<reportElement " + ElementPos + "/>";
+
+        #! the XML namespace of JRXML up to JasperReports 6
+        const OldNamespace = "xmlns=\"http://jasperreports.sourceforge.net/jasperreports\"";
     }
 
     constructor() : Test("JasperReportsDataProviderTest", "1.1", \ARGV) {
@@ -150,11 +182,17 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         addTestCase("compiled templates are refused", \testCompiledRefused());
         addTestCase("data that is not JRXML is refused", \testNotJrxml());
         addTestCase("JRXML encodings and forms", \testJrxmlForms());
+        addTestCase("templates of JasperReports 6 are refused", \testOldFormat());
+        addTestCase("the class filter cannot be turned off", \testClassFilter());
+        addTestCase("reports with other Java data providers", \testOtherProviders());
+        addTestCase("reports before and after other Java data providers are loaded", \testProvidersLoadedAfterReport());
+        addTestCase("an SVG image in report data", \testSvgImage());
         addTestCase("a refused template with an output path", \testRefusedOutputPath());
         addTestCase("compiled subreports are refused", \testCompiledSubreports());
         addTestCase("compiled part subreports are refused", \testCompiledPartSubreports());
         addTestCase("subreports compiled from source", \testSourceSubreports());
         addTestCase("files, URLs and streams of other expressions", \testOtherExpressions());
+        addTestCase("data adapters", \testDataAdapters());
         addTestCase("concurrent reports", \testConcurrentReports());
         addTestCase("a record added while a report is generated", \testRecordDuringReport());
         addTestCase("restricted code is refused at creation", \testRestrictedCreator());
@@ -368,33 +406,32 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
 
     #! Returns JRXML source for a report with the given detail elements; the default is the "name" field
     private static string getJrxml(*string detail, string title = "report title") {
-        detail = detail ?? ("<textField>" + ElementPos + "<textFieldExpression><![CDATA[$F{name}]]>"
-            "</textFieldExpression></textField>");
+        detail = detail ?? ("<element kind=\"textField\" " + ElementPos + "><expression><![CDATA[$F{name}]]>"
+            "</expression></element>");
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            "<jasperReport xmlns=\"http://jasperreports.sourceforge.net/jasperreports\" name=\"T\" pageWidth=\"595\" "
+            "<jasperReport name=\"T\" pageWidth=\"595\" "
             "pageHeight=\"842\" columnWidth=\"555\" leftMargin=\"20\" rightMargin=\"20\" topMargin=\"20\" "
             "bottomMargin=\"20\">\n<field name=\"name\" class=\"java.lang.String\"/>\n"
-            "<title><band height=\"20\"><staticText>" + ElementPos + "<text><![CDATA[" + title + "]]></text>"
-            "</staticText></band></title>\n"
+            "<title height=\"20\"><element kind=\"staticText\" " + ElementPos + "><text><![CDATA[" + title
+            + "]]></text></element></title>\n"
             "<detail><band height=\"20\">" + detail + "</band></detail>\n</jasperReport>\n";
     }
 
     #! Returns JRXML source for a report with a subreport given by a Java expression
     private static string getSubreportJrxml(string expression, string parameters = "") {
-        return getJrxml("<subreport>" + ElementPos + parameters + "<dataSourceExpression><![CDATA["
-            "new net.sf.jasperreports.engine.JREmptyDataSource()]]></dataSourceExpression><subreportExpression>"
-            "<![CDATA[" + expression + "]]></subreportExpression></subreport>");
+        return getJrxml("<element kind=\"subreport\" " + ElementPos + "><dataSourceExpression><![CDATA["
+            "new net.sf.jasperreports.engine.JREmptyDataSource()]]></dataSourceExpression><expression>"
+            "<![CDATA[" + expression + "]]></expression>" + parameters + "</element>");
     }
 
     #! Returns JRXML source for a report book whose part is given by a Java expression
     private static string getBookJrxml(string expression) {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            "<jasperReport xmlns=\"http://jasperreports.sourceforge.net/jasperreports\" name=\"B\" pageWidth=\"595\" "
+            "<jasperReport name=\"B\" pageWidth=\"595\" "
             "pageHeight=\"842\" sectionType=\"Part\" columnWidth=\"555\" leftMargin=\"20\" rightMargin=\"20\" "
             "topMargin=\"20\" bottomMargin=\"20\">\n<field name=\"name\" class=\"java.lang.String\"/>\n"
-            "<detail><part><p:subreportPart xmlns:p=\"http://jasperreports.sourceforge.net/jasperreports/parts\">"
-            "<subreportExpression><![CDATA[" + expression + "]]></subreportExpression>"
-            "</p:subreportPart></part></detail>\n</jasperReport>\n";
+            "<detail><part><component kind=\"subreportPart\"><expression><![CDATA[" + expression + "]]></expression>"
+            "</component></part></detail>\n</jasperReport>\n";
     }
 
     #! Compiles a template with JasperReports, as a report designer does; returns the content of a .jasper file
@@ -638,9 +675,6 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
     private testJrxmlForms() {
         string jrxml = getJrxml();
         string utf16 = replace(jrxml, "UTF-8", "UTF-16");
-        string dtd = replace(replace(jrxml, " xmlns=\"http://jasperreports.sourceforge.net/jasperreports\"", ""),
-            "<jasperReport ", "<!DOCTYPE jasperReport PUBLIC \"//JasperReports//DTD Report Design//EN\" "
-                "\"http://jasperreports.sourceforge.net/dtds/jasperreport.dtd\">\n<jasperReport ");
         foreach hash<auto> i in ({
             "UTF-8": binary(jrxml),
             "UTF-8 with a byte order mark": <efbbbf> + binary(jrxml),
@@ -650,7 +684,7 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
                 "\xc3\xa9"), "ISO-8859-1")),
             "no declaration": binary(replace(jrxml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", "")),
             "comment first": binary(replace(jrxml, "<jasperReport ", "<!-- designer -->\n<jasperReport ")),
-            "DTD": binary(dtd),
+            "the names of the old format in text": binary(getJrxml(NOTHING, OldElementPos + OldNamespace)),
         }.pairIterator()) {
             assertRegex("Alice", getReport({"template_data": i.value}), i.key);
         }
@@ -659,6 +693,227 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         string path = writeFile("source.jasper", jrxml);
         on_exit unlink(path);
         assertRegex("Alice", getReport({"template": path}), "source in a file named .jasper");
+    }
+
+    private testOldFormat() {
+        const string Reason = "format of JasperReports 6 or earlier.*Jaspersoft Studio 7";
+        string old = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<jasperReport " + OldNamespace + " name=\"T\" "
+            "pageWidth=\"595\" pageHeight=\"842\" columnWidth=\"555\" leftMargin=\"20\" rightMargin=\"20\" "
+            "topMargin=\"20\" bottomMargin=\"20\">\n<field name=\"name\" class=\"java.lang.String\"/>\n"
+            "<detail><band height=\"20\"><textField>" + OldElementPos + "<textFieldExpression><![CDATA[$F{name}]]>"
+            "</textFieldExpression></textField></band></detail>\n</jasperReport>\n";
+        # before version 3 or so, a template had a DTD in place of the namespace; it must not be loaded
+        Socket server();
+        server.bindINET("127.0.0.1", "0");
+        server.listen();
+        Queue requests();
+        code serve = sub () {
+            try {
+                *string path;
+                while (path != "/stop") {
+                    Socket connection = server.accept(60s);
+                    path = connection.readHTTPHeader(20s).path;
+                    requests.push(path);
+                }
+            } catch (hash<ExceptionInfo> ex) {
+                requests.push(ex.err + ": " + ex.desc);
+            }
+        };
+        background serve();
+        string dtd = replace(replace(old, " " + OldNamespace, ""), "<jasperReport ", sprintf("<!DOCTYPE jasperReport "
+            "PUBLIC \"//JasperReports//DTD Report Design//EN\" \"http://127.0.0.1:%d/jasperreport.dtd\">\n"
+            "<jasperReport ", server.getPort()));
+        foreach hash<auto> i in ({
+            "namespace": binary(old),
+            "prefix": binary(replace(replace(replace(old, "<jasperReport xmlns=", "<j:jasperReport xmlns:j="),
+                "</jasperReport>", "</j:jasperReport>"), OldElementPos, "")),
+            "UTF-16": <feff> + binary(convert_encoding(replace(old, "UTF-8", "UTF-16"), "UTF-16BE")),
+            "DTD": binary(dtd),
+            "no namespace": binary(replace(old, " " + OldNamespace, "")),
+            "not well-formed later": binary(replace(old, "</jasperReport>", "")),
+        }.pairIterator()) {
+            assertTemplateRefused(Reason, {"template_data": i.value}, i.key);
+        }
+        # the current format has no DTD
+        foreach hash<auto> i in ({
+            "system": sprintf("SYSTEM \"http://127.0.0.1:%d/system.dtd\"", server.getPort()),
+            "public": sprintf("PUBLIC \"-//EXAMPLE//DTD//EN\" \"http://127.0.0.1:%d/public.dtd\"", server.getPort()),
+            "parameter entity": sprintf("[<!ENTITY %% e SYSTEM \"http://127.0.0.1:%d/entity.dtd\"> %%e;]",
+                server.getPort()),
+            "internal": "[<!ENTITY e \"text\">]",
+            "empty": "",
+        }.pairIterator()) {
+            string doctype = "<!DOCTYPE jasperReport " + i.value + ">\n<jasperReport ";
+            assertTemplateRefused("document type declaration", {
+                "template_data": binary(replace(getJrxml(), "<jasperReport ", doctype)),
+            }, "current format: " + i.key);
+            # also if the rest cannot be parsed
+            assertTemplateRefused("document type declaration", {
+                "template_data": binary(replace(replace(getJrxml(), "<jasperReport ", doctype), "</jasperReport>", "")),
+            }, "current format, not well-formed later: " + i.key);
+        }
+        # end the server; this is its only request
+        Socket stop();
+        stop.connectINET("127.0.0.1", server.getPort().toString(), 20s);
+        stop.send("GET /stop HTTP/1.1\r\n\r\n");
+        assertEq("/stop", requests.get(60s), "the DTD was not requested");
+
+        # a template in the current format that is not well-formed has the error of JasperReports
+        JasperReportsDataProvider dp = getProvider({
+            "template_data": binary(replace(getJrxml(), "</jasperReport>", "")),
+        });
+        assertThrows("JNI-ERROR", "Failed to compile JRXML template", \dp.getData());
+    }
+
+    private testClassFilter() {
+        checkClassFilterSetting("net.sf.jasperreports.deserialization.class.filter.enabled", "false", "true",
+            "class.filter.enabled.*false");
+        foreach string prefix in ("net.sf.jasperreports.value.deserialization.class.whitelist.",
+            "net.sf.jasperreports.deserialization.class.whitelist.") {
+            checkClassFilterSetting(prefix + "test", "**", "java.lang.String", prefix + ".*every class");
+        }
+    }
+
+    #! Checks that no report can be generated while a property of JasperReports has a value that is not allowed
+    private checkClassFilterSetting(string property, string value, string restore, string error) {
+        # only code in the module's class loader can change the setting: a report turns the filter off, waits until this
+        # test closes the connection, and turns it on again
+        const string Set = "net.sf.jasperreports.engine.DefaultJasperReportsContext.class.getMethod(\"setProperty\", "
+            "String.class, String.class).invoke(net.sf.jasperreports.engine.DefaultJasperReportsContext.getInstance(), "
+            "\"%s\", \"%s\") == null";
+        Socket server();
+        server.bindINET("127.0.0.1", "0");
+        server.listen();
+        JasperReportsDataProvider setter = getProvider({
+            "template_data": binary(replace(getJrxml(), "$F{name}", sprintf(Set, property, value) + sprintf(" && "
+                "new java.net.Socket(\"127.0.0.1\", %d).getInputStream().read() < 0 && ", server.getPort())
+                + sprintf(Set, property, restore) + " ? \"restored\" : \"\"")),
+        });
+        setter.createRecord(Record);
+        JasperReportsDataProvider dp = getProvider({"template_data": binary(getJrxml())});
+        dp.createRecord(Record);
+        # the setting is checked for each report, not only when the template is compiled
+        assertRegex("Alice", dp.getData().toString(), property);
+
+        Queue results();
+        code generate = sub () {
+            try {
+                results.push(setter.getData().toString());
+            } catch (hash<ExceptionInfo> ex) {
+                results.push(ex.err + ": " + ex.desc);
+            }
+        };
+        background generate();
+        {
+            Socket connection = server.accept(60s);
+            on_exit connection.close();
+            assertThrows("JNI-ERROR", error, \dp.getData(), NOTHING, property);
+        }
+        assertRegex("restored", results.get(2m), property);
+        assertRegex("Alice", dp.getData().toString(), property);
+    }
+
+    #! Some providers have their JARs in the class path that all Programs share, so the libraries must work together
+    private testOtherProviders() {
+        string template = writeFile("other-providers.jrxml", getJrxml());
+        string generate = sprintf("AbstractDataProvider dp = DataProvider::getFactoryObjectFromString("
+            "\"jasperreports{template=%s,output_format=csv}\"); dp.createRecord({\"name\": \"Alice\"}); "
+            "printf(\"%%s\\n\", call_object_method(dp, \"getData\").toString());", template);
+        hash<string, string> loads = {
+            "every provider": "DataProvider::registerKnownFactories();",
+        };
+        foreach string mod in ("AvroDataProvider", "CamelDataProvider", "FlywayDataProvider", "VcfDataProvider") {
+            loads{mod + " first"} = sprintf("load_module(\"%s\"); load_module(\"JasperReportsDataProvider\");", mod);
+            loads{mod + " last"} = sprintf("load_module(\"JasperReportsDataProvider\"); load_module(\"%s\");", mod);
+        }
+        foreach hash<auto> i in (loads.pairIterator()) {
+            assertRegex("Alice", runProviderScript(i.value + "\n" + generate, i.key), i.key);
+        }
+    }
+
+    #! Runs code in a process of its own with the modules that this test loads and returns its output
+    private string runProviderScript(string source, string label) {
+        list<string> dirs = map normalize_dir(get_script_dir() + "/../" + $1),
+            ("build/qlib-qmod", "build/qlib", "qlib");
+        if (ENV.QORE_MODULE_DIR) {
+            dirs += ENV.QORE_MODULE_DIR;
+        }
+        string script = writeFile("other-providers.q", "%new-style\n%requires DataProvider\n" + source + "\n");
+        on_exit unlink(script);
+        int rc;
+        string output = backquote(sprintf("QORE_MODULE_DIR='%s' '%s' '%s' 2>&1", dirs.join(PathSep), QORE_ARGV[0],
+            script), \rc);
+        assertEq(0, rc, label + ": " + output);
+        return output;
+    }
+
+    #! A provider loaded after a report has been made must not change where the next reports get their libraries from
+    /** The first report uses only a few classes of the libraries; the chart and the JSON data need others, which are
+        then loaded for the first time, after the other provider has added its JARs to the class path of all Programs.
+    */
+    private testProvidersLoadedAfterReport() {
+        string data = writeFile("after.json", "{\"list\":[{\"city\":\"Prague\"}]}");
+        on_exit unlink(data);
+        string adapter = writeFile("after.jrdax", "<?xml version=\"1.0\"?>\n<jsonDataAdapter "
+            "class=\"net.sf.jasperreports.data.json.JsonDataAdapterImpl\"><name>cities</name><fileName>" + data
+            + "</fileName><useConnection>false</useConnection><selectExpression>list</selectExpression>"
+            "</jsonDataAdapter>\n");
+        on_exit unlink(adapter);
+        string plain = writeFile("after-plain.jrxml", getJrxml());
+        on_exit unlink(plain);
+        string json = writeFile("after-json.jrxml", replace(getJrxml("<element kind=\"component\" " + ElementPos
+            + "><component kind=\"list\"><datasetRun subDataset=\"cities\"/><contents height=\"20\">"
+            "<element kind=\"textField\" " + ElementPos + "><expression><![CDATA[$F{city}]]></expression></element>"
+            "</contents></component></element>"), "<field ", sprintf("<dataset name=\"cities\"><property "
+            "name=\"net.sf.jasperreports.data.adapter\" value=\"%s\"/><field name=\"city\" "
+            "class=\"java.lang.String\"><description><![CDATA[city]]></description></field></dataset>\n<field ",
+            adapter)));
+        on_exit unlink(json);
+        string chart = writeFile("after-chart.jrxml", replace(getJrxml(), "</detail>", "</detail>\n"
+            "<summary height=\"200\"><element kind=\"chart\" chartType=\"bar\" x=\"0\" y=\"0\" width=\"500\" "
+            "height=\"200\"><dataset kind=\"category\"><series><seriesExpression><![CDATA[\"s\"]]>"
+            "</seriesExpression><categoryExpression><![CDATA[$F{name}]]></categoryExpression>"
+            "<valueExpression><![CDATA[1]]></valueExpression></series></dataset><plot/></element></summary>"));
+        on_exit unlink(chart);
+
+        string report = "data sub report(string template, string format) { AbstractDataProvider dp = "
+            "DataProvider::getFactoryObjectFromString(sprintf(\"jasperreports{template=%s,output_format=%s}\", "
+            "template, format)); dp.createRecord({\"name\": \"Alice\"}); return call_object_method(dp, "
+            "\"getData\"); }\n";
+        hash<string, string> loads = {
+            "nothing": "",
+            "every provider": "DataProvider::registerKnownFactories();",
+            "FlywayDataProvider in another Program": "Program p(PO_NEW_STYLE); "
+                "p.parse(\"%requires FlywayDataProvider\\n\", \"other\");",
+        };
+        map loads{$1} = sprintf("load_module(\"%s\");", $1),
+            ("AvroDataProvider", "CamelDataProvider", "FlywayDataProvider", "VcfDataProvider");
+        foreach hash<auto> i in (loads.pairIterator()) {
+            string output = runProviderScript(report + sprintf("load_module(\"JasperReportsDataProvider\");\n"
+                "printf(\"first: %%s\\n\", report(\"%s\", \"csv\").toString());\n%s\n"
+                "printf(\"json: %%s\\n\", report(\"%s\", \"csv\").toString());\n"
+                "printf(\"chart: %%s\\n\", report(\"%s\", \"pdf\").substr(0, 5).toString());", plain, i.value,
+                json, chart), i.key);
+            assertRegex("(?s)first: .*Alice", output, i.key);
+            assertRegex("(?s)json: .*Prague", output, i.key);
+            assertRegex("chart: %PDF-", output, i.key);
+        }
+    }
+
+    private testSvgImage() {
+        string jrxml = replace(getJrxml("<element kind=\"image\" " + ElementPos
+            + "><expression><![CDATA[$F{name}]]></expression></element>"), "java.lang.String", "java.lang.Object");
+        JasperReportsDataProvider dp = getProvider({"template_data": binary(jrxml), "output_format": "pdf"});
+        dp.createRecord({
+            "name": binary("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"50\" height=\"20\">"
+                "<rect width=\"5\" height=\"5\" fill=\"#CD853F\"/></svg>"),
+        });
+        assertGt(0, dp.getData().size());
+
+        # data that is no image is an error, so the image was drawn
+        dp = getProvider({"template_data": binary(jrxml), "output_format": "pdf"});
+        dp.createRecord({"name": binary("none")});
+        assertThrows("JNI-ERROR", \dp.getData());
     }
 
     private testRefusedOutputPath() {
@@ -689,8 +944,7 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
 
     private testCompiledSubreports() {
         const string Reason = "subreport.*serialized Java object";
-        string path = writeFile("sub.jasper", compileJrxml(getJrxml("<staticText>" + ElementPos
-            + "<text><![CDATA[subreport text]]></text></staticText>")));
+        string path = writeFile("sub.jasper", compileJrxml(getJrxml(SubreportText)));
         on_exit unlink(path);
         # a location that does not exist is refused in the same way: nothing is read before the refusal
         string none = test_data_dir + "/none.jasper";
@@ -726,10 +980,9 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         on_exit unlink(source);
         string footer = getSubreportJrxml(sprintf("\"Alice\".equals($F{name}) ? (Object)new java.io.File(\"%s\") "
             ": net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"%s\")", path, source));
-        string sub_element = (footer =~ x/(<subreport>.*<\/subreport>)/)[0];
-        footer = replace(getJrxml(), "<title>", "<group name=\"G\"><groupExpression><![CDATA[$F{name}]]>"
-            "</groupExpression><groupFooter><band height=\"20\">" + sub_element
-            + "</band></groupFooter></group>\n<title>");
+        string sub_element = (footer =~ x/(<element kind="subreport".*<\/element>)<\/band>/)[0];
+        footer = replace(getJrxml(), "<title ", "<group name=\"G\"><expression><![CDATA[$F{name}]]></expression>"
+            "<groupFooter><band height=\"20\">" + sub_element + "</band></groupFooter></group>\n<title ");
         JasperReportsDataProvider dp = getProvider({"template_data": binary(footer)});
         dp.createRecord(Record + {"name": "Bob"});
         assertRegex("Bob", dp.getData().toString());
@@ -739,8 +992,9 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         assertThrows("JASPERREPORTS-TEMPLATE-ERROR", Reason, \dp.getData(), NOTHING, "group footer");
 
         # a subreport in a frame
-        string frame = replace(replace(getSubreportJrxml(sprintf("new java.io.File(\"%s\")", path)), "<subreport>",
-            "<frame>" + ElementPos + "<subreport>"), "</subreport>", "</subreport></frame>");
+        string frame = replace(replace(getSubreportJrxml(sprintf("new java.io.File(\"%s\")", path)),
+            "<element kind=\"subreport\"", "<element kind=\"frame\" " + ElementPos + "><element kind=\"subreport\""),
+            "</element></band></detail>", "</element></element></band></detail>");
         assertTemplateRefused(Reason, {"template_data": binary(frame)}, "frame");
     }
 
@@ -765,8 +1019,7 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
 
     private testSourceSubreports() {
         const string Compile = "net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"%s\")";
-        string path = writeFile("sub.jrxml", getJrxml("<staticText>" + ElementPos
-            + "<text><![CDATA[subreport text]]></text></staticText>"));
+        string path = writeFile("sub.jrxml", getJrxml(SubreportText));
         on_exit unlink(path);
         assertRegex("subreport text", getReport({"template_data": binary(getSubreportJrxml(sprintf(Compile, path)))}));
 
@@ -780,12 +1033,11 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
     }
 
     private testOtherExpressions() {
-        string path = writeFile("sub.jrxml", getJrxml("<staticText>" + ElementPos
-            + "<text><![CDATA[subreport text]]></text></staticText>"));
+        string path = writeFile("sub.jrxml", getJrxml(SubreportText));
         on_exit unlink(path);
         # a stream and a file as parameters of a subreport
-        string params = foldl $1 + $2, (map sprintf("<subreportParameter name=\"P%d\"><subreportParameterExpression>"
-            "<![CDATA[%s]]></subreportParameterExpression></subreportParameter>", $#, $1),
+        string params = foldl $1 + $2, (map sprintf("<parameter name=\"P%d\"><expression><![CDATA[%s]]></expression>"
+            "</parameter>", $#, $1),
             ("new java.io.ByteArrayInputStream(new byte[]{1})", sprintf("new java.io.File(\"%s\")", path)));
         assertRegex("subreport text", getReport({"template_data": binary(getSubreportJrxml(sprintf(
             "net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"%s\")", path), params))}));
@@ -800,19 +1052,51 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
             sprintf("new java.io.FileInputStream(\"%s\")", image),
             sprintf("new java.io.File(\"%s\").toURI().toURL()", image),
         ) {
-            string jrxml = getJrxml("<image>" + ElementPos + "<imageExpression><![CDATA[" + expr
-                + "]]></imageExpression></image>");
+            string jrxml = getJrxml("<element kind=\"image\" " + ElementPos + "><expression><![CDATA[" + expr
+                + "]]></expression></element>");
             assertRegex("report title", getReport({"template_data": binary(jrxml)}), expr);
         }
 
         # a style template
-        string style = writeFile("style.jrtx", "<?xml version=\"1.0\"?>\n<jasperTemplate "
-            "xmlns=\"http://jasperreports.sourceforge.net/jasperreports/template\"><style name=\"S\"/>"
+        string style = writeFile("style.jrtx", "<?xml version=\"1.0\"?>\n<jasperTemplate><style name=\"S\"/>"
             "</jasperTemplate>\n");
         on_exit unlink(style);
         string jrxml = replace(replace(getJrxml(), "<field ", sprintf("<template><![CDATA[\"%s\"]]></template>\n"
-            "<field ", style)), "<reportElement ", "<reportElement style=\"S\" ");
+            "<field ", style)), "<element ", "<element style=\"S\" ");
         assertRegex("Alice", getReport({"template_data": binary(jrxml)}), "style template");
+    }
+
+    private testDataAdapters() {
+        # the CSV and JSON data adapters are in JAR files of their own
+        foreach hash<auto> i in ({
+            "csv": {
+                "data": "city\nPrague\nVienna\n",
+                "cls": "net.sf.jasperreports.data.csv.CsvDataAdapterImpl",
+                "options": "<recordDelimiter>\n</recordDelimiter><fieldDelimiter>,</fieldDelimiter>"
+                    "<useFirstRowAsHeader>true</useFirstRowAsHeader><queryExecuterMode>false</queryExecuterMode>",
+            },
+            "json": {
+                "data": "{\"list\":[{\"city\":\"Prague\"},{\"city\":\"Vienna\"}]}",
+                "cls": "net.sf.jasperreports.data.json.JsonDataAdapterImpl",
+                "options": "<useConnection>false</useConnection><selectExpression>list</selectExpression>",
+            },
+        }.pairIterator()) {
+            string data = writeFile("cities." + i.key, i.value.data);
+            on_exit unlink(data);
+            string adapter = writeFile(i.key + ".jrdax", sprintf("<?xml version=\"1.0\"?>\n<%sDataAdapter "
+                "class=\"%s\"><name>cities</name><fileName>%s</fileName>%s</%sDataAdapter>\n", i.key, i.value.cls, data,
+                i.value.options, i.key));
+            on_exit unlink(adapter);
+            string jrxml = replace(getJrxml("<element kind=\"component\" " + ElementPos + "><component kind=\"list\">"
+                "<datasetRun subDataset=\"cities\"/><contents height=\"20\"><element kind=\"textField\" " + ElementPos
+                + "><expression><![CDATA[$F{city}]]></expression></element></contents></component></element>"),
+                "<field ", sprintf("<dataset name=\"cities\"><property name=\"net.sf.jasperreports.data.adapter\" "
+                "value=\"%s\"/><field name=\"city\" class=\"java.lang.String\"><description><![CDATA[city]]>"
+                "</description></field></dataset>\n<field ", adapter));
+            string csv = getReport({"template_data": binary(jrxml)});
+            assertRegex("Prague", csv, i.key);
+            assertRegex("Vienna", csv, i.key);
+        }
     }
 
     private testConcurrentReports() {
@@ -877,7 +1161,7 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         dp.createRecord(Record + {"name": "Carol"});
         assertEq(0, results.size(), "the report is not finished");
         connection.close();
-        string csv = results.get();
+        string csv = results.get(2m);
         assertRegex("Alice", csv);
         assertRegex("Bob", csv);
         assertNRegex("Carol", csv, "a report has the records that were there when it was started");

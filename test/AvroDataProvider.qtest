@@ -28,9 +28,9 @@
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-avro.jar
 %module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/avro-1.12.0.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-core-2.17.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-databind-2.17.2.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-annotations-2.17.2.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-core-2.23.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-databind-2.23.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-annotations-2.23.jar
 %module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-compress-1.26.2.jar
 %module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-codec-1.17.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-io-2.16.1.jar

@@ -304,6 +304,11 @@
       lent it but cannot choose them; Kafka client options outside of the options of the connection and the data
       providers are checked as class options; \c Jni::org::qore::jni::check_class_option() has a \c creator_set
       parameter (see "Options that load Java code" in @ref jni_use_java_in_qoreguide; qore#5742).
+    - <b>Behavior change</b>: JasperReportsDataProvider uses JasperReports 7.1.1 (CVE-2026-6009, CVE-2025-10492), which
+      cannot load templates made for JasperReports 6 or earlier: such a template is refused and must be converted (see
+      @ref JasperReportsDataProvider_templates; qore#9706).
+    - AvroDataProvider, CamelDataProvider, FlywayDataProvider and VcfDataProvider use Jackson 2.23.1, the version of
+      JasperReportsDataProvider, and all five add it to the class path that every Program shares (qore#9706)
     - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
       shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
       used them first in the process, so that compiled modules that use them load in any order; see

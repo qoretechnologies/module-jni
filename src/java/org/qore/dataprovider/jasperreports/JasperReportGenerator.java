@@ -21,9 +21,11 @@
 
 package org.qore.dataprovider.jasperreports;
 
+import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRDataSource;
 import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.JRField;
+import net.sf.jasperreports.engine.JRRuntimeException;
 import net.sf.jasperreports.engine.JasperFillManager;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperReport;
@@ -35,9 +37,12 @@ import net.sf.jasperreports.export.SimpleExporterInput;
 import net.sf.jasperreports.export.SimpleHtmlExporterOutput;
 import net.sf.jasperreports.export.SimpleOutputStreamExporterOutput;
 import net.sf.jasperreports.export.SimpleWriterExporterOutput;
-import net.sf.jasperreports.engine.export.JRPdfExporter;
 import net.sf.jasperreports.engine.export.ooxml.JRXlsxExporter;
+import net.sf.jasperreports.engine.util.AbstractClassFilter;
+import net.sf.jasperreports.engine.util.DeserializationClassFilter;
+import net.sf.jasperreports.engine.util.ValueClassFilter;
 import net.sf.jasperreports.engine.xml.JRXmlLoader;
+import net.sf.jasperreports.pdf.JRPdfExporter;
 import net.sf.jasperreports.repo.RepositoryService;
 
 import java.io.ByteArrayInputStream;
@@ -93,7 +98,7 @@ public class JasperReportGenerator implements Closeable {
         try (ByteArrayInputStream bais = new ByteArrayInputStream(templateData)) {
             JasperDesign design = JRXmlLoader.load(ContextHolder.CONTEXT, bais);
             jasperReport = new JasperSourceCompiler(ContextHolder.CONTEXT).compileReport(design);
-        } catch (JRException | IOException e) {
+        } catch (JRException | JRRuntimeException | IOException e) {
             // Print full stack trace to stderr for debugging
             System.err.println("=== JasperReports JRXML compilation error ===");
             e.printStackTrace(System.err);
@@ -187,12 +192,37 @@ public class JasperReportGenerator implements Closeable {
     }
 
     /**
+     * Refuses to generate a report when the host has turned off the class filter of JasperReports.
+     *
+     * JasperReports reads the setting from its default context, whatever context a report has.
+     */
+    private static void checkClassFilter() {
+        if (!new ValueClassFilter(DefaultJasperReportsContext.getInstance()).isFilteringEnabled()) {
+            throw new IllegalStateException("no report can be generated, because the JasperReports property \""
+                + DeserializationClassFilter.PROPERTY_CLASS_FILTER_ENABLED + "\" is set to false; remove this setting");
+        }
+        // a filter with a list that allows any class would also allow this one, which is never part of a report
+        for (AbstractClassFilter filter : List.of(
+                new ValueClassFilter(DefaultJasperReportsContext.getInstance()),
+                new DeserializationClassFilter(DefaultJasperReportsContext.getInstance()))) {
+            if (filter.isClassVisible(JasperReportGenerator.class.getName())) {
+                throw new IllegalStateException("no report can be generated, because a JasperReports property with the "
+                    + "prefix \"" + (filter instanceof ValueClassFilter
+                        ? ValueClassFilter.PROPERTY_PREFIX_CLASS_WHITELIST
+                        : DeserializationClassFilter.PROPERTY_PREFIX_CLASS_WHITELIST)
+                    + "\" allows every class; name only the classes that reports need");
+            }
+        }
+    }
+
+    /**
      * Fills the report with the records added so far.
      */
     private JasperPrint fill() throws JRException {
         if (jasperReport == null) {
             throw new IllegalStateException("the report has no template");
         }
+        checkClassFilter();
         // JasperReports sets the data source in the parameters, so each report has its own
         HashListDataSource dataSource;
         HashMap<String, Object> reportParameters;

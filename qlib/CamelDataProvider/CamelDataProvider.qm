@@ -76,17 +76,17 @@
 %module-cmd(jni) global-add-relative-classpath ./jar/camel-yaml-io-4.8.0.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/commons-codec-1.17.1.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/istack-commons-runtime-4.1.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-annotations-2.17.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-core-2.17.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-databind-2.17.2.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jackson-dataformat-yaml-2.17.2.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-annotations-2.23.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-core-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-databind-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jackson-dataformat-yaml-2.23.1.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/jakarta.activation-api-2.1.3.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/jakarta.xml.bind-api-4.0.2.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/jaxb-core-4.0.5.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/jaxb-runtime-4.0.5.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.16.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.16.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/snakeyaml-2.2.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/snakeyaml-2.5.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/txw2-4.0.5.jar
 
 %module-cmd(jni) import org.qore.dataprovider.camel.QoreCamelContext

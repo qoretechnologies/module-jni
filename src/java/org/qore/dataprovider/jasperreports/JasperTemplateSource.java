@@ -26,12 +26,13 @@ import java.io.IOException;
 import java.io.StringReader;
 
 import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParser;
 import javax.xml.parsers.SAXParserFactory;
 
 import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
-import org.xml.sax.helpers.DefaultHandler;
+import org.xml.sax.ext.DefaultHandler2;
 
 /**
  * Recognizes report template source (JRXML) by its content.
@@ -40,21 +41,34 @@ import org.xml.sax.helpers.DefaultHandler;
  * data that an XML parser reads as a document whose root element is "jasperReport" is accepted, in any encoding that
  * the parser detects; anything else is refused, whatever it is: compiled templates, also compressed or wrapped ones,
  * other XML documents, and data that is not XML.
+ *
+ * JRXML source in the format of JasperReports 6 or earlier is refused too, as JasperReports 7 cannot load it and its
+ * error does not say what is wrong.
+ *
+ * A document type declaration is refused in any template: the current format has none, and it can name external files.
  */
 final class JasperTemplateSource {
     /** The root element of a JRXML document. */
     private static final String ROOT_ELEMENT = "jasperReport";
 
+    /** The XML namespace of JRXML documents up to JasperReports 6; later ones have no namespace. */
+    private static final String OLD_NAMESPACE = "http://jasperreports.sourceforge.net/jasperreports";
+
+    /** The element with the position of a report element up to JasperReports 6; later ones have attributes for it. */
+    private static final String OLD_ELEMENT = "reportElement";
+
     private JasperTemplateSource() {
     }
 
     /**
-     * Refuses template data that is not JRXML source.
+     * Refuses template data that is not JRXML source in the current format.
      *
-     * The data is only read as XML, up to the start of its root element; no external entity is loaded.
+     * The data is only read as XML; no external entity is loaded.  An error after the start of the root element is left
+     * to JasperReports, which reports it.
      *
      * @param templateData the template data
-     * @throws JasperTemplateException if the data is not JRXML source
+     * @throws JasperTemplateException if the data is not JRXML source, has the format of JasperReports 6 or earlier, or
+     * has a document type declaration
      */
     static void check(byte[] templateData) {
         if (templateData.length >= 2
@@ -63,57 +77,68 @@ final class JasperTemplateSource {
             throw new JasperTemplateException("the report template is a compiled template (.jasper), which is refused "
                 + "because it is a serialized Java object; use the template's JRXML source (.jrxml)");
         }
-        String root;
-        try {
-            root = getRootElement(templateData);
-        } catch (SAXException | IOException e) {
-            throw new JasperTemplateException("the report template is not JRXML source (.jrxml), the only format "
-                + "accepted: " + e.getMessage());
-        }
-        if (!ROOT_ELEMENT.equals(root)) {
-            throw new JasperTemplateException("the report template is not JRXML source (.jrxml), the only format "
-                + "accepted: the root element of the XML document is \"" + root + "\" instead of \"" + ROOT_ELEMENT
-                + "\"");
-        }
-    }
-
-    /**
-     * Returns the local name of the root element of an XML document.
-     */
-    private static String getRootElement(byte[] data) throws SAXException, IOException {
-        RootElementHandler handler = new RootElementHandler();
+        SourceHandler handler = new SourceHandler();
         try {
             // the parser of the JDK, not one that the class path provides
             SAXParserFactory factory = SAXParserFactory.newDefaultInstance();
             factory.setNamespaceAware(true);
-            factory.newSAXParser().parse(new ByteArrayInputStream(data), handler);
-        } catch (RootElementFound e) {
-            return handler.root;
-        } catch (ParserConfigurationException e) {
-            throw new SAXException(e);
+            SAXParser parser = factory.newSAXParser();
+            parser.setProperty("http://xml.org/sax/properties/lexical-handler", handler);
+            parser.parse(new ByteArrayInputStream(templateData), handler);
+        } catch (ParsingDone e) {
+            // the handler has the result
+        } catch (ParserConfigurationException | SAXException | IOException e) {
+            if (handler.root == null) {
+                throw new JasperTemplateException("the report template is not JRXML source (.jrxml), the only format "
+                    + "accepted: " + e.getMessage());
+            }
         }
-        // a document that ends without an error has a root element, which ends the parsing
-        throw new SAXException("no root element");
+        if (!ROOT_ELEMENT.equals(handler.root)) {
+            throw new JasperTemplateException("the report template is not JRXML source (.jrxml), the only format "
+                + "accepted: the root element of the XML document is \"" + handler.root + "\" instead of \""
+                + ROOT_ELEMENT + "\"");
+        }
+        if (handler.old) {
+            throw new JasperTemplateException("the report template has the JRXML format of JasperReports 6 or "
+                + "earlier, which JasperReports 7 cannot load; open the template in Jaspersoft Studio 7 or later and "
+                + "save it to convert it to the current format");
+        }
+        if (handler.dtd) {
+            throw new JasperTemplateException("the report template has a document type declaration (<!DOCTYPE ...>), "
+                + "which the JRXML format of JasperReports 7 does not have; remove it");
+        }
     }
 
-    /** Ends the parsing at the root element. */
-    private static final class RootElementFound extends SAXException {
+    /** Ends the parsing when the handler has the result. */
+    private static final class ParsingDone extends SAXException {
         private static final long serialVersionUID = 1L;
     }
 
-    /** Records the root element's name and loads no external entity. */
-    private static final class RootElementHandler extends DefaultHandler {
+    /** Records the root element's name and looks for what only the old format has; it loads no external entity. */
+    private static final class SourceHandler extends DefaultHandler2 {
         private String root;
+        private boolean old;
+        private boolean dtd;
+
+        @Override
+        public void startDTD(String name, String publicId, String systemId) {
+            dtd = true;
+        }
 
         @Override
         public void startElement(String uri, String localName, String qName, Attributes attributes)
                 throws SAXException {
-            root = localName;
-            throw new RootElementFound();
+            if (root == null) {
+                root = localName;
+            }
+            old = OLD_NAMESPACE.equals(uri) || OLD_ELEMENT.equals(localName);
+            if (old || !ROOT_ELEMENT.equals(root)) {
+                throw new ParsingDone();
+            }
         }
 
         @Override
-        public InputSource resolveEntity(String publicId, String systemId) {
+        public InputSource resolveEntity(String name, String publicId, String baseUri, String systemId) {
             // the DTD that older templates name is read as an empty document
             return new InputSource(new StringReader(""));
         }
