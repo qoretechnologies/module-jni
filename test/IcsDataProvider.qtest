@@ -105,6 +105,8 @@ public class IcsDataProviderTest inherits QUnit::Test {
         addTestCase("a calendar with many time zones", \testManyTimeZones());
         addTestCase("time zones do not depend on other calendars", \testTimeZonesOfOtherCalendars());
         addTestCase("an invalid time zone definition is refused", \testInvalidTimeZones());
+        addTestCase("a time zone definition without a start", \testTimeZoneWithoutStart());
+        addTestCase("a time zone definition with too many rules", \testTimeZoneLimit());
         addTestCase("local times in properties with a time in UTC", \testLocalTimesInUtcProperties());
         set_return_value(main());
     }
@@ -1326,6 +1328,35 @@ public class IcsDataProviderTest inherits QUnit::Test {
                 tzid);
         }
         assertEq(("20240115 12:00:00 +05:15",), getStarts(getZoneCalendar("Zone 149", ("20240115T120000",), zones)));
+
+        # as many as Java has, with summer time in each year since 1900
+        zones = "";
+        for (int i = 0; i < 600; ++i) {
+            zones += sprintf("BEGIN:VTIMEZONE\r\nTZID:Zone %d\r\nBEGIN:STANDARD\r\nDTSTART:19001028T030000\r\n"
+                "TZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\n"
+                "BEGIN:DAYLIGHT\r\nDTSTART:19000325T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n"
+                "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n", i);
+        }
+        assertEq(("20240115 12:00:00 +01:00", "20240715 12:00:00 +02:00"), getStarts(getZoneCalendar("Zone 599",
+            ("20240115T120000", "20240715T120000"), zones)));
+    }
+
+    testTimeZoneLimit() {
+        # the rules of a definition can give 1000 dates each and 500000 together
+        string rules;
+        for (int i = 0; i < 501; ++i) {
+            rules += sprintf("BEGIN:STANDARD\r\nDTSTART:%d1028T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n"
+                "RRULE:FREQ=YEARLY;COUNT=2\r\nEND:STANDARD\r\n", 1500 + i);
+        }
+        assertThrows("JNI-ERROR", "can give more than 500000 dates", \getStarts(), getZoneCalendar("Our Office",
+            ("20240115T120000",), "BEGIN:VTIMEZONE\r\nTZID:Our Office\r\n" + rules + "END:VTIMEZONE\r\n"));
+    }
+
+    testTimeZoneWithoutStart() {
+        # the rules of such a definition are used from 1970 on
+        string zone = "BEGIN:VTIMEZONE\r\nTZID:Our Office\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0530\r\n"
+            "TZOFFSETTO:+0530\r\nRRULE:FREQ=YEARLY\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n";
+        assertEq(("20240115 12:00:00 +05:30",), getStarts(getZoneCalendar("Our Office", ("20240115T120000",), zone)));
     }
 
     testTimeZonesOfOtherCalendars() {
@@ -1410,5 +1441,10 @@ public class IcsDataProviderTest inherits QUnit::Test {
             "END:VCALENDAR\r\n")});
         hash<auto> h = (map $1, dp.searchRecords())[0];
         assertEq((2024-01-15T12:00:00Z, 2024-01-15T12:00:00Z), (h.dtstart, h.created), "parameter");
+        # the name of a property can have a group
+        dp = new IcsReadDataProvider({"data": binary("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Qore//EN\r\n"
+            "BEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20240115T120000Z\r\nDTSTART:20240115T120000Z\r\n"
+            "grp.CREATED;TZID=Our Office:20240115T120000\r\nSUMMARY:e\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")});
+        assertEq(expected, (map $1, dp.searchRecords())[0].created, "group");
     }
 }

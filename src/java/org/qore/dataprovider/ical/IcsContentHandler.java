@@ -23,6 +23,7 @@ package org.qore.dataprovider.ical;
 
 import net.fortuna.ical4j.data.DefaultContentHandler;
 import net.fortuna.ical4j.model.Calendar;
+import net.fortuna.ical4j.model.Component;
 import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.TimeZoneRegistry;
@@ -47,15 +48,34 @@ class IcsContentHandler extends DefaultContentHandler {
 
     private static final Pattern LOCAL_FORMAT = Pattern.compile("\\d{8}(T\\d{6})?");
 
+    private final IcsTimeZoneRegistry registry;
     private boolean utcProperty = false;
+    /** The number of rules in the time zone definition that is being read, or -1 in another component */
+    private int zoneRules = -1;
 
     IcsContentHandler(Consumer<Calendar> consumer, TimeZoneRegistry registry) {
         super(consumer, registry);
+        this.registry = (IcsTimeZoneRegistry)registry;
+    }
+
+    @Override
+    public void startComponent(String name) {
+        // a component in a definition does not start another one: ical4j reads its rules as a part of the definition
+        if (getComponentBuilder() == null) {
+            zoneRules = Component.VTIMEZONE.equalsIgnoreCase(name) ? 0 : -1;
+        }
+        super.startComponent(name);
     }
 
     @Override
     public void startProperty(String name) {
-        utcProperty = UTC_PROPERTIES.contains(name.toUpperCase(Locale.ROOT));
+        // a name can have a group in front of it, ex: "GROUP.CREATED"
+        String baseName = name.substring(name.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT);
+        utcProperty = UTC_PROPERTIES.contains(baseName);
+        // ical4j expands the rules of a definition at its end, before it registers the time zone
+        if (zoneRules >= 0 && getComponentBuilder() != null && Property.RRULE.equals(baseName)) {
+            registry.checkRules(++zoneRules);
+        }
         super.startProperty(name);
     }
 
