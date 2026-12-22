@@ -1994,11 +1994,12 @@ void QoreJniClassMap::addClassToProgram(JniQoreClass* qc, const char* jpath, Qor
     }
 
     // copy class for assignment
-    std::unique_ptr<JniQoreClass> new_qc(new JniQoreClass(*qc));
+    auto* new_qc = new JniQoreClass(*qc);
+    QoreClassHolder holder(new_qc);
     assert(new_qc->isSystem());
 
     printd(LogLevel, "QoreJniClassMap::addClassToProgram() jpc: %p '%s' qc: %p ns: %p '%s::%s'\n", jpc,
-        jpath, new_qc.get(), ns, ns->getName(), qc->getName());
+        jpath, new_qc, ns, ns->getName(), qc->getName());
 
     assert(new_qc->getManagedUserData());
 
@@ -2009,10 +2010,10 @@ void QoreJniClassMap::addClassToProgram(JniQoreClass* qc, const char* jpath, Qor
     // create entry for class in map
     {
         JniClassMapLocker al;
-        jpc->add(jpath, new_qc.get());
+        jpc->add(jpath, new_qc);
     }
 
-    ns->addSystemClass(new_qc.release());
+    ns->addSystemClass(holder.release());
 }
 
 // ACC opcodes
@@ -9704,13 +9705,6 @@ JniExternalProgramData::~JniExternalProgramData() {
         xsink.raiseException("JNI-ERROR", "unknown error releasing the class loader of a Program");
     }
 
-    // delete fake "$" classes; a child process created with fork() leaves them, with the container that holds them (it
-    // is abandoned: a thread of the parent can have been changing it; qore#7287)
-    if (!Jvm::isForkedChild()) {
-        for (auto& i : fake_cls_map) {
-            delete i.second;
-        }
-    }
     if (borrowedClassLoader) {
         // Globals::syscl owns the reference
         classLoader.release();

@@ -1500,10 +1500,6 @@ protected:
     typedef ForkAbandonedContainer<std::map<std::string, GlobalReference<jclass>>> q2jmap_t;
     q2jmap_t q2jmap;
 
-    // map of paths to fake "$" Qore classes
-    typedef ForkAbandonedContainer<std::map<std::string, QoreBuiltinClass*>> fake_cls_map_t;
-    fake_cls_map_t fake_cls_map;
-
     // map of Qore class paths currently being created -> nesting refcount
     /** Refcounted (not a plain set) because the same class path can legitimately be entered
         nested during a single generation pass (e.g. two QoreClass instances that share a

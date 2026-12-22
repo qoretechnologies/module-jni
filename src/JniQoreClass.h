@@ -28,8 +28,8 @@
 
 #include "ql_jni_debug.h"
 
-#include <memory>
 #include <string>
+#include <type_traits>
 
 namespace jni {
 
@@ -65,9 +65,6 @@ public:
             bin_name(old.bin_name) {
     }
 
-    DLLLOCAL virtual ~JniQoreClass() {
-    }
-
     //! Returns the class object of a copy of the class imported into another Program
     /** libqore gives the class object the copy of the private data after this call: the class object has no private
         data here, so its flags cannot be set on it; the copy of the private data has the flags of the class
@@ -75,14 +72,7 @@ public:
         (qore#7984)
     */
     DLLLOCAL virtual QoreClass* copyImport() {
-        // owned until it is returned, so that it is not leaked if its members cannot be allocated: it has no private
-        // data yet, which libqore gives it after this call (qore#8872)
-        std::unique_ptr<JniQoreClass> rv(new JniQoreClass);
-        // a test fail point: the members cannot be allocated
-        DBG_JNI_ALLOC_FAIL_POINT(ClassCopyImport);
-        rv->jname = jname;
-        rv->bin_name = bin_name;
-        return rv.release();
+        return new JniQoreClass(jname, bin_name);
     }
 
     DLLLOCAL virtual QoreClass* copy() {
@@ -138,6 +128,9 @@ public:
     DLLLOCAL static bool memberCallableForObject(const QoreClass& qc, const void* ptr, const QoreObject* self) noexcept;
 #endif
 
+protected:
+    DLLLOCAL ~JniQoreClass() override = default;
+
 private:
     // java dot name for the class; ex: "java.lang.Object"; a nested class has "__" instead of '$'
     std::string jname;
@@ -151,9 +144,16 @@ private:
     DbgJniLiveCount<JniQoreClass> dbg_live;
 #endif
 
-    DLLLOCAL JniQoreClass() {
+    // An import has no private data for QoreClassHolder to release yet. If copying a name throws, the
+    // new expression frees the unfinished object.
+    DLLLOCAL JniQoreClass(const std::string& java_name, const std::string& binary_name) {
+        DBG_JNI_ALLOC_FAIL_POINT(ClassCopyImport);
+        jname = java_name;
+        bin_name = binary_name;
     }
 };
+
+static_assert(!std::is_destructible<JniQoreClass>::value, "release JNI classes through QoreClassHolder");
 }
 
 #endif
