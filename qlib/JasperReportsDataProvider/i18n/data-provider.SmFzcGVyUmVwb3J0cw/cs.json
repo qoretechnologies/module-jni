@@ -4,8 +4,8 @@
     "cs": {
       "messages": {
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.desc": {
-          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
-          "message": "Generovat sestavu ze šablony JasperReports (`.jrxml`; zkompilovaná šablona `.jasper` je odmítnuta) v konkrétním souborovém umístění.\n\nKaždý vytvořený záznam představuje jeden datový řádek, který má být zahrnut do sestavy. Sestava se vygeneruje při potvrzení nebo zničení poskytovatele.\n\nPodporované výstupní formáty: `pdf`, `xlsx`, `html`, `csv`."
+          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed. A provider that is destroyed without records generates no report.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
+          "message": "Generovat sestavu ze šablony JasperReports (`.jrxml`; zkompilovaná šablona `.jasper` je odmítnuta) v konkrétním souborovém umístění.\n\nKaždý vytvořený záznam představuje jeden datový řádek, který má být zahrnut do sestavy. Sestava se vygeneruje při potvrzení nebo zničení poskytovatele. Poskytovatel, který je zničen bez záznamů, žádnou sestavu nevygeneruje.\n\nPodporované výstupní formáty: `pdf`, `xlsx`, `html`, `csv`."
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.display_name": {
           "source": "Generate Report from Template File",

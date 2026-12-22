@@ -4,8 +4,8 @@
     "de": {
       "messages": {
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.desc": {
-          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
-          "message": "Generieren Sie einen Bericht aus einer JasperReports-Vorlage (`.jrxml`; eine kompilierte `.jasper`-Vorlage wird abgelehnt) an einem bestimmten Dateipfad.\n\nJeder erstellte Datensatz stellt eine einzelne Datenzeile dar, die in den Bericht aufgenommen wird. Der Bericht wird generiert, wenn der Provider committet oder zerstört wird.\n\nUnterstützte Ausgabeformate: `pdf`, `xlsx`, `html`, `csv`."
+          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed. A provider that is destroyed without records generates no report.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
+          "message": "Generieren Sie einen Bericht aus einer JasperReports-Vorlage (`.jrxml`; eine kompilierte `.jasper`-Vorlage wird abgelehnt) an einem bestimmten Dateipfad.\n\nJeder erstellte Datensatz stellt eine einzelne Datenzeile dar, die in den Bericht aufgenommen wird. Der Bericht wird generiert, wenn der Provider committet oder zerstört wird. Ein Provider, der ohne Datensätze zerstört wird, generiert keinen Bericht.\n\nUnterstützte Ausgabeformate: `pdf`, `xlsx`, `html`, `csv`."
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.display_name": {
           "source": "Generate Report from Template File",

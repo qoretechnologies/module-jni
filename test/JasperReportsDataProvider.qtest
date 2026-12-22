@@ -51,6 +51,7 @@
 %requires Util
 %requires DataProvider
 %requires FileLocationHandler
+%requires FsUtil
 %requires jni
 %requires JasperReportsDataProvider
 
@@ -108,7 +109,10 @@ class CountingLocationHandler inherits AbstractFileLocationHandler {
 
 public class JasperReportsDataProviderTest inherits QUnit::Test {
     private {
-        string test_data_dir;
+        #! the directory of this run's files; it is removed at the end
+        TmpDir tmp_dir("qore-jasperreports-");
+
+        string test_data_dir = tmp_dir.path;
 
         #! serves TestScheme
         CountingLocationHandler handler();
@@ -124,14 +128,6 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
     }
 
     constructor() : Test("JasperReportsDataProviderTest", "1.1", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/jasperreports-test-data";
-        mkdir_ex(test_data_dir, 0755, True);
-
         addTestCase("generate PDF from template data", \testGeneratePdf());
         addTestCase("generate XLSX from template data", \testGenerateXlsx());
         addTestCase("generate HTML from template data", \testGenerateHtml());
@@ -147,6 +143,7 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         addTestCase("test helper", \testHelper());
 
         addTestCase("the template is not read before a report is generated", \testNotRead());
+        addTestCase("a provider dropped without records does nothing", \testDropped());
         addTestCase("a template that does not exist", \testMissingTemplate());
         addTestCase("a template that changes", \testChangedTemplate());
         addTestCase("compiled templates are refused", \testCompiledRefused());
@@ -158,6 +155,7 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         addTestCase("subreports compiled from source", \testSourceSubreports());
         addTestCase("files, URLs and streams of other expressions", \testOtherExpressions());
         addTestCase("concurrent reports", \testConcurrentReports());
+        addTestCase("a record added while a report is generated", \testRecordDuringReport());
         addTestCase("restricted code is refused at creation", \testRestrictedCreator());
         addTestCase("a provider lent to restricted code", \testLentProvider());
         addTestCase("sandboxes that restrict files", \testSandboxedCreator());
@@ -455,6 +453,68 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         assertEq(1, dp.getCreatedCount());
     }
 
+    private testDropped() {
+        string marker = test_data_dir + "/marker";
+        string output = test_data_dir + "/dropped.csv";
+        on_exit unlink(output);
+        # the template runs Java code
+        string jrxml = replace(getJrxml(), "<field ", sprintf("<parameter name=\"P\" class=\"java.lang.Boolean\">"
+            "<defaultValueExpression><![CDATA[Boolean.valueOf(new java.io.File(\"%s\").createNewFile())]]>"
+            "</defaultValueExpression></parameter>\n<field ", marker));
+        handler.files.dropped = binary(jrxml);
+        string path = writeFile("dropped.jrxml", jrxml);
+        on_exit unlink(path);
+
+        foreach hash<auto> i in ({
+            "location": {"template": TestScheme + "://dropped"},
+            "file": {"template": path},
+            "missing": {"template": test_data_dir + "/none.jrxml"},
+            "data": {"template_data": binary(jrxml)},
+            "not a template": {"template_data": <00>},
+        }.pairIterator()) {
+            writeFile("dropped.csv", "precious");
+            handler.reads = 0;
+            {
+                JasperReportsDataProvider dp = getProvider(i.value + {"output_path": output});
+                dp.getInfo();
+                dp.getRecordType();
+            }
+            assertEq("precious", File::readTextFile(output), i.key);
+            assertFalse(is_file(marker), i.key + ": the template did not run");
+            assertEq(0, handler.reads, i.key + ": the template was not read");
+            # and no file is created
+            unlink(output);
+            getProvider(i.value + {"output_path": output});
+            assertFalse(is_file(output), i.key + ": no output file");
+        }
+
+        # a report without records is written on request
+        foreach hash<auto> i in ({
+            "commit": sub (JasperReportsDataProvider dp) { dp.commit(); },
+            "finishCreate": sub (JasperReportsDataProvider dp) { dp.finishCreate(); },
+        }.pairIterator()) {
+            writeFile("dropped.csv", "old");
+            {
+                JasperReportsDataProvider dp = getProvider({"template": path, "output_path": output});
+                i.value(dp);
+            }
+            assertTrue(is_file(output), i.key);
+            assertNeq("old", File::readTextFile(output), i.key);
+            assertTrue(is_file(marker), i.key + ": the template ran");
+            unlink(marker);
+        }
+
+        # an error of the template is not lost when there are records
+        assertThrows("FILE-OPEN2-ERROR", sub () {
+            JasperReportsDataProvider dp = getProvider({
+                "template": test_data_dir + "/none.jrxml",
+                "output_path": output,
+            });
+            dp.createRecord(Record);
+            delete dp;
+        });
+    }
+
     private testMissingTemplate() {
         string path = test_data_dir + "/created-later.jrxml";
         unlink(path);
@@ -616,6 +676,33 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
             assertTemplateRefused(Reason, {"template_data": binary(getSubreportJrxml(expr))}, expr);
         }
 
+        # a refused stream is closed
+        Socket server();
+        server.bindINET("127.0.0.1", "0");
+        server.listen();
+        assertTemplateRefused(Reason, {"template_data": binary(getSubreportJrxml(sprintf(
+            "new java.net.Socket(\"127.0.0.1\", %d).getInputStream()", server.getPort())))}, "stream of a socket");
+        Socket connection = server.accept(60s);
+        assertThrows("SOCKET-CLOSED", \connection.isDataAvailable(), 20s, "the stream was closed");
+
+        # a subreport in the footer of a group: the expression has the values of the record before the current one, for
+        # which JasperReports uses another method; the last footer has a subreport that is compiled from source
+        string source = writeFile("footer.jrxml", getJrxml());
+        on_exit unlink(source);
+        string footer = getSubreportJrxml(sprintf("\"Alice\".equals($F{name}) ? (Object)new java.io.File(\"%s\") "
+            ": net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"%s\")", path, source));
+        string sub_element = (footer =~ x/(<subreport>.*<\/subreport>)/)[0];
+        footer = replace(getJrxml(), "<title>", "<group name=\"G\"><groupExpression><![CDATA[$F{name}]]>"
+            "</groupExpression><groupFooter><band height=\"20\">" + sub_element
+            + "</band></groupFooter></group>\n<title>");
+        JasperReportsDataProvider dp = getProvider({"template_data": binary(footer)});
+        dp.createRecord(Record + {"name": "Bob"});
+        assertRegex("Bob", dp.getData().toString());
+        dp = getProvider({"template_data": binary(footer)});
+        dp.createRecord(Record);
+        dp.createRecord(Record + {"name": "Bob"});
+        assertThrows("JASPERREPORTS-TEMPLATE-ERROR", Reason, \dp.getData(), NOTHING, "group footer");
+
         # a subreport in a frame
         string frame = replace(replace(getSubreportJrxml(sprintf("new java.io.File(\"%s\")", path)), "<subreport>",
             "<frame>" + ElementPos + "<subreport>"), "</subreport>", "</subreport></frame>");
@@ -729,6 +816,38 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         assertEq(1, handler.reads, "the template is read once");
     }
 
+    private testRecordDuringReport() {
+        # the text of the first record waits until this test closes the connection
+        Socket server();
+        server.bindINET("127.0.0.1", "0");
+        server.listen();
+        JasperReportsDataProvider dp = getProvider({
+            "template_data": binary(replace(getJrxml(), "$F{name}", sprintf("\"Alice\".equals($F{name}) && "
+                "new java.net.Socket(\"127.0.0.1\", %d).getInputStream().read() >= 0 ? \"\" : $F{name}",
+                server.getPort()))),
+        });
+        dp.createRecord(Record);
+        dp.createRecord(Record + {"name": "Bob"});
+
+        Queue results();
+        code generate = sub () {
+            try {
+                results.push(dp.getData().toString());
+            } catch (hash<ExceptionInfo> ex) {
+                results.push(ex.err + ": " + ex.desc);
+            }
+        };
+        background generate();
+        Socket connection = server.accept(60s);
+        dp.createRecord(Record + {"name": "Carol"});
+        assertEq(0, results.size(), "the report is not finished");
+        connection.close();
+        string csv = results.get();
+        assertRegex("Alice", csv);
+        assertRegex("Bob", csv);
+        assertNRegex("Carol", csv, "a report has the records that were there when it was started");
+    }
+
     #! Returns a Program that can create a provider from options or use one
     private static Program getProgram(int po, *SandboxManager sm) {
         Program p(PO_NEW_STYLE | (po & ~PO_NO_MODULES));
@@ -776,6 +895,20 @@ data sub generate(object dp) {
         foreach string loc in ((path, path + ".none", "file://" + path)) {
             assertThrows("PERMISSION-DENIED", "FILESYSTEM", \p.callFunction(), ("create", {"template": loc}), loc);
         }
+        # the same for the output path
+        foreach string loc in ((path + ".out", "file://" + path + ".out")) {
+            assertThrows("PERMISSION-DENIED", "FILESYSTEM", \p.callFunction(), ("create", {
+                "template": TestScheme + "://restricted",
+                "output_path": loc,
+            }), "output: " + loc);
+            assertFalse(is_file(path + ".out"));
+        }
+        assertThrows("LOCATION-ERROR", sub () {
+            getProvider({"template": path, "output_path": "qoretest-none://x"});
+        });
+        # an option that only an output location has
+        getProvider({"template": path, "output_path": "file://" + path + ".out{append=true}"});
+        assertThrows("LOCATION-ERROR", sub () { getProvider({"template": "file://" + path + "{append=true}"}); });
         # and not one that does not use the file system
         assertEq(TestScheme + "://restricted",
             p.callFunction("create", {"template": TestScheme + "://restricted"}).getName());
@@ -811,6 +944,8 @@ data sub generate(object dp) {
     private static SandboxManager getTrustedSandbox(bool fs, *string denied_dir) {
         SandboxManager sm();
         sm.setNetworkDefaultPolicy(True);
+        # a sandbox that denies binds restricts the network, and so refuses Java code
+        sm.setNetworkBindDefaultPolicy(True);
         sm.setUncontrolledApiPolicy(True);
         sm.setFilesystemDefaultPolicy(fs);
         if (denied_dir) {

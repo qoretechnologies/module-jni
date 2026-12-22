@@ -138,8 +138,9 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         @param opts a hash of optional options
 
         @throw JASPERREPORTS-OPTION-ERROR invalid or unknown option; conflicting options
-        @throw LOCATION-ERROR invalid template location
+        @throw LOCATION-ERROR invalid template or output location
         @throw PERMISSION-DENIED the calling code is restricted from the functional domains of the template location
+        or of the output location
     */
     constructor(string templatePath, string outputFormat, *hash<auto> opts) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
@@ -159,7 +160,7 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
                 "format is given as second argument");
         }
         self.outputFormat = outputFormat;
-        outputPath = copts.output_path;
+        setOutputPath(copts.output_path);
         name = templatePath;
         setTemplateLocation(templatePath);
         generator = new JasperReportGenerator();
@@ -168,8 +169,9 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
     #! Creates the object from constructor options
     /**
         @throw JASPERREPORTS-OPTION-ERROR invalid or unknown option; missing required options
-        @throw LOCATION-ERROR invalid template location
+        @throw LOCATION-ERROR invalid template or output location
         @throw PERMISSION-DENIED the calling code is restricted from the functional domains of the template location
+        or of the output location
 
         @note The template is read and compiled when the first report is generated (see
         @ref JasperReportsDataProvider_templates)
@@ -185,7 +187,7 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
             error("JASPERREPORTS-OPTION-ERROR", "the \"output_format\" option is required");
         }
         outputFormat = copts.output_format;
-        outputPath = copts.output_path;
+        setOutputPath(copts.output_path);
 
         if (copts.template) {
             if (copts.template_data) {
@@ -222,6 +224,16 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         templateLocation = location;
     }
 
+    #! Sets the location that the report is written to, if any
+    /** Like the template location, it is checked for the restrictions of the code that creates the provider
+    */
+    private:internal setOutputPath(*string location) {
+        if (location) {
+            FileLocationHandler::checkCallerLocation(location, False);
+        }
+        outputPath = location;
+    }
+
     #! Reads and compiles the template before the first report is generated
     /** All reports of the provider use the template that the first one read.  An error leaves the provider without a
         template, so the next report tries again.
@@ -254,9 +266,14 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         return name;
     }
 
-    #! Destructor - ensures report is generated
+    #! Writes the report to the output path, if one is set and commit() was not called
+    /** A provider that created no record is only released: it may have been made to get information, so its template is
+        not used, and the output is not changed; call commit() to write a report without records
+    */
     destructor() {
-        commit();
+        if (created) {
+            commit();
+        }
     }
 
     #! Creates a single record (data row) for the report
@@ -273,7 +290,7 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
 
     #! Commits (generates) the report and writes to output_path if provided
     /** Call this method when you are done adding records to generate the report.
-        This is also called automatically in the destructor.
+        This is also called automatically in the destructor if records were created.
 
         @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source, or it names a compiled subreport
 

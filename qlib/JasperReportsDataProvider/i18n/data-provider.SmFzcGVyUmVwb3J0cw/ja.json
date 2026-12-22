@@ -4,8 +4,8 @@
     "ja": {
       "messages": {
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.desc": {
-          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
-          "message": "特定のファイル位置にあるJasperReportsテンプレート（`.jrxml`。コンパイル済みの`.jasper`テンプレートは拒否されます）からレポートを生成します。\n\n作成される各レコードは、レポートに含まれる単一のデータ行を表します。レポートは、プロバイダーがコミットまたは破棄されたときに生成されます。\n\nサポートされている出力形式: `pdf`、`xlsx`、`html`、`csv`。"
+          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed. A provider that is destroyed without records generates no report.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
+          "message": "特定のファイル位置にあるJasperReportsテンプレート（`.jrxml`。コンパイル済みの`.jasper`テンプレートは拒否されます）からレポートを生成します。\n\n作成される各レコードは、レポートに含まれる単一のデータ行を表します。レポートは、プロバイダーがコミットまたは破棄されたときに生成されます。レコードがないまま破棄されたプロバイダーは、レポートを生成しません。\n\nサポートされている出力形式: `pdf`、`xlsx`、`html`、`csv`。"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.display_name": {
           "source": "Generate Report from Template File",

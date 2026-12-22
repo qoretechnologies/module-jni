@@ -4,8 +4,8 @@
     "it": {
       "messages": {
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.desc": {
-          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
-          "message": "Genera un report da un modello JasperReports (`.jrxml`; un modello `.jasper` compilato viene rifiutato) in una posizione file specifica.\n\nOgni record creato rappresenta una singola riga di dati da includere nel report. Il report viene generato quando il provider viene committato o distrutto.\n\nFormati di output supportati: `pdf`, `xlsx`, `html`, `csv`."
+          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed. A provider that is destroyed without records generates no report.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
+          "message": "Genera un report da un modello JasperReports (`.jrxml`; un modello `.jasper` compilato viene rifiutato) in una posizione file specifica.\n\nOgni record creato rappresenta una singola riga di dati da includere nel report. Il report viene generato quando il provider viene committato o distrutto. Un provider distrutto senza record non genera alcun report.\n\nFormati di output supportati: `pdf`, `xlsx`, `html`, `csv`."
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.display_name": {
           "source": "Generate Report from Template File",
