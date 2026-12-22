@@ -28,7 +28,7 @@
           "message": "Descrive come è strutturato ogni foglio di una cartella di lavoro Excel (`.xlsx`, `.xls`) o OpenDocument (`.ods`) fornita come dati, in modo che possa essere letta correttamente prima di costruirvi intorno un'integrazione, come fa l'azione `profile` dell'app `Excel` per un file.\n\n**Rileva:**\n- fogli nascosti, intervalli denominati, celle unite e formule\n- la riga di intestazione, le righe di titolo e i banner sopra di essa e l'area dei dati\n- le righe dei totali e dei subtotali e gli intervalli di righe vuote\n- il tipo di ogni colonna con un livello di confidenza e controesempi\n- date e numeri memorizzati come testo in un formato locale e identificatori con zeri iniziali\n\nPer impostazione predefinita i valori di esempio vengono oscurati riducendoli alla loro forma (`redact`), così un profilo può essere condiviso senza i dati stessi.  La cartella di lavoro viene fornita come `data`; `path` viene rifiutato."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Dati del foglio di calcolo"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Il contenuto del foglio di calcolo da profilare, come byte o come stringa Base64; incompatibile con `path`"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Numero massimo di righe"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Il numero massimo di righe lette e profilate per foglio; il numero totale di righe viene comunque riportato e un rilievo `partial_profile` segnala che il foglio ha più righe"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Righe di esempio"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Il numero di righe di dati di esempio restituite per foglio"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Riga di intestazione"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "La riga, a partire da 1, che contiene i nomi delle colonne in ogni foglio, oppure `0` se i fogli non ne hanno; se non indicata, la riga di intestazione viene individuata dal contenuto del foglio. Usarla quando la persona che conosce il file indica dove si trovano i nomi delle colonne"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Oscura esempi"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

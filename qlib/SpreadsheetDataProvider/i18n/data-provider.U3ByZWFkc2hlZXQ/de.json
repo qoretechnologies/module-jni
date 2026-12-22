@@ -28,7 +28,7 @@
           "message": "Beschreibt, wie jedes Arbeitsblatt einer als Daten übergebenen Excel- (`.xlsx`, `.xls`) oder OpenDocument-Tabelle (`.ods`) aufgebaut ist, damit sie korrekt gelesen werden kann, bevor eine Integration darauf aufgebaut wird, so wie es die Aktion `profile` der App `Excel` für eine Datei tut.\n\n**Erkennt:**\n- ausgeblendete Arbeitsblätter, benannte Bereiche, verbundene Zellen und Formeln\n- die Header-Zeile, Titelzeilen und Banner darüber sowie den Datenbereich\n- Summen- und Zwischensummenzeilen sowie Lücken aus leeren Zeilen\n- den Typ jeder Spalte mit einer Konfidenz und Gegenbeispielen\n- als Text in einem lokalen Format gespeicherte Datums- und Zahlenwerte sowie Kennungen mit führenden Nullen\n\nBeispielwerte werden standardmäßig auf ihre Form reduziert (`redact`), sodass ein Profil ohne die Daten selbst weitergegeben werden kann.  Die Tabelle wird als `data` übergeben; `path` wird abgelehnt."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Tabellendaten"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Der zu profilierende Tabelleninhalt, als Bytes oder als Base64-Zeichenkette; schließt `path` aus"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Maximale Zeilen"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Die maximale Anzahl der pro Blatt gelesenen und profilierten Zeilen; die Gesamtzahl der Zeilen wird trotzdem gemeldet, und ein Befund `partial_profile` vermerkt, dass das Blatt mehr Zeilen hat"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Beispielzeilen"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Die Anzahl der pro Blatt zurückgegebenen Beispieldatenzeilen"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Header-Zeile"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Die 1-basierte Zeile, die in jedem Blatt die Spaltennamen enthält, oder `0`, wenn die Blätter keine haben; wenn nicht angegeben, wird die Header-Zeile aus dem Inhalt des Blatts ermittelt. Verwenden Sie dies, wenn die Person, die die Datei kennt, angibt, wo die Spaltennamen stehen"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Beispielwerte schwärzen"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

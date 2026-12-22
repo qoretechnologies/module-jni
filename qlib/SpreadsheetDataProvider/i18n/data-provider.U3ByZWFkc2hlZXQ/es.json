@@ -28,7 +28,7 @@
           "message": "Describe cómo está organizada cada hoja de una hoja de cálculo de Excel (`.xlsx`, `.xls`) u OpenDocument (`.ods`) proporcionada como datos, para que pueda leerse correctamente antes de construir una integración a su alrededor, como hace la acción `profile` de la aplicación `Excel` con un archivo.\n\n**Detecta:**\n- hojas ocultas, rangos con nombre, celdas combinadas y fórmulas\n- la fila de encabezado, las filas de título y los rótulos situados encima, y la región de datos\n- las filas de totales y subtotales y los huecos de filas en blanco\n- el tipo de cada columna con un nivel de confianza y contraejemplos\n- fechas y números almacenados como texto en un formato local, e identificadores con ceros a la izquierda\n\nLos valores de muestra se ocultan de forma predeterminada reduciéndolos a su forma (`redact`), de modo que un perfil puede compartirse sin los propios datos.  La hoja de cálculo se proporciona como `data`; `path` se rechaza."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Datos de la hoja de cálculo"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "El contenido de la hoja de cálculo que se va a perfilar, como bytes o como cadena Base64; incompatible con `path`"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Número máximo de filas"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "El número máximo de filas leídas y perfiladas por hoja; el número total de filas se informa igualmente, y un hallazgo `partial_profile` indica que la hoja tiene más filas"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Filas de muestra"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "El número de filas de datos de muestra devueltas por hoja"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Fila de encabezado"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "La fila, basada en 1, que contiene los nombres de las columnas en cada hoja, o `0` si las hojas no los tienen; si no se indica, la fila de encabezado se determina a partir del contenido de la hoja. Úsela cuando la persona que conoce el archivo indique dónde están los nombres de las columnas"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Ocultar muestras"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

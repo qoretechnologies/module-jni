@@ -28,7 +28,7 @@
           "message": "Décrit la disposition de chaque feuille d'un classeur Excel (`.xlsx`, `.xls`) ou OpenDocument (`.ods`) fourni sous forme de données, afin qu'il puisse être lu correctement avant qu'une intégration soit construite autour de lui, comme le fait l'action `profile` de l'application `Excel` pour un fichier.\n\n**Détecte :**\n- les feuilles masquées, les plages nommées, les cellules fusionnées et les formules\n- la ligne d'en-tête, les lignes de titre et les bannières au-dessus, ainsi que la zone de données\n- les lignes de totaux et de sous-totaux et les intervalles de lignes vides\n- le type de chaque colonne avec un indice de confiance et des contre-exemples\n- les dates et les nombres stockés sous forme de texte dans un format local, et les identifiants avec des zéros en tête\n\nLes valeurs d'exemple sont par défaut masquées pour n'en garder que la forme (`redact`), de sorte qu'un profil peut être partagé sans les données elles-mêmes.  Le classeur est fourni dans `data` ; `path` est refusé."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Données de la feuille de calcul"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Le contenu du classeur à profiler, sous forme d'octets ou de chaîne Base64 ; incompatible avec `path`"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Nombre maximal de lignes"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Le nombre maximal de lignes lues et profilées par feuille ; le nombre total de lignes est tout de même indiqué, et un constat `partial_profile` signale que la feuille contient davantage de lignes"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Lignes d'exemple"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Le nombre de lignes de données d'exemple renvoyées par feuille"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Ligne d'en-tête"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "La ligne, numérotée à partir de 1, contenant les noms des colonnes dans chaque feuille, ou `0` si les feuilles n'en ont pas ; si elle n'est pas fournie, la ligne d'en-tête est déterminée à partir du contenu de la feuille. Utilisez-la lorsque la personne qui connaît le fichier indique où se trouvent les noms des colonnes"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Masquer les exemples"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

@@ -28,7 +28,7 @@
           "message": "Opisuje, ako je rozložený každý hárok tabuľky Excel (`.xlsx`, `.xls`) alebo OpenDocument (`.ods`) zadanej ako údaje, aby ju bolo možné správne prečítať skôr, ako sa okolo nej vytvorí integrácia, rovnako ako to pre súbor robí akcia `profile` aplikácie `Excel`.\n\n**Rozpoznáva:**\n- skryté hárky, pomenované rozsahy, zlúčené bunky a vzorce\n- riadok hlavičky, riadky nadpisov a bannery nad ním a dátovú oblasť\n- riadky súčtov a medzisúčtov a medzery z prázdnych riadkov\n- typ každého stĺpca s mierou istoty a protipríkladmi\n- dátumy a čísla uložené ako text v miestnom formáte a identifikátory s úvodnými nulami\n\nUkážkové hodnoty sa v predvolenom nastavení zakrývajú na svoj tvar (`redact`), takže profil možno zdieľať bez samotných údajov.  Tabuľka sa zadáva ako `data`; `path` sa odmieta."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Údaje tabuľky"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Obsah tabuľky na profilovanie ako bajty alebo reťazec Base64; nemožno kombinovať s `path`"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Maximálny počet riadkov"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Najväčší počet riadkov čítaných a profilovaných na hárok; celkový počet riadkov sa aj tak uvádza a zistenie `partial_profile` upozorní, že hárok má viac riadkov"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Ukážkové riadky"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Počet ukážkových dátových riadkov vracaných na hárok"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Riadok hlavičky"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Riadok číslovaný od 1, ktorý v každom hárku obsahuje názvy stĺpcov, alebo `0`, ak ich hárky nemajú; ak nie je zadaný, riadok hlavičky sa zistí z obsahu hárka. Použite ho, keď osoba, ktorá súbor pozná, povie, kde sú názvy stĺpcov"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Zakryť ukážky"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

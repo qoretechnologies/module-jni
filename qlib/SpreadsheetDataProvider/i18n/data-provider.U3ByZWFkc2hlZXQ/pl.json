@@ -28,7 +28,7 @@
           "message": "Opisuje układ każdego arkusza skoroszytu Excel (`.xlsx`, `.xls`) lub OpenDocument (`.ods`) przekazanego jako dane, aby można go było poprawnie odczytać przed zbudowaniem wokół niego integracji, tak jak robi to akcja `profile` aplikacji `Excel` dla pliku.\n\n**Wykrywa:**\n- ukryte arkusze, nazwane zakresy, scalone komórki i formuły\n- wiersz nagłówka, wiersze tytułowe i banery nad nim oraz obszar danych\n- wiersze sum i sum częściowych oraz przerwy z pustych wierszy\n- typ każdej kolumny wraz z poziomem pewności i kontrprzykładami\n- daty i liczby zapisane jako tekst w formacie lokalnym oraz identyfikatory z zerami wiodącymi\n\nPrzykładowe wartości są domyślnie maskowane do ich kształtu (`redact`), dzięki czemu profil można udostępnić bez samych danych.  Skoroszyt jest przekazywany jako `data`; `path` jest odrzucane."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Dane arkusza"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Zawartość arkusza kalkulacyjnego do profilowania jako bajty lub ciąg Base64; wyklucza `path`"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Maksymalna liczba wierszy"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Maksymalna liczba wierszy odczytywanych i profilowanych na arkusz; łączna liczba wierszy jest nadal raportowana, a ustalenie `partial_profile` informuje, że arkusz ma więcej wierszy"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Wiersze przykładowe"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Liczba przykładowych wierszy danych zwracanych na arkusz"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Wiersz nagłówka"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Wiersz, liczony od 1, zawierający nazwy kolumn w każdym arkuszu, lub `0`, jeśli arkusze ich nie mają; jeśli nie podano, wiersz nagłówka jest ustalany na podstawie zawartości arkusza. Użyj go, gdy osoba znająca plik wskaże, gdzie znajdują się nazwy kolumn"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Maskuj przykłady"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

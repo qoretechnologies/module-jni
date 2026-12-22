@@ -28,7 +28,7 @@
           "message": "데이터로 제공된 Excel(`.xlsx`, `.xls`) 또는 OpenDocument(`.ods`) 스프레드시트의 각 워크시트가 어떻게 구성되어 있는지 설명하여, 이를 중심으로 통합을 구축하기 전에 올바르게 읽을 수 있도록 합니다. 이는 `Excel` 앱의 `profile` 작업이 파일에 대해 수행하는 것과 같습니다.\n\n**감지 항목:**\n- 숨겨진 워크시트, 이름이 지정된 범위, 병합된 셀 및 수식\n- 헤더 행, 그 위의 제목 행과 배너, 그리고 데이터 영역\n- 합계 및 소계 행과 빈 행으로 인한 공백\n- 각 열의 형식과 그 신뢰도 및 반례\n- 로컬 형식의 텍스트로 저장된 날짜와 숫자, 그리고 앞에 0이 붙은 식별자\n\n샘플 값은 기본적으로 그 형태로 마스킹되므로(`redact`) 데이터 자체 없이 프로필을 공유할 수 있습니다.  스프레드시트는 `data`로 제공되며 `path`는 거부됩니다."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "스프레드시트 데이터"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "프로파일링할 스프레드시트 콘텐츠(바이트 또는 Base64 문자열), `path`와 함께 사용할 수 없음"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "최대 행 수"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "시트당 읽고 프로파일링할 최대 행 수, 전체 행 수는 계속 보고되며 `partial_profile` 결과로 시트에 행이 더 있음을 알립니다"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "샘플 행"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "시트당 반환할 샘플 데이터 행 수"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "헤더 행"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "모든 시트에서 열 이름이 있는 행(1부터 시작) 또는 시트에 열 이름이 없으면 `0`이며, 지정하지 않으면 헤더 행은 시트 내용에서 찾습니다. 파일을 잘 아는 사람이 열 이름의 위치를 알려 줄 때 사용합니다"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "샘플 마스킹"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

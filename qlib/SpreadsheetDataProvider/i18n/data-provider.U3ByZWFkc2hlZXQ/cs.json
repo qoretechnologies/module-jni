@@ -28,7 +28,7 @@
           "message": "Popisuje, jak je rozvržen každý list tabulky Excel (`.xlsx`, `.xls`) nebo OpenDocument (`.ods`) předané jako data, aby ji bylo možné správně přečíst dříve, než se kolem ní vytvoří integrace, stejně jako to pro soubor dělá akce `profile` aplikace `Excel`.\n\n**Rozpoznává:**\n- skryté listy, pojmenované oblasti, sloučené buňky a vzorce\n- řádek záhlaví, řádky nadpisů a bannery nad ním a datovou oblast\n- řádky součtů a mezisoučtů a mezery z prázdných řádků\n- typ každého sloupce s mírou jistoty a protipříklady\n- data a čísla uložená jako text v místním formátu a identifikátory s úvodními nulami\n\nUkázkové hodnoty se ve výchozím nastavení zakrývají na svůj tvar (`redact`), takže profil lze sdílet bez samotných dat.  Tabulka se předává jako `data`; `path` se odmítá."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Data tabulky"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Obsah tabulky k profilování jako bajty nebo řetězec Base64; nelze kombinovat s `path`"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Maximální počet řádků"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Nejvyšší počet řádků čtených a profilovaných na list; celkový počet řádků se přesto uvádí a nález `partial_profile` upozorní, že list má více řádků"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Ukázkové řádky"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Počet ukázkových datových řádků vracených na list"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Řádek záhlaví"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Řádek počítaný od 1, který v každém listu obsahuje názvy sloupců, nebo `0`, pokud je listy nemají; pokud není zadán, řádek záhlaví se zjistí z obsahu listu. Použijte jej, když osoba, která soubor zná, řekne, kde jsou názvy sloupců"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Zakrýt ukázky"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

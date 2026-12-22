@@ -28,7 +28,7 @@
           "message": "描述以資料形式提供之 Excel (`.xlsx`、`.xls`) 或 OpenDocument (`.ods`) 試算表中每個工作表的版面配置，以便在圍繞它建置整合之前能正確讀取，就像 `Excel` 應用程式的 `profile` 動作對檔案所做的一樣。\n\n**偵測項目：**\n- 隱藏的工作表、具名範圍、合併的儲存格與公式\n- 標頭列、其上方的標題列與橫幅，以及資料區域\n- 總計列與小計列，以及空白列造成的間隔\n- 每一欄的類型，以及其信賴度與反例\n- 以本地格式儲存為文字的日期與數字，以及帶有前導零的識別碼\n\n範例值預設會遮蔽為其形狀 (`redact`)，因此可以在不含資料本身的情況下分享設定檔。試算表以 `data` 提供；`path` 會被拒絕。"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "試算表資料"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "要分析的試算表內容，可為位元組或 Base64 字串；不可與 `path` 同時使用"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "最大列數"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "每個工作表讀取並分析的最大列數；仍會回報總列數，並以 `partial_profile` 發現項目指出工作表還有更多列"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "範例列數"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "每個工作表傳回的範例資料列數"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "標頭列"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "每個工作表中包含欄名稱的列（從 1 起算），若工作表沒有欄名稱則為 `0`；未提供時，會從工作表的內容找出標頭列。當熟悉檔案的人指出欄名稱所在位置時使用"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "遮蔽範例"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

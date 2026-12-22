@@ -28,7 +28,7 @@
           "message": "Описує, як побудовано кожен аркуш електронної таблиці Excel (`.xlsx`, `.xls`) або OpenDocument (`.ods`), переданої як дані, щоб її можна було правильно прочитати до того, як навколо неї буде створено інтеграцію, так само як дія `profile` застосунку `Excel` робить це для файлу.\n\n**Виявляє:**\n- приховані аркуші, іменовані діапазони, об'єднані клітинки та формули\n- рядок заголовків, рядки назв і банери над ним, а також область даних\n- рядки підсумків і проміжних підсумків та проміжки з порожніх рядків\n- тип кожного стовпця з рівнем упевненості та контрприкладами\n- дати й числа, збережені як текст у локальному форматі, та ідентифікатори з початковими нулями\n\nЗразкові значення за замовчуванням приховуються до їхньої форми (`redact`), тож профілем можна поділитися без самих даних.  Електронна таблиця передається як `data`; `path` відхиляється."
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "Дані таблиці"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "Вміст електронної таблиці для профілювання у вигляді байтів або рядка Base64; несумісний з `path`"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "Максимальна кількість рядків"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "Максимальна кількість рядків, що читаються та профілюються на аркуш; загальна кількість рядків однаково повідомляється, а висновок `partial_profile` зазначає, що аркуш має більше рядків"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "Зразкові рядки"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "Кількість зразкових рядків даних, що повертаються на аркуш"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "Рядок заголовків"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "Рядок, починаючи з 1, що містить назви стовпців на кожному аркуші, або `0`, якщо аркуші їх не мають; якщо не задано, рядок заголовків визначається за вмістом аркуша. Використовуйте його, коли людина, яка знає файл, вказує, де розташовані назви стовпців"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "Приховувати зразки"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {

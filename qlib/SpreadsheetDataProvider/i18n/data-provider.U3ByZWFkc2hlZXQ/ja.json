@@ -28,7 +28,7 @@
           "message": "データとして渡された Excel (`.xlsx`、`.xls`) または OpenDocument (`.ods`) スプレッドシートの各ワークシートのレイアウトを記述し、統合を構築する前に正しく読み取れるようにします。これは `Excel` アプリの `profile` アクションがファイルに対して行うのと同じです。\n\n**検出する内容:**\n- 非表示のワークシート、名前付き範囲、結合セル、および数式\n- ヘッダー行、その上のタイトル行とバナー、およびデータ領域\n- 合計行と小計行、および空白行による隙間\n- 各列の型と、その信頼度および反例\n- ローカル形式のテキストとして格納された日付と数値、および先頭にゼロが付いた識別子\n\nサンプル値は既定でその形状にマスクされる (`redact`) ため、データそのものを含めずにプロファイルを共有できます。スプレッドシートは `data` として渡します。`path` は拒否されます。"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.display_name": {
-          "source": "Spreadsheet Data",
+          "source": "Spreadsheet data",
           "message": "スプレッドシートのデータ"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.ZGF0YQ.short_desc": {
@@ -40,7 +40,7 @@
           "message": "プロファイルするスプレッドシートの内容 (バイトまたは Base64 文字列)。`path` とは併用できません"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.display_name": {
-          "source": "Maximum Rows",
+          "source": "Maximum rows",
           "message": "最大行数"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.bWF4X3Jvd3M.short_desc": {
@@ -52,7 +52,7 @@
           "message": "シートごとに読み取ってプロファイルする最大行数。行の総数は引き続き報告され、シートにさらに行があることが `partial_profile` の検出結果で示されます"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.display_name": {
-          "source": "Sample Rows",
+          "source": "Sample rows",
           "message": "サンプル行数"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.c2FtcGxlX3Jvd3M.short_desc": {
@@ -64,7 +64,7 @@
           "message": "シートごとに返すサンプル データ行の数"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.display_name": {
-          "source": "Header Row",
+          "source": "Header row",
           "message": "ヘッダー行"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.aGVhZGVyX3Jvdw.short_desc": {
@@ -76,7 +76,7 @@
           "message": "各シートで列名を含む 1 から始まる行番号。シートに列名がない場合は `0`。指定しない場合、ヘッダー行はシートの内容から特定されます。ファイルを把握している人が列名の位置を示す場合に使用します"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.display_name": {
-          "source": "Redact Samples",
+          "source": "Redact samples",
           "message": "サンプルのマスク"
         },
         "app.U3ByZWFkc2hlZXQ.action.cHJvZmlsZQ.option.cmVkYWN0.short_desc": {
