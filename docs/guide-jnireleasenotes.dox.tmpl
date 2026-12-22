@@ -213,6 +213,12 @@
       then lost their outputs before they were installed; the choice is now cached in \c Qore_DIR, a later
       \c QORE_GIT_ROOT selects its build tree, a relative one is relative to the module's source directory, and one
       without a build tree is a warning (see the \c README; qore#8631)
+    - the new @ref spreadsheetdataproviderintro "SpreadsheetDataProvider" module (app \c Spreadsheet) reads and
+      writes Excel (\c .xlsx, \c .xls) and OpenDocument (\c .ods) spreadsheets given and returned as data, with
+      typed records and memory-safety limits that refuse an oversized workbook with \c SPREADSHEET-LIMIT-ERROR; it
+      does no file or network I/O, so sandboxed callers can use it; its \c read, \c write and \c profile actions
+      take the options of the ExcelDataProvider module with the same names and meaning, and its Java operations are
+      in the new SpreadsheetJavaBridge module (qore#8486)
     - Fixed: with a %Qore whose build compiles each user module's \c .qmod in a separate target (qore#9306), a
       parallel build could build a generated provider JAR twice at the same time into the same class directory,
       so that the JAR build failed or left a JAR with missing classes, and the provider's \c .qmod could not be
