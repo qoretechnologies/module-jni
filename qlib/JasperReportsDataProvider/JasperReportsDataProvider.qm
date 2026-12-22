@@ -28,7 +28,7 @@
 
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
-%requires FileLocationHandler
+%requires FileLocationHandler >= 3.0
 %requires Util
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-jasperreports.jar
@@ -50,9 +50,10 @@
 %module-cmd(jni) add-relative-classpath ./jar/woodstox-core-6.5.1.jar
 
 %module-cmd(jni) import org.qore.dataprovider.jasperreports.JasperReportGenerator
+%module-cmd(jni) import org.qore.dataprovider.jasperreports.JasperTemplateException
 
 module JasperReportsDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for generating reports from JasperReports templates";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -91,10 +92,11 @@ module JasperReportsDataProvider {
             "action": "generate-report",
             "display_name": "Generate Report from Template File",
             "short_desc": "Generate a report from a JasperReports template at a file location",
-            "desc": "Generate a report from a JasperReports template (`.jrxml` or `.jasper`) at a "
-                "specific file location.\n\n"
+            "desc": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` "
+                "template is refused) at a specific file location.\n\n"
                 "Each record created represents a single data row to be included in the report. "
-                "The report is generated when the provider is committed or destroyed.\n\n"
+                "The report is generated when the provider is committed or destroyed. A provider that is "
+                "destroyed without records generates no report.\n\n"
                 "Supported output formats: `pdf`, `xlsx`, `html`, `csv`.",
             "action_code": DPAT_CREATE,
             "output_type": JasperReportsOutputDataType,
@@ -186,7 +188,7 @@ module JasperReportsDataProvider {
         "date": now(),
     });
 
-    # Commit to generate the report (also called automatically in the destructor)
+    # Commit to generate the report (also done by the destructor if records were created)
     dp.commit();
     @endcode
 
@@ -234,6 +236,38 @@ module JasperReportsDataProvider {
     binary htmlData = dp.getData();
     @endcode
 
+    @section JasperReportsDataProvider_templates Report Templates
+
+    A template is JRXML source (\c .jrxml), with Java expressions, in any encoding that an XML parser detects.  The
+    format is recognized by the content and not by the name: a compiled template (\c .jasper) is refused with a
+    \c JASPERREPORTS-TEMPLATE-ERROR exception, because it is a serialized Java object, as is any other data that is not
+    JRXML source.
+
+    The template is read and compiled when the first report is generated (getData(), commit() with an output path, or the
+    end of an action), and not when the provider is created or gives information, or when it is destroyed without having
+    created a record, so:
+    - an error reading or compiling the template is raised then; a provider can be created with a template that does not
+      exist yet
+    - a relative path and environment variables in the location are resolved then, and the content that the template has
+      then is used, for all reports of the provider; after an error, the next report reads the template again
+    - the location is checked for the restrictions of the code that creates the provider when it is created, and the
+      sandbox of the code that generates the report applies when it is read
+
+    A template can name other resources, which JasperReports loads itself when the report is generated: images, style
+    templates (\c .jrtx), data adapters, resource bundles and data files.  A subreport that is given by a location, a
+    file, a URL or an input stream is refused with \c JASPERREPORTS-TEMPLATE-ERROR, because JasperReports loads it as a
+    compiled template.  Compile a subreport from its source in the subreport expression instead:
+
+    @verbatim
+<subreportExpression><![CDATA[
+    net.sf.jasperreports.engine.JasperCompileManager.compileReport("/reports/sub.jrxml")
+]]></subreportExpression>
+    @endverbatim
+
+    A report that an expression compiles in this way is made by the Java code of the template, and the check of files,
+    URLs and streams does not cover the subreports that it names in turn; subreports that it gives by location strings
+    are refused.
+
     @section JasperReportsDataProvider_formats Supported Output Formats
 
     The following output formats are supported:
@@ -246,6 +280,7 @@ module JasperReportsDataProvider {
 
     Common exceptions:
     - \c JASPERREPORTS-OPTION-ERROR: Invalid or missing options
+    - \c JASPERREPORTS-TEMPLATE-ERROR: The template is not JRXML source, or it names a compiled subreport
     - \c JASPERREPORTS-GENERATE-ERROR: Error during report generation
 
     @anchor JasperReportsDataProvider_relnotes
@@ -254,6 +289,27 @@ module JasperReportsDataProvider {
 */
 
 /** @page jasperreportsdataproviderreleasenotes JasperReportsDataProvider Release Notes
+
+    @section JasperReportsDataProvider_v1_1 JasperReportsDataProvider Module Version 1.1
+    - the report template is read and compiled when the first report is generated, and no longer when the data provider
+      is created; errors in the template are raised when the report is generated
+      (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
+    - a compiled template (\c .jasper) is refused, as a template and as a subreport that JasperReports loads for a
+      template, because it is a serialized Java object; only JRXML source is accepted (see
+      @ref JasperReportsDataProvider_templates)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
+    - a data provider with an output path that is destroyed without having created a record no longer writes an empty
+      report; call commit() to write one
+      (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
+    - the output path is checked for the restrictions of the code that creates the data provider when it is created
+      (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
+    - only templates with Java expressions are supported: a \c language of \c groovy or \c javascript and the
+      \c net.sf.jasperreports.compiler properties of JasperReports no longer choose another compiler
+      (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
+    - fixed the constructor with a template path and an output format, which always raised an exception that the
+      \c output_format option was missing
+      (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
+    - reports generated at the same time by one data provider no longer share the position in the data
 
     @section JasperReportsDataProvider_v1_0 JasperReportsDataProvider Module Version 1.0
     - initial release

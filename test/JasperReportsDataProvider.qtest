@@ -50,27 +50,84 @@
 %requires QUnit
 %requires Util
 %requires DataProvider
+%requires FileLocationHandler
+%requires FsUtil
 %requires jni
 %requires JasperReportsDataProvider
 
 %module-cmd(jni) import org.qore.dataprovider.jasperreports.JasperReportTestHelper
+%module-cmd(jni) import java.io.ByteArrayInputStream
+%module-cmd(jni) import java.io.ByteArrayOutputStream
+%module-cmd(jni) import net.sf.jasperreports.engine.JasperCompileManager
 
 %exec-class JasperReportsDataProviderTest
 
-public class JasperReportsDataProviderTest inherits QUnit::Test {
-    private {
-        string test_data_dir;
+#! A location handler that serves data from memory and counts its reads
+class CountingLocationHandler inherits AbstractFileLocationHandler {
+    public {
+        #! the number of reads of any kind
+        int reads = 0;
+
+        #! location -> data
+        hash<string, binary> files;
     }
 
-    constructor() : Test("JasperReportsDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
+    private binary getBinaryFileImpl(string scheme, string location, *hash<auto> opts) {
+        ++reads;
+        *binary data = files{location};
+        if (!exists data) {
+            throw "TEST-NOT-FOUND", location;
         }
-        test_data_dir = script_dir + "/jasperreports-test-data";
-        mkdir_ex(test_data_dir, 0755, True);
+        return data;
+    }
+    private InputStream getBinaryStreamImpl(string scheme, string location, *hash<auto> opts) {
+        return new BinaryInputStream(getBinaryFileImpl(scheme, location, opts));
+    }
+    private string getTextFileImpl(string scheme, string location, *hash<auto> opts) {
+        return getBinaryFileImpl(scheme, location, opts).toString();
+    }
+    private StreamReader getStreamReaderImpl(string scheme, string location, *hash<auto> opts) {
+        return new StreamReader(getBinaryStreamImpl(scheme, location, opts));
+    }
+    private OutputStreamWrapper getOutputStreamImpl(string scheme, string location, *hash<auto> opts) {
+        throw "UNSUPPORTED", "write";
+    }
+    private writeFileImpl(string scheme, string location, data contents, *hash<auto> opts) {
+        throw "UNSUPPORTED", "write";
+    }
+    private AbstractPollOperation getIoPollerForLocationImpl(string scheme, string location, *hash<auto> opts) {
+        ++reads;
+        throw "UNSUPPORTED", "poll";
+    }
+    private hash<string, hash<FileHandlerOptionInfo>> getReadOptionsImpl() {
+        return {};
+    }
+    private hash<string, hash<FileHandlerOptionInfo>> getWriteOptionsImpl() {
+        return {};
+    }
+}
 
+public class JasperReportsDataProviderTest inherits QUnit::Test {
+    private {
+        #! the directory of this run's files; it is removed at the end
+        TmpDir tmp_dir("qore-jasperreports-");
+
+        string test_data_dir = tmp_dir.path;
+
+        #! serves TestScheme
+        CountingLocationHandler handler();
+
+        #! a scheme that only this test has
+        const TestScheme = "qoretestjasper";
+
+        #! the record of the reports whose content is checked
+        const Record = {"name": "Alice", "age": 30, "email": "alice@example.com"};
+
+        #! the start of the element of a JRXML text, image or subreport
+        const ElementPos = "<reportElement x=\"0\" y=\"0\" width=\"500\" height=\"20\"/>";
+    }
+
+    constructor() : Test("JasperReportsDataProviderTest", "1.1", \ARGV) {
         addTestCase("generate PDF from template data", \testGeneratePdf());
         addTestCase("generate XLSX from template data", \testGenerateXlsx());
         addTestCase("generate HTML from template data", \testGenerateHtml());
@@ -82,8 +139,29 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         addTestCase("negative: missing output format", \testNegativeMissingFormat());
         addTestCase("negative: option conflicts", \testNegativeOptionConflicts());
         addTestCase("negative: invalid format", \testNegativeInvalidFormat());
+        addTestCase("template path and format arguments", \testArguments());
         addTestCase("action registration", \testActionRegistration());
         addTestCase("test helper", \testHelper());
+
+        addTestCase("the template is not read before a report is generated", \testNotRead());
+        addTestCase("a provider dropped without records does nothing", \testDropped());
+        addTestCase("a template that does not exist", \testMissingTemplate());
+        addTestCase("a template that changes", \testChangedTemplate());
+        addTestCase("compiled templates are refused", \testCompiledRefused());
+        addTestCase("data that is not JRXML is refused", \testNotJrxml());
+        addTestCase("JRXML encodings and forms", \testJrxmlForms());
+        addTestCase("a refused template with an output path", \testRefusedOutputPath());
+        addTestCase("compiled subreports are refused", \testCompiledSubreports());
+        addTestCase("compiled part subreports are refused", \testCompiledPartSubreports());
+        addTestCase("subreports compiled from source", \testSourceSubreports());
+        addTestCase("files, URLs and streams of other expressions", \testOtherExpressions());
+        addTestCase("concurrent reports", \testConcurrentReports());
+        addTestCase("a record added while a report is generated", \testRecordDuringReport());
+        addTestCase("restricted code is refused at creation", \testRestrictedCreator());
+        addTestCase("a provider lent to restricted code", \testLentProvider());
+        addTestCase("sandboxes that restrict files", \testSandboxedCreator());
+
+        FileLocationHandler::registerHandler(TestScheme, handler);
 
         # execute tests and set program return value
         addTestCase("generate-report-data action returns the generated report", \testGenerateReportDataAction());
@@ -217,6 +295,40 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         });
     }
 
+    private testArguments() {
+        string path = writeFile("arguments.jrxml", getJrxml());
+        on_exit unlink(path);
+        JasperReportsDataProvider dp(path, "csv");
+        assertEq(path, dp.getName());
+        dp.createRecord(Record);
+        assertRegex("Alice", dp.getData().toString());
+
+        string output = test_data_dir + "/arguments.csv";
+        on_exit unlink(output);
+        dp = new JasperReportsDataProvider(path, "csv", {"output_path": output});
+        dp.createRecord(Record);
+        dp.commit();
+        assertRegex("Alice", File::readTextFile(output));
+
+        foreach hash<auto> i in ({
+            "template": path,
+            "template_data": binary(getJrxml()),
+            "output_format": "csv",
+        }.pairIterator()) {
+            assertThrows("JASPERREPORTS-OPTION-ERROR", "cannot provide \"" + i.key + "\"", sub () {
+                new JasperReportsDataProvider(path, "csv", {i.key: i.value});
+            });
+        }
+        assertThrows("JASPERREPORTS-OPTION-ERROR", sub () { new JasperReportsDataProvider(path, "csv", {"none": 1}); });
+        assertThrows("OPTION-VALUE-ERROR", sub () { new JasperReportsDataProvider(path, "invalid"); });
+
+        # the output path of restricted code
+        Program p = getProgram(PO_NO_FILESYSTEM);
+        assertThrows("PERMISSION-DENIED", "FILESYSTEM", \p.callFunction(), ("create_path",
+            TestScheme + "://restricted", {"output_path": output}));
+        assertEq(TestScheme + "://restricted", p.callFunction("create_path", TestScheme + "://restricted").getName());
+    }
+
     private testActionRegistration() {
         assertEq(True, DataProviderActionCatalog::getApp("JasperReports").val());
     }
@@ -252,5 +364,655 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         string csv = output.data.toString();
         assertTrue(csv.contains("Alice"), "the report contains the first row");
         assertTrue(csv.contains("Bob"), "the report contains the second row");
+    }
+
+    #! Returns JRXML source for a report with the given detail elements; the default is the "name" field
+    private static string getJrxml(*string detail, string title = "report title") {
+        detail = detail ?? ("<textField>" + ElementPos + "<textFieldExpression><![CDATA[$F{name}]]>"
+            "</textFieldExpression></textField>");
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<jasperReport xmlns=\"http://jasperreports.sourceforge.net/jasperreports\" name=\"T\" pageWidth=\"595\" "
+            "pageHeight=\"842\" columnWidth=\"555\" leftMargin=\"20\" rightMargin=\"20\" topMargin=\"20\" "
+            "bottomMargin=\"20\">\n<field name=\"name\" class=\"java.lang.String\"/>\n"
+            "<title><band height=\"20\"><staticText>" + ElementPos + "<text><![CDATA[" + title + "]]></text>"
+            "</staticText></band></title>\n"
+            "<detail><band height=\"20\">" + detail + "</band></detail>\n</jasperReport>\n";
+    }
+
+    #! Returns JRXML source for a report with a subreport given by a Java expression
+    private static string getSubreportJrxml(string expression, string parameters = "") {
+        return getJrxml("<subreport>" + ElementPos + parameters + "<dataSourceExpression><![CDATA["
+            "new net.sf.jasperreports.engine.JREmptyDataSource()]]></dataSourceExpression><subreportExpression>"
+            "<![CDATA[" + expression + "]]></subreportExpression></subreport>");
+    }
+
+    #! Returns JRXML source for a report book whose part is given by a Java expression
+    private static string getBookJrxml(string expression) {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<jasperReport xmlns=\"http://jasperreports.sourceforge.net/jasperreports\" name=\"B\" pageWidth=\"595\" "
+            "pageHeight=\"842\" sectionType=\"Part\" columnWidth=\"555\" leftMargin=\"20\" rightMargin=\"20\" "
+            "topMargin=\"20\" bottomMargin=\"20\">\n<field name=\"name\" class=\"java.lang.String\"/>\n"
+            "<detail><part><p:subreportPart xmlns:p=\"http://jasperreports.sourceforge.net/jasperreports/parts\">"
+            "<subreportExpression><![CDATA[" + expression + "]]></subreportExpression>"
+            "</p:subreportPart></part></detail>\n</jasperReport>\n";
+    }
+
+    #! Compiles a template with JasperReports, as a report designer does; returns the content of a .jasper file
+    private static binary compileJrxml(string jrxml) {
+        ByteArrayOutputStream out();
+        JasperCompileManager::compileReportToStream(new ByteArrayInputStream(binary(jrxml)), out);
+        binary rv = out.toByteArray();
+        # a serialized Java object
+        if (rv.substr(0, 2) != <aced>) {
+            throw "TEST-ERROR", "unexpected compiled template";
+        }
+        return rv;
+    }
+
+    private static JasperReportsDataProvider getProvider(hash<auto> opts) {
+        return new JasperReportsDataProvider({"output_format": "csv"} + opts);
+    }
+
+    #! Generates a CSV report with one record
+    private static string getReport(hash<auto> opts) {
+        JasperReportsDataProvider dp = getProvider(opts);
+        dp.createRecord(Record);
+        return dp.getData().toString();
+    }
+
+    #! Asserts that a provider can be created with the options, and that its report is refused with the given reason
+    private assertTemplateRefused(string reason, hash<auto> opts, string label) {
+        JasperReportsDataProvider dp = getProvider(opts);
+        dp.createRecord(Record);
+        assertThrows("JASPERREPORTS-TEMPLATE-ERROR", reason, \dp.getData(), NOTHING, label);
+        # and again: the error leaves no template that a second report could use
+        assertThrows("JASPERREPORTS-TEMPLATE-ERROR", reason, \dp.getData(), NOTHING, label + ": again");
+    }
+
+    #! Writes a file to the test directory and returns its path
+    private string writeFile(string name, data contents) {
+        string path = test_data_dir + "/" + name;
+        File f();
+        f.open2(path, O_CREAT | O_TRUNC | O_WRONLY);
+        f.write(contents);
+        return path;
+    }
+
+    private testNotRead() {
+        string loc = TestScheme + "://not-read";
+        handler.files."not-read" = binary(getJrxml());
+        handler.reads = 0;
+        JasperReportsDataProviderFactory factory();
+        assertEq("jasperreports", factory.getInfoAsData().name);
+        factory.getProviderInfo();
+        list<JasperReportsDataProvider> provs = (
+            getProvider({"template": loc}),
+            cast<JasperReportsDataProvider>(factory.create({"template": loc, "output_format": "csv"})),
+        );
+        foreach JasperReportsDataProvider dp in (provs) {
+            assertEq(loc, dp.getName());
+            dp.getInfo();
+            dp.getInfoAsData();
+            dp.getRecordType();
+            dp.getChildProviderNames();
+            dp.createRecord(Record);
+            assertEq(1, dp.getCreatedCount());
+        }
+        assertEq(0, handler.reads, "no read before a report is generated");
+        foreach JasperReportsDataProvider dp in (provs) {
+            handler.reads = 0;
+            assertRegex("Alice", dp.getData().toString());
+            assertEq(1, handler.reads, "read for the first report");
+            assertRegex("Alice", dp.getData().toString());
+            assertEq(1, handler.reads, "a second report uses the same template");
+        }
+
+        # with no output path, commit() generates no report
+        handler.reads = 0;
+        JasperReportsDataProvider dp = getProvider({"template": loc});
+        dp.createRecord(Record);
+        dp.commit();
+        assertEq(0, handler.reads);
+        assertThrows("JASPERREPORTS-GENERATE-ERROR", \dp.getData());
+
+        # an action's end generates the report
+        dp = getProvider({"template": loc});
+        dp.createRecord(Record);
+        assertRegex("Alice", dp.finishCreate().data.toString());
+        assertEq(1, handler.reads);
+
+        # bad data is not looked at either
+        dp = getProvider({"template_data": <00>});
+        dp.getInfo();
+        dp.createRecord(Record);
+        assertEq(1, dp.getCreatedCount());
+    }
+
+    private testDropped() {
+        string marker = test_data_dir + "/marker";
+        string output = test_data_dir + "/dropped.csv";
+        on_exit unlink(output);
+        # the template runs Java code
+        string jrxml = replace(getJrxml(), "<field ", sprintf("<parameter name=\"P\" class=\"java.lang.Boolean\">"
+            "<defaultValueExpression><![CDATA[Boolean.valueOf(new java.io.File(\"%s\").createNewFile())]]>"
+            "</defaultValueExpression></parameter>\n<field ", marker));
+        handler.files.dropped = binary(jrxml);
+        string path = writeFile("dropped.jrxml", jrxml);
+        on_exit unlink(path);
+
+        foreach hash<auto> i in ({
+            "location": {"template": TestScheme + "://dropped"},
+            "file": {"template": path},
+            "missing": {"template": test_data_dir + "/none.jrxml"},
+            "data": {"template_data": binary(jrxml)},
+            "not a template": {"template_data": <00>},
+        }.pairIterator()) {
+            writeFile("dropped.csv", "precious");
+            handler.reads = 0;
+            {
+                JasperReportsDataProvider dp = getProvider(i.value + {"output_path": output});
+                dp.getInfo();
+                dp.getRecordType();
+            }
+            assertEq("precious", File::readTextFile(output), i.key);
+            assertFalse(is_file(marker), i.key + ": the template did not run");
+            assertEq(0, handler.reads, i.key + ": the template was not read");
+            # and no file is created
+            unlink(output);
+            getProvider(i.value + {"output_path": output});
+            assertFalse(is_file(output), i.key + ": no output file");
+        }
+
+        # a report without records is written on request
+        foreach hash<auto> i in ({
+            "commit": sub (JasperReportsDataProvider dp) { dp.commit(); },
+            "finishCreate": sub (JasperReportsDataProvider dp) { dp.finishCreate(); },
+        }.pairIterator()) {
+            writeFile("dropped.csv", "old");
+            {
+                JasperReportsDataProvider dp = getProvider({"template": path, "output_path": output});
+                i.value(dp);
+            }
+            assertTrue(is_file(output), i.key);
+            assertNeq("old", File::readTextFile(output), i.key);
+            assertTrue(is_file(marker), i.key + ": the template ran");
+            unlink(marker);
+        }
+
+        # an error of the template is not lost when there are records
+        assertThrows("FILE-OPEN2-ERROR", sub () {
+            JasperReportsDataProvider dp = getProvider({
+                "template": test_data_dir + "/none.jrxml",
+                "output_path": output,
+            });
+            dp.createRecord(Record);
+            delete dp;
+        });
+    }
+
+    private testMissingTemplate() {
+        string path = test_data_dir + "/created-later.jrxml";
+        unlink(path);
+        JasperReportsDataProvider dp = getProvider({"template": path});
+        dp.createRecord(Record);
+        assertThrows("FILE-OPEN2-ERROR", \dp.getData());
+
+        # the next report tries again
+        writeFile("created-later.jrxml", getJrxml());
+        on_exit unlink(path);
+        assertRegex("Alice", dp.getData().toString());
+
+        # a location that cannot be used is still an error at creation
+        assertThrows("LOCATION-ERROR", sub () { getProvider({"template": "qoretest-none://x"}); });
+    }
+
+    private testChangedTemplate() {
+        string path = writeFile("changed.jrxml", getJrxml(NOTHING, "first content"));
+        on_exit unlink(path);
+        JasperReportsDataProvider dp = getProvider({"template": path});
+        dp.createRecord(Record);
+        writeFile("changed.jrxml", getJrxml(NOTHING, "second content"));
+        assertRegex("second content", dp.getData().toString(), "the content when the report is generated");
+        writeFile("changed.jrxml", getJrxml(NOTHING, "third content"));
+        dp.createRecord(Record + {"name": "Bob"});
+        string csv = dp.getData().toString();
+        assertRegex("second content", csv, "all reports of a provider have the same template");
+        assertRegex("Alice", csv);
+        assertRegex("Bob", csv);
+    }
+
+    private testCompiledRefused() {
+        const string Reason = "compiled template.*serialized Java object";
+        binary compiled = compileJrxml(getJrxml());
+        assertTemplateRefused(Reason, {"template_data": compiled}, "template_data");
+        foreach string name in ("compiled.jasper", "renamed.jrxml", "noextension") {
+            string path = writeFile(name, compiled);
+            on_exit unlink(path);
+            assertTemplateRefused(Reason, {"template": path}, name);
+            assertTemplateRefused(Reason, {"template": "file://" + path}, name + ": file location");
+        }
+        handler.files.compiled = compiled;
+        assertTemplateRefused(Reason, {"template": TestScheme + "://compiled"}, "location");
+        # the start of a serialized object is enough: nothing reads the rest
+        assertTemplateRefused(Reason, {"template_data": <aced>}, "header only");
+        assertTemplateRefused(Reason, {"template_data": compiled.substr(0, 100)}, "truncated");
+
+        # the action
+        hash<DataProviderActionInfo> action = DataProviderActionCatalog::getAppActionEx("JasperReports",
+            "generate-report-data");
+        AbstractDataProvider prov = Class::forName(action.cls).newObject({
+            "template_data": compiled,
+            "output_format": "csv",
+        });
+        prov.createRecord(Record);
+        assertThrows("JASPERREPORTS-TEMPLATE-ERROR", Reason, \prov.finishCreate());
+    }
+
+    private testNotJrxml() {
+        const string Reason = "not JRXML source";
+        binary compiled = compileJrxml(getJrxml());
+        foreach hash<auto> i in ({
+            "compressed compiled template": gzip(compiled),
+            "zlib compiled template": compress(compiled),
+            "compressed source": gzip(getJrxml()),
+            "byte order mark and compiled template": <efbbbf> + compiled,
+            "white space and compiled template": binary(" \n") + compiled,
+            "encoded compiled template": binary(compiled.toBase64()),
+            "compiled template in XML": binary("<object>" + compiled.toBase64() + "</object>"),
+            "another XML document": binary("<?xml version=\"1.0\"?><jasperPrint name=\"x\"/>"),
+            "the root element's name in a prefix": binary("<jasperReport:x xmlns:jasperReport=\"urn:x\"/>"),
+            "XML with no root element": binary("<?xml version=\"1.0\"?><!-- <jasperReport/> -->"),
+            "text": binary("jasperReport"),
+            "one byte": <00>,
+        }.pairIterator()) {
+            assertTemplateRefused(Reason, {"template_data": i.value}, i.key);
+        }
+        handler.files.empty = binary();
+        assertTemplateRefused(Reason, {"template": TestScheme + "://empty"}, "empty");
+
+        # invalid source is recognized as source, and is a compilation error as before
+        JasperReportsDataProvider dp = getProvider({"template_data": binary(getJrxml("<none/>"))});
+        assertThrows("JNI-ERROR", "Failed to compile JRXML template", \dp.getData());
+    }
+
+    private testJrxmlForms() {
+        string jrxml = getJrxml();
+        string utf16 = replace(jrxml, "UTF-8", "UTF-16");
+        string dtd = replace(replace(jrxml, " xmlns=\"http://jasperreports.sourceforge.net/jasperreports\"", ""),
+            "<jasperReport ", "<!DOCTYPE jasperReport PUBLIC \"//JasperReports//DTD Report Design//EN\" "
+                "\"http://jasperreports.sourceforge.net/dtds/jasperreport.dtd\">\n<jasperReport ");
+        foreach hash<auto> i in ({
+            "UTF-8": binary(jrxml),
+            "UTF-8 with a byte order mark": <efbbbf> + binary(jrxml),
+            "UTF-16BE with a byte order mark": <feff> + binary(convert_encoding(utf16, "UTF-16BE")),
+            "UTF-16LE with a byte order mark": <fffe> + binary(convert_encoding(utf16, "UTF-16LE")),
+            "ISO-8859-1": binary(convert_encoding(replace(replace(jrxml, "UTF-8", "ISO-8859-1"), "report title",
+                "\xc3\xa9"), "ISO-8859-1")),
+            "no declaration": binary(replace(jrxml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", "")),
+            "comment first": binary(replace(jrxml, "<jasperReport ", "<!-- designer -->\n<jasperReport ")),
+            "DTD": binary(dtd),
+        }.pairIterator()) {
+            assertRegex("Alice", getReport({"template_data": i.value}), i.key);
+        }
+
+        # the name is not the format
+        string path = writeFile("source.jasper", jrxml);
+        on_exit unlink(path);
+        assertRegex("Alice", getReport({"template": path}), "source in a file named .jasper");
+    }
+
+    private testRefusedOutputPath() {
+        string path = test_data_dir + "/refused.csv";
+        unlink(path);
+        {
+            JasperReportsDataProvider dp = getProvider({
+                "template_data": compileJrxml(getJrxml()),
+                "output_path": path,
+            });
+            dp.createRecord(Record);
+            assertThrows("JASPERREPORTS-TEMPLATE-ERROR", \dp.commit());
+            # commit() releases the generator also after an error, so the destructor does nothing
+        }
+        assertFalse(is_file(path), "no output file");
+
+        # a report with an output path that is never committed is generated by the destructor
+        on_exit unlink(path);
+        {
+            JasperReportsDataProvider dp = getProvider({
+                "template_data": binary(getJrxml()),
+                "output_path": path,
+            });
+            dp.createRecord(Record);
+        }
+        assertRegex("Alice", File::readTextFile(path));
+    }
+
+    private testCompiledSubreports() {
+        const string Reason = "subreport.*serialized Java object";
+        string path = writeFile("sub.jasper", compileJrxml(getJrxml("<staticText>" + ElementPos
+            + "<text><![CDATA[subreport text]]></text></staticText>")));
+        on_exit unlink(path);
+        # a location that does not exist is refused in the same way: nothing is read before the refusal
+        string none = test_data_dir + "/none.jasper";
+        foreach string p in ((path, none)) {
+            foreach string expr in (
+                sprintf("\"%s\"", p),
+                sprintf("\"file:%s\"", p),
+                sprintf("new java.io.File(\"%s\")", p),
+                sprintf("new java.io.File(\"%s\").toURI().toURL()", p),
+            ) {
+                assertTemplateRefused(Reason, {"template_data": binary(getSubreportJrxml(expr))}, expr);
+            }
+        }
+        foreach string expr in (
+            sprintf("new java.io.FileInputStream(\"%s\")", path),
+            "new java.io.ByteArrayInputStream(new byte[]{(byte)0xAC, (byte)0xED})",
+        ) {
+            assertTemplateRefused(Reason, {"template_data": binary(getSubreportJrxml(expr))}, expr);
+        }
+
+        # a refused stream is closed
+        Socket server();
+        server.bindINET("127.0.0.1", "0");
+        server.listen();
+        assertTemplateRefused(Reason, {"template_data": binary(getSubreportJrxml(sprintf(
+            "new java.net.Socket(\"127.0.0.1\", %d).getInputStream()", server.getPort())))}, "stream of a socket");
+        Socket connection = server.accept(60s);
+        assertThrows("SOCKET-CLOSED", \connection.isDataAvailable(), 20s, "the stream was closed");
+
+        # a subreport in the footer of a group: the expression has the values of the record before the current one, for
+        # which JasperReports uses another method; the last footer has a subreport that is compiled from source
+        string source = writeFile("footer.jrxml", getJrxml());
+        on_exit unlink(source);
+        string footer = getSubreportJrxml(sprintf("\"Alice\".equals($F{name}) ? (Object)new java.io.File(\"%s\") "
+            ": net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"%s\")", path, source));
+        string sub_element = (footer =~ x/(<subreport>.*<\/subreport>)/)[0];
+        footer = replace(getJrxml(), "<title>", "<group name=\"G\"><groupExpression><![CDATA[$F{name}]]>"
+            "</groupExpression><groupFooter><band height=\"20\">" + sub_element
+            + "</band></groupFooter></group>\n<title>");
+        JasperReportsDataProvider dp = getProvider({"template_data": binary(footer)});
+        dp.createRecord(Record + {"name": "Bob"});
+        assertRegex("Bob", dp.getData().toString());
+        dp = getProvider({"template_data": binary(footer)});
+        dp.createRecord(Record);
+        dp.createRecord(Record + {"name": "Bob"});
+        assertThrows("JASPERREPORTS-TEMPLATE-ERROR", Reason, \dp.getData(), NOTHING, "group footer");
+
+        # a subreport in a frame
+        string frame = replace(replace(getSubreportJrxml(sprintf("new java.io.File(\"%s\")", path)), "<subreport>",
+            "<frame>" + ElementPos + "<subreport>"), "</subreport>", "</subreport></frame>");
+        assertTemplateRefused(Reason, {"template_data": binary(frame)}, "frame");
+    }
+
+    private testCompiledPartSubreports() {
+        const string Reason = "subreport.*serialized Java object";
+        string path = writeFile("part.jasper", compileJrxml(getJrxml()));
+        on_exit unlink(path);
+        foreach string expr in (
+            sprintf("\"%s\"", path),
+            sprintf("new java.io.File(\"%s\")", path),
+            sprintf("new java.io.FileInputStream(\"%s\")", path),
+        ) {
+            assertTemplateRefused(Reason, {"template_data": binary(getBookJrxml(expr))}, expr);
+        }
+        # the same book with a part compiled from source
+        string source = writeFile("part.jrxml", replace(getJrxml(NOTHING, "part text"), "<jasperReport ",
+            "<jasperReport whenNoDataType=\"AllSectionsNoDetail\" "));
+        on_exit unlink(source);
+        assertRegex("part text", getReport({"template_data": binary(getBookJrxml(sprintf(
+            "net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"%s\")", source)))}));
+    }
+
+    private testSourceSubreports() {
+        const string Compile = "net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"%s\")";
+        string path = writeFile("sub.jrxml", getJrxml("<staticText>" + ElementPos
+            + "<text><![CDATA[subreport text]]></text></staticText>"));
+        on_exit unlink(path);
+        assertRegex("subreport text", getReport({"template_data": binary(getSubreportJrxml(sprintf(Compile, path)))}));
+
+        # a compiled report that such a subreport names in turn is refused
+        string inner = writeFile("inner.jasper", compileJrxml(getJrxml()));
+        on_exit unlink(inner);
+        string outer = writeFile("outer.jrxml", getSubreportJrxml(sprintf("\"%s\"", inner)));
+        on_exit unlink(outer);
+        assertTemplateRefused("subreport.*serialized Java object",
+            {"template_data": binary(getSubreportJrxml(sprintf(Compile, outer)))}, "nested");
+    }
+
+    private testOtherExpressions() {
+        string path = writeFile("sub.jrxml", getJrxml("<staticText>" + ElementPos
+            + "<text><![CDATA[subreport text]]></text></staticText>"));
+        on_exit unlink(path);
+        # a stream and a file as parameters of a subreport
+        string params = foldl $1 + $2, (map sprintf("<subreportParameter name=\"P%d\"><subreportParameterExpression>"
+            "<![CDATA[%s]]></subreportParameterExpression></subreportParameter>", $#, $1),
+            ("new java.io.ByteArrayInputStream(new byte[]{1})", sprintf("new java.io.File(\"%s\")", path)));
+        assertRegex("subreport text", getReport({"template_data": binary(getSubreportJrxml(sprintf(
+            "net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"%s\")", path), params))}));
+
+        # images by location, file and stream: JasperReports loads the other resources as before
+        string image = writeFile("image.png", <89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02>
+            + <0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082>);
+        on_exit unlink(image);
+        foreach string expr in (
+            sprintf("\"%s\"", image),
+            sprintf("new java.io.File(\"%s\")", image),
+            sprintf("new java.io.FileInputStream(\"%s\")", image),
+            sprintf("new java.io.File(\"%s\").toURI().toURL()", image),
+        ) {
+            string jrxml = getJrxml("<image>" + ElementPos + "<imageExpression><![CDATA[" + expr
+                + "]]></imageExpression></image>");
+            assertRegex("report title", getReport({"template_data": binary(jrxml)}), expr);
+        }
+
+        # a style template
+        string style = writeFile("style.jrtx", "<?xml version=\"1.0\"?>\n<jasperTemplate "
+            "xmlns=\"http://jasperreports.sourceforge.net/jasperreports/template\"><style name=\"S\"/>"
+            "</jasperTemplate>\n");
+        on_exit unlink(style);
+        string jrxml = replace(replace(getJrxml(), "<field ", sprintf("<template><![CDATA[\"%s\"]]></template>\n"
+            "<field ", style)), "<reportElement ", "<reportElement style=\"S\" ");
+        assertRegex("Alice", getReport({"template_data": binary(jrxml)}), "style template");
+    }
+
+    private testConcurrentReports() {
+        const int Threads = 4;
+        const int Rows = 50;
+        handler.files.concurrent = binary(getJrxml());
+        handler.reads = 0;
+        JasperReportsDataProvider dp = getProvider({"template": TestScheme + "://concurrent"});
+        for (int i = 0; i < Rows; ++i) {
+            dp.createRecord({"name": sprintf("row-%d", i)});
+        }
+
+        Counter ready(Threads);
+        Counter done(Threads);
+        Queue results();
+        code generate = sub () {
+            on_exit done.dec();
+            ready.dec();
+            ready.waitForZero();
+            try {
+                results.push(dp.getData().toString());
+            } catch (hash<ExceptionInfo> ex) {
+                results.push(ex.err + ": " + ex.desc);
+            }
+        };
+        for (int i = 0; i < Threads; ++i) {
+            background generate();
+        }
+        done.waitForZero();
+        string expected = dp.getData().toString();
+        assertEq(Rows, (expected =~ x/(row-\d+)/g).size());
+        assertEq(Threads, results.size());
+        while (!results.empty()) {
+            assertEq(expected, results.get());
+        }
+        assertEq(1, handler.reads, "the template is read once");
+    }
+
+    private testRecordDuringReport() {
+        # the text of the first record waits until this test closes the connection
+        Socket server();
+        server.bindINET("127.0.0.1", "0");
+        server.listen();
+        JasperReportsDataProvider dp = getProvider({
+            "template_data": binary(replace(getJrxml(), "$F{name}", sprintf("\"Alice\".equals($F{name}) && "
+                "new java.net.Socket(\"127.0.0.1\", %d).getInputStream().read() >= 0 ? \"\" : $F{name}",
+                server.getPort()))),
+        });
+        dp.createRecord(Record);
+        dp.createRecord(Record + {"name": "Bob"});
+
+        Queue results();
+        code generate = sub () {
+            try {
+                results.push(dp.getData().toString());
+            } catch (hash<ExceptionInfo> ex) {
+                results.push(ex.err + ": " + ex.desc);
+            }
+        };
+        background generate();
+        Socket connection = server.accept(60s);
+        dp.createRecord(Record + {"name": "Carol"});
+        assertEq(0, results.size(), "the report is not finished");
+        connection.close();
+        string csv = results.get();
+        assertRegex("Alice", csv);
+        assertRegex("Bob", csv);
+        assertNRegex("Carol", csv, "a report has the records that were there when it was started");
+    }
+
+    #! Returns a Program that can create a provider from options or use one
+    private static Program getProgram(int po, *SandboxManager sm) {
+        Program p(PO_NEW_STYLE | (po & ~PO_NO_MODULES));
+        if (sm) {
+            p.setSandboxManager(sm);
+        }
+        p.loadModule("JasperReportsDataProvider");
+        p.parse("
+object sub create(hash<auto> opts) {
+    return new JasperReportsDataProvider::JasperReportsDataProvider({\"output_format\": \"csv\"} + opts);
+}
+object sub create_path(string path, *hash<auto> opts) {
+    return new JasperReportsDataProvider::JasperReportsDataProvider(path, \"csv\", opts);
+}
+data sub generate(object dp) {
+    return dp.getData();
+}
+", "jasper-restricted");
+        return p;
+    }
+
+    private testRestrictedCreator() {
+        handler.files.restricted = binary(getJrxml());
+        handler.reads = 0;
+        string path = writeFile("restricted.jrxml", getJrxml());
+        on_exit unlink(path);
+        foreach hash<auto> i in ({
+            "PO_NO_UNCONTROLLED_APIS": PO_NO_UNCONTROLLED_APIS,
+            "PO_LOCKDOWN": PO_LOCKDOWN,
+        }.pairIterator()) {
+            Program p = getProgram(i.value);
+            # the refusal comes before the location is used: also for one with an unknown scheme
+            foreach string loc in ((TestScheme + "://restricted", path, "qoretest-none://x")) {
+                assertThrows("PERMISSION-DENIED", "UNCONTROLLED_API", \p.callFunction(), ("create", {"template": loc}),
+                    i.key + ": " + loc);
+                assertThrows("PERMISSION-DENIED", "UNCONTROLLED_API", \p.callFunction(), ("create_path", loc),
+                    i.key + ": path: " + loc);
+            }
+            assertThrows("PERMISSION-DENIED", "UNCONTROLLED_API", \p.callFunction(),
+                ("create", {"template_data": binary(getJrxml())}), i.key + ": template_data");
+        }
+
+        # code restricted from the file system only is refused a file, also one that does not exist, at creation
+        Program p = getProgram(PO_NO_FILESYSTEM);
+        foreach string loc in ((path, path + ".none", "file://" + path)) {
+            assertThrows("PERMISSION-DENIED", "FILESYSTEM", \p.callFunction(), ("create", {"template": loc}), loc);
+        }
+        # the same for the output path
+        foreach string loc in ((path + ".out", "file://" + path + ".out")) {
+            assertThrows("PERMISSION-DENIED", "FILESYSTEM", \p.callFunction(), ("create", {
+                "template": TestScheme + "://restricted",
+                "output_path": loc,
+            }), "output: " + loc);
+            assertFalse(is_file(path + ".out"));
+        }
+        assertThrows("LOCATION-ERROR", sub () {
+            getProvider({"template": path, "output_path": "qoretest-none://x"});
+        });
+        # an option that only an output location has
+        getProvider({"template": path, "output_path": "file://" + path + ".out{append=true}"});
+        assertThrows("LOCATION-ERROR", sub () { getProvider({"template": "file://" + path + "{append=true}"}); });
+        # and not one that does not use the file system
+        assertEq(TestScheme + "://restricted",
+            p.callFunction("create", {"template": TestScheme + "://restricted"}).getName());
+
+        # sandboxed code
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        p = getProgram(0, sm);
+        foreach string loc in ((TestScheme + "://restricted", path, "qoretest-none://x")) {
+            assertThrows("APP-SANDBOX-ACCESS-DENIED", \p.callFunction(), ("create", {"template": loc}), loc);
+        }
+        assertEq(0, handler.reads, "nothing was read");
+    }
+
+    private testLentProvider() {
+        # the host chose the template: code that the provider is lent to can generate the report
+        string path = writeFile("lent.jrxml", getJrxml());
+        on_exit unlink(path);
+        foreach hash<auto> i in ({
+            "PO_NO_UNCONTROLLED_APIS": PO_NO_UNCONTROLLED_APIS,
+            "PO_NO_FILESYSTEM": PO_NO_FILESYSTEM,
+            "PO_LOCKDOWN": PO_LOCKDOWN,
+        }.pairIterator()) {
+            JasperReportsDataProvider dp = getProvider({"template": path});
+            dp.createRecord(Record);
+            Program p = getProgram(i.value);
+            assertRegex("Alice", p.callFunction("generate", dp).toString(), i.key);
+        }
+    }
+
+    #! Returns a sandbox that trusts the code with uncontrolled APIs; it can deny one directory or the file system
+    private static SandboxManager getTrustedSandbox(bool fs, *string denied_dir) {
+        SandboxManager sm();
+        sm.setNetworkDefaultPolicy(True);
+        # a sandbox that denies binds restricts the network, and so refuses Java code
+        sm.setNetworkBindDefaultPolicy(True);
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(fs);
+        if (denied_dir) {
+            sm.addFilesystemDeniedPath(denied_dir);
+        }
+        return sm;
+    }
+
+    private testSandboxedCreator() {
+        string path = writeFile("sandboxed.jrxml", getJrxml());
+        on_exit unlink(path);
+        foreach hash<auto> i in ({
+            "no file system": getTrustedSandbox(False),
+            "one directory denied": getTrustedSandbox(True, test_data_dir),
+        }.pairIterator()) {
+            Program p = getProgram(0, i.value);
+            # JNI refuses Java code to a sandbox that restricts files (qore#7832), so no such provider is left that
+            # the host could generate a report with
+            assertThrows("INVALID-FUNCTION-ACCESS", "FILESYSTEM", \p.callFunction(), ("create", {"template": path}),
+                i.key);
+
+            # the sandbox of the code that generates the report applies to a template that is not read yet
+            JasperReportsDataProvider host = getProvider({"template": path});
+            host.createRecord(Record);
+            assertThrows("FILESYSTEM-ACCESS-DENIED", \p.callFunction(), ("generate", host), i.key + ": lent");
+            assertRegex("Alice", host.getData().toString(), i.key + ": the host reads its own template");
+        }
+
+        # a sandbox that restricts no files, with trusted code
+        Program p = getProgram(0, getTrustedSandbox(True));
+        object dp = p.callFunction("create", {"template": path});
+        dp.createRecord(Record);
+        assertRegex("Alice", dp.getData().toString());
     }
 }

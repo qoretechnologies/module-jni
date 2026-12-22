@@ -4,8 +4,8 @@
     "zh-Hant": {
       "messages": {
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.desc": {
-          "source": "Generate a report from a JasperReports template (`.jrxml` or `.jasper`) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
-          "message": "從特定檔案位置的 JasperReports 範本 (`.jrxml` 或 `.jasper`) 產生報表。\n\n建立的每筆記錄代表要包含在報表中的單一資料列。當提供者被提交或銷毀時會產生報表。\n\n支援的輸出格式：`pdf`、`xlsx`、`html`、`csv`。"
+          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed. A provider that is destroyed without records generates no report.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
+          "message": "從特定檔案位置的 JasperReports 範本 (`.jrxml`；已編譯的 `.jasper` 範本會被拒絕) 產生報表。\n\n建立的每筆記錄代表要包含在報表中的單一資料列。當提供者被提交或銷毀時會產生報表。沒有記錄就被銷毀的提供者不會產生報表。\n\n支援的輸出格式：`pdf`、`xlsx`、`html`、`csv`。"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.display_name": {
           "source": "Generate Report from Template File",
@@ -72,8 +72,8 @@
           "message": "報表輸出格式"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.option.dGVtcGxhdGU.desc": {
-          "source": "The path to the JasperReports template file (.jrxml or .jasper); mutually exclusive with `template_data`; the input location is handled by a call to [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)",
-          "message": "JasperReports 範本檔案 (.jrxml 或 .jasper) 的路徑；與 `template_data` 互斥；輸入位置透過呼叫 [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6) 處理"
+          "source": "The path to the JasperReports template file (.jrxml; a compiled .jasper template is refused); mutually exclusive with `template_data`; the input location is handled by a call to [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)",
+          "message": "JasperReports 範本檔案 (.jrxml；已編譯的 .jasper 範本會被拒絕) 的路徑；與 `template_data` 互斥；輸入位置透過呼叫 [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6) 處理"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.option.dGVtcGxhdGU.display_name": {
           "source": "Template Path",
@@ -156,8 +156,8 @@
           "message": "報表輸出格式"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0LWRhdGE.option.dGVtcGxhdGVfZGF0YQ.desc": {
-          "source": "Inline binary JasperReports template data (.jrxml or .jasper); mutually exclusive with `template`",
-          "message": "內嵌二進位 JasperReports 範本資料 (.jrxml 或 .jasper)；與 `template` 互斥"
+          "source": "Inline binary JasperReports template data (.jrxml; a compiled .jasper template is refused); mutually exclusive with `template`",
+          "message": "內嵌二進位 JasperReports 範本資料 (.jrxml；已編譯的 .jasper 範本會被拒絕)；與 `template` 互斥"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0LWRhdGE.option.dGVtcGxhdGVfZGF0YQ.display_name": {
           "source": "Template Data",

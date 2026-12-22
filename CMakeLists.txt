@@ -831,6 +831,10 @@ set(JASPER_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(JASPER_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/)
 set(JASPER_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperReportGenerator.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperRepository.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperSourceCompiler.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperTemplateException.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperTemplateSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/jasperreports/JasperReportTestHelper.java
 )
 

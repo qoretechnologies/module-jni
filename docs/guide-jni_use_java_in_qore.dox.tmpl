@@ -947,8 +947,8 @@ public class Fetcher {
     |CamelDataProvider|the endpoint of a request, except a plain endpoint name, with no options or placeholders, of \
       the in-memory components \c direct, \c seda, \c log and \c mock; and \c CamelConnection::get(), which returns \
       the Camel context
-    |JasperReportsDataProvider|the report template: its expressions are compiled and run as Java code, and a \
-      compiled \c .jasper template is deserialized by Java
+    |JasperReportsDataProvider|the report template: its expressions are compiled and run as Java code (a compiled \
+      \c .jasper template is refused to all code)
     |FlywayDataProvider|\c locations other than directories (ex: \c classpath:), and a \c url with driver \
       properties
 

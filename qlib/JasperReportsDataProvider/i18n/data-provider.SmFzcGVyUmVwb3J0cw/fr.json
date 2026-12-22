@@ -4,8 +4,8 @@
     "fr": {
       "messages": {
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.desc": {
-          "source": "Generate a report from a JasperReports template (`.jrxml` or `.jasper`) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
-          "message": "Générer un rapport à partir d'un modèle JasperReports (`.jrxml` ou `.jasper`) à un emplacement de fichier spécifique.\n\nChaque enregistrement créé représente une seule ligne de données à inclure dans le rapport. Le rapport est généré lorsque le fournisseur est validé ou détruit.\n\nFormats de sortie pris en charge : `pdf`, `xlsx`, `html`, `csv`."
+          "source": "Generate a report from a JasperReports template (`.jrxml`; a compiled `.jasper` template is refused) at a specific file location.\n\nEach record created represents a single data row to be included in the report. The report is generated when the provider is committed or destroyed. A provider that is destroyed without records generates no report.\n\nSupported output formats: `pdf`, `xlsx`, `html`, `csv`.",
+          "message": "Générer un rapport à partir d'un modèle JasperReports (`.jrxml` ; un modèle `.jasper` compilé est refusé) à un emplacement de fichier spécifique.\n\nChaque enregistrement créé représente une seule ligne de données à inclure dans le rapport. Le rapport est généré lorsque le fournisseur est validé ou détruit. Un fournisseur détruit sans enregistrements ne génère aucun rapport.\n\nFormats de sortie pris en charge : `pdf`, `xlsx`, `html`, `csv`."
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.display_name": {
           "source": "Generate Report from Template File",
@@ -72,8 +72,8 @@
           "message": "Le format de sortie du rapport"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.option.dGVtcGxhdGU.desc": {
-          "source": "The path to the JasperReports template file (.jrxml or .jasper); mutually exclusive with `template_data`; the input location is handled by a call to [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)",
-          "message": "Le chemin vers le fichier de modèle JasperReports (.jrxml ou .jasper) ; mutuellement exclusif avec `template_data` ; l'emplacement d'entrée est géré par un appel à [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)"
+          "source": "The path to the JasperReports template file (.jrxml; a compiled .jasper template is refused); mutually exclusive with `template_data`; the input location is handled by a call to [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)",
+          "message": "Le chemin vers le fichier de modèle JasperReports (.jrxml ; un modèle .jasper compilé est refusé) ; mutuellement exclusif avec `template_data` ; l'emplacement d'entrée est géré par un appel à [FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/manual/qorus/current/qore/modules/FileLocationHandler/html/class_file_location_handler_1_1_file_location_handler.html#a1c17d58d4caa453b7dbe18b850ea1e6)"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0.option.dGVtcGxhdGU.display_name": {
           "source": "Template Path",
@@ -156,8 +156,8 @@
           "message": "Le format de sortie du rapport"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0LWRhdGE.option.dGVtcGxhdGVfZGF0YQ.desc": {
-          "source": "Inline binary JasperReports template data (.jrxml or .jasper); mutually exclusive with `template`",
-          "message": "Données binaires de modèle JasperReports en ligne (.jrxml ou .jasper) ; mutuellement exclusif avec `template`"
+          "source": "Inline binary JasperReports template data (.jrxml; a compiled .jasper template is refused); mutually exclusive with `template`",
+          "message": "Données binaires de modèle JasperReports en ligne (.jrxml ; un modèle .jasper compilé est refusé) ; mutuellement exclusif avec `template`"
         },
         "app.SmFzcGVyUmVwb3J0cw.action.Z2VuZXJhdGUtcmVwb3J0LWRhdGE.option.dGVtcGxhdGVfZGF0YQ.display_name": {
           "source": "Template Data",

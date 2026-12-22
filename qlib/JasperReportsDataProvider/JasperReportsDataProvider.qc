@@ -41,8 +41,8 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
                 "display_name": "Template Path",
                 "short_desc": "The path to the JasperReports template file",
                 "type": AbstractDataProviderType::get(StringType),
-                "desc": "The path to the JasperReports template file (.jrxml or .jasper); mutually "
-                    "exclusive with `template_data`; the input location is handled by a call to "
+                "desc": "The path to the JasperReports template file (.jrxml; a compiled .jasper template is "
+                    "refused); mutually exclusive with `template_data`; the input location is handled by a call to "
                     "[FileLocationHandler::getBinaryFileFromLocation()](https://qoretechnologies.com/"
                     "manual/qorus/current/qore/modules/FileLocationHandler/html/"
                     "class_file_location_handler_1_1_file_location_handler.html"
@@ -52,8 +52,8 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
                 "display_name": "Template Data",
                 "short_desc": "Inline binary template data",
                 "type": AbstractDataProviderType::get(BinaryType),
-                "desc": "Inline binary JasperReports template data (.jrxml or .jasper); mutually "
-                    "exclusive with `template`",
+                "desc": "Inline binary JasperReports template data (.jrxml; a compiled .jasper template is "
+                    "refused); mutually exclusive with `template`",
             },
             "output_format": <DataProviderOptionInfo>{
                 "display_name": "Output Format",
@@ -103,8 +103,20 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
     private:internal {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot read or
         # change them (qore#7811)
-        #! The JasperReports generator object
+        #! The JasperReports generator object; it has no template before the first report is generated
         JasperReportGenerator generator;
+
+        #! The location of the template, if it was not given as data
+        *string templateLocation;
+
+        #! The template data, if given; released when the template is compiled
+        *binary templateData;
+
+        #! True when the generator has the compiled template
+        bool templateCompiled = False;
+
+        #! Serializes the reading and compiling of the template by reports generated at the same time
+        Mutex templateLock();
 
         #! The output format
         string outputFormat;
@@ -120,39 +132,54 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
     }
 
     #! Creates the JasperReportsDataProvider with a template path and output format
-    /** @param templatePath the path to the JasperReports template file (.jrxml or .jasper)
+    /** @param templatePath the path to the JasperReports template file (.jrxml); it is read
+        when the first report is generated (see @ref JasperReportsDataProvider_templates)
         @param outputFormat the output format (pdf, xlsx, html, csv)
-        @param opts a hash of optional options
+        @param opts a hash of optional options; @a template, @a template_data and @a output_format are not allowed
 
         @throw JASPERREPORTS-OPTION-ERROR invalid or unknown option; conflicting options
+        @throw OPTION-VALUE-ERROR invalid output format
+        @throw LOCATION-ERROR invalid template or output location
+        @throw PERMISSION-DENIED the calling code is restricted from the functional domains of the template location
+        or of the output location
     */
     constructor(string templatePath, string outputFormat, *hash<auto> opts) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JasperReportsDataProvider::AppName);
         JasperReportsDataProvider::checkTemplate();
-        *hash<auto> copts = checkOptions("JASPERREPORTS-OPTION-ERROR", ConstructorOptions, opts);
-        if (copts.template) {
+        if (exists opts.template) {
             error("JASPERREPORTS-OPTION-ERROR", "cannot provide \"template\" option when template path "
                 "is given as first argument");
         }
-        if (copts.template_data) {
+        if (exists opts.template_data) {
             error("JASPERREPORTS-OPTION-ERROR", "cannot provide \"template_data\" option when template "
                 "path is given as first argument");
         }
-        if (copts.output_format) {
+        if (exists opts.output_format) {
             error("JASPERREPORTS-OPTION-ERROR", "cannot provide \"output_format\" option when output "
                 "format is given as second argument");
         }
-        self.outputFormat = outputFormat;
-        outputPath = copts.output_path;
+        # the arguments are checked as the options that they stand for
+        hash<auto> copts = checkOptions("JASPERREPORTS-OPTION-ERROR", ConstructorOptions, (opts ?? {}) + {
+            "template": templatePath,
+            "output_format": outputFormat,
+        });
+        self.outputFormat = copts.output_format;
+        setOutputPath(copts.output_path);
         name = templatePath;
-        binary templateData = FileLocationHandler::getBinaryFileFromLocation(templatePath);
-        setupGenerator(templateData);
+        setTemplateLocation(templatePath);
+        generator = new JasperReportGenerator();
     }
 
     #! Creates the object from constructor options
     /**
         @throw JASPERREPORTS-OPTION-ERROR invalid or unknown option; missing required options
+        @throw LOCATION-ERROR invalid template or output location
+        @throw PERMISSION-DENIED the calling code is restricted from the functional domains of the template location
+        or of the output location
+
+        @note The template is read and compiled when the first report is generated (see
+        @ref JasperReportsDataProvider_templates)
 
         @note If \c output_path is not provided, use getData() to retrieve the report data as binary
     */
@@ -165,16 +192,15 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
             error("JASPERREPORTS-OPTION-ERROR", "the \"output_format\" option is required");
         }
         outputFormat = copts.output_format;
-        outputPath = copts.output_path;
+        setOutputPath(copts.output_path);
 
-        binary templateData;
         if (copts.template) {
             if (copts.template_data) {
                 error("JASPERREPORTS-OPTION-ERROR", "cannot provide both \"template\" and "
                     "\"template_data\" options; use either one or the other");
             }
             name = copts.template;
-            templateData = FileLocationHandler::getBinaryFileFromLocation(copts.template);
+            setTemplateLocation(copts.template);
         } else if (copts.template_data) {
             name = "jasperreports-data";
             templateData = copts.template_data;
@@ -182,22 +208,62 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
             error("JASPERREPORTS-OPTION-ERROR", "either \"template\" or \"template_data\" option is "
                 "required");
         }
-        setupGenerator(templateData);
+        generator = new JasperReportGenerator();
     }
 
     #! Refuses a report template to code that may not load arbitrary classes (qore#5742)
     /** Every constructor takes a template, whose expressions and scriptlets are Java code that JasperReports compiles
-        and runs (a compiled \c .jasper template is deserialized by Java), so the check is made first, before the
-        template location is read
+        and runs, so the check is made first, when the provider is created and before the template location is used
     */
     private static checkTemplate() {
         Jni::org::qore::jni::check_class_option("jasperreports", "template", "is a report template, whose expressions "
             "JasperReports compiles and runs as Java code");
     }
 
-    #! Sets up the JasperReports generator from template binary data
-    private setupGenerator(binary templateData) {
-        generator = new JasperReportGenerator(templateData);
+    #! Sets the location of the template, which is read when the first report is generated
+    /** The code that creates the provider gives the location, so its restrictions are checked here, without reading the
+        location: when the location is read, the calling code can be other code, for example the host's
+    */
+    private:internal setTemplateLocation(string location) {
+        FileLocationHandler::checkCallerLocation(location);
+        templateLocation = location;
+    }
+
+    #! Sets the location that the report is written to, if any
+    /** Like the template location, it is checked for the restrictions of the code that creates the provider
+    */
+    private:internal setOutputPath(*string location) {
+        if (location) {
+            FileLocationHandler::checkCallerLocation(location, False);
+        }
+        outputPath = location;
+    }
+
+    #! Reads and compiles the template before the first report is generated
+    /** All reports of the provider use the template that the first one read.  An error leaves the provider without a
+        template, so the next report tries again.
+    */
+    private:internal compileTemplate() {
+        AutoLock al(templateLock);
+        if (templateCompiled) {
+            return;
+        }
+        generator.setTemplate(templateData ?? FileLocationHandler::getBinaryFileFromLocation(templateLocation));
+        templateCompiled = True;
+        remove templateData;
+    }
+
+    #! Generates the report in the output format
+    private:internal binary generateReport() {
+        try {
+            compileTemplate();
+            return generator.generate(outputFormat);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.arg instanceof JasperTemplateException) {
+                throw "JASPERREPORTS-TEMPLATE-ERROR", ex.arg.getMessage();
+            }
+            rethrow;
+        }
     }
 
     #! Returns the object name
@@ -205,9 +271,14 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         return name;
     }
 
-    #! Destructor - ensures report is generated
+    #! Writes the report to the output path, if one is set and commit() was not called
+    /** A provider that created no record is only released: it may have been made to get information, so its template is
+        not used, and the output is not changed; call commit() to write a report without records
+    */
     destructor() {
-        commit();
+        if (created) {
+            commit();
+        }
     }
 
     #! Creates a single record (data row) for the report
@@ -224,7 +295,12 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
 
     #! Commits (generates) the report and writes to output_path if provided
     /** Call this method when you are done adding records to generate the report.
-        This is also called automatically in the destructor.
+        This is also called automatically in the destructor if records were created.
+
+        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source, or it names a compiled subreport
+
+        @note With no output path, no report is generated, and the template is not read; an error reading the template
+        location is raised here
     */
     commit() {
         if (!generator) {
@@ -234,7 +310,7 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
             delete generator;
         }
         if (outputPath) {
-            auto data = generator.generate(outputFormat);
+            binary data = generateReport();
             OutputStreamWrapper os = FileLocationHandler::getOutputStreamForLocation(outputPath);
             on_exit {
                 os.close();
@@ -268,12 +344,15 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         @note This is an alternative to using output_path - get the data directly
 
         @throw JASPERREPORTS-GENERATE-ERROR generator has already been committed
+        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source, or it names a compiled subreport
+
+        @note An error reading the template location is raised here
     */
     auto getData() {
         if (!generator) {
             throw "JASPERREPORTS-GENERATE-ERROR", "generator has already been committed";
         }
-        return generator.generate(outputFormat);
+        return generateReport();
     }
 
     #! Returns the number of records created
