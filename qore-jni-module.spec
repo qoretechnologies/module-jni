@@ -29,7 +29,7 @@ Name: qore-jni-module
 Version: 3.0.0
 Release: 1%{?dist}
 Summary: Bidirectional Java bridge and Java data providers for Qore
-License: MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND EPL-2.0 AND LGPL-2.1-or-later AND LGPL-3.0-or-later AND MPL-1.1 AND MPL-2.0 AND LicenseRef-Public-Domain AND LicenseRef-OpenPDF-notices
+License: MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND EPL-2.0 AND LGPL-2.1-or-later AND LGPL-3.0-or-later AND MPL-1.1 AND MPL-2.0 AND LicenseRef-Public-Domain AND LicenseRef-OpenPDF-notices AND LicenseRef-W3C-notices
 URL: https://github.com/qoretechnologies/module-jni
 Source0: %{name}-%{version}.tar.xz
 Source1: qore-jni-vendor-%{version}.tar.xz
@@ -81,23 +81,23 @@ BuildRequires: util-linux-core
 Provides: bundled(mvn(com.digitalpetri.fsm:strict-machine)) = 1.0.0
 Provides: bundled(mvn(com.digitalpetri.netty:netty-channel-fsm)) = 1.0.2
 Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-annotations)) = 2.15.2
-Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-annotations)) = 2.15.3
 Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-annotations)) = 2.17.2
+Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-annotations)) = 2.22
 Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-core)) = 2.15.2
-Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-core)) = 2.15.3
 Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-core)) = 2.17.2
+Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-core)) = 2.22.4
 Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-databind)) = 2.15.2
-Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-databind)) = 2.15.3
 Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-databind)) = 2.17.2
+Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-databind)) = 2.22.4
 Provides: bundled(mvn(com.fasterxml.jackson.dataformat:jackson-dataformat-toml)) = 2.15.2
-Provides: bundled(mvn(com.fasterxml.jackson.dataformat:jackson-dataformat-xml)) = 2.15.3
+Provides: bundled(mvn(com.fasterxml.jackson.dataformat:jackson-dataformat-xml)) = 2.22.4
 Provides: bundled(mvn(com.fasterxml.jackson.dataformat:jackson-dataformat-yaml)) = 2.17.2
 Provides: bundled(mvn(com.fasterxml.jackson.datatype:jackson-datatype-jsr310)) = 2.15.2
-Provides: bundled(mvn(com.fasterxml.woodstox:woodstox-core)) = 6.5.1
+Provides: bundled(mvn(com.fasterxml.woodstox:woodstox-core)) = 7.2.0
 Provides: bundled(mvn(com.github.albfernandez:juniversalchardet)) = 2.5.0
 Provides: bundled(mvn(com.github.andrewoma.dexx:collection)) = 0.7
 Provides: bundled(mvn(com.github.ben-manes.caffeine:caffeine)) = 3.1.8
-Provides: bundled(mvn(com.github.librepdf:openpdf)) = 1.3.32
+Provides: bundled(mvn(com.github.librepdf:openpdf)) = 1.3.43
 Provides: bundled(mvn(com.github.luben:zstd-jni)) = 1.5.6~9
 Provides: bundled(mvn(com.github.mangstadt:vinnie)) = 2.0.2
 Provides: bundled(mvn(com.github.virtuald:curvesapi)) = 1.08
@@ -107,7 +107,6 @@ Provides: bundled(mvn(com.healthmarketscience.jackcess:jackcess)) = 4.0.7
 Provides: bundled(mvn(com.sun.istack:istack-commons-runtime)) = 4.1.2
 Provides: bundled(mvn(com.zaxxer:SparseBitSet)) = 1.3
 Provides: bundled(mvn(commons-beanutils:commons-beanutils)) = 1.11.0
-Provides: bundled(mvn(commons-beanutils:commons-beanutils)) = 1.9.4
 Provides: bundled(mvn(commons-cli:commons-cli)) = 1.5.0
 Provides: bundled(mvn(commons-codec:commons-codec)) = 1.17.0
 Provides: bundled(mvn(commons-codec:commons-codec)) = 1.17.1
@@ -117,7 +116,6 @@ Provides: bundled(mvn(commons-digester:commons-digester)) = 2.1
 Provides: bundled(mvn(commons-io:commons-io)) = 2.16.1
 Provides: bundled(mvn(commons-io:commons-io)) = 2.17.0
 Provides: bundled(mvn(commons-io:commons-io)) = 2.20.0
-Provides: bundled(mvn(commons-logging:commons-logging)) = 1.1.1
 Provides: bundled(mvn(commons-logging:commons-logging)) = 1.2
 Provides: bundled(mvn(commons-logging:commons-logging)) = 1.3.5
 Provides: bundled(mvn(commons-validator:commons-validator)) = 1.10.1
@@ -134,7 +132,11 @@ Provides: bundled(mvn(jakarta.mail:jakarta.mail-api)) = 2.1.3
 Provides: bundled(mvn(jakarta.xml.bind:jakarta.xml.bind-api)) = 4.0.2
 Provides: bundled(mvn(net.bytebuddy:byte-buddy)) = 1.18.10
 Provides: bundled(mvn(net.rootdev:java-rdfa)) = 1.0.0~BETA1
-Provides: bundled(mvn(net.sf.jasperreports:jasperreports)) = 6.21.3
+Provides: bundled(mvn(net.sf.jasperreports:jasperreports)) = 7.1.1
+Provides: bundled(mvn(net.sf.jasperreports:jasperreports-charts)) = 7.1.1
+Provides: bundled(mvn(net.sf.jasperreports:jasperreports-jdt)) = 7.1.1
+Provides: bundled(mvn(net.sf.jasperreports:jasperreports-pdf)) = 7.1.1
+Provides: bundled(mvn(net.sf.jasperreports:jasperreports-pdf-core)) = 7.1.1
 Provides: bundled(mvn(org.apache.avro:avro)) = 1.12.0
 Provides: bundled(mvn(org.apache.camel:camel-api)) = 4.8.0
 Provides: bundled(mvn(org.apache.camel:camel-base)) = 4.8.0
@@ -180,7 +182,7 @@ Provides: bundled(mvn(org.apache.camel:camel-xml-jaxp-util)) = 4.8.0
 Provides: bundled(mvn(org.apache.camel:camel-xpath)) = 4.8.0
 Provides: bundled(mvn(org.apache.camel:camel-xslt)) = 4.8.0
 Provides: bundled(mvn(org.apache.camel:camel-yaml-io)) = 4.8.0
-Provides: bundled(mvn(org.apache.commons:commons-collections4)) = 4.2
+Provides: bundled(mvn(org.apache.commons:commons-beanutils2)) = 2.0.0~M2
 Provides: bundled(mvn(org.apache.commons:commons-collections4)) = 4.4
 Provides: bundled(mvn(org.apache.commons:commons-collections4)) = 4.5.0
 Provides: bundled(mvn(org.apache.commons:commons-compress)) = 1.26.2
@@ -207,12 +209,29 @@ Provides: bundled(mvn(org.apache.tika:tika-parser-html-module)) = 3.0.0
 Provides: bundled(mvn(org.apache.tika:tika-parser-text-module)) = 3.0.0
 Provides: bundled(mvn(org.apache.tika:tika-parser-xml-module)) = 3.0.0
 Provides: bundled(mvn(org.apache.xmlbeans:xmlbeans)) = 5.3.0
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-anim)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-awt-util)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-bridge)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-constants)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-css)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-dom)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-ext)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-gvt)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-i18n)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-parser)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-script)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-shared-resources)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-svg-dom)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-svggen)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-util)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:batik-xml)) = 1.19
+Provides: bundled(mvn(org.apache.xmlgraphics:xmlgraphics-commons)) = 2.11
 Provides: bundled(mvn(org.bouncycastle:bcpkix-jdk18on)) = 1.84
 Provides: bundled(mvn(org.bouncycastle:bcprov-jdk18on)) = 1.83
 Provides: bundled(mvn(org.bouncycastle:bcprov-jdk18on)) = 1.84
 Provides: bundled(mvn(org.bouncycastle:bcutil-jdk18on)) = 1.84
 Provides: bundled(mvn(org.checkerframework:checker-qual)) = 3.37.0
-Provides: bundled(mvn(org.codehaus.woodstox:stax2-api)) = 4.2.1
+Provides: bundled(mvn(org.codehaus.woodstox:stax2-api)) = 4.3.0
 Provides: bundled(mvn(org.eclipse.angus:angus-activation)) = 2.0.2
 Provides: bundled(mvn(org.eclipse.angus:angus-mail)) = 2.0.3
 Provides: bundled(mvn(org.eclipse.jdt:ecj)) = 3.21.0
@@ -229,8 +248,7 @@ Provides: bundled(mvn(org.freemarker:freemarker)) = 2.3.32
 Provides: bundled(mvn(org.glassfish.jaxb:jaxb-core)) = 4.0.5
 Provides: bundled(mvn(org.glassfish.jaxb:jaxb-runtime)) = 4.0.5
 Provides: bundled(mvn(org.glassfish.jaxb:txw2)) = 4.0.5
-Provides: bundled(mvn(org.jfree:jcommon)) = 1.0.23
-Provides: bundled(mvn(org.jfree:jfreechart)) = 1.0.19
+Provides: bundled(mvn(org.jfree:jfreechart)) = 1.5.6
 Provides: bundled(mvn(org.json:json)) = 20251224
 Provides: bundled(mvn(org.jsoup:jsoup)) = 1.16.1
 Provides: bundled(mvn(org.jsoup:jsoup)) = 1.18.1
@@ -254,6 +272,7 @@ Provides: bundled(mvn(org.xerial.snappy:snappy-java)) = 1.1.10.7
 Provides: bundled(mvn(org.yaml:snakeyaml)) = 2.2
 Provides: bundled(mvn(xalan:serializer)) = 2.7.3
 Provides: bundled(mvn(xerces:xercesImpl)) = 2.12.2
+Provides: bundled(mvn(xml-apis:xml-apis-ext)) = 1.3.04
 %{?qore_enable_aot_post}
 
 %description
