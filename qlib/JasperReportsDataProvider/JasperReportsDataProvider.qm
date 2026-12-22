@@ -306,6 +306,9 @@ module JasperReportsDataProvider {
     - only templates with Java expressions are supported: a \c language of \c groovy or \c javascript and the
       \c net.sf.jasperreports.compiler properties of JasperReports no longer choose another compiler
       (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
+    - fixed the constructor with a template path and an output format, which always raised an exception that the
+      \c output_format option was missing
+      (<a href="https://github.com/qoretechnologies/qore/issues/9693">issue 9693</a>)
     - reports generated at the same time by one data provider no longer share the position in the data
 
     @section JasperReportsDataProvider_v1_0 JasperReportsDataProvider Module Version 1.0

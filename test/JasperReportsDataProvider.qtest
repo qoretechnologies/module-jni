@@ -139,6 +139,7 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         addTestCase("negative: missing output format", \testNegativeMissingFormat());
         addTestCase("negative: option conflicts", \testNegativeOptionConflicts());
         addTestCase("negative: invalid format", \testNegativeInvalidFormat());
+        addTestCase("template path and format arguments", \testArguments());
         addTestCase("action registration", \testActionRegistration());
         addTestCase("test helper", \testHelper());
 
@@ -292,6 +293,40 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
             dp.createRecord({"name": "Test", "age": 1, "email": "test@test.com"});
             dp.getData();
         });
+    }
+
+    private testArguments() {
+        string path = writeFile("arguments.jrxml", getJrxml());
+        on_exit unlink(path);
+        JasperReportsDataProvider dp(path, "csv");
+        assertEq(path, dp.getName());
+        dp.createRecord(Record);
+        assertRegex("Alice", dp.getData().toString());
+
+        string output = test_data_dir + "/arguments.csv";
+        on_exit unlink(output);
+        dp = new JasperReportsDataProvider(path, "csv", {"output_path": output});
+        dp.createRecord(Record);
+        dp.commit();
+        assertRegex("Alice", File::readTextFile(output));
+
+        foreach hash<auto> i in ({
+            "template": path,
+            "template_data": binary(getJrxml()),
+            "output_format": "csv",
+        }.pairIterator()) {
+            assertThrows("JASPERREPORTS-OPTION-ERROR", "cannot provide \"" + i.key + "\"", sub () {
+                new JasperReportsDataProvider(path, "csv", {i.key: i.value});
+            });
+        }
+        assertThrows("JASPERREPORTS-OPTION-ERROR", sub () { new JasperReportsDataProvider(path, "csv", {"none": 1}); });
+        assertThrows("OPTION-VALUE-ERROR", sub () { new JasperReportsDataProvider(path, "invalid"); });
+
+        # the output path of restricted code
+        Program p = getProgram(PO_NO_FILESYSTEM);
+        assertThrows("PERMISSION-DENIED", "FILESYSTEM", \p.callFunction(), ("create_path",
+            TestScheme + "://restricted", {"output_path": output}));
+        assertEq(TestScheme + "://restricted", p.callFunction("create_path", TestScheme + "://restricted").getName());
     }
 
     private testActionRegistration() {
@@ -859,8 +894,8 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
 object sub create(hash<auto> opts) {
     return new JasperReportsDataProvider::JasperReportsDataProvider({\"output_format\": \"csv\"} + opts);
 }
-object sub create_path(string path) {
-    return new JasperReportsDataProvider::JasperReportsDataProvider(path, \"csv\");
+object sub create_path(string path, *hash<auto> opts) {
+    return new JasperReportsDataProvider::JasperReportsDataProvider(path, \"csv\", opts);
 }
 data sub generate(object dp) {
     return dp.getData();

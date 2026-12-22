@@ -135,9 +135,10 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
     /** @param templatePath the path to the JasperReports template file (.jrxml); it is read
         when the first report is generated (see @ref JasperReportsDataProvider_templates)
         @param outputFormat the output format (pdf, xlsx, html, csv)
-        @param opts a hash of optional options
+        @param opts a hash of optional options; @a template, @a template_data and @a output_format are not allowed
 
         @throw JASPERREPORTS-OPTION-ERROR invalid or unknown option; conflicting options
+        @throw OPTION-VALUE-ERROR invalid output format
         @throw LOCATION-ERROR invalid template or output location
         @throw PERMISSION-DENIED the calling code is restricted from the functional domains of the template location
         or of the output location
@@ -146,20 +147,24 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(JasperReportsDataProvider::AppName);
         JasperReportsDataProvider::checkTemplate();
-        *hash<auto> copts = checkOptions("JASPERREPORTS-OPTION-ERROR", ConstructorOptions, opts);
-        if (copts.template) {
+        if (exists opts.template) {
             error("JASPERREPORTS-OPTION-ERROR", "cannot provide \"template\" option when template path "
                 "is given as first argument");
         }
-        if (copts.template_data) {
+        if (exists opts.template_data) {
             error("JASPERREPORTS-OPTION-ERROR", "cannot provide \"template_data\" option when template "
                 "path is given as first argument");
         }
-        if (copts.output_format) {
+        if (exists opts.output_format) {
             error("JASPERREPORTS-OPTION-ERROR", "cannot provide \"output_format\" option when output "
                 "format is given as second argument");
         }
-        self.outputFormat = outputFormat;
+        # the arguments are checked as the options that they stand for
+        hash<auto> copts = checkOptions("JASPERREPORTS-OPTION-ERROR", ConstructorOptions, (opts ?? {}) + {
+            "template": templatePath,
+            "output_format": outputFormat,
+        });
+        self.outputFormat = copts.output_format;
         setOutputPath(copts.output_path);
         name = templatePath;
         setTemplateLocation(templatePath);
