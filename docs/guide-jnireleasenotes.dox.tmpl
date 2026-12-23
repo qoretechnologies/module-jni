@@ -385,6 +385,9 @@
       connection are masked as a whole up to the last login in the list
       (<a href="https://github.com/qoretechnologies/qore/issues/9813">issue 9813</a>)
 
+    - when a KafkaDataProvider consumer stops because a record cannot be read or because there is not enough memory, the
+      error gives the topic, the partition and the offset (see @ref jni_kafka_records).
+
     - new opt-in strict provider allowlist: when an administrator enables it (\c QORE_JNI_PROVIDER_ALLOWED_CLASSES,
       \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS, \c Jni::org::qore::jni::enable_provider_allowlist() and the related
       functions), the JDBC and Jakarta JMS providers and the \c classpath option of the \c jdbc driver accept only the

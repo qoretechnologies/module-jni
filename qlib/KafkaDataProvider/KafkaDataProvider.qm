@@ -220,6 +220,8 @@ module KafkaDataProvider {
       the server of the URL, and are checked and masked as it is; the servers in the information and debug messages of
       a connection are masked as a whole up to the last login in the list
       (<a href="https://github.com/qoretechnologies/qore/issues/9813">issue 9813</a>)
+    - when a consumer stops because a record cannot be read or because there is not enough memory, the error gives the
+      topic, the partition and the offset (see @ref kafkaconsumerdataprovider_delivery)
     - \c KafkaConsumerDataProvider reports \c supports_refusal_redelivery in its provider info, as a record that an
       observer refuses is delivered again (see @ref kafkaconsumerdataprovider_delivery); the module requires
       \c DataProvider 3.13

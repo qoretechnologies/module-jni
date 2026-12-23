@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.KeyManagerFactory;
@@ -110,6 +111,14 @@ public class KafkaTestBroker {
     private final ServerSocket server;
     private final String topic;
     private final Uuid topicId = Uuid.randomUuid();
+    /** if set, each fetch is answered with this error
+     */
+    private volatile Errors fetchError = Errors.NONE;
+    /** if set, a fetch is not answered before a member leaves the group
+     */
+    private volatile boolean holdFetches = false;
+    private final CountDownLatch fetchArrived = new CountDownLatch(1);
+    private final CountDownLatch memberLeft = new CountDownLatch(1);
     /** the batches of each partition by the offset of the first record
      */
     private final List<TreeMap<Long, byte[]>> logs = new ArrayList<>();
@@ -192,6 +201,16 @@ public class KafkaTestBroker {
     /** Adds a batch with a record for each of the values, which are separated by ","
      */
     public synchronized void add(int partition, String values) {
+        addBatch(partition, values, false);
+    }
+
+    /** Adds a batch whose checksum does not match its records
+     */
+    public synchronized void addDamaged(int partition, String values) {
+        addBatch(partition, values, true);
+    }
+
+    private void addBatch(int partition, String values, boolean damaged) {
         String[] list = values.split(",");
         SimpleRecord[] records = new SimpleRecord[list.length];
         for (int i = 0; i < list.length; ++i) {
@@ -201,8 +220,32 @@ public class KafkaTestBroker {
         ByteBuffer buf = MemoryRecords.withRecords(offset, Compression.NONE, records).buffer();
         byte[] batch = new byte[buf.remaining()];
         buf.get(batch);
+        if (damaged) {
+            // the last byte is the number of headers of the last record
+            batch[batch.length - 1] ^= 1;
+        }
         logs.get(partition).put(offset, batch);
         ends.set(partition, offset + list.length);
+    }
+
+    /** Answers each fetch with an authorization error for the topic
+     */
+    public void refuseTopic() {
+        fetchError = Errors.TOPIC_AUTHORIZATION_FAILED;
+    }
+
+    /** Answers no fetch before a member leaves the group, so that a poll of the consumer waits
+     */
+    public void holdFetches() {
+        holdFetches = true;
+    }
+
+    /** Waits until a fetch has arrived
+     */
+    public void awaitFetch() throws InterruptedException {
+        if (!fetchArrived.await(60, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("no fetch arrived");
+        }
     }
 
     /** Returns the committed offset of the partition, or -1 if there is none
@@ -244,6 +287,7 @@ public class KafkaTestBroker {
     /** Closes the broker and all connections
      */
     public void close() throws IOException {
+        memberLeft.countDown();
         server.close();
         synchronized (sockets) {
             for (Socket s : sockets) {
@@ -436,6 +480,7 @@ public class KafkaTestBroker {
             case HEARTBEAT:
                 return new HeartbeatResponse(new HeartbeatResponseData());
             case LEAVE_GROUP:
+                memberLeft.countDown();
                 return new LeaveGroupResponse(new LeaveGroupResponseData());
             case OFFSET_FETCH:
                 return offsetFetch();
@@ -528,6 +573,10 @@ public class KafkaTestBroker {
     }
 
     private AbstractResponse fetch(FetchRequestData req) throws InterruptedException {
+        fetchArrived.countDown();
+        if (holdFetches) {
+            memberLeft.await();
+        }
         List<FetchResponseData.PartitionData> partitions = new ArrayList<>();
         boolean empty = true;
         synchronized (this) {
@@ -535,12 +584,12 @@ public class KafkaTestBroker {
                 for (FetchRequestData.FetchPartition p : t.partitions()) {
                     long end = ends.get(p.partition());
                     byte[] data = new byte[0];
-                    if (p.fetchOffset() < end) {
+                    if (p.fetchOffset() < end && fetchError == Errors.NONE) {
                         data = logs.get(p.partition()).floorEntry(p.fetchOffset()).getValue();
                     }
                     empty = empty && data.length == 0;
                     partitions.add(new FetchResponseData.PartitionData().setPartitionIndex(p.partition())
-                        .setHighWatermark(end).setLastStableOffset(end)
+                        .setErrorCode(fetchError.code()).setHighWatermark(end).setLastStableOffset(end)
                         .setLogStartOffset(0).setRecords(MemoryRecords.readableRecords(ByteBuffer.wrap(data))));
                 }
             }

@@ -55,6 +55,11 @@ public namespace KafkaDataProvider {
     delivered again only if the partition is reassigned or the consumer restarts first; any other error of the Kafka
     client is logged and stops the consumer (qore#6395).
 
+    If a record cannot be read, or there is not enough memory, the consumer stops as well: the error gives the topic,
+    the partition and the offset from which the consumer read, or the ones of all of its partitions if the partition of
+    the record is not known.  The committed offset is not changed, so that a new consumer of the group starts at the
+    first record that was not delivered.
+
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the Kafka consumer client,
     authenticated with the credentials of their creator, and its connection; the members that hold them are \c transient
     (qore#7944).
@@ -428,7 +433,7 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
                 # consecutive refusals; gives the back-off before the next delivery
                 int refusals = 0;
                 while (cons.isRunning()) {
-                    int rc = deliverRecords(cons.poll(1000));
+                    int rc = deliverRecords(pollRecords(1000));
                     if (rc > 0) {
                         refusals = 0;
                     } else if (rc < 0) {
@@ -457,6 +462,29 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             "committed": committed_count,
             "commit_errors": commit_error_count,
         };
+    }
+
+    #! Returns the records of a poll
+    /** If the poll fails for a record, the topic, the partition and the offset are added to the description of the
+        error, if they are known; the rest of the error is unchanged
+
+        @param timeout_ms the longest time to wait for records in milliseconds
+    */
+    private:internal list<auto> pollRecords(int timeout_ms) {
+        try {
+            return cons.poll(timeout_ms);
+        } catch (hash<ExceptionInfo> ex) {
+            *string info;
+            try {
+                info = cons.getPollErrorInfo();
+            } catch (hash<ExceptionInfo> ex1) {
+                # the error of the poll is the one to report
+            }
+            if (!info) {
+                rethrow;
+            }
+            rethrow ex.err, sprintf("%s (%s)", ex.desc, info), ex.arg;
+        }
     }
 
     #! Delivers the records of a poll to the observers and commits the delivered ones
@@ -551,7 +579,7 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             if (remaining_ms <= 0) {
                 break;
             }
-            list<auto> recs = cons.poll(min(remaining_ms, BackOffPollMs));
+            list<auto> recs = pollRecords(min(remaining_ms, BackOffPollMs));
             if (recs) {
                 # records of partitions assigned during the back-off: they are delivered after it
                 hash<string, bool> seen = {};
