@@ -853,7 +853,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     #! Returns options that can be used to create Kafka data providers
     /** The \c bootstrap.servers option returned is a comma-separated string with the server of the URL and the servers
         of the connection's \c bootstrap.servers option (qore#9813), and those of a \c bootstrap_servers option, which
-        only code that changes the options of a connection can set
+        only code that changes the options of a connection can set; no client can be created with that option
 
         @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it

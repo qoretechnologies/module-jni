@@ -1100,15 +1100,23 @@ KafkaConnection conn({
         "sasl.login.callback.handler.class": "com.example.LoginHandler",
     @endcode
 
-    A protocol before the host of a server, as in <tt>SSL://broker.example.com:9093</tt>, has no effect.
+    The \c security.protocol option is used for all servers; what is before the host of a server, as in
+    <tt>SSL://broker.example.com:9093</tt> or <tt>tls://broker.example.com:9093</tt>, does not set the protocol.  Give
+    each server as <tt>host:port</tt>.
 
     The client uses the \c ssl.* options only with TLS and the \c sasl.* options only with a login.  A connection with
     a given \c security.protocol that does not use one of its \c ssl.* or \c sasl.* options is refused with
-    \c CONNECTION-OPTION-ERROR; an option that has its default value is not taken into account.
+    \c CONNECTION-OPTION-ERROR; an option that has its default value (as \c sasl.mechanism with \c GSSAPI) is not
+    taken into account.  It is refused as well if a server is given with another one of the four protocols, or, with
+    \c PLAINTEXT and \c SASL_PLAINTEXT, with any other name before \c "://" (as \c "tls://"), as it can stand for TLS;
+    \c "kafka://" is always accepted.
 
     Compatibility: without the \c security.protocol option, a connection works as before, without TLS and without a
-    login, and if it has \c ssl.* or \c sasl.* options, a warning is logged with the connection's logger each time a
-    client is created.
+    login, and if it has \c ssl.* or \c sasl.* options or a server with another protocol, a warning is logged with the
+    connection's logger each time a client is created.  A connection without a logger gives no warning.
+
+    The servers of the \c bootstrap.servers option are used in addition to the server of the URL.  An error that names
+    a server by its number counts the server of the URL as the first one.
 
     @subsubsection jni_kafka_login Kafka Login Options That Are Not Supported
 
@@ -1121,8 +1129,10 @@ KafkaConnection conn({
 
     Records are read into memory completely: plan the size of the Java heap (\c QORE_JNI_MAX_HEAP_SIZE) and the limits
     of the topic (ex: \c max.message.bytes) accordingly.  A consumer that cannot read a record stops with an error that
-    gives the topic, the partition and the offset; if the partition of the record is not known, it gives those of all
-    partitions of the consumer.
+    gives the topic, the partition and the offset; if the partition of the record is not known, it gives those of the
+    partitions of the consumer, at most 10 of them, and the number of the others.  After a lack of memory, the offset
+    can be after records that were read but not delivered: to step over a record, start from the committed offset of the
+    consumer's group.
 
     @subsubsection jni_provider_allowlist Strict Provider Allowlist for JDBC and Jakarta JMS
 

@@ -378,6 +378,7 @@
       (<a href="https://github.com/qoretechnologies/qore/issues/9812">issue 9812</a>):
       - compatibility: without the option, a connection works as before, without TLS and without a login, and if it
         has \c ssl.* or \c sasl.* options, a warning is logged when a client is created
+      - a new connection with the option is refused if it has options or a server that do not match the protocol
 
     - Fixed: KafkaDataProvider: the \c bootstrap.servers option of a Kafka connection was ignored; the client now uses
       its servers in addition to the server of the URL, so a server of the option that is not given as

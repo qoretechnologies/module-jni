@@ -339,7 +339,8 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             createClients(conn, sprintf("%y", i.value));
         }
 
-        # "bootstrap_servers" is not an option of a new connection, but it is used if code sets it afterwards
+        # "bootstrap_servers" is not an option of a new connection; if code sets it afterwards, its servers are in the
+        # options returned, but no client can be created
         assertThrows("CONNECTION-OPTION-ERROR", "bootstrap_servers", sub () {
             KafkaConnection c({
                 "name": "kafka-servers",

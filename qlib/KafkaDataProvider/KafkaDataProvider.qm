@@ -212,7 +212,8 @@ module KafkaDataProvider {
       \c KAFKA-OPTION-ERROR; see KafkaDataProviderBase::checkSupportedOptions()
       (<a href="https://github.com/qoretechnologies/qore/issues/9809">issue 9809</a>)
     - added the \c security.protocol option of the connection, which TLS and a login need; a connection whose given
-      protocol does not use its \c ssl.* or \c sasl.* options is refused (\c CONNECTION-OPTION-ERROR); without the
+      protocol does not use its \c ssl.* or \c sasl.* options, or that has a server given with another protocol, is
+      refused (\c CONNECTION-OPTION-ERROR); without the
       option, a connection works as before, without TLS and without a login, and a warning is logged if it has such
       options
       (<a href="https://github.com/qoretechnologies/qore/issues/9812">issue 9812</a>)
