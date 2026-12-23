@@ -543,6 +543,10 @@ list<string> sub use_params() {
     public HandOutBound() throws Throwable {
         super();
     }
+
+    public void releaseHandle() {
+        release();
+    }
 }
 "}).HandOutBound.file.openInputStream().readAllBytes();
         Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
@@ -551,6 +555,9 @@ list<string> sub use_params() {
         p.parse("%module-cmd(jni) import HandOutBound
 int sub make() {
     object o = new HandOutBound();
+    # Java holds a weak reference to the Qore object, which keeps its class alive (qore#8873).
+    # Release it here so NativeCleanup cannot drop HandOutBound during a later live class count.
+    on_exit o.releaseHandle();
     o.inc();
     return o.getCount();
 }", "bound");
