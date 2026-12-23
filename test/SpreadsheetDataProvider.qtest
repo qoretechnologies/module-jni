@@ -119,7 +119,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("ods XML external entities and DTDs", \xxeOdsTest());
         addTestCase("xlsx external links and OLE objects", \externalLinkXlsxTest());
         addTestCase("xls external links and OLE objects", \externalLinkXlsTest());
-        addTestCase("archive compression ratio and entries", \zipRatioTest());
+        addTestCase("compressible archives and archive entries", \zipRatioTest());
         addTestCase("restricted caller refused generic Java", \restrictedGenericJavaTest());
         addTestCase("read options shared with the Excel and ODS data providers", \readParityTest());
         addTestCase("read options", \readOptionTest());
@@ -544,7 +544,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
                 format);
             assertEq(2000, read(write(format, many, {"max_rows": 2000})).size(), format);
         }
-        # uncompressed size: compressed parts that expand to more than the limit, and less than 100 times
+        # uncompressed size: compressed parts that expand to more than the limit
         string text = filler(2 * 1024 * 1024);
         binary ods = SpreadsheetTestHelper::createZip(odsParts(NOTHING, NOTHING, "<!--" + text + "-->"));
         # the archive is smaller than the limit that its part expands past
@@ -997,17 +997,27 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
     }
 
     zipRatioTest() {
-        # a part that expands more than 100 times is refused once it has expanded to more than 100 KiB, also within
-        # the size limits
+        # parts that expand more than 100 times are read, as those of ordinary workbooks with uniform data do, unless
+        # they exceed the size limits
         binary ods = SpreadsheetTestHelper::createOds("<table:table table:name=\"T\"/>", 2 * 1024 * 1024);
-        assertThrows("SPREADSHEET-LIMIT-ERROR", "expands more than 100 times", \read(), (ods,));
+        assertGt(ods.size() * 100, 2 * 1024 * 1024);
+        assertEq((), read(ods));
+        assertThrows("SPREADSHEET-LIMIT-ERROR", "max_uncompressed_size", \read(),
+            (ods, {"max_uncompressed_size": 2 * 1024 * 1024}));
+        # uniform cells
+        string row = "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>x</text:p>"
+            "</table:table-cell></table:table-row>";
+        ods = SpreadsheetTestHelper::createOds("<table:table table:name=\"T\">" + strmul(row, 20000)
+            + "</table:table>", 0);
+        assertGt(ods.size() * 100, row.size() * 20000);
+        assertEq(19999, read(ods).size());
         binary xlsx = SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>"
             + strmul(" ", 2 * 1024 * 1024) + "x</t></is></c></row>");
-        assertThrows("SPREADSHEET-LIMIT-ERROR", "expands more than 100 times", \read(), (xlsx,));
-        # a highly compressible part under 100 KiB is read
-        ods = SpreadsheetTestHelper::createOds("<table:table table:name=\"T\"/>", 90 * 1024);
-        assertEq((), read(ods));
-        # a large part that compresses less than 100 times is read
+        assertGt(xlsx.size() * 100, 2 * 1024 * 1024);
+        assertEq((), read(xlsx));
+        assertThrows("SPREADSHEET-LIMIT-ERROR", "max_uncompressed_size", \read(),
+            (xlsx, {"max_uncompressed_size": 2 * 1024 * 1024}));
+        # a large part that compresses less is read as well
         ods = SpreadsheetTestHelper::createZip(odsParts(NOTHING, NOTHING, "<!--" + filler(2 * 1024 * 1024)
             + "-->"));
         assertEq(({"A": "x", "B": 5},), read(ods));
@@ -1018,7 +1028,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             (SpreadsheetTestHelper::createZip(parts),));
     }
 
-    #! Returns text of at least the given size that compresses less than 100 times
+    #! Returns text of at least the given size that is not uniform
     static string filler(int size) {
         list<string> l = ();
         int len = 0;
@@ -1092,7 +1102,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             "corrupt-xls": (binary("\xd0\xcf\x11\xe0 not an OLE2 file"), {"format": "xls"}),
             # a limit refusal
             "limit": (SpreadsheetTestHelper::createOds("<table:table table:name=\"T\"/>", 2 * 1024 * 1024),
-                NOTHING),
+                {"max_uncompressed_size": 1024 * 1024}),
         };
     }
 
