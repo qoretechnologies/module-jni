@@ -23,7 +23,6 @@
 */
 
 
-%module-cmd(jni) import java.time.Duration
 %module-cmd(jni) import org.qore.dataprovider.kafka.QoreKafkaProducer
 
 namespace Priv {
@@ -45,11 +44,8 @@ class KafkaProducerHolder {
 
     #! Closes the producer, which ends its thread and its connections
     destructor() {
-        try {
-            prod.close(Duration::ZERO);
-        } catch (hash<ExceptionInfo> ex) {
-            # the producer is closed also if it reports an error, and there is no caller to give the error to
-        }
+        # an error is ignored: this object has no logger, and there is no caller to give the error to
+        KafkaClientCloser::close(prod);
     }
 
     #! Sends a message and returns the information about the record

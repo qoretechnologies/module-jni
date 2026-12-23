@@ -58,6 +58,9 @@ module KafkaDataProvider {
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::KafkaClientCloser::init();
+
         # register connection schemes
         ConnectionSchemeCache::registerScheme("kafka", KafkaConnection::ConnectionScheme);
 

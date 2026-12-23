@@ -17,6 +17,10 @@
 %requires jni
 
 %module-cmd(jni) import java.lang.Thread
+%module-cmd(jni) import java.lang.management.ManagementFactory
+%module-cmd(jni) import javax.management.ObjectName
+
+%include LentClientCloseTest.qc
 
 %exec-class KafkaDataProviderTest
 
@@ -56,6 +60,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("form of a Kafka server", \serverFormTest());
         addTestCase("closed Kafka producers", \closedProducersTest());
         addTestCase("closed Kafka consumers", \closedConsumersTest());
+        addTestCase("clients of lent Kafka providers", \lentClientsTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka record compression", \kafkaCompressionTest());
@@ -553,6 +558,48 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         assertEq("KafkaConsumerDataProvider", cons.className(), "consumer: " + label);
     }
 
+    #! the client of a provider is closed also when code that the host lent it to has the last reference
+    lentClientsTest() {
+        KafkaConnection conn("test", "test", "kafka://127.0.0.1:1");
+        LentClientCloseTest::check(self, "producer", AbstractDataProvider sub () {
+            return new KafkaProducerDataProvider(conn);
+        }, int sub () {
+            return countKafkaThreads("kafka-producer-network-thread");
+        });
+        LentClientCloseTest::check(self, "consumer", AbstractDataProvider sub () {
+            return new KafkaConsumerDataProvider(conn, {"topics": ("topic",), "group.id": "group"});
+        }, int sub () {
+            # Kafka registers each open client with the platform's MBean server
+            return ManagementFactory::getPlatformMBeanServer()
+                .queryNames(new ObjectName("kafka.consumer:type=app-info,id=*"), NOTHING).size();
+        });
+
+        # the class that closes the clients cannot be reached outside the module, also not by its name
+        assertEq("KafkaConnection", Class::forName("KafkaDataProvider::KafkaConnection").getName());
+        foreach string name in (("Priv::KafkaClientCloser", "KafkaClientCloser",
+            "KafkaDataProvider::Priv::KafkaClientCloser")) {
+            assertThrows("UNKNOWN-CLASS", sub () { Class::forName(name); });
+            assertThrows("UNKNOWN-CLASS", sub () { call_static_method(name, "init"); });
+            foreach int po in ((0, PO_LOCKDOWN & ~PO_NO_MODULES)) {
+                # a public class of the module is found
+                parseWithModule(po, "sub ok(KafkaConnection c) {}");
+                foreach string method in (("init", "close")) {
+                    assertThrows("PARSE-EXCEPTION", "cannot resolve call", sub () {
+                        parseWithModule(po, "sub reach() { " + name + "::" + method + "(); }");
+                    });
+                }
+            }
+        }
+    }
+
+    #! Parses code in a new Program with the given parse options that has the module
+    private static parseWithModule(int po, string src) {
+        Program p(PO_NEW_STYLE | po);
+        p.setScriptPath(get_script_path());
+        p.loadModule("KafkaDataProvider");
+        p.parse(src, "code");
+    }
+
     #! Returns the number of threads of Kafka clients whose names start with the given text
     private int countKafkaThreads(string name) {
         int rv = 0;
@@ -655,8 +702,24 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             # the polling thread uses the provider, so it is not deleted at the end of the block
             delete consumer;
         }
-        assertEq(0, countKafkaThreads("kafka-coordinator-heartbeat-thread"));
         assertLt(20s, now_us() - start, "a polling consumer without a broker is closed without a long wait");
+
+        {
+            # a server that accepts the connection and never answers sees the end of the connection
+            Socket server();
+            server.bindINET("127.0.0.1", "0");
+            server.listen();
+            KafkaConsumerDataProvider consumer(new KafkaConnection("test", "test", "kafka://127.0.0.1:"
+                + server.getSocketInfo().port), opts);
+            consumer.observersReady();
+            Socket client = server.accept(30s);
+            delete consumer;
+            assertThrows("SOCKET-CLOSED", sub () {
+                while (True) {
+                    client.recvBinary(1, 30s);
+                }
+            });
+        }
     }
 
     kafkaIntegrationTest() {

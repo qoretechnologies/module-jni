@@ -395,7 +395,7 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
 
     destructor() {
         if (cons) {
-            stopEvents();
+            stopEventsIntern(True);
         }
     }
 
@@ -600,20 +600,39 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
     /** Stops polling for new events
     */
     stopEvents() {
+        stopEventsIntern(False);
+    }
+
+    #! Stops polling for new events and closes the consumer
+    /** @param destroy if @ref True, the provider is being deleted: the consumer is closed also if the last reference to
+        the provider ended in code under a sandbox that refuses uncontrolled APIs
+    */
+    private:internal stopEventsIntern(bool destroy) {
         bool wait;
         {
             AutoLock al(event_m);
             wait = events_started;
         }
         if (!wait) {
-            closeConsumer();
+            closeConsumer(destroy);
             return;
         }
-        cons.stop();
+        if (destroy) {
+            closeForDestructor(True);
+        } else {
+            cons.stop();
+        }
         event_wg.wait();
     }
 
-    private closeConsumer() {
+    #! Stops or closes the consumer when the provider is deleted
+    private:internal closeForDestructor(bool stop) {
+        if (*string err = Priv::KafkaClientCloser::close(cons, stop)) {
+            LoggerWrapper::debug("KafkaConsumerDataProvider: error closing the Kafka client: %s", err);
+        }
+    }
+
+    private:internal closeConsumer(bool destroy = False) {
         bool close;
         {
             AutoLock al(event_m);
@@ -621,7 +640,11 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             events_closed = True;
         }
         if (close) {
-            cons.done();
+            if (destroy) {
+                closeForDestructor(False);
+            } else {
+                cons.done();
+            }
         }
     }
 
