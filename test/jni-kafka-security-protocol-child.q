@@ -284,6 +284,27 @@ const Unused = {
     "trust-store": {"ssl.truststore.location": "/nonexistent/Value4.pem"},
 };
 
+#! What can be before the host of a server
+const ServerForms = ("", "kafka://", "KAFKA://", "PLAINTEXT://", "SSL://", "SASL_PLAINTEXT://", "SASL_SSL://", "ssl://",
+    "tls://", "kafkas://", "kafka://tls://", " tls://", "kafka:// tls://",
+    "user:tls://@");
+
+#! Tries to log in at a broker without TLS that is given with another protocol, and prints what the broker saw
+sub server_protocol(string label, *string url, *string server) {
+    object broker = pgm.callFunction("get_broker", "", StorePassword, False, True);
+    on_exit { broker.close(); }
+    string address = "127.0.0.1:" + broker.getPort();
+    hash<auto!> opts = {"security.protocol": "SASL_PLAINTEXT"} + plain;
+    if (server) {
+        opts."bootstrap.servers" = (sprintf(server, address),);
+    }
+    out("server-refused:" + label, run_code(sub () {
+        KafkaProducerDataProvider p(get_connection(url ? sprintf(url, address) : Url, opts));
+        broker.await("METADATA");
+    }));
+    out("server-refused:" + label + ":broker", broker.getLog());
+}
+
 #! Creates a client of a connection and prints its result and the warnings
 sub warnings(string label, code<KafkaConnection()> get) {
     foreach string kind in ("producer", "consumer") {
@@ -381,6 +402,52 @@ warnings("server-protocol-additional", KafkaConnection sub () {
 warnings("server-protocol-same", KafkaConnection sub () {
     return get_connection("SSL://127.0.0.1:1", {"security.protocol": "SSL"} + tls);
 });
+
+# with a given protocol: a new connection is refused, and the broker, which accepts the login, sees no client
+foreach hash<auto> i in ({
+    "SSL": "SSL://%s",
+    "ssl": "ssl://%s",
+    "tls": "tls://%s",
+    "kafkas": "kafkas://%s",
+    "https": "https://%s",
+}.pairIterator()) {
+    server_protocol("url:" + i.key, i.value);
+}
+foreach string scheme in (("SSL", "SASL_SSL", "sasl_ssl", "tls", "kafkas", "https")) {
+    server_protocol("option:" + scheme, NOTHING, scheme + "://%s");
+}
+# each protocol with each form of a server
+foreach string protocol in ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL") {
+    foreach string server in (ServerForms) {
+        out(sprintf("server-form:%s:%s", protocol, server), run_code(sub () {
+            get_connection(Url, {"security.protocol": protocol, "bootstrap.servers": (server + "127.0.0.1:2",)});
+        }));
+    }
+}
+# the error gives no part of the server
+out("server-login", run_code(sub () {
+    get_connection(Url, {"security.protocol": "SSL", "bootstrap.servers": ("SASL_SSL://Value1:Value2@127.0.0.1:1",)});
+}));
+# a server with a character that is not valid in its encoding
+out("server-encoding", run_code(sub () {
+    string server = binary_to_string(binary("tls://h") + <ff> + binary(":1"), "UTF-8");
+    get_connection(Url, {"security.protocol": "SASL_PLAINTEXT", "bootstrap.servers": (server,)});
+}));
+# the option is one of connections only: a parent data provider without a connection does not pass it to a client
+out("server-provider", run_code(sub () {
+    KafkaDataProvider p({"server": "tls://127.0.0.1:1", "security.protocol": "PLAINTEXT"});
+    p.getChildProvider("producer");
+}));
+# an existing connection has a warning only, with and without the option
+foreach string scheme in ("SSL", "tls") {
+    string url = scheme + "://127.0.0.1:1";
+    warnings("server-not-given:" + scheme, KafkaConnection sub () { return get_connection(url); });
+    foreach bool deserialize in ((False, True)) {
+        warnings(sprintf("server-%s:%s", deserialize ? "deserialized" : "changed", scheme), KafkaConnection sub () {
+            return get_connection(url, NOTHING, {"security.protocol": "PLAINTEXT"}, deserialize);
+        });
+    }
+}
 
 # the option
 out("first", (keys KafkaConnection::ConnectionScheme.options)[0]);

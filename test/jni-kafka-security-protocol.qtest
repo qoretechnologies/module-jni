@@ -37,6 +37,16 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
         };
 
         #! The possible values in the messages
+        #! The forms of a server that are accepted with a protocol, except those that are with every protocol
+        const AcceptedForms = {
+            "PLAINTEXT": ("PLAINTEXT://",),
+            "SSL": ("SSL://", "ssl://", "tls://", "kafkas://", "kafka://tls://", " tls://",
+                "kafka:// tls://"),
+            "SASL_PLAINTEXT": ("SASL_PLAINTEXT://",),
+            "SASL_SSL": ("SASL_SSL://", "tls://", "kafkas://", "kafka://tls://", " tls://",
+                "kafka:// tls://"),
+        };
+
         const Values = "\"PLAINTEXT\" (no TLS and no login), \"SSL\" (TLS), \"SASL_PLAINTEXT\" (login) and "
             "\"SASL_SSL\" (TLS and login)";
 
@@ -57,6 +67,8 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
         addTestCase("the first bytes of a client", \firstBytesTest());
         addTestCase("no warning", \noWarningTest());
         addTestCase("a protocol that is given for a server", \serverTest());
+        addTestCase("a protocol that is given for a server: a new connection", \serverRefusedTest());
+        addTestCase("a protocol that is given for a server: every form", \serverFormTest());
         set_return_value(main());
     }
 
@@ -188,6 +200,49 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
         }
         # no result gives a value
         assertEq((), (map $1.key, res.pairIterator(), $1.value =~ /Value[1-6]/), "values in the results");
+
+        # connections that exist already
+        foreach string label in ("server-not-given:SSL", "server-changed:SSL", "server-deserialized:SSL",
+                "server-not-given:tls", "server-changed:tls", "server-deserialized:tls") {
+            foreach string client in (Clients) {
+                assertEq("ok", res{label + ":" + client}, label + ": " + client);
+                assertEq(warning, res{label + ":" + client + ":warnings"}, label + ": " + client);
+            }
+        }
+    }
+
+    serverRefusedTest() {
+        string err = getServerError("SASL_PLAINTEXT");
+        list<string> labels = map $1, keys res, $1 =~ /^server-refused:.*(?<!:broker)$/;
+        assertEq(5 + 6, labels.size(), "number of servers");
+        foreach string label in (labels) {
+            assertEq(err, res{label}, label);
+            assertEq("", res{label + ":broker"}, label + ": what the broker saw");
+        }
+        assertEq(getServerError("SSL"), res."server-login");
+        assertRegex("^INVALID-ENCODING: ", res."server-encoding");
+        assertRegex("^CONSTRUCTOR-ERROR: .*security[.]protocol", res."server-provider");
+    }
+
+    #! Each protocol with each form of a server
+    serverFormTest() {
+        int count;
+        foreach hash<auto> i in (res.pairIterator()) {
+            *list<*string> m = (i.key =~ x/^server-form:([A-Z_]+):(.*)$/);
+            if (!m) {
+                continue;
+            }
+            ++count;
+            bool ok = inlist(m[1], ("", "kafka://", "KAFKA://", "user:tls://@") + AcceptedForms{m[0]});
+            assertEq(ok ? "ok" : getServerError(m[0]), i.value, i.key);
+        }
+        assertEq(4 * 14, count, "number of combinations");
+    }
+
+    private static string getServerError(string protocol) {
+        return sprintf("CONNECTION-OPTION-ERROR: connection \"k\" has a server that is given with another protocol "
+            "than the given \"security.protocol\" option, which is %y and is used for all servers; give each server as "
+            "host:port, or use another one of the possible values: %s", protocol, Values);
     }
 
     #! Returns the cases with a protocol that does not use the options, as "<protocol>:<options>"

@@ -437,7 +437,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         default, and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
         @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
         @throw CONNECTION-OPTION-ERROR the \c security.protocol option is given, and the protocol does not use a login
-        or TLS option that is given as well
+        or TLS option that is given as well, or a server is given with another protocol
     */
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr,
@@ -467,7 +467,8 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         - tags (optional hash): tags for the connection; no default value
 
         @throw CONNECTION-OPTION-ERROR missing or invalid connection option or attribute, or the
-        \c security.protocol option is given, and the protocol does not use a login or TLS option that is given as well
+        \c security.protocol option is given, and the protocol does not use a login or TLS option that is given as well,
+        or a server is given with another protocol
         @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
         @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the default,
@@ -524,7 +525,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return config;
     }
 
-    #! Refuses options of a new connection that its security protocol does not use (qore#9812)
+    #! Refuses options and servers of a new connection that do not match its security protocol (qore#9812)
     /** Only if the \c security.protocol option is given: a stored connection without it, which can have been created
         before the option was supported, is created again in the same way as a new one, so it works as
         before, and the data providers log a warning when they create a client (see logUnusedOptions())
@@ -538,6 +539,13 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                 "option, so the options %y have no effect; remove these options, or use another one of the possible "
                 "values: %s", name, KafkaDataProviderBase::getMissingSecurity(opts), unused,
                 KafkaDataProviderBase::SecurityProtocolDesc);
+        }
+        # the client would ignore the protocol of the server; the server is not given, as it can have a login
+        if (KafkaDataProviderBase::hasOtherServerProtocol(getKafkaOptions())) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y has a server that is given with another protocol "
+                "than the given \"security.protocol\" option, which is %y and is used for all servers; give each "
+                "server as host:port, or use another one of the possible values: %s", name,
+                KafkaDataProviderBase::getSecurityProtocol(opts), KafkaDataProviderBase::SecurityProtocolDesc);
         }
     }
 

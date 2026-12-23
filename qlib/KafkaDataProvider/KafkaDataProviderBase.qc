@@ -494,7 +494,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     }
 
     #! Returns @ref True if a server is given with another security protocol than the one that the client uses
-    /** The client ignores a protocol before the host of a server, as in <tt>SASL_SSL://host:9093</tt> (qore#9812)
+    /** The client ignores what is before the host of a server, as in <tt>SASL_SSL://host:9093</tt> (qore#9812).  One of
+        its security protocols must be the one that the client uses.  Another name, as in <tt>tls://host:9093</tt>, can
+        stand for TLS, so it is only accepted if the client uses TLS; \c kafka stands for no protocol.
 
         @param opts the client options
 
@@ -503,10 +505,23 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     static bool hasOtherServerProtocol(*hash<auto> opts) {
         string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
         foreach string server in (KafkaDataProviderBase::getBootstrapServers(opts."bootstrap.servers")) {
-            *string scheme = (server =~ x/^([A-Za-z_]+):\/\//)[0];
-            if (scheme && inlist(scheme.upr(), KafkaServerSchemes) && scheme.upr() != protocol) {
+            if (KafkaDataProviderBase::isOtherServerProtocol(server, protocol)) {
                 return True;
             }
+        }
+        return False;
+    }
+
+    #! Returns @ref True if a server starts with another security protocol than the given one
+    private:internal static bool isOtherServerProtocol(string server, string protocol) {
+        string rest = server;
+        while (*string scheme = (rest =~ x/^\s*([^\s:\/@]+):\/\//)[0]) {
+            scheme = scheme.upr();
+            if (scheme != "KAFKA" && scheme != protocol) {
+                return !inlist(protocol, TlsProtocols) || inlist(scheme, KafkaServerSchemes);
+            }
+            # another one can follow, as in kafka://SSL://host:9093
+            rest = rest.substr(rest.find("://") + 3);
         }
         return False;
     }
