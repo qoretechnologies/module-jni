@@ -38,6 +38,26 @@ for a checkout next to the qore one), whatever directory cmake runs in.
   QORE_GIT_ROOT (env -u QORE_GIT_ROOT cmake ..) or give -DQore_DIR=<prefix>/lib64/cmake/Qore
   (the configure prints the Qore_DIR that it uses).
 
+Upgrading provider JARs
+-----------------------
+
+A full source install records SHA-256 digests and relative provider JAR names in
+.qore-jni-jars under the user module directory. On upgrade it removes retired
+files that still match the record. Only installed files matching the source
+or build JAR are recorded, even when CMake reports a file as up to date.
+Keep the record with the installed tree.
+Without a record, only exact historical dependencies in cmake/LegacyProviderJars.txt
+qualify. Provider classpaths use explicit filenames in the .qm files. A separate
+application that adds the whole directory to its classpath may load old versions.
+
+RPM and Debian builds set -DQORE_JNI_PACKAGE_BUILD=ON to leave file ownership
+to the package manager. Component installs also skip reconciliation.
+
+To reproduce the legacy list from a complete checkout with release tags, run
+    python3 cmake/legacy-provider-jars.py > cmake/LegacyProviderJars.txt
+It includes tagged releases and pre-manifest develop snapshots through 2ba7754a
+(including the Camel 4.8.0 dependencies). Future upgrades use the install record.
+
 Building as a user, installing as root
 --------------------------------------
 

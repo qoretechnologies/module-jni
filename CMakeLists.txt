@@ -377,6 +377,7 @@ set(QORE_STAGED_QLIB_DIR ${CMAKE_BINARY_DIR}/qlib)
 # git reports as untracked and ignored are moved into ${CMAKE_BINARY_DIR}/stale-source-jars/ first (qore#9532).
 option(QORE_JNI_QUARANTINE_STALE_SOURCE_JARS
     "Move stale generated provider jars that git reports as untracked and ignored out of the source qlib/" ON)
+include(${CMAKE_SOURCE_DIR}/cmake/QoreJniInstalledJars.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/QoreJniStaleSourceJars.cmake)
 qore_jni_handle_stale_source_jars("${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}" ${QORE_JNI_QUARANTINE_STALE_SOURCE_JARS})
 
@@ -2305,6 +2306,11 @@ add_test(NAME qore_build_module_path
         -DQORE_EXECUTABLE=${QORE_EXECUTABLE}
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/qore-build-module-path
         -P ${CMAKE_SOURCE_DIR}/test/test-qore-build-module-path.cmake)
+add_test(NAME java_provider_profile_installed_jars
+    COMMAND ${CMAKE_COMMAND}
+        -DHELPERS=${CMAKE_SOURCE_DIR}/cmake
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/installed-provider-jars-test
+        -P ${CMAKE_SOURCE_DIR}/test/test-installed-provider-jars.cmake)
 # stale generated provider jars in the source qlib/ are moved into the build tree only when that is safe, and the
 # configure fails on the others (qore#9532)
 add_test(NAME stale_source_jars
@@ -2350,3 +2356,7 @@ add_test(NAME jni_qlib_jar_dependencies
         -DBUILD_DIR=${CMAKE_BINARY_DIR}
         "-DGENERATOR=${CMAKE_GENERATOR}"
         -P ${CMAKE_SOURCE_DIR}/test/test-jni-qlib-jar-dependencies.cmake)
+
+# Keep this after every install rule so a failed catalog, profile or metadata
+# install leaves the previous JARs and ownership record available for retry.
+qore_jni_finalize_jar_install()
