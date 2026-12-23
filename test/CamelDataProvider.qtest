@@ -38,6 +38,8 @@
 # the Java context of the module, to add routes to
 %module-cmd(jni) import org.qore.dataprovider.camel.QoreCamelContext
 
+%module-cmd(jni) import org.qore.dataprovider.camel.CamelTestHelper
+
 %exec-class CamelDataProviderTest
 
 public class CamelDataProviderTest inherits QUnit::Test {
@@ -50,6 +52,7 @@ public class CamelDataProviderTest inherits QUnit::Test {
         addTestCase("factory test", \testFactory());
         addTestCase("action registration", \testActionRegistration());
         addTestCase("child providers", \testChildProviders());
+        addTestCase("file endpoint defaults and URI options", \testFileOptions());
         addTestCase("context lifecycle", \testContextLifecycle());
         addTestCase("send via direct", \testSendViaDirect());
         addTestCase("routes list", \testRoutesList());
@@ -57,6 +60,10 @@ public class CamelDataProviderTest inherits QUnit::Test {
         addTestCase("endpoint credentials masked in routes", \testRoutesMasked());
 
         set_return_value(main());
+    }
+
+    private testFileOptions() {
+        assertEq("true/false true/true false/false", CamelTestHelper::fileOptions());
     }
 
     private testFactory() {

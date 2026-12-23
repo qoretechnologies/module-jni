@@ -54,7 +54,6 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/angus-activation-2.0.2.jar",
         "qlib/EmailDataProvider/jar/angus-activation-2.0.2.jar"
       ],
       "sha256": "6dd3bcffc22bce83b07376a0e2e094e4964a3195d4118fb43e380ef35436cc1e",
@@ -74,6 +73,7 @@
         }
       ],
       "paths": [
+        "qlib/CamelDataProvider/jar/angus-activation-2.0.3.jar",
         "qlib/TikaDataProvider/jar/angus-activation-2.0.3.jar"
       ],
       "sha256": "a6bd35c538cf90fff941ad6258c40c08fca0b5c9c3f536c657114f27ce0527a7",
@@ -563,8 +563,8 @@
         "url": "https://repo.maven.apache.org/maven2/com/github/ben-manes/caffeine/caffeine/3.1.8/caffeine-3.1.8.jar"
       }
     },
-    "camel-api-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-api:4.8.9",
+    "camel-api-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-api:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -573,17 +573,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-api-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-api-4.22.3.jar"
       ],
-      "sha256": "901e7eb70f0f04641192a5a08b36e9403f815902d7077e249fdff7988ee07df8",
+      "sha256": "0022571118fee40b347d8208f7c60ad046d08b2e2dd171f7fb56e94d16cfc857",
       "upstream": {
-        "sha256": "901e7eb70f0f04641192a5a08b36e9403f815902d7077e249fdff7988ee07df8",
-        "size": 613365,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-api/4.8.9/camel-api-4.8.9.jar"
+        "sha256": "0022571118fee40b347d8208f7c60ad046d08b2e2dd171f7fb56e94d16cfc857",
+        "size": 729735,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-api/4.22.3/camel-api-4.22.3.jar"
       }
     },
-    "camel-base-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-base:4.8.9",
+    "camel-base-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-base:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -592,17 +592,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-base-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-base-4.22.3.jar"
       ],
-      "sha256": "52b172e171e58df4007daacaf530ddb26dc188cca08772022ecdaed48ac8fc65",
+      "sha256": "464325a5d8ac5e13469af58699d78f079694b4b9cd058aa2e7a0e74ab1d146c9",
       "upstream": {
-        "sha256": "52b172e171e58df4007daacaf530ddb26dc188cca08772022ecdaed48ac8fc65",
-        "size": 198580,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base/4.8.9/camel-base-4.8.9.jar"
+        "sha256": "464325a5d8ac5e13469af58699d78f079694b4b9cd058aa2e7a0e74ab1d146c9",
+        "size": 197598,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base/4.22.3/camel-base-4.22.3.jar"
       }
     },
-    "camel-base-engine-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-base-engine:4.8.9",
+    "camel-base-engine-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-base-engine:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -611,17 +611,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-base-engine-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-base-engine-4.22.3.jar"
       ],
-      "sha256": "f5c537e4b6a76db4ca6fd4c7ddb134f0d7a9ab850ac1bf4b4deb6e5d2c1b28e1",
+      "sha256": "09e5e6c1ee93622a1718600e75be18b4ef44fda081026cecaa4d6ee3ea4000fc",
       "upstream": {
-        "sha256": "f5c537e4b6a76db4ca6fd4c7ddb134f0d7a9ab850ac1bf4b4deb6e5d2c1b28e1",
-        "size": 583935,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base-engine/4.8.9/camel-base-engine-4.8.9.jar"
+        "sha256": "09e5e6c1ee93622a1718600e75be18b4ef44fda081026cecaa4d6ee3ea4000fc",
+        "size": 644612,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base-engine/4.22.3/camel-base-engine-4.22.3.jar"
       }
     },
-    "camel-bean-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-bean:4.8.9",
+    "camel-bean-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-bean:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -630,17 +630,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-bean-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-bean-4.22.3.jar"
       ],
-      "sha256": "b5f6e8b5e43328658ec58c37a01788e1f3172557dfc86d13e32821f5a5f11c56",
+      "sha256": "11c4b8af2b626ad4274b3d3b3ff2e9c4c1fbe2770fa164f20360d38ab254253e",
       "upstream": {
-        "sha256": "b5f6e8b5e43328658ec58c37a01788e1f3172557dfc86d13e32821f5a5f11c56",
-        "size": 155373,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-bean/4.8.9/camel-bean-4.8.9.jar"
+        "sha256": "11c4b8af2b626ad4274b3d3b3ff2e9c4c1fbe2770fa164f20360d38ab254253e",
+        "size": 159678,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-bean/4.22.3/camel-bean-4.22.3.jar"
       }
     },
-    "camel-browse-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-browse:4.8.9",
+    "camel-browse-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-browse:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -649,17 +649,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-browse-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-browse-4.22.3.jar"
       ],
-      "sha256": "477099fddbd05f271fde8e355de3bacf2862f07d49b022b3c669c5e44060c46f",
+      "sha256": "0b61b78325bc043d0e432231c4fa1fab1577109a1fb8c70305d1d17027bd731d",
       "upstream": {
-        "sha256": "477099fddbd05f271fde8e355de3bacf2862f07d49b022b3c669c5e44060c46f",
-        "size": 25971,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-browse/4.8.9/camel-browse-4.8.9.jar"
+        "sha256": "0b61b78325bc043d0e432231c4fa1fab1577109a1fb8c70305d1d17027bd731d",
+        "size": 28837,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-browse/4.22.3/camel-browse-4.22.3.jar"
       }
     },
-    "camel-cluster-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-cluster:4.8.9",
+    "camel-cluster-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-cluster:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -668,17 +668,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-cluster-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-cluster-4.22.3.jar"
       ],
-      "sha256": "a2c7f32de26fd105b2b027397a105d6b61f2d16cda29ad8d32eb933f8aa021d0",
+      "sha256": "3e055b649760cc4c3a0bad83fa0025825e873c3db08505888dce1d6f523043f7",
       "upstream": {
-        "sha256": "a2c7f32de26fd105b2b027397a105d6b61f2d16cda29ad8d32eb933f8aa021d0",
-        "size": 30857,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-cluster/4.8.9/camel-cluster-4.8.9.jar"
+        "sha256": "3e055b649760cc4c3a0bad83fa0025825e873c3db08505888dce1d6f523043f7",
+        "size": 30879,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-cluster/4.22.3/camel-cluster-4.22.3.jar"
       }
     },
-    "camel-controlbus-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-controlbus:4.8.9",
+    "camel-controlbus-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-controlbus:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -687,17 +687,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-controlbus-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-controlbus-4.22.3.jar"
       ],
-      "sha256": "2392773dbdd14131166a1490b927fd149caa15944bc5290c0980e4b60361c5c0",
+      "sha256": "7e15bee097114d0ea8ffd108d2a9cd7c8824e31a032147a5664c74399b7c5488",
       "upstream": {
-        "sha256": "2392773dbdd14131166a1490b927fd149caa15944bc5290c0980e4b60361c5c0",
-        "size": 35122,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-controlbus/4.8.9/camel-controlbus-4.8.9.jar"
+        "sha256": "7e15bee097114d0ea8ffd108d2a9cd7c8824e31a032147a5664c74399b7c5488",
+        "size": 35851,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-controlbus/4.22.3/camel-controlbus-4.22.3.jar"
       }
     },
-    "camel-core-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-core:4.8.9",
+    "camel-core-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-core:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -706,20 +706,20 @@
         }
       ],
       "notice_siblings": [
-        "camel-api-4.8.9.jar"
+        "camel-api-4.22.3.jar"
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-core-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-core-4.22.3.jar"
       ],
-      "sha256": "6e6136e80d603f5f250cba8025bd17d35e170f5378aeb98a2afac9ba22f85c45",
+      "sha256": "585c68ece4471f974853b0c478e01b069f86ff4ce77499d942fe8c58b6b6de1a",
       "upstream": {
-        "sha256": "6e6136e80d603f5f250cba8025bd17d35e170f5378aeb98a2afac9ba22f85c45",
-        "size": 3993,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core/4.8.9/camel-core-4.8.9.jar"
+        "sha256": "585c68ece4471f974853b0c478e01b069f86ff4ce77499d942fe8c58b6b6de1a",
+        "size": 4003,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core/4.22.3/camel-core-4.22.3.jar"
       }
     },
-    "camel-core-catalog-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-core-catalog:4.8.9",
+    "camel-core-catalog-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-core-catalog:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -728,17 +728,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-core-catalog-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-core-catalog-4.22.3.jar"
       ],
-      "sha256": "c928da9df776ef52df390dc179720a4c97e39f0bd0ba2fe935f9d9d00cceb834",
+      "sha256": "9ce26c486e82747e363f5db9b25bac150bdb858c65326a5a05978654b14d8f2b",
       "upstream": {
-        "sha256": "c928da9df776ef52df390dc179720a4c97e39f0bd0ba2fe935f9d9d00cceb834",
-        "size": 47653,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-catalog/4.8.9/camel-core-catalog-4.8.9.jar"
+        "sha256": "9ce26c486e82747e363f5db9b25bac150bdb858c65326a5a05978654b14d8f2b",
+        "size": 49221,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-catalog/4.22.3/camel-core-catalog-4.22.3.jar"
       }
     },
-    "camel-core-engine-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-core-engine:4.8.9",
+    "camel-core-engine-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-core-engine:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -747,17 +747,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-core-engine-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-core-engine-4.22.3.jar"
       ],
-      "sha256": "4ec665253295ad9ecee8d992339a936873c6423f6866f095659d96775fd06543",
+      "sha256": "3f800352600659adf665d745a950f43ae717d2724ebdc06e0b9094f3ccbd3c81",
       "upstream": {
-        "sha256": "4ec665253295ad9ecee8d992339a936873c6423f6866f095659d96775fd06543",
-        "size": 77849,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-engine/4.8.9/camel-core-engine-4.8.9.jar"
+        "sha256": "3f800352600659adf665d745a950f43ae717d2724ebdc06e0b9094f3ccbd3c81",
+        "size": 98360,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-engine/4.22.3/camel-core-engine-4.22.3.jar"
       }
     },
-    "camel-core-languages-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-core-languages:4.8.9",
+    "camel-core-languages-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-core-languages:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -766,17 +766,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-core-languages-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-core-languages-4.22.3.jar"
       ],
-      "sha256": "05906b84ff2286da3080fe3195baf13788d8b9843090de80eea96d7b5aaa5304",
+      "sha256": "e2f8494733cc3b150344b775f2a8abf3d77ed7c0fedb347c645b00d8db767b6d",
       "upstream": {
-        "sha256": "05906b84ff2286da3080fe3195baf13788d8b9843090de80eea96d7b5aaa5304",
-        "size": 241507,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-languages/4.8.9/camel-core-languages-4.8.9.jar"
+        "sha256": "e2f8494733cc3b150344b775f2a8abf3d77ed7c0fedb347c645b00d8db767b6d",
+        "size": 480526,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-languages/4.22.3/camel-core-languages-4.22.3.jar"
       }
     },
-    "camel-core-model-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-core-model:4.8.9",
+    "camel-core-model-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-core-model:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -785,17 +785,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-core-model-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-core-model-4.22.3.jar"
       ],
-      "sha256": "51706e3cb821d6a83d69b8f0482f09144b65cadcb249e48df484b9288405ae0e",
+      "sha256": "f28a8b617821a1d0e989fa35bbaccde8237dcf4d7075e851fb3eb8f1f2f89003",
       "upstream": {
-        "sha256": "51706e3cb821d6a83d69b8f0482f09144b65cadcb249e48df484b9288405ae0e",
-        "size": 1374629,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-model/4.8.9/camel-core-model-4.8.9.jar"
+        "sha256": "f28a8b617821a1d0e989fa35bbaccde8237dcf4d7075e851fb3eb8f1f2f89003",
+        "size": 1432905,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-model/4.22.3/camel-core-model-4.22.3.jar"
       }
     },
-    "camel-core-processor-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-core-processor:4.8.9",
+    "camel-core-processor-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-core-processor:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -804,17 +804,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-core-processor-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-core-processor-4.22.3.jar"
       ],
-      "sha256": "596de7a3bd660fda6f377da8e48568399d2e6def8ab3b81f4ff7da611602e999",
+      "sha256": "715a1ffe7921b422ebd63ca21710358a0ec6be4eedd57d4041b3e5f262d622d8",
       "upstream": {
-        "sha256": "596de7a3bd660fda6f377da8e48568399d2e6def8ab3b81f4ff7da611602e999",
-        "size": 536264,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-processor/4.8.9/camel-core-processor-4.8.9.jar"
+        "sha256": "715a1ffe7921b422ebd63ca21710358a0ec6be4eedd57d4041b3e5f262d622d8",
+        "size": 570587,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-processor/4.22.3/camel-core-processor-4.22.3.jar"
       }
     },
-    "camel-core-reifier-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-core-reifier:4.8.9",
+    "camel-core-reifier-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-core-reifier:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -823,17 +823,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-core-reifier-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-core-reifier-4.22.3.jar"
       ],
-      "sha256": "3e0d713392a1fb8ed6df9f0cd4637e887f9c728d1874a24c8555a5e2ec92b583",
+      "sha256": "ba748cd70578b1db384321fd5cdf89688e897b7fde29a2f9f9bc30f729729dc6",
       "upstream": {
-        "sha256": "3e0d713392a1fb8ed6df9f0cd4637e887f9c728d1874a24c8555a5e2ec92b583",
-        "size": 292082,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-reifier/4.8.9/camel-core-reifier-4.8.9.jar"
+        "sha256": "ba748cd70578b1db384321fd5cdf89688e897b7fde29a2f9f9bc30f729729dc6",
+        "size": 308208,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-reifier/4.22.3/camel-core-reifier-4.22.3.jar"
       }
     },
-    "camel-dataformat-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-dataformat:4.8.9",
+    "camel-dataformat-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-dataformat:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -842,17 +842,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-dataformat-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-dataformat-4.22.3.jar"
       ],
-      "sha256": "b63ad14ae038421eea471df3be78d9a0ca766e0b8b66c6df8aaa217c5131b2ad",
+      "sha256": "d952ffe4928850d68ccf8b37ec36f6763a51262a13d0fb80b96790bd5b8cac52",
       "upstream": {
-        "sha256": "b63ad14ae038421eea471df3be78d9a0ca766e0b8b66c6df8aaa217c5131b2ad",
-        "size": 26576,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataformat/4.8.9/camel-dataformat-4.8.9.jar"
+        "sha256": "d952ffe4928850d68ccf8b37ec36f6763a51262a13d0fb80b96790bd5b8cac52",
+        "size": 28385,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataformat/4.22.3/camel-dataformat-4.22.3.jar"
       }
     },
-    "camel-dataset-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-dataset:4.8.9",
+    "camel-dataset-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-dataset:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -861,17 +861,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-dataset-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-dataset-4.22.3.jar"
       ],
-      "sha256": "c9ae7fdf7cdc2b666dcb165efd6bb570222b8284491724b3ca0b44b5bd8d76cd",
+      "sha256": "69facf027ea74e354b443052f19d988aa8f01ce9bae6f813271ffbf2a9fd226d",
       "upstream": {
-        "sha256": "c9ae7fdf7cdc2b666dcb165efd6bb570222b8284491724b3ca0b44b5bd8d76cd",
-        "size": 55786,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataset/4.8.9/camel-dataset-4.8.9.jar"
+        "sha256": "69facf027ea74e354b443052f19d988aa8f01ce9bae6f813271ffbf2a9fd226d",
+        "size": 56535,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataset/4.22.3/camel-dataset-4.22.3.jar"
       }
     },
-    "camel-direct-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-direct:4.8.9",
+    "camel-direct-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-direct:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -880,17 +880,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-direct-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-direct-4.22.3.jar"
       ],
-      "sha256": "0cacfd692c0a8af4cdedcf9a576f812c912719bcf16f63242cf6990a58dc66e2",
+      "sha256": "92f50dea1b7b48c5bef6ae2499a9d9a0ad0b0747605ab069c137e2cc5d9bc633",
       "upstream": {
-        "sha256": "0cacfd692c0a8af4cdedcf9a576f812c912719bcf16f63242cf6990a58dc66e2",
-        "size": 32923,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-direct/4.8.9/camel-direct-4.8.9.jar"
+        "sha256": "92f50dea1b7b48c5bef6ae2499a9d9a0ad0b0747605ab069c137e2cc5d9bc633",
+        "size": 34987,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-direct/4.22.3/camel-direct-4.22.3.jar"
       }
     },
-    "camel-file-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-file:4.8.9",
+    "camel-file-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-file:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -899,17 +899,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-file-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-file-4.22.3.jar"
       ],
-      "sha256": "dd0e0ec734f91e6cdbc926f64770b372b66edb9f83fe5fcc2ac02cc9eba05377",
+      "sha256": "2fc77990c8b1a009b6c455edfcbed3084ef279a1cf0127ff3a3c0c0369c69f67",
       "upstream": {
-        "sha256": "dd0e0ec734f91e6cdbc926f64770b372b66edb9f83fe5fcc2ac02cc9eba05377",
-        "size": 247643,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-file/4.8.9/camel-file-4.8.9.jar"
+        "sha256": "2fc77990c8b1a009b6c455edfcbed3084ef279a1cf0127ff3a3c0c0369c69f67",
+        "size": 297533,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-file/4.22.3/camel-file-4.22.3.jar"
       }
     },
-    "camel-health-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-health:4.8.9",
+    "camel-health-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-health:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -918,17 +918,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-health-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-health-4.22.3.jar"
       ],
-      "sha256": "f0ceb7ead1c0e1adedec97cce8b45923f82e142505bcb383c07ac347ce224555",
+      "sha256": "30664cf61de6a96b270f180e8926c0b8e0ba60cdb827967db13c68e569edc353",
       "upstream": {
-        "sha256": "f0ceb7ead1c0e1adedec97cce8b45923f82e142505bcb383c07ac347ce224555",
-        "size": 40130,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-health/4.8.9/camel-health-4.8.9.jar"
+        "sha256": "30664cf61de6a96b270f180e8926c0b8e0ba60cdb827967db13c68e569edc353",
+        "size": 44662,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-health/4.22.3/camel-health-4.22.3.jar"
       }
     },
-    "camel-language-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-language:4.8.9",
+    "camel-language-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-language:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -937,17 +937,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-language-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-language-4.22.3.jar"
       ],
-      "sha256": "dd2600837fd1bf1b56aae6a29312c923297c253e49c5f3f8461cb0f51d197f17",
+      "sha256": "cec077fcebd289a2819e38612d0f738eb828948d9d6e6f1dc9fc328ff6ef8e79",
       "upstream": {
-        "sha256": "dd2600837fd1bf1b56aae6a29312c923297c253e49c5f3f8461cb0f51d197f17",
-        "size": 32859,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-language/4.8.9/camel-language-4.8.9.jar"
+        "sha256": "cec077fcebd289a2819e38612d0f738eb828948d9d6e6f1dc9fc328ff6ef8e79",
+        "size": 35340,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-language/4.22.3/camel-language-4.22.3.jar"
       }
     },
-    "camel-log-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-log:4.8.9",
+    "camel-log-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-log:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -956,17 +956,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-log-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-log-4.22.3.jar"
       ],
-      "sha256": "78960eb1b80550535125839e021536628f15f994b8bedd4e9bf41e9f83ecd286",
+      "sha256": "1963e828e132907a59011482feb44f109eb876f437622d4a67b726a384f1d40b",
       "upstream": {
-        "sha256": "78960eb1b80550535125839e021536628f15f994b8bedd4e9bf41e9f83ecd286",
-        "size": 42210,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-log/4.8.9/camel-log-4.8.9.jar"
+        "sha256": "1963e828e132907a59011482feb44f109eb876f437622d4a67b726a384f1d40b",
+        "size": 43030,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-log/4.22.3/camel-log-4.22.3.jar"
       }
     },
-    "camel-main-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-main:4.8.9",
+    "camel-main-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-main:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -975,17 +975,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-main-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-main-4.22.3.jar"
       ],
-      "sha256": "ddf67a240f095a014b8461969e1e6412e94ecf45c26f7b67b8cf46762b33d901",
+      "sha256": "ce45978af5cc35c5348ebcb24e3e56d5dcb8aa1affac073dfa5b3ef66d37ae4d",
       "upstream": {
-        "sha256": "ddf67a240f095a014b8461969e1e6412e94ecf45c26f7b67b8cf46762b33d901",
-        "size": 373638,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-main/4.8.9/camel-main-4.8.9.jar"
+        "sha256": "ce45978af5cc35c5348ebcb24e3e56d5dcb8aa1affac073dfa5b3ef66d37ae4d",
+        "size": 522956,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-main/4.22.3/camel-main-4.22.3.jar"
       }
     },
-    "camel-management-api-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-management-api:4.8.9",
+    "camel-management-api-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-management-api:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -994,17 +994,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-management-api-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-management-api-4.22.3.jar"
       ],
-      "sha256": "de48bd5adfb6a7b1655090b2a7f884054bb314fc38db6c9f34c1f141ca0293e9",
+      "sha256": "3a8dd1c6ac0656bb2c8bf5c8d66e135919fd757aa85dc0952ff3d5fb609aebf8",
       "upstream": {
-        "sha256": "de48bd5adfb6a7b1655090b2a7f884054bb314fc38db6c9f34c1f141ca0293e9",
-        "size": 146714,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-management-api/4.8.9/camel-management-api-4.8.9.jar"
+        "sha256": "3a8dd1c6ac0656bb2c8bf5c8d66e135919fd757aa85dc0952ff3d5fb609aebf8",
+        "size": 157335,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-management-api/4.22.3/camel-management-api-4.22.3.jar"
       }
     },
-    "camel-mock-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-mock:4.8.9",
+    "camel-mock-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-mock:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1013,17 +1013,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-mock-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-mock-4.22.3.jar"
       ],
-      "sha256": "c2ded65022d674af2ada5b20d941090280688dfd3318bb42a13f902dcd800d34",
+      "sha256": "48e934a800d1a39f2569a885df30a62ac47e848fee563d72b0c54ec704e5d21b",
       "upstream": {
-        "sha256": "c2ded65022d674af2ada5b20d941090280688dfd3318bb42a13f902dcd800d34",
-        "size": 107177,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-mock/4.8.9/camel-mock-4.8.9.jar"
+        "sha256": "48e934a800d1a39f2569a885df30a62ac47e848fee563d72b0c54ec704e5d21b",
+        "size": 116842,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-mock/4.22.3/camel-mock-4.22.3.jar"
       }
     },
-    "camel-ref-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-ref:4.8.9",
+    "camel-ref-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-ref:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1032,17 +1032,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-ref-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-ref-4.22.3.jar"
       ],
-      "sha256": "cfcdc03342d77a5e0fb05f2ffdb3dce4fe384354f224c0b2b96129624bc61457",
+      "sha256": "81536dda2a6eef43540a3f6532d2f6c3421aeebc16394cab3ed299068552c562",
       "upstream": {
-        "sha256": "cfcdc03342d77a5e0fb05f2ffdb3dce4fe384354f224c0b2b96129624bc61457",
-        "size": 24583,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-ref/4.8.9/camel-ref-4.8.9.jar"
+        "sha256": "81536dda2a6eef43540a3f6532d2f6c3421aeebc16394cab3ed299068552c562",
+        "size": 25303,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-ref/4.22.3/camel-ref-4.22.3.jar"
       }
     },
-    "camel-rest-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-rest:4.8.9",
+    "camel-rest-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-rest:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1051,17 +1051,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-rest-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-rest-4.22.3.jar"
       ],
-      "sha256": "05fd66e73cb5fef8c7d40a834e41276d25e82aa2a2e1b488cd213edf95ed1764",
+      "sha256": "e6e72f3d5c17054b8288df15323564bc64e09f3170c85dee1cb6a21cfe666c6f",
       "upstream": {
-        "sha256": "05fd66e73cb5fef8c7d40a834e41276d25e82aa2a2e1b488cd213edf95ed1764",
-        "size": 80989,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-rest/4.8.9/camel-rest-4.8.9.jar"
+        "sha256": "e6e72f3d5c17054b8288df15323564bc64e09f3170c85dee1cb6a21cfe666c6f",
+        "size": 82198,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-rest/4.22.3/camel-rest-4.22.3.jar"
       }
     },
-    "camel-saga-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-saga:4.8.9",
+    "camel-saga-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-saga:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1070,17 +1070,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-saga-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-saga-4.22.3.jar"
       ],
-      "sha256": "c1c4d261420441d7c18108b3c5f1e0ef3790da4de2ff1e48d93395da2660d950",
+      "sha256": "853868f8d950ffe6940486fdc9fd72084c2112da459c8d533cad54a3595d520d",
       "upstream": {
-        "sha256": "c1c4d261420441d7c18108b3c5f1e0ef3790da4de2ff1e48d93395da2660d950",
-        "size": 27648,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-saga/4.8.9/camel-saga-4.8.9.jar"
+        "sha256": "853868f8d950ffe6940486fdc9fd72084c2112da459c8d533cad54a3595d520d",
+        "size": 28519,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-saga/4.22.3/camel-saga-4.22.3.jar"
       }
     },
-    "camel-scheduler-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-scheduler:4.8.9",
+    "camel-scheduler-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-scheduler:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1089,17 +1089,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-scheduler-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-scheduler-4.22.3.jar"
       ],
-      "sha256": "388ca1a1b74d2e7ddb5ae0ee0b1d23c312b3ac6af91748e778bb49f35cf520d0",
+      "sha256": "4fbd1be55f189351eead013e537f82904e9787db6f6bd38da120a562a6ebc430",
       "upstream": {
-        "sha256": "388ca1a1b74d2e7ddb5ae0ee0b1d23c312b3ac6af91748e778bb49f35cf520d0",
-        "size": 36441,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-scheduler/4.8.9/camel-scheduler-4.8.9.jar"
+        "sha256": "4fbd1be55f189351eead013e537f82904e9787db6f6bd38da120a562a6ebc430",
+        "size": 38143,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-scheduler/4.22.3/camel-scheduler-4.22.3.jar"
       }
     },
-    "camel-seda-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-seda:4.8.9",
+    "camel-seda-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-seda:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1108,17 +1108,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-seda-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-seda-4.22.3.jar"
       ],
-      "sha256": "bf3687b1fd3d8edd13d2053aa1534510dd3907bab3f3358561d2fc7c5c331702",
+      "sha256": "62c839a5eabca740329581c4d0c043cdc0ee4c2c903b04fd41a0f32272280d76",
       "upstream": {
-        "sha256": "bf3687b1fd3d8edd13d2053aa1534510dd3907bab3f3358561d2fc7c5c331702",
-        "size": 61786,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-seda/4.8.9/camel-seda-4.8.9.jar"
+        "sha256": "62c839a5eabca740329581c4d0c043cdc0ee4c2c903b04fd41a0f32272280d76",
+        "size": 72247,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-seda/4.22.3/camel-seda-4.22.3.jar"
       }
     },
-    "camel-stub-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-stub:4.8.9",
+    "camel-stub-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-stub:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1127,17 +1127,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-stub-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-stub-4.22.3.jar"
       ],
-      "sha256": "148ea35e3b382ee6fbf553df209b0fba9f769ef95efe7c0bec05b099fd511ac0",
+      "sha256": "a1dfcc06fb5d31fe4a0981d94136c50b04cf968ea69f066fa27f17f4f70dcc67",
       "upstream": {
-        "sha256": "148ea35e3b382ee6fbf553df209b0fba9f769ef95efe7c0bec05b099fd511ac0",
-        "size": 35012,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-stub/4.8.9/camel-stub-4.8.9.jar"
+        "sha256": "a1dfcc06fb5d31fe4a0981d94136c50b04cf968ea69f066fa27f17f4f70dcc67",
+        "size": 36814,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-stub/4.22.3/camel-stub-4.22.3.jar"
       }
     },
-    "camel-support-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-support:4.8.9",
+    "camel-support-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-support:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1146,17 +1146,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-support-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-support-4.22.3.jar"
       ],
-      "sha256": "95e5cb624f847ba9d58b0d3781dbc1b98c6d6ced9be609e4a5583ca701ddf59c",
+      "sha256": "71b6a9b847347b288612efd0ee12560be18e4a3932d1a7c36bf11f66377b66f0",
       "upstream": {
-        "sha256": "95e5cb624f847ba9d58b0d3781dbc1b98c6d6ced9be609e4a5583ca701ddf59c",
-        "size": 982155,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-support/4.8.9/camel-support-4.8.9.jar"
+        "sha256": "71b6a9b847347b288612efd0ee12560be18e4a3932d1a7c36bf11f66377b66f0",
+        "size": 1119470,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-support/4.22.3/camel-support-4.22.3.jar"
       }
     },
-    "camel-timer-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-timer:4.8.9",
+    "camel-timer-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-timer:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1165,17 +1165,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-timer-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-timer-4.22.3.jar"
       ],
-      "sha256": "f8e9a6fa0f0a84ec187232acef1e4d90e69fd7cde04481028c9edf2e565c0336",
+      "sha256": "d6b76075f693d4995d6b8951fd209caa52777d912b791b43c1e425469100a674",
       "upstream": {
-        "sha256": "f8e9a6fa0f0a84ec187232acef1e4d90e69fd7cde04481028c9edf2e565c0336",
-        "size": 38878,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-timer/4.8.9/camel-timer-4.8.9.jar"
+        "sha256": "d6b76075f693d4995d6b8951fd209caa52777d912b791b43c1e425469100a674",
+        "size": 40410,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-timer/4.22.3/camel-timer-4.22.3.jar"
       }
     },
-    "camel-tooling-model-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-tooling-model:4.8.9",
+    "camel-tooling-model-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-tooling-model:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1184,17 +1184,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-tooling-model-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-tooling-model-4.22.3.jar"
       ],
-      "sha256": "b8a76915e72a5d30b51f12f57c00f21731324c656afa5c289ccfc65e5ef6c9e8",
+      "sha256": "90d782b0e357bed9bad9f42a3588b896bdd92971b912a8a9e969783f2ace3800",
       "upstream": {
-        "sha256": "b8a76915e72a5d30b51f12f57c00f21731324c656afa5c289ccfc65e5ef6c9e8",
-        "size": 55343,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-tooling-model/4.8.9/camel-tooling-model-4.8.9.jar"
+        "sha256": "90d782b0e357bed9bad9f42a3588b896bdd92971b912a8a9e969783f2ace3800",
+        "size": 72581,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-tooling-model/4.22.3/camel-tooling-model-4.22.3.jar"
       }
     },
-    "camel-util-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-util:4.8.9",
+    "camel-util-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-util:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1203,17 +1203,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-util-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-util-4.22.3.jar"
       ],
-      "sha256": "906855f94dd18d1fa6354f61d48606351bb12281369a57d2f36721ce517fb83e",
+      "sha256": "a1e5843d25d997538f6309249b3ebdc02bcfcc319925bc1566a7167bc13aa589",
       "upstream": {
-        "sha256": "906855f94dd18d1fa6354f61d48606351bb12281369a57d2f36721ce517fb83e",
-        "size": 205392,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util/4.8.9/camel-util-4.8.9.jar"
+        "sha256": "a1e5843d25d997538f6309249b3ebdc02bcfcc319925bc1566a7167bc13aa589",
+        "size": 292856,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util/4.22.3/camel-util-4.22.3.jar"
       }
     },
-    "camel-util-json-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-util-json:4.8.9",
+    "camel-util-json-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-util-json:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1222,17 +1222,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-util-json-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-util-json-4.22.3.jar"
       ],
-      "sha256": "168d82cd3d0d4d286a9b26d3082a47b23e890a27dced3ad2ad9c2c87179070f4",
+      "sha256": "2e7b7f17927ecd59dbb96feeb6ae313de268203401b2b6dde18621d1793ecf7d",
       "upstream": {
-        "sha256": "168d82cd3d0d4d286a9b26d3082a47b23e890a27dced3ad2ad9c2c87179070f4",
-        "size": 40114,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util-json/4.8.9/camel-util-json-4.8.9.jar"
+        "sha256": "2e7b7f17927ecd59dbb96feeb6ae313de268203401b2b6dde18621d1793ecf7d",
+        "size": 43010,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util-json/4.22.3/camel-util-json-4.22.3.jar"
       }
     },
-    "camel-validator-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-validator:4.8.9",
+    "camel-validator-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-validator:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1241,17 +1241,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-validator-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-validator-4.22.3.jar"
       ],
-      "sha256": "0565e7efd4230b01ec17005d44f70a3a775198647fc8f382822b188a7b20a2db",
+      "sha256": "0c5cb309cb92ab208e975346ecb09dbdd8c2de37ef9bb0f01e7ad7d557ec6b46",
       "upstream": {
-        "sha256": "0565e7efd4230b01ec17005d44f70a3a775198647fc8f382822b188a7b20a2db",
-        "size": 36354,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-validator/4.8.9/camel-validator-4.8.9.jar"
+        "sha256": "0c5cb309cb92ab208e975346ecb09dbdd8c2de37ef9bb0f01e7ad7d557ec6b46",
+        "size": 37067,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-validator/4.22.3/camel-validator-4.22.3.jar"
       }
     },
-    "camel-xml-io-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-xml-io:4.8.9",
+    "camel-xml-io-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-xml-io:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1260,17 +1260,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-xml-io-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-xml-io-4.22.3.jar"
       ],
-      "sha256": "a11bdd4d06b6df4b4735aff9828187007c60300309c277f5918bb8144341c4c1",
+      "sha256": "e79c9b72cfc4a284460d243104d9bb7079fba7a849ac20970a568b7ade30f83a",
       "upstream": {
-        "sha256": "a11bdd4d06b6df4b4735aff9828187007c60300309c277f5918bb8144341c4c1",
-        "size": 259494,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io/4.8.9/camel-xml-io-4.8.9.jar"
+        "sha256": "e79c9b72cfc4a284460d243104d9bb7079fba7a849ac20970a568b7ade30f83a",
+        "size": 389684,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io/4.22.3/camel-xml-io-4.22.3.jar"
       }
     },
-    "camel-xml-io-util-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-xml-io-util:4.8.9",
+    "camel-xml-io-util-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-xml-io-util:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1279,17 +1279,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-xml-io-util-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-xml-io-util-4.22.3.jar"
       ],
-      "sha256": "b1b0301e7f99b6c1ef8e464d1b9582c7be8f8fe23927cb8ef40561009d1688fd",
+      "sha256": "65e29023ed9d1f7ffe1317ca653cc41e8450556d26169072792e361429ae09e8",
       "upstream": {
-        "sha256": "b1b0301e7f99b6c1ef8e464d1b9582c7be8f8fe23927cb8ef40561009d1688fd",
-        "size": 22235,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io-util/4.8.9/camel-xml-io-util-4.8.9.jar"
+        "sha256": "65e29023ed9d1f7ffe1317ca653cc41e8450556d26169072792e361429ae09e8",
+        "size": 22270,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io-util/4.22.3/camel-xml-io-util-4.22.3.jar"
       }
     },
-    "camel-xml-jaxb-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-xml-jaxb:4.8.9",
+    "camel-xml-jaxb-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-xml-jaxb:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1298,17 +1298,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-xml-jaxb-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-xml-jaxb-4.22.3.jar"
       ],
-      "sha256": "442aba5ad77fea3d847d0613cb91041ba20d7bf783f2d00e928edd082e53374b",
+      "sha256": "16d189572a63698b3bea99256055a8e7d5483702a6bbb5c28320929f1ad73ce5",
       "upstream": {
-        "sha256": "442aba5ad77fea3d847d0613cb91041ba20d7bf783f2d00e928edd082e53374b",
-        "size": 31702,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxb/4.8.9/camel-xml-jaxb-4.8.9.jar"
+        "sha256": "16d189572a63698b3bea99256055a8e7d5483702a6bbb5c28320929f1ad73ce5",
+        "size": 35512,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxb/4.22.3/camel-xml-jaxb-4.22.3.jar"
       }
     },
-    "camel-xml-jaxp-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-xml-jaxp:4.8.9",
+    "camel-xml-jaxp-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-xml-jaxp:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1317,17 +1317,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-xml-jaxp-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-xml-jaxp-4.22.3.jar"
       ],
-      "sha256": "1b2147f2dd0117f8559fb188b23d76613262f07372066c7045adaccc327a83a0",
+      "sha256": "c1ec941e27f495ff36199c6b27881364cc23a64aa3af55d61d5148058b870541",
       "upstream": {
-        "sha256": "1b2147f2dd0117f8559fb188b23d76613262f07372066c7045adaccc327a83a0",
-        "size": 103195,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp/4.8.9/camel-xml-jaxp-4.8.9.jar"
+        "sha256": "c1ec941e27f495ff36199c6b27881364cc23a64aa3af55d61d5148058b870541",
+        "size": 103407,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp/4.22.3/camel-xml-jaxp-4.22.3.jar"
       }
     },
-    "camel-xml-jaxp-util-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-xml-jaxp-util:4.8.9",
+    "camel-xml-jaxp-util-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-xml-jaxp-util:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1336,17 +1336,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-xml-jaxp-util-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-xml-jaxp-util-4.22.3.jar"
       ],
-      "sha256": "c2e8eb1da5c76dfd2d55a98594beed1a8ac1d3f57b34ea76d2f2918a3cf4d494",
+      "sha256": "54e1da3266da4e104fe1cdff3a160bf1159fedb4014c284566feb6798c11f44c",
       "upstream": {
-        "sha256": "c2e8eb1da5c76dfd2d55a98594beed1a8ac1d3f57b34ea76d2f2918a3cf4d494",
-        "size": 14549,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp-util/4.8.9/camel-xml-jaxp-util-4.8.9.jar"
+        "sha256": "54e1da3266da4e104fe1cdff3a160bf1159fedb4014c284566feb6798c11f44c",
+        "size": 14560,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp-util/4.22.3/camel-xml-jaxp-util-4.22.3.jar"
       }
     },
-    "camel-xpath-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-xpath:4.8.9",
+    "camel-xpath-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-xpath:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1355,17 +1355,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-xpath-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-xpath-4.22.3.jar"
       ],
-      "sha256": "781daa92f544276f7af54ff20912b9d3077e6f0c69524d4af2a462caeb037739",
+      "sha256": "0baeb2be3f9b0110ac64c3aaff5a074f19ad3ab706dca5892218564be072914f",
       "upstream": {
-        "sha256": "781daa92f544276f7af54ff20912b9d3077e6f0c69524d4af2a462caeb037739",
-        "size": 51738,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xpath/4.8.9/camel-xpath-4.8.9.jar"
+        "sha256": "0baeb2be3f9b0110ac64c3aaff5a074f19ad3ab706dca5892218564be072914f",
+        "size": 52832,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xpath/4.22.3/camel-xpath-4.22.3.jar"
       }
     },
-    "camel-xslt-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-xslt:4.8.9",
+    "camel-xslt-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-xslt:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1374,17 +1374,17 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-xslt-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-xslt-4.22.3.jar"
       ],
-      "sha256": "0af43765b02c20afccbcc6bf24b43e5399602c649be32fa244504d67704d8346",
+      "sha256": "ea34c04b2ed083698a6b5b4c4cf17036322d651f0e8576ded447b53a36446f7f",
       "upstream": {
-        "sha256": "0af43765b02c20afccbcc6bf24b43e5399602c649be32fa244504d67704d8346",
-        "size": 71080,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xslt/4.8.9/camel-xslt-4.8.9.jar"
+        "sha256": "ea34c04b2ed083698a6b5b4c4cf17036322d651f0e8576ded447b53a36446f7f",
+        "size": 74380,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xslt/4.22.3/camel-xslt-4.22.3.jar"
       }
     },
-    "camel-yaml-io-4.8.9.jar": {
-      "coordinate": "org.apache.camel:camel-yaml-io:4.8.9",
+    "camel-yaml-io-4.22.3.jar": {
+      "coordinate": "org.apache.camel:camel-yaml-io:4.22.3",
       "licenses": [
         {
           "distribution": "repo",
@@ -1393,13 +1393,13 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/camel-yaml-io-4.8.9.jar"
+        "qlib/CamelDataProvider/jar/camel-yaml-io-4.22.3.jar"
       ],
-      "sha256": "29deb0ea4987896abcd4af7f50e850f2abb9df8ec165a612ea9f2103590fbc5f",
+      "sha256": "4be52ed3ef73173966ce45e1a4064e653984f57050c9f14e2619ceb646f721d6",
       "upstream": {
-        "sha256": "29deb0ea4987896abcd4af7f50e850f2abb9df8ec165a612ea9f2103590fbc5f",
-        "size": 124040,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-yaml-io/4.8.9/camel-yaml-io-4.8.9.jar"
+        "sha256": "4be52ed3ef73173966ce45e1a4064e653984f57050c9f14e2619ceb646f721d6",
+        "size": 127172,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-yaml-io/4.22.3/camel-yaml-io-4.22.3.jar"
       }
     },
     "checker-qual-3.37.0.jar": {
@@ -1515,25 +1515,6 @@
         "sha256": "f700de80ac270d0344fdea7468201d8b9c805e5c648331c3619f2ee067ccfc59",
         "size": 372608,
         "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.0/commons-codec-1.17.0.jar"
-      }
-    },
-    "commons-codec-1.17.1.jar": {
-      "coordinate": "commons-codec:commons-codec:1.17.1",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "Apache-2.0",
-          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ],
-      "paths": [
-        "qlib/CamelDataProvider/jar/commons-codec-1.17.1.jar"
-      ],
-      "sha256": "f9f6cb103f2ddc3c99a9d80ada2ae7bf0685111fd6bffccb72033d1da4e6ff23",
-      "upstream": {
-        "sha256": "f9f6cb103f2ddc3c99a9d80ada2ae7bf0685111fd6bffccb72033d1da4e6ff23",
-        "size": 372687,
-        "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar"
       }
     },
     "commons-codec-1.19.0.jar": {
@@ -2268,7 +2249,6 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/jakarta.activation-api-2.1.3.jar",
         "qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.3.jar"
       ],
       "sha256": "01b176d718a169263e78290691fc479977186bcc6b333487325084d6586f4627",
@@ -2288,6 +2268,7 @@
         }
       ],
       "paths": [
+        "qlib/CamelDataProvider/jar/jakarta.activation-api-2.1.4.jar",
         "qlib/TikaDataProvider/jar/jakarta.activation-api-2.1.4.jar"
       ],
       "sha256": "c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004",
@@ -2350,25 +2331,6 @@
         "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.3/jakarta.mail-api-2.1.3.jar"
       }
     },
-    "jakarta.xml.bind-api-4.0.2.jar": {
-      "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api:4.0.2",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "Eclipse Distribution License - v 1.0",
-          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
-        }
-      ],
-      "paths": [
-        "qlib/CamelDataProvider/jar/jakarta.xml.bind-api-4.0.2.jar"
-      ],
-      "sha256": "0d6bcfe47763e85047acf7c398336dc84ff85ebcad0a7cb6f3b9d3e981245406",
-      "upstream": {
-        "sha256": "0d6bcfe47763e85047acf7c398336dc84ff85ebcad0a7cb6f3b9d3e981245406",
-        "size": 131033,
-        "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.2/jakarta.xml.bind-api-4.0.2.jar"
-      }
-    },
     "jakarta.xml.bind-api-4.0.5.jar": {
       "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api:4.0.5",
       "licenses": [
@@ -2379,6 +2341,7 @@
         }
       ],
       "paths": [
+        "qlib/CamelDataProvider/jar/jakarta.xml.bind-api-4.0.5.jar",
         "qlib/TikaDataProvider/jar/jakarta.xml.bind-api-4.0.5.jar"
       ],
       "sha256": "5e489b6c874c4119e003ff1403db523ee3a8959ec499f3de29e77245efccf216",
@@ -2540,25 +2503,6 @@
         "url": "https://repo.maven.apache.org/maven2/net/rootdev/java-rdfa/1.0.0-BETA1/java-rdfa-1.0.0-BETA1.jar"
       }
     },
-    "jaxb-core-4.0.5.jar": {
-      "coordinate": "org.glassfish.jaxb:jaxb-core:4.0.5",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "Eclipse Distribution License - v 1.0",
-          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
-        }
-      ],
-      "paths": [
-        "qlib/CamelDataProvider/jar/jaxb-core-4.0.5.jar"
-      ],
-      "sha256": "ad3fd9bf00de3eda9859f70b6cfb011e2fe9904804e16a2665092888ece0fdca",
-      "upstream": {
-        "sha256": "ad3fd9bf00de3eda9859f70b6cfb011e2fe9904804e16a2665092888ece0fdca",
-        "size": 138682,
-        "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.5/jaxb-core-4.0.5.jar"
-      }
-    },
     "jaxb-core-4.0.9.jar": {
       "coordinate": "org.glassfish.jaxb:jaxb-core:4.0.9",
       "licenses": [
@@ -2569,6 +2513,7 @@
         }
       ],
       "paths": [
+        "qlib/CamelDataProvider/jar/jaxb-core-4.0.9.jar",
         "qlib/TikaDataProvider/jar/jaxb-core-4.0.9.jar"
       ],
       "sha256": "6b014df25d22c8446cc2df0a378c5b2137747f197a731d99eb24c756b26f7e8d",
@@ -2576,25 +2521,6 @@
         "sha256": "6b014df25d22c8446cc2df0a378c5b2137747f197a731d99eb24c756b26f7e8d",
         "size": 139417,
         "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.9/jaxb-core-4.0.9.jar"
-      }
-    },
-    "jaxb-runtime-4.0.5.jar": {
-      "coordinate": "org.glassfish.jaxb:jaxb-runtime:4.0.5",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "Eclipse Distribution License - v 1.0",
-          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
-        }
-      ],
-      "paths": [
-        "qlib/CamelDataProvider/jar/jaxb-runtime-4.0.5.jar"
-      ],
-      "sha256": "485d8940e76373a7f300815ea5504bf5b726c234425ad30971019d133124cca4",
-      "upstream": {
-        "sha256": "485d8940e76373a7f300815ea5504bf5b726c234425ad30971019d133124cca4",
-        "size": 920213,
-        "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.5/jaxb-runtime-4.0.5.jar"
       }
     },
     "jaxb-runtime-4.0.9.jar": {
@@ -2607,6 +2533,7 @@
         }
       ],
       "paths": [
+        "qlib/CamelDataProvider/jar/jaxb-runtime-4.0.9.jar",
         "qlib/TikaDataProvider/jar/jaxb-runtime-4.0.9.jar"
       ],
       "sha256": "93e09b7316b6af68d6e2083e4c297daf28e8957f45d725077af812c0b12c39ab",
@@ -3441,7 +3368,6 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/slf4j-api-2.0.16.jar",
         "qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar",
         "qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar"
       ],
@@ -3462,6 +3388,7 @@
         }
       ],
       "paths": [
+        "qlib/CamelDataProvider/jar/slf4j-api-2.0.18.jar",
         "qlib/OpcUaDataProvider/jar/slf4j-api-2.0.18.jar"
       ],
       "sha256": "44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55",
@@ -3557,7 +3484,6 @@
         }
       ],
       "paths": [
-        "qlib/CamelDataProvider/jar/slf4j-nop-2.0.16.jar",
         "qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar",
         "qlib/KafkaDataProvider/jar/slf4j-nop-2.0.16.jar"
       ],
@@ -3578,6 +3504,7 @@
         }
       ],
       "paths": [
+        "qlib/CamelDataProvider/jar/slf4j-nop-2.0.18.jar",
         "qlib/OpcUaDataProvider/jar/slf4j-nop-2.0.18.jar"
       ],
       "sha256": "40e6be27d583d884183ca466cd20203112691f2a075a650e9e8d5c2e51aa5f49",
@@ -3815,25 +3742,6 @@
         "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xmp-commons/3.4.0/tika-parser-xmp-commons-3.4.0.jar"
       }
     },
-    "txw2-4.0.5.jar": {
-      "coordinate": "org.glassfish.jaxb:txw2:4.0.5",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "Eclipse Distribution License - v 1.0",
-          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
-        }
-      ],
-      "paths": [
-        "qlib/CamelDataProvider/jar/txw2-4.0.5.jar"
-      ],
-      "sha256": "917355bc451481f30d043b24d123110517966af34383901773882810dca480e5",
-      "upstream": {
-        "sha256": "917355bc451481f30d043b24d123110517966af34383901773882810dca480e5",
-        "size": 73266,
-        "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.5/txw2-4.0.5.jar"
-      }
-    },
     "txw2-4.0.9.jar": {
       "coordinate": "org.glassfish.jaxb:txw2:4.0.9",
       "licenses": [
@@ -3844,6 +3752,7 @@
         }
       ],
       "paths": [
+        "qlib/CamelDataProvider/jar/txw2-4.0.9.jar",
         "qlib/TikaDataProvider/jar/txw2-4.0.9.jar"
       ],
       "sha256": "d6343e5945d87266ca4e8974a0a2a876e1bd147a00fb65ed3f2e1a3a00f3a82a",
@@ -4202,225 +4111,225 @@
       "size": 2072,
       "url": "https://repo.maven.apache.org/maven2/com/github/ben-manes/caffeine/caffeine/3.1.8/caffeine-3.1.8.pom"
     },
-    "poms/camel-api-4.8.9.pom": {
-      "sha256": "73b46c4438631afa65b36bee641808b242bd49e0a00868dcafd9269243fa7fdd",
-      "size": 3274,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-api/4.8.9/camel-api-4.8.9.pom"
+    "poms/camel-api-4.22.3.pom": {
+      "sha256": "fd08c30d4fe2b7e3b7fb01d313aff1abd02144eee761431ff616471691327301",
+      "size": 3482,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-api/4.22.3/camel-api-4.22.3.pom"
     },
-    "poms/camel-base-4.8.9.pom": {
-      "sha256": "71d3ad0baa4efd044d77a277709f0860a7c8d25a2d640353ffd17d28ee62403d",
-      "size": 2644,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base/4.8.9/camel-base-4.8.9.pom"
+    "poms/camel-base-4.22.3.pom": {
+      "sha256": "8a897c1ac1e8949346da822525f574ed2b578b00c9668159878483148e8d7a6e",
+      "size": 2650,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base/4.22.3/camel-base-4.22.3.pom"
     },
-    "poms/camel-base-engine-4.8.9.pom": {
-      "sha256": "f25ffeb522c02dd7da74e2575b4d18ce22416ee16a8ad636d113f052c5bd8518",
-      "size": 2116,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base-engine/4.8.9/camel-base-engine-4.8.9.pom"
+    "poms/camel-base-engine-4.22.3.pom": {
+      "sha256": "258060ed508a8d89c162d11b6e50a1fb36cc6e3bf2b28ee0f2ccfdb1050a12a0",
+      "size": 2119,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base-engine/4.22.3/camel-base-engine-4.22.3.pom"
     },
-    "poms/camel-bean-4.8.9.pom": {
-      "sha256": "1b5fb3dfb93a0423c439385c014bdc077469a9b2a6970f41cbf2191aa1b78020",
-      "size": 1834,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-bean/4.8.9/camel-bean-4.8.9.pom"
-    },
-    "poms/camel-browse-4.8.9.pom": {
-      "sha256": "4e71c8d25a70de29adce07f8f13c7796b814b721d6d3e71a3c835e0251c91ad0",
-      "size": 1840,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-browse/4.8.9/camel-browse-4.8.9.pom"
-    },
-    "poms/camel-cluster-4.8.9.pom": {
-      "sha256": "86089e43e03db2b91bf11870b5aa36de57e8aaf78dd4d84276537e66d2b5b3c4",
-      "size": 2392,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-cluster/4.8.9/camel-cluster-4.8.9.pom"
-    },
-    "poms/camel-controlbus-4.8.9.pom": {
-      "sha256": "7e0c8f1f5f6f214a016a2b9009b4f4590596bbfa1b070921ae33cb280abe3650",
-      "size": 1852,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-controlbus/4.8.9/camel-controlbus-4.8.9.pom"
-    },
-    "poms/camel-core-4.8.9.pom": {
-      "sha256": "2643e30172d9acab8fc81ea235ba378b2385dcdc23ca5bd201793e66b3fee9a2",
-      "size": 7930,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core/4.8.9/camel-core-4.8.9.pom"
-    },
-    "poms/camel-core-catalog-4.8.9.pom": {
-      "sha256": "888dc22a2019fc9e4ba68c0cf2153914f8c1c26bc1fd4c034668662b37d71ca0",
-      "size": 2132,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-catalog/4.8.9/camel-core-catalog-4.8.9.pom"
-    },
-    "poms/camel-core-engine-4.8.9.pom": {
-      "sha256": "7570dffb03ee980fe11f9af9d449b7870b032d9c46cd805dc9a0b943a199541a",
-      "size": 5183,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-engine/4.8.9/camel-core-engine-4.8.9.pom"
-    },
-    "poms/camel-core-languages-4.8.9.pom": {
-      "sha256": "3c6c8c58ae01b51de40a82184eaa4737c231456fd357de4b1cd6de9c5d6e64e0",
-      "size": 2556,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-languages/4.8.9/camel-core-languages-4.8.9.pom"
-    },
-    "poms/camel-core-model-4.8.9.pom": {
-      "sha256": "b58dc4ec6282b0b565917e6ebd86e1385f0116c40021c5f6b2b1b6aadf272211",
-      "size": 3516,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-model/4.8.9/camel-core-model-4.8.9.pom"
-    },
-    "poms/camel-core-processor-4.8.9.pom": {
-      "sha256": "6f1382d8713fec45136ed3a07d3879334708d3926b525ab0030ccd06fd4f659a",
-      "size": 2486,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-processor/4.8.9/camel-core-processor-4.8.9.pom"
-    },
-    "poms/camel-core-reifier-4.8.9.pom": {
-      "sha256": "9d1acb49e7088d73407cd07a5cab3d9d6d5bb71004262c41a1f809b9355bbcf7",
-      "size": 2994,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-reifier/4.8.9/camel-core-reifier-4.8.9.pom"
-    },
-    "poms/camel-dataformat-4.8.9.pom": {
-      "sha256": "81236591a3a7e922247ee2a6ad5a2c3f5df1a3ae161e0cd750bc2e53cf1552bb",
-      "size": 1852,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataformat/4.8.9/camel-dataformat-4.8.9.pom"
-    },
-    "poms/camel-dataset-4.8.9.pom": {
-      "sha256": "ace0026548240cdca1a116b508f16eb79f43db0e45b666005bce863e579f5292",
-      "size": 1840,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataset/4.8.9/camel-dataset-4.8.9.pom"
-    },
-    "poms/camel-direct-4.8.9.pom": {
-      "sha256": "ee857ce8163886dc713cd71449e057583db00bdf64e96f554a87900bdb339f7d",
-      "size": 1840,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-direct/4.8.9/camel-direct-4.8.9.pom"
-    },
-    "poms/camel-file-4.8.9.pom": {
-      "sha256": "61b28b64b49d49976296689e42b7a97d177c22df79d68a04589e08d7da8059cd",
-      "size": 2196,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-file/4.8.9/camel-file-4.8.9.pom"
-    },
-    "poms/camel-health-4.8.9.pom": {
-      "sha256": "90ef6362a4c6e528f3bb997a8faaf573d7310d8e575e55024918b001808154bd",
-      "size": 2174,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-health/4.8.9/camel-health-4.8.9.pom"
-    },
-    "poms/camel-language-4.8.9.pom": {
-      "sha256": "5a3a6b1660b2dbca7061093dd260e9ee0bc228bf03bbd08f2c8350412326b665",
-      "size": 1846,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-language/4.8.9/camel-language-4.8.9.pom"
-    },
-    "poms/camel-log-4.8.9.pom": {
-      "sha256": "5ab43b4de462b908d9e38742f59a31baf6ccbb4531303d511bd987471b5c1985",
-      "size": 1831,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-log/4.8.9/camel-log-4.8.9.pom"
-    },
-    "poms/camel-main-4.8.9.pom": {
-      "sha256": "c9dc6e53c5fd3f340431abb09fec9fc9d8ce8ef76abd6dc0ca0c9c4949e63829",
-      "size": 5813,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-main/4.8.9/camel-main-4.8.9.pom"
-    },
-    "poms/camel-management-api-4.8.9.pom": {
-      "sha256": "f04b808e0254fa9c323bdee268b05a5d20c8edd3ab89096ddcd1c7758f662951",
-      "size": 2304,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-management-api/4.8.9/camel-management-api-4.8.9.pom"
-    },
-    "poms/camel-mock-4.8.9.pom": {
-      "sha256": "64bcf5901ba2b598b2ff88079b3825caaeaad75d139eb67b6d1430fa8c5cb20c",
-      "size": 1834,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-mock/4.8.9/camel-mock-4.8.9.pom"
-    },
-    "poms/camel-ref-4.8.9.pom": {
-      "sha256": "fe19f3296b358959a7dc2a01a0196d38b5fa565da17f17a580773c066aa5aac5",
-      "size": 1831,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-ref/4.8.9/camel-ref-4.8.9.pom"
-    },
-    "poms/camel-rest-4.8.9.pom": {
-      "sha256": "252a377496657488469f4c4e6e523da7eeed373a47c41a464b477aa3b30ed5fb",
-      "size": 2022,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-rest/4.8.9/camel-rest-4.8.9.pom"
-    },
-    "poms/camel-saga-4.8.9.pom": {
-      "sha256": "98b385113483d92a406c2bb5a0ec622a17b4b1e01cd384887239e2192183f593",
-      "size": 1834,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-saga/4.8.9/camel-saga-4.8.9.pom"
-    },
-    "poms/camel-scheduler-4.8.9.pom": {
-      "sha256": "3a274f5e5192717432ae3b648042355b82771321722a0b2dd1924b835a162de0",
-      "size": 1849,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-scheduler/4.8.9/camel-scheduler-4.8.9.pom"
-    },
-    "poms/camel-seda-4.8.9.pom": {
-      "sha256": "a0a20bb0e063eac01fb9dc9463bb8f9810418688f832e63223b6674046459822",
-      "size": 1834,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-seda/4.8.9/camel-seda-4.8.9.pom"
-    },
-    "poms/camel-stub-4.8.9.pom": {
-      "sha256": "2e84dd75327360a8b34e9cefb6f4a1a45268c7c8858e5552a44e5af76d701e7f",
-      "size": 1831,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-stub/4.8.9/camel-stub-4.8.9.pom"
-    },
-    "poms/camel-support-4.8.9.pom": {
-      "sha256": "a398a6dc1cd0703e294956fa532434806767a8e62c7143fcf48ef6459cb7b9bc",
-      "size": 2833,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-support/4.8.9/camel-support-4.8.9.pom"
-    },
-    "poms/camel-timer-4.8.9.pom": {
-      "sha256": "978352db17cece88d494506663371f6aeb8c85f6d9486d59d5ce1479c236dd5e",
+    "poms/camel-bean-4.22.3.pom": {
+      "sha256": "bd3aa74615c186174396b431480454dd9c5cc3cc1f77888233fcf8505710b3a6",
       "size": 1837,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-timer/4.8.9/camel-timer-4.8.9.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-bean/4.22.3/camel-bean-4.22.3.pom"
     },
-    "poms/camel-tooling-model-4.8.9.pom": {
-      "sha256": "5971a12198004d60d96350fdec03581cfedb046984954c909386ec6131b05773",
-      "size": 1847,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-tooling-model/4.8.9/camel-tooling-model-4.8.9.pom"
+    "poms/camel-browse-4.22.3.pom": {
+      "sha256": "7a448f8fb7e06f89487dd64152d311caf573283812a0d98f9e8c2302e89feab0",
+      "size": 1843,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-browse/4.22.3/camel-browse-4.22.3.pom"
     },
-    "poms/camel-util-4.8.9.pom": {
-      "sha256": "c5f55e7bb5476811c7cbd82924482c1c3f23c295fe6d3087e9ad1d39b595e77e",
-      "size": 2249,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util/4.8.9/camel-util-4.8.9.pom"
+    "poms/camel-cluster-4.22.3.pom": {
+      "sha256": "2b8a26e348487e489f92cafcb6acd84d65ade2617891b953c1fa64a27e967e72",
+      "size": 2355,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-cluster/4.22.3/camel-cluster-4.22.3.pom"
     },
-    "poms/camel-util-json-4.8.9.pom": {
-      "sha256": "94d623aab8549a6a661e5a1e46e779d6951fe4f4d8c2542a6b708df3c5cc073a",
-      "size": 1687,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util-json/4.8.9/camel-util-json-4.8.9.pom"
+    "poms/camel-controlbus-4.22.3.pom": {
+      "sha256": "24a5d01e2d4bc2412466484887f9bf33eae3bed67bcbf741e7e9926bfa9c34e2",
+      "size": 1855,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-controlbus/4.22.3/camel-controlbus-4.22.3.pom"
     },
-    "poms/camel-validator-4.8.9.pom": {
-      "sha256": "24780452b672b601608cdf7fb146bb75019a042f35b43e4b5d15136ca85aec8a",
-      "size": 2032,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-validator/4.8.9/camel-validator-4.8.9.pom"
+    "poms/camel-core-4.22.3.pom": {
+      "sha256": "a506889fba699ab86454274c1c62d06318c0afd3648b673fff9cd0876bba7783",
+      "size": 7960,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core/4.22.3/camel-core-4.22.3.pom"
     },
-    "poms/camel-xml-io-4.8.9.pom": {
-      "sha256": "6bfcfb81974c23738468a8fd53e911c0daab593d857bd6a8865ce4acd89b2d5c",
-      "size": 2725,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io/4.8.9/camel-xml-io-4.8.9.pom"
+    "poms/camel-core-catalog-4.22.3.pom": {
+      "sha256": "1b699372f195a7aaa58931aae1d9fb8badaed263b0122a9b17385b8f45e626b6",
+      "size": 2136,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-catalog/4.22.3/camel-core-catalog-4.22.3.pom"
     },
-    "poms/camel-xml-io-util-4.8.9.pom": {
-      "sha256": "e084aaeb4ef42a1fa7c5796ebcf0657b0236bab88820553dda917c679c3bf9fd",
-      "size": 1726,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io-util/4.8.9/camel-xml-io-util-4.8.9.pom"
+    "poms/camel-core-engine-4.22.3.pom": {
+      "sha256": "ac0a07f74005c6b44d01a1b24c6941d67c1c02d2b735987b1d490668503a7f4b",
+      "size": 5191,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-engine/4.22.3/camel-core-engine-4.22.3.pom"
     },
-    "poms/camel-xml-jaxb-4.8.9.pom": {
-      "sha256": "8453b3c7d942f45c4c4d88ca7de84415f216e2abf5f54cce8c9ad46b332ad4e6",
-      "size": 2482,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxb/4.8.9/camel-xml-jaxb-4.8.9.pom"
+    "poms/camel-core-languages-4.22.3.pom": {
+      "sha256": "4ce461b20c055e52ba48c6eabd218530d53b11fbece97e0ff5fcf48aee2cb395",
+      "size": 2561,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-languages/4.22.3/camel-core-languages-4.22.3.pom"
     },
-    "poms/camel-xml-jaxp-4.8.9.pom": {
-      "sha256": "312aadeee8c8efaa5cce5134692ba4a306fe17b1ee0b3ee46b4f79c73e819556",
-      "size": 2547,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp/4.8.9/camel-xml-jaxp-4.8.9.pom"
+    "poms/camel-core-model-4.22.3.pom": {
+      "sha256": "34a6fe91575a84e5b9c7b9afcccafb33d6ea134aee01e97ae549b8020e581bf6",
+      "size": 3522,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-model/4.22.3/camel-core-model-4.22.3.pom"
     },
-    "poms/camel-xml-jaxp-util-4.8.9.pom": {
-      "sha256": "4b6d0f0ca913aa5fcd89b4bc59246f7f00108ef4bd5988f19937bb8636ade4eb",
-      "size": 1726,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp-util/4.8.9/camel-xml-jaxp-util-4.8.9.pom"
+    "poms/camel-core-processor-4.22.3.pom": {
+      "sha256": "c055735f60b5b258353bac974ebd8126b5f71f7f9f980f39190716a9b80b9d03",
+      "size": 2492,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-processor/4.22.3/camel-core-processor-4.22.3.pom"
     },
-    "poms/camel-xpath-4.8.9.pom": {
-      "sha256": "0f2cd29f0cfdb19838e0efb0d587c13dc9c26917a268f2d56a36ca5f8211475e",
-      "size": 2019,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xpath/4.8.9/camel-xpath-4.8.9.pom"
+    "poms/camel-core-reifier-4.22.3.pom": {
+      "sha256": "5b862086832531e493c317b8ccc5a2450095a57aa13112fc4b92fc69633754c3",
+      "size": 3001,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-reifier/4.22.3/camel-core-reifier-4.22.3.pom"
     },
-    "poms/camel-xslt-4.8.9.pom": {
-      "sha256": "a1ef72013d635fcdba3118e5532f47dae74cec6752badcf8a0c07cc5c6a86b5c",
-      "size": 2017,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xslt/4.8.9/camel-xslt-4.8.9.pom"
+    "poms/camel-dataformat-4.22.3.pom": {
+      "sha256": "a8c0efbd15a1271fd4af36573a2ea3ad72efd92796acfdf23bd564ef488a0d7d",
+      "size": 1855,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataformat/4.22.3/camel-dataformat-4.22.3.pom"
     },
-    "poms/camel-yaml-io-4.8.9.pom": {
-      "sha256": "58f3e519b0ce0d5c6291c653e5bba850948b979d008f3a0da54bc47da90be072",
-      "size": 3014,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-yaml-io/4.8.9/camel-yaml-io-4.8.9.pom"
+    "poms/camel-dataset-4.22.3.pom": {
+      "sha256": "7cb277a7812fc8584713b03970e4f46efa9a2955e1b81d8760df30a2d757e2f0",
+      "size": 1843,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataset/4.22.3/camel-dataset-4.22.3.pom"
+    },
+    "poms/camel-direct-4.22.3.pom": {
+      "sha256": "eaffe5b6c2cdb2d3c12d5a0394ab152a540568f03a2b5437e8d76968c7ebdb3d",
+      "size": 1843,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-direct/4.22.3/camel-direct-4.22.3.pom"
+    },
+    "poms/camel-file-4.22.3.pom": {
+      "sha256": "9e0d1a80be9709489db3c7e2674b3ebc465c93531a0bc229cab7aacb22b62474",
+      "size": 2020,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-file/4.22.3/camel-file-4.22.3.pom"
+    },
+    "poms/camel-health-4.22.3.pom": {
+      "sha256": "cba77e885c9209365d612734579f520e5b23a6bf91a2c9f8ddd3451058bbfc5b",
+      "size": 2177,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-health/4.22.3/camel-health-4.22.3.pom"
+    },
+    "poms/camel-language-4.22.3.pom": {
+      "sha256": "66047d0fe92ec4ab6c453303344d0c468352cae8172aed0e9922924ea4180b12",
+      "size": 1849,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-language/4.22.3/camel-language-4.22.3.pom"
+    },
+    "poms/camel-log-4.22.3.pom": {
+      "sha256": "41571ac4d8b07ed8994fb4803bca81a2e06ae4ba53e015f5b1f0da2ef7522fad",
+      "size": 1834,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-log/4.22.3/camel-log-4.22.3.pom"
+    },
+    "poms/camel-main-4.22.3.pom": {
+      "sha256": "edd593a67a54bd2cda669647803598b026b19c57e942ee14bcd6bed033ee60ff",
+      "size": 6524,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-main/4.22.3/camel-main-4.22.3.pom"
+    },
+    "poms/camel-management-api-4.22.3.pom": {
+      "sha256": "37b3f606c3ce3418a76213da186b13dac7de8248f1d5922a9c0ccee2fe00a2a1",
+      "size": 2308,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-management-api/4.22.3/camel-management-api-4.22.3.pom"
+    },
+    "poms/camel-mock-4.22.3.pom": {
+      "sha256": "766c45877457be4f13156cfc5868bdc12cb1cde8cfa426124aa8f1b4b670aa83",
+      "size": 1837,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-mock/4.22.3/camel-mock-4.22.3.pom"
+    },
+    "poms/camel-ref-4.22.3.pom": {
+      "sha256": "cddac7ee47e1401923efe4b630ec126fb61316369015ad214fa4c6729c8f84d4",
+      "size": 1834,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-ref/4.22.3/camel-ref-4.22.3.pom"
+    },
+    "poms/camel-rest-4.22.3.pom": {
+      "sha256": "b44f52718c48a1191756c6cd7d0fe40491a8015b52ff71150fa050e800782f41",
+      "size": 1837,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-rest/4.22.3/camel-rest-4.22.3.pom"
+    },
+    "poms/camel-saga-4.22.3.pom": {
+      "sha256": "ec2edce568e5faa1a5abfdf1cbb19d0678ebf0de6d91a23028cf8a99e44f7bba",
+      "size": 1837,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-saga/4.22.3/camel-saga-4.22.3.pom"
+    },
+    "poms/camel-scheduler-4.22.3.pom": {
+      "sha256": "50f2be5ab2e955549ce4035c2871fbc0cfa4f18bb5ced4e2b4d2f5b1c2de119a",
+      "size": 1852,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-scheduler/4.22.3/camel-scheduler-4.22.3.pom"
+    },
+    "poms/camel-seda-4.22.3.pom": {
+      "sha256": "0777c4665cbe0f06eb5bdc4c876c2de4226e7fb06adcbd0bd4d2ad076d8c4247",
+      "size": 1837,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-seda/4.22.3/camel-seda-4.22.3.pom"
+    },
+    "poms/camel-stub-4.22.3.pom": {
+      "sha256": "58494da69206f39bd3aa5c684508939cbdc991a82f300597bbe386c248a64ed0",
+      "size": 1834,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-stub/4.22.3/camel-stub-4.22.3.pom"
+    },
+    "poms/camel-support-4.22.3.pom": {
+      "sha256": "d0b228a7a771708461b2d8f93081568289f66277818c87b796d63a4d91385cd6",
+      "size": 2840,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-support/4.22.3/camel-support-4.22.3.pom"
+    },
+    "poms/camel-timer-4.22.3.pom": {
+      "sha256": "364153519a62b225c58d2b67f65dd3fa1038a274ebc713cbfb0741c881128d32",
+      "size": 1840,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-timer/4.22.3/camel-timer-4.22.3.pom"
+    },
+    "poms/camel-tooling-model-4.22.3.pom": {
+      "sha256": "0aadeead1f185dbea4de888434f8736e940be67dc7b3a5f85a25531240235f40",
+      "size": 1850,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-tooling-model/4.22.3/camel-tooling-model-4.22.3.pom"
+    },
+    "poms/camel-util-4.22.3.pom": {
+      "sha256": "15436663fbb4160ea79f34e98842b5e2d999c578c0af505117a1339c5a4cd584",
+      "size": 2251,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util/4.22.3/camel-util-4.22.3.pom"
+    },
+    "poms/camel-util-json-4.22.3.pom": {
+      "sha256": "6faea53d2017e13500ad219de0979136900e6872af65f857912d068242e0a48d",
+      "size": 1689,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util-json/4.22.3/camel-util-json-4.22.3.pom"
+    },
+    "poms/camel-validator-4.22.3.pom": {
+      "sha256": "a29ff5c598cca4e8c9f2d543f2852a2d5709c2622d8991eae3ec51290be3fb0b",
+      "size": 2036,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-validator/4.22.3/camel-validator-4.22.3.pom"
+    },
+    "poms/camel-xml-io-4.22.3.pom": {
+      "sha256": "b240581cd3505a5a8f8655689987d7d282a5962bbd75f0c15d2b570b28b67208",
+      "size": 11035,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io/4.22.3/camel-xml-io-4.22.3.pom"
+    },
+    "poms/camel-xml-io-util-4.22.3.pom": {
+      "sha256": "8895226a87cd60a352d804bce76bcbbf8c983ebc476ce72dfe9a97283831b732",
+      "size": 1728,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io-util/4.22.3/camel-xml-io-util-4.22.3.pom"
+    },
+    "poms/camel-xml-jaxb-4.22.3.pom": {
+      "sha256": "eabf88a5ce5f86d2c3dc2e32a18447f86f6816fc143617a6b68fcb86800be1d7",
+      "size": 2486,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxb/4.22.3/camel-xml-jaxb-4.22.3.pom"
+    },
+    "poms/camel-xml-jaxp-4.22.3.pom": {
+      "sha256": "7096fc202ecf8797d8612aa441def532a76f480b8b575338824475fa7c94b3c4",
+      "size": 2553,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp/4.22.3/camel-xml-jaxp-4.22.3.pom"
+    },
+    "poms/camel-xml-jaxp-util-4.22.3.pom": {
+      "sha256": "73b1c21946fd9c9814783dc7269733f6259ba0a98c3b6b4d5cc492f88b19d7ea",
+      "size": 1728,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp-util/4.22.3/camel-xml-jaxp-util-4.22.3.pom"
+    },
+    "poms/camel-xpath-4.22.3.pom": {
+      "sha256": "3f47125f72964c800f6212aad8b997772f371224b98587b5e03cc8cd03e4501e",
+      "size": 2023,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xpath/4.22.3/camel-xpath-4.22.3.pom"
+    },
+    "poms/camel-xslt-4.22.3.pom": {
+      "sha256": "ebd07ac85cb82df50ba1b9b37295ef599e92d36b250a70ae6a66216c58871801",
+      "size": 2021,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xslt/4.22.3/camel-xslt-4.22.3.pom"
+    },
+    "poms/camel-yaml-io-4.22.3.pom": {
+      "sha256": "8381b07a5814f96e2d7dd66783fc23b8bd6364327877a967681ac33d4fc05aaf",
+      "size": 3019,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-yaml-io/4.22.3/camel-yaml-io-4.22.3.pom"
     },
     "poms/checker-qual-3.37.0.pom": {
       "sha256": "02392fbd4ce21901f945615472b1d4d4d3591b3aabdf013105f5c92ec32cb4f0",
@@ -4451,11 +4360,6 @@
       "sha256": "c01c4cda5e408f41ed1d83e4a0a170cf53801b6338aba49f0f904786bc1214fc",
       "size": 17870,
       "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.0/commons-codec-1.17.0.pom"
-    },
-    "poms/commons-codec-1.17.1.pom": {
-      "sha256": "7fa0db4d8150daf932958b8aea89ee24abb4d18e2316a5de535278fc131512a0",
-      "size": 17776,
-      "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.pom"
     },
     "poms/commons-codec-1.19.0.pom": {
       "sha256": "e0f3269fa23de0c83130c5659f5f9514cc5422c0bcdf45f2eae004a78b9fca34",
@@ -4662,11 +4566,6 @@
       "size": 22102,
       "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.3/jakarta.mail-api-2.1.3.pom"
     },
-    "poms/jakarta.xml.bind-api-4.0.2.pom": {
-      "sha256": "ab7273e26a54824b3b7333d4956e6ecd26de13a5eb3d90ee63023193a92d72be",
-      "size": 12720,
-      "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.2/jakarta.xml.bind-api-4.0.2.pom"
-    },
     "poms/jakarta.xml.bind-api-4.0.5.pom": {
       "sha256": "596f65494651b79eb589b2f579a5686fabcd5cbb68f2c928c1cf360341d68c16",
       "size": 12720,
@@ -4712,20 +4611,10 @@
       "size": 5522,
       "url": "https://repo.maven.apache.org/maven2/net/rootdev/java-rdfa/1.0.0-BETA1/java-rdfa-1.0.0-BETA1.pom"
     },
-    "poms/jaxb-core-4.0.5.pom": {
-      "sha256": "4b53921376fbfdec60e3a8fef058cc3dc99d9fca3e9c950e8592987984608572",
-      "size": 3735,
-      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.5/jaxb-core-4.0.5.pom"
-    },
     "poms/jaxb-core-4.0.9.pom": {
       "sha256": "f900cce43c065ae8f801323c1ad85bfda56fc2a8ea6808c7054b106920b992c4",
       "size": 3817,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.9/jaxb-core-4.0.9.pom"
-    },
-    "poms/jaxb-runtime-4.0.5.pom": {
-      "sha256": "77c4fa06e2d9c953762c2e63517377a1ae2859b181b2c133759cb5a682a88ca0",
-      "size": 10834,
-      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.5/jaxb-runtime-4.0.5.pom"
     },
     "poms/jaxb-runtime-4.0.9.pom": {
       "sha256": "d6581ad23495b573bbe3b253774b23735c00557a1a0004a3ab7b23f0556a66f4",
@@ -5087,11 +4976,6 @@
       "size": 2649,
       "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xmp-commons/3.4.0/tika-parser-xmp-commons-3.4.0.pom"
     },
-    "poms/txw2-4.0.5.pom": {
-      "sha256": "6b6833756032e1839a40146815a598ec8b0583a2effbd45ddf5d54301f4acbab",
-      "size": 1782,
-      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.5/txw2-4.0.5.pom"
-    },
     "poms/txw2-4.0.9.pom": {
       "sha256": "b0f46b869ef5acf9577506ee031f22b00a1f37849c2c71b8a02248f12be7e456",
       "size": 1864,
@@ -5277,225 +5161,225 @@
       "size": 161363,
       "url": "https://repo.maven.apache.org/maven2/com/github/ben-manes/caffeine/caffeine/3.1.8/caffeine-3.1.8-sources.jar"
     },
-    "sources/camel-api-4.8.9-sources.jar": {
-      "sha256": "65c06572397172c75be40b55f037c6f7283a5b71449b3de93cbfb7cf2862b0ea",
-      "size": 664420,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-api/4.8.9/camel-api-4.8.9-sources.jar"
+    "sources/camel-api-4.22.3-sources.jar": {
+      "sha256": "75c9751df70f101f8dd3720a150ae38d6dc5f48f4b6afd33223a1eff38c24a8a",
+      "size": 818824,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-api/4.22.3/camel-api-4.22.3-sources.jar"
     },
-    "sources/camel-base-4.8.9-sources.jar": {
-      "sha256": "abe96090ef119227a1ce20e332210384293150cbfa5004e90c08372fa509bc82",
-      "size": 146639,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base/4.8.9/camel-base-4.8.9-sources.jar"
+    "sources/camel-base-4.22.3-sources.jar": {
+      "sha256": "8017353d8319c6879a82c1da5d3df0fafa4493120e0595b6af9c650e0ecfe4ee",
+      "size": 145602,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base/4.22.3/camel-base-4.22.3-sources.jar"
     },
-    "sources/camel-base-engine-4.8.9-sources.jar": {
-      "sha256": "e6e243c461f18d65ce7669d37c3910b41e3749a41e32f708569e274f3d3de011",
-      "size": 296920,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base-engine/4.8.9/camel-base-engine-4.8.9-sources.jar"
+    "sources/camel-base-engine-4.22.3-sources.jar": {
+      "sha256": "09e931b9c8c99424748ad1e674815d21f09926b6549bb6fb1b532f3ce3737f78",
+      "size": 321695,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-base-engine/4.22.3/camel-base-engine-4.22.3-sources.jar"
     },
-    "sources/camel-bean-4.8.9-sources.jar": {
-      "sha256": "a3d2833e4aa118efb64c346ce83e2237124b6327a03ae651ce251d26a30f6c60",
-      "size": 106386,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-bean/4.8.9/camel-bean-4.8.9-sources.jar"
+    "sources/camel-bean-4.22.3-sources.jar": {
+      "sha256": "58eed304dff0617436aae391a4fa309b060c0fc4575567d17ce0a1ef809cbc3a",
+      "size": 106615,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-bean/4.22.3/camel-bean-4.22.3-sources.jar"
     },
-    "sources/camel-browse-4.8.9-sources.jar": {
-      "sha256": "7457d8d0c704e71c83e90ccbdbdaab61d22d7d9190ca0310f49df34dc4320ba3",
-      "size": 13688,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-browse/4.8.9/camel-browse-4.8.9-sources.jar"
+    "sources/camel-browse-4.22.3-sources.jar": {
+      "sha256": "aad309a4160eda48f8b9732a8cabdf147a164a7f2ee3776ed2fbfd70b9aa4ee0",
+      "size": 14605,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-browse/4.22.3/camel-browse-4.22.3-sources.jar"
     },
-    "sources/camel-cluster-4.8.9-sources.jar": {
-      "sha256": "0f801a2b58342b2965a7630598c2ecd4b732bb22b9e1020a6d61dee37b8802d8",
-      "size": 15388,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-cluster/4.8.9/camel-cluster-4.8.9-sources.jar"
+    "sources/camel-cluster-4.22.3-sources.jar": {
+      "sha256": "67259b9861601a3c23fd100644b30044e3121d0ff2a27497a96231048785ceec",
+      "size": 15454,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-cluster/4.22.3/camel-cluster-4.22.3-sources.jar"
     },
-    "sources/camel-controlbus-4.8.9-sources.jar": {
-      "sha256": "f27b94af4613fa2bb6f2359f64090dff070a1ef8ec217129ec3d0ca5031522cb",
-      "size": 17831,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-controlbus/4.8.9/camel-controlbus-4.8.9-sources.jar"
+    "sources/camel-controlbus-4.22.3-sources.jar": {
+      "sha256": "d746011a043372d77a55f2e9f1864b9a2aa3ddf3f751f06826fc08b8be57f730",
+      "size": 17977,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-controlbus/4.22.3/camel-controlbus-4.22.3-sources.jar"
     },
-    "sources/camel-core-4.8.9-sources.jar": {
-      "sha256": "9bd384481762794dc5a3d0fefae6c8eac82fa17e2aec7540456b8eac2dd777d3",
-      "size": 3602,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core/4.8.9/camel-core-4.8.9-sources.jar"
+    "sources/camel-core-4.22.3-sources.jar": {
+      "sha256": "f519500b66cac0fa5ec61c2eafeb6559089888f3bacc2e01e7a4e4c9902b6a9a",
+      "size": 3691,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core/4.22.3/camel-core-4.22.3-sources.jar"
     },
-    "sources/camel-core-catalog-4.8.9-sources.jar": {
-      "sha256": "d157e3655d3ccca5b5c518c7f0aec8324d4424432cc1d461c8f9ea631941395d",
-      "size": 26341,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-catalog/4.8.9/camel-core-catalog-4.8.9-sources.jar"
+    "sources/camel-core-catalog-4.22.3-sources.jar": {
+      "sha256": "33de16a973c173b758cfa878db119080e4ec8dd3a2fe14c5a90fd2dc8531163b",
+      "size": 27219,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-catalog/4.22.3/camel-core-catalog-4.22.3-sources.jar"
     },
-    "sources/camel-core-engine-4.8.9-sources.jar": {
-      "sha256": "768fde99dfa952225de3116c5726f19016329bc038d5bb818ecd9395469ac1d5",
-      "size": 34399,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-engine/4.8.9/camel-core-engine-4.8.9-sources.jar"
+    "sources/camel-core-engine-4.22.3-sources.jar": {
+      "sha256": "efc6da490e19567c7d77c03f68e2b80e923b35f475f3367244417583ab563616",
+      "size": 43880,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-engine/4.22.3/camel-core-engine-4.22.3-sources.jar"
     },
-    "sources/camel-core-languages-4.8.9-sources.jar": {
-      "sha256": "7cb759282a6552d48b66912857d53d845325419db6ec349b04403a51b7694508",
-      "size": 130292,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-languages/4.8.9/camel-core-languages-4.8.9-sources.jar"
+    "sources/camel-core-languages-4.22.3-sources.jar": {
+      "sha256": "35502b5980e8588e3fff06f948216b90e3c796a6dda2a8389ee1d24be310f4e2",
+      "size": 229589,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-languages/4.22.3/camel-core-languages-4.22.3-sources.jar"
     },
-    "sources/camel-core-model-4.8.9-sources.jar": {
-      "sha256": "e25500ed437f123cc4ceb8b3f93ccc28a89d17ef07c1af53ed942a21d9c852d6",
-      "size": 1031048,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-model/4.8.9/camel-core-model-4.8.9-sources.jar"
+    "sources/camel-core-model-4.22.3-sources.jar": {
+      "sha256": "bc88f86d796a8e76f985586873c37f48e1627c5b2adc094c074d3862ba85b0ca",
+      "size": 1004644,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-model/4.22.3/camel-core-model-4.22.3-sources.jar"
     },
-    "sources/camel-core-processor-4.8.9-sources.jar": {
-      "sha256": "6745ec71ff696d06077da0f6458d7b76a351c413ea578db6cb67e4329abd3be3",
-      "size": 338976,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-processor/4.8.9/camel-core-processor-4.8.9-sources.jar"
+    "sources/camel-core-processor-4.22.3-sources.jar": {
+      "sha256": "b977f50f3a76dfe4af73ddd08c7d3b29773de8f61cb085d6200cc63d69387eec",
+      "size": 362682,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-processor/4.22.3/camel-core-processor-4.22.3-sources.jar"
     },
-    "sources/camel-core-reifier-4.8.9-sources.jar": {
-      "sha256": "6aab21d3ba963b198336144f04227bbc67234852013aca61ff0653cadaf5c93c",
-      "size": 215400,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-reifier/4.8.9/camel-core-reifier-4.8.9-sources.jar"
+    "sources/camel-core-reifier-4.22.3-sources.jar": {
+      "sha256": "0ddc1621fbd89b5f0f9036509b7ee3e7664beca4b79a4bab90dd142ab9eb3978",
+      "size": 224954,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-core-reifier/4.22.3/camel-core-reifier-4.22.3-sources.jar"
     },
-    "sources/camel-dataformat-4.8.9-sources.jar": {
-      "sha256": "53de2f67648fa0b2422ad077023dfb1c47fd9a27b294d6429855396bb9096a33",
-      "size": 13585,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataformat/4.8.9/camel-dataformat-4.8.9-sources.jar"
+    "sources/camel-dataformat-4.22.3-sources.jar": {
+      "sha256": "e14ebd02434b22b476f4cdc24f5ce5d9ef56d3276b5a236762291c096ba36368",
+      "size": 14443,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataformat/4.22.3/camel-dataformat-4.22.3-sources.jar"
     },
-    "sources/camel-dataset-4.8.9-sources.jar": {
-      "sha256": "1dc1ebdbd7094ea704991b93f0b5889b19e4e42776aec99952322e90611f2198",
-      "size": 36909,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataset/4.8.9/camel-dataset-4.8.9-sources.jar"
+    "sources/camel-dataset-4.22.3-sources.jar": {
+      "sha256": "a68bf8906f3184dae72fa124fa5fa49863c33ecd3c2d26bbea15da5c67b148df",
+      "size": 37020,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-dataset/4.22.3/camel-dataset-4.22.3-sources.jar"
     },
-    "sources/camel-direct-4.8.9-sources.jar": {
-      "sha256": "6905d523fc333b807839bf45788fe781a5903ef2b77ca8a494e602bba0a2cf4f",
-      "size": 19142,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-direct/4.8.9/camel-direct-4.8.9-sources.jar"
+    "sources/camel-direct-4.22.3-sources.jar": {
+      "sha256": "6e21ba161adff9aac9ed1ce52919d62383f03aa6b2c959c4dad918d063a1ccb9",
+      "size": 19594,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-direct/4.22.3/camel-direct-4.22.3-sources.jar"
     },
-    "sources/camel-file-4.8.9-sources.jar": {
-      "sha256": "233c7ae7af1bda4ebb58b867713357eac95e318d02c7fad6a3d0cb093c19914d",
-      "size": 168947,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-file/4.8.9/camel-file-4.8.9-sources.jar"
+    "sources/camel-file-4.22.3-sources.jar": {
+      "sha256": "8606557c92f11a5d7ab15f152393df3aec4ebe7e5264d1054119e2772392f047",
+      "size": 201135,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-file/4.22.3/camel-file-4.22.3-sources.jar"
     },
-    "sources/camel-health-4.8.9-sources.jar": {
-      "sha256": "ed6ab452b43e0aa4c876d3507b5fc665ba3867783277a8a579c791b8ef7497a5",
-      "size": 25353,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-health/4.8.9/camel-health-4.8.9-sources.jar"
+    "sources/camel-health-4.22.3-sources.jar": {
+      "sha256": "68a6b024e76f7471040290d8c01613063d8b413892ee8545168237a0dd6eb363",
+      "size": 27836,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-health/4.22.3/camel-health-4.22.3-sources.jar"
     },
-    "sources/camel-language-4.8.9-sources.jar": {
-      "sha256": "437563fd65c56fc9e49dd68f333c26ea05734b67b0a84aff0f82c1ee3ce8f0c8",
-      "size": 18857,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-language/4.8.9/camel-language-4.8.9-sources.jar"
+    "sources/camel-language-4.22.3-sources.jar": {
+      "sha256": "27866389d2a8df722a26d053948adac6608e6459807088f05a5fe861b581aaaa",
+      "size": 20279,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-language/4.22.3/camel-language-4.22.3-sources.jar"
     },
-    "sources/camel-log-4.8.9-sources.jar": {
-      "sha256": "979e4c9b5d97e8a2717aba6791b31b2e7b8cfefd5238a84a4e556aff43ddcb02",
-      "size": 21539,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-log/4.8.9/camel-log-4.8.9-sources.jar"
+    "sources/camel-log-4.22.3-sources.jar": {
+      "sha256": "f4fabcbf07e2c7aa1959fe2329104e472a793a37ace278503030d7195528b3ec",
+      "size": 21708,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-log/4.22.3/camel-log-4.22.3-sources.jar"
     },
-    "sources/camel-main-4.8.9-sources.jar": {
-      "sha256": "6709c153854597bc0c62772cb5073f6d9676c6c0f3d51d74dcc3bf9632ba50fa",
-      "size": 222244,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-main/4.8.9/camel-main-4.8.9-sources.jar"
+    "sources/camel-main-4.22.3-sources.jar": {
+      "sha256": "e836ee6063c3a005564663408229138027e4736cac5eeed3c4520d5d3bd7ba3f",
+      "size": 313575,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-main/4.22.3/camel-main-4.22.3-sources.jar"
     },
-    "sources/camel-management-api-4.8.9-sources.jar": {
-      "sha256": "f4762dfa943cfa071703d0df71883305ee3feedbfca875c383e9bbd2ba24dfdb",
-      "size": 129729,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-management-api/4.8.9/camel-management-api-4.8.9-sources.jar"
+    "sources/camel-management-api-4.22.3-sources.jar": {
+      "sha256": "4c89a33537796efc6afc5d502e3af54eb9b55f27a5c7551d21542b0cdff64e59",
+      "size": 139064,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-management-api/4.22.3/camel-management-api-4.22.3-sources.jar"
     },
-    "sources/camel-mock-4.8.9-sources.jar": {
-      "sha256": "178e88f66fbdfd90eae1b3085ffed803fb620fef93f64f2ad07942cfa74a9e62",
-      "size": 46017,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-mock/4.8.9/camel-mock-4.8.9-sources.jar"
+    "sources/camel-mock-4.22.3-sources.jar": {
+      "sha256": "bd8af5be405c2e0a466041701ccceeb1a84c8c9787fac3978a3472e8a194c936",
+      "size": 49775,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-mock/4.22.3/camel-mock-4.22.3-sources.jar"
     },
-    "sources/camel-ref-4.8.9-sources.jar": {
-      "sha256": "26cbcbd23869f2199272e436b5d42536fa3b804cf267ac9cefa8dcfdb363bacb",
-      "size": 13311,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-ref/4.8.9/camel-ref-4.8.9-sources.jar"
+    "sources/camel-ref-4.22.3-sources.jar": {
+      "sha256": "d0815e196384d5083594401ad75d8b313851b7ba0c2fd7604162747f1f8f102c",
+      "size": 13464,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-ref/4.22.3/camel-ref-4.22.3-sources.jar"
     },
-    "sources/camel-rest-4.8.9-sources.jar": {
-      "sha256": "d0e5620506dda684b2c5f05e94f6f59f5270fbfa366cf9165d3549f403c1d68d",
-      "size": 47660,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-rest/4.8.9/camel-rest-4.8.9-sources.jar"
+    "sources/camel-rest-4.22.3-sources.jar": {
+      "sha256": "bf648530ae6323c99f40a1c06629a6230d5af59071ec6c5bc5c0b9a349b713ba",
+      "size": 46052,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-rest/4.22.3/camel-rest-4.22.3-sources.jar"
     },
-    "sources/camel-saga-4.8.9-sources.jar": {
-      "sha256": "4e35f74824a36bb91b1b3af6b1486d57089aaa0c3f7669c01c231522d7faf87e",
-      "size": 13846,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-saga/4.8.9/camel-saga-4.8.9-sources.jar"
+    "sources/camel-saga-4.22.3-sources.jar": {
+      "sha256": "57fe0d949556a7bea2b316713db86b1c51be68d404dce77adeba49533b758748",
+      "size": 14054,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-saga/4.22.3/camel-saga-4.22.3-sources.jar"
     },
-    "sources/camel-scheduler-4.8.9-sources.jar": {
-      "sha256": "23ac8f58ec18237df1d383f4fbe15c7eea8c540d37319fa69393f71e86e8f713",
-      "size": 19724,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-scheduler/4.8.9/camel-scheduler-4.8.9-sources.jar"
+    "sources/camel-scheduler-4.22.3-sources.jar": {
+      "sha256": "3dc2bb588749b33eea0d1120d9701b2464bfb6c3b4c1b8ad431aff5fa9bf8ff5",
+      "size": 19851,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-scheduler/4.22.3/camel-scheduler-4.22.3-sources.jar"
     },
-    "sources/camel-seda-4.8.9-sources.jar": {
-      "sha256": "d4ed63f0479d4abbe59f3fb39344d232d055e539c81189573b0e953819c9f057",
-      "size": 37529,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-seda/4.8.9/camel-seda-4.8.9-sources.jar"
+    "sources/camel-seda-4.22.3-sources.jar": {
+      "sha256": "acab605255f91b98d09b1078923520d5d49550bca4d4469efb01bbf3408469e3",
+      "size": 42832,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-seda/4.22.3/camel-seda-4.22.3-sources.jar"
     },
-    "sources/camel-stub-4.8.9-sources.jar": {
-      "sha256": "59fc96f6596974c202d363fc3e4c0771edeffc7d3c200c6cda31cab04a177364",
-      "size": 20267,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-stub/4.8.9/camel-stub-4.8.9-sources.jar"
+    "sources/camel-stub-4.22.3-sources.jar": {
+      "sha256": "d3ee6c00640077578b4dd521c4d8368520e00828653b512c0db4b92d1e4cf322",
+      "size": 21139,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-stub/4.22.3/camel-stub-4.22.3-sources.jar"
     },
-    "sources/camel-support-4.8.9-sources.jar": {
-      "sha256": "807e4dac72e39665dcfe8ff6cff2dc78a67d9f4c5c1a7c45c6196fb43d338f45",
-      "size": 564829,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-support/4.8.9/camel-support-4.8.9-sources.jar"
+    "sources/camel-support-4.22.3-sources.jar": {
+      "sha256": "2b4c5f09ec0f985da3c3d7073ec94539dd7635fe6ac82c900d349d512ef0cffe",
+      "size": 644930,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-support/4.22.3/camel-support-4.22.3-sources.jar"
     },
-    "sources/camel-timer-4.8.9-sources.jar": {
-      "sha256": "bad463a89c4532d9a9a01899bc7218dbf641c5318b7b68e913a0babda6975f59",
-      "size": 20601,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-timer/4.8.9/camel-timer-4.8.9-sources.jar"
+    "sources/camel-timer-4.22.3-sources.jar": {
+      "sha256": "4df9470b3d1b60a476cb0fffe14d3b29590975cea9399c608373cda91e175ccb",
+      "size": 20704,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-timer/4.22.3/camel-timer-4.22.3-sources.jar"
     },
-    "sources/camel-tooling-model-4.8.9-sources.jar": {
-      "sha256": "e13485c26b7baf34c8cae3e15767d3a15cb176481698d3c55f106f4c188761da",
-      "size": 36584,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-tooling-model/4.8.9/camel-tooling-model-4.8.9-sources.jar"
+    "sources/camel-tooling-model-4.22.3-sources.jar": {
+      "sha256": "3fc52020587fb11d857830a26d91e525649e1e3a86ce180185cc3f18b5d6cd83",
+      "size": 44276,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-tooling-model/4.22.3/camel-tooling-model-4.22.3-sources.jar"
     },
-    "sources/camel-util-4.8.9-sources.jar": {
-      "sha256": "4e0b6dee263f59db2dd71d228e0c754a77c652488cb24968e6dfd39656297227",
-      "size": 141051,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util/4.8.9/camel-util-4.8.9-sources.jar"
+    "sources/camel-util-4.22.3-sources.jar": {
+      "sha256": "edeb54d141cfaa3945fc4ec17d3d632ec6ccdbbd6f5a482bbf803b41120c9857",
+      "size": 181699,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util/4.22.3/camel-util-4.22.3-sources.jar"
     },
-    "sources/camel-util-json-4.8.9-sources.jar": {
-      "sha256": "f305e50d0ab7feb2e653a5a97c418307c947a2f9c1928e9231e392016faccb3b",
-      "size": 33917,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util-json/4.8.9/camel-util-json-4.8.9-sources.jar"
+    "sources/camel-util-json-4.22.3-sources.jar": {
+      "sha256": "a124abb42eeb1bf1ea776cbd403ecac5f43f6a41f005f1193d2ebb92e6605a4d",
+      "size": 35501,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-util-json/4.22.3/camel-util-json-4.22.3-sources.jar"
     },
-    "sources/camel-validator-4.8.9-sources.jar": {
-      "sha256": "e43a133257f4aa80dfed0fbb72ddb713d41d05417133ea2369dab5ed863a89a8",
-      "size": 20910,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-validator/4.8.9/camel-validator-4.8.9-sources.jar"
+    "sources/camel-validator-4.22.3-sources.jar": {
+      "sha256": "b8cec6bc2204dc99c8935ec01dfa75135fe30d7d7011ac3b19b0aa822a77ca8c",
+      "size": 21061,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-validator/4.22.3/camel-validator-4.22.3-sources.jar"
     },
-    "sources/camel-xml-io-4.8.9-sources.jar": {
-      "sha256": "f291abfb6fea9796a0d05f79159151a6d2a5903e1ead862aee791a5427b225e4",
-      "size": 104927,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io/4.8.9/camel-xml-io-4.8.9-sources.jar"
+    "sources/camel-xml-io-4.22.3-sources.jar": {
+      "sha256": "25b03d8243a7cd48236934f21ad4afa350072baef2878af32183a5fb65add805",
+      "size": 104273,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io/4.22.3/camel-xml-io-4.22.3-sources.jar"
     },
-    "sources/camel-xml-io-util-4.8.9-sources.jar": {
-      "sha256": "2156aeb2c06d120ddb9ac08f5b5063832012200c4c95a30e71ace5822e76e45c",
-      "size": 14861,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io-util/4.8.9/camel-xml-io-util-4.8.9-sources.jar"
+    "sources/camel-xml-io-util-4.22.3-sources.jar": {
+      "sha256": "6093faee191d9b626a1f4f16af8ec6faa66140dd78ae803ad33b8e592cfbad5e",
+      "size": 15084,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-io-util/4.22.3/camel-xml-io-util-4.22.3-sources.jar"
     },
-    "sources/camel-xml-jaxb-4.8.9-sources.jar": {
-      "sha256": "96d451029f98b8ead61fe3a5a12d8deb2bd121b5aa8c3a62abaa63c171e3e572",
-      "size": 18573,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxb/4.8.9/camel-xml-jaxb-4.8.9-sources.jar"
+    "sources/camel-xml-jaxb-4.22.3-sources.jar": {
+      "sha256": "8a6c3e09074d5eea8c992983ad715af04b52d98770a32ab16dad6f9b6983713c",
+      "size": 19430,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxb/4.22.3/camel-xml-jaxb-4.22.3-sources.jar"
     },
-    "sources/camel-xml-jaxp-4.8.9-sources.jar": {
-      "sha256": "af6ffafeaf53193e1eb46ff0a80761cec922153297bd0ece91a82819d5c01b83",
-      "size": 58978,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp/4.8.9/camel-xml-jaxp-4.8.9-sources.jar"
+    "sources/camel-xml-jaxp-4.22.3-sources.jar": {
+      "sha256": "a62c5bc0a9849526a66956f1f9aff488d33a97a13304e63c861ed30e616ec5a6",
+      "size": 59283,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp/4.22.3/camel-xml-jaxp-4.22.3-sources.jar"
     },
-    "sources/camel-xml-jaxp-util-4.8.9-sources.jar": {
-      "sha256": "878fccd5c98b11ee00ea0443ced9cfed2da23c252b8f4ee4efe5640e5734f881",
-      "size": 6175,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp-util/4.8.9/camel-xml-jaxp-util-4.8.9-sources.jar"
+    "sources/camel-xml-jaxp-util-4.22.3-sources.jar": {
+      "sha256": "94185b175015ef2ff44eeeddd11a3e9b305b14398d1a8075facdf2fd9365ed88",
+      "size": 6274,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xml-jaxp-util/4.22.3/camel-xml-jaxp-util-4.22.3-sources.jar"
     },
-    "sources/camel-xpath-4.8.9-sources.jar": {
-      "sha256": "5d260f2dad5006ad73fe5341da3756ffc014b32b67edae3ed91a8076836d3d8d",
-      "size": 27787,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xpath/4.8.9/camel-xpath-4.8.9-sources.jar"
+    "sources/camel-xpath-4.22.3-sources.jar": {
+      "sha256": "2b56f31640276fb0474aa0bc0a380e5bc044c86e225733a32c4cff7291e28acc",
+      "size": 28171,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xpath/4.22.3/camel-xpath-4.22.3-sources.jar"
     },
-    "sources/camel-xslt-4.8.9-sources.jar": {
-      "sha256": "7a0d83e0f15c4fceeb7781a73026f7e6d95de218cf9e2ea4446d580dac4f9acd",
-      "size": 51388,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xslt/4.8.9/camel-xslt-4.8.9-sources.jar"
+    "sources/camel-xslt-4.22.3-sources.jar": {
+      "sha256": "942a919e5bd67cc3decda8735c4944a4fc03e51b20d0e2d8683870992b94917a",
+      "size": 53219,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-xslt/4.22.3/camel-xslt-4.22.3-sources.jar"
     },
-    "sources/camel-yaml-io-4.8.9-sources.jar": {
-      "sha256": "b4e955b32161c0f292a65aefc67f24452c5a915cd1021bf70e4cd293087a493e",
-      "size": 46403,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-yaml-io/4.8.9/camel-yaml-io-4.8.9-sources.jar"
+    "sources/camel-yaml-io-4.22.3-sources.jar": {
+      "sha256": "57c3c36a4b4c7e2d9f672808869b4eb78186907247f4c2428c5489641778419f",
+      "size": 48584,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/camel/camel-yaml-io/4.22.3/camel-yaml-io-4.22.3-sources.jar"
     },
     "sources/checker-qual-3.37.0-sources.jar": {
       "sha256": "2ca31c7e959ad82fe270b2baac11a59c570f8778191233c54927e94adab7b640",
@@ -5526,11 +5410,6 @@
       "sha256": "9869277d653510f670039b77945befe71c1ca34ef2e281855bd86e6605aab4a6",
       "size": 372621,
       "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.0/commons-codec-1.17.0-sources.jar"
-    },
-    "sources/commons-codec-1.17.1-sources.jar": {
-      "sha256": "2283aff7f425dff23ebdb7a8fc0f03ae21b4ced7a43aacba47cedae126dc5d4a",
-      "size": 372647,
-      "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1-sources.jar"
     },
     "sources/commons-codec-1.19.0-sources.jar": {
       "sha256": "b0462142585d45fc15bc8091b7b02f1e3a85c83595068659548c82cac9cdc7a2",
@@ -5737,11 +5616,6 @@
       "size": 300385,
       "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.3/jakarta.mail-api-2.1.3-sources.jar"
     },
-    "sources/jakarta.xml.bind-api-4.0.2-sources.jar": {
-      "sha256": "184305ed5a6591daca02bfd326fc3cd76262f67348147dcaf1b4bd61135a981a",
-      "size": 197985,
-      "url": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/4.0.2/jakarta.xml.bind-api-4.0.2-sources.jar"
-    },
     "sources/jakarta.xml.bind-api-4.0.5-sources.jar": {
       "sha256": "5bcf811e6719582ab2be21c84bc48f963ba377dfe1dae5ecb2673c1efa00e422",
       "size": 198115,
@@ -5792,20 +5666,10 @@
       "size": 52791,
       "url": "https://repo.maven.apache.org/maven2/net/rootdev/java-rdfa/1.0.0-BETA1/java-rdfa-1.0.0-BETA1-sources.jar"
     },
-    "sources/jaxb-core-4.0.5-sources.jar": {
-      "sha256": "0f98aa7d23bb68ca2b1f2ab52ea33c8dee861f04ce8f7e6769de4b7b155e3703",
-      "size": 132329,
-      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.5/jaxb-core-4.0.5-sources.jar"
-    },
     "sources/jaxb-core-4.0.9-sources.jar": {
       "sha256": "98de96578beff3387efb4a37a9b2258e8b6a858380c5fc4023332116e5dcb26a",
       "size": 133052,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.9/jaxb-core-4.0.9-sources.jar"
-    },
-    "sources/jaxb-runtime-4.0.5-sources.jar": {
-      "sha256": "35321a7ebed062e226b4cf27edb8bc0f77c6e70c1c548b693c973b14a360f1da",
-      "size": 651409,
-      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.5/jaxb-runtime-4.0.5-sources.jar"
     },
     "sources/jaxb-runtime-4.0.9-sources.jar": {
       "sha256": "621fd9e5e2be1daffb424a40eaccacba048f7ede1e8230f9e13388970236d580",
@@ -6181,11 +6045,6 @@
       "sha256": "59696858720afe7d138d049766799172a1c9db17410c53960edea2fd70b57049",
       "size": 14896,
       "url": "https://repo.maven.apache.org/maven2/org/apache/tika/tika-parser-xmp-commons/3.4.0/tika-parser-xmp-commons-3.4.0-sources.jar"
-    },
-    "sources/txw2-4.0.5-sources.jar": {
-      "sha256": "4d540d93406288d5d54d3b889b12b013514fcf0e3c9ce365d3dae07aceb32036",
-      "size": 69809,
-      "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.5/txw2-4.0.5-sources.jar"
     },
     "sources/txw2-4.0.9-sources.jar": {
       "sha256": "70a166df787e28e794d100c04608b49dec47b85edae0372c1e5fb4b1083e3998",

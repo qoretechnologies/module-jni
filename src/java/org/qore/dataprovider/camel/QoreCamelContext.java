@@ -25,11 +25,15 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.builder.RouteBuilder;
+import org.apache.camel.component.file.FileComponent;
+import org.apache.camel.component.file.FileEndpoint;
+import org.apache.camel.component.file.GenericFileEndpoint;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.camel.Route;
 import org.apache.camel.util.URISupport;
 
 import java.io.Closeable;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Map;
@@ -50,7 +54,21 @@ public class QoreCamelContext implements Closeable {
      */
     public QoreCamelContext() throws Exception {
         context = new DefaultCamelContext();
+        context.addComponent("file", fileComponent());
         context.start();
+    }
+
+    static FileComponent fileComponent() {
+        return new FileComponent() {
+            @Override
+            protected GenericFileEndpoint<File> buildFileEndpoint(String uri, String remaining,
+                    Map<String, Object> parameters) throws Exception {
+                FileEndpoint endpoint = (FileEndpoint) super.buildFileEndpoint(uri, remaining, parameters);
+                // Keep Camel 4.8's default. Camel applies explicit endpoint options after this hook.
+                endpoint.setForceWrites(true);
+                return endpoint;
+            }
+        };
     }
 
     /**

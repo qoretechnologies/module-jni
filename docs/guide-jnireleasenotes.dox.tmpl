@@ -312,8 +312,10 @@
     - AvroDataProvider, CamelDataProvider, FlywayDataProvider and VcfDataProvider use Jackson 2.23.1, the version of
       JasperReportsDataProvider, and all five add it to the class path that every Program shares, so Java code of a
       Program that has another version of Jackson in its own class path must use 2.23.1 as well (qore#9706)
-    - the data providers use new versions of Java libraries, which have security fixes: Apache Camel 4.8.9
-      (CamelDataProvider), FreeMarker 2.3.35 and jsoup 1.24.1 (VcfDataProvider), ical4j 4.5.0 (IcsDataProvider), Netty
+    - @ref cameldataproviderintro "CamelDataProvider" uses Apache Camel 4.22.3 LTS and keeps
+      \c forceWrites=true by default for file producers (qore#9780)
+    - the data providers use new versions of Java libraries, which include security fixes for
+      FreeMarker 2.3.35 and jsoup 1.24.1 (VcfDataProvider), ical4j 4.5.0 (IcsDataProvider), Netty
       4.1.142.Final (OpcUaDataProvider), Bouncy Castle 1.87 (OdsDataProvider and OpcUaDataProvider), org.json 20261213
       (OdsDataProvider), Log4j API 2.25.6 (ExcelDataProvider), zstd-jni 1.6.0-2 (KafkaDataProvider) and Commons Lang
       3.20.0 (AccessDataProvider, AvroDataProvider, ExcelDataProvider and IcsDataProvider) (qore#9745, qore#9752);
