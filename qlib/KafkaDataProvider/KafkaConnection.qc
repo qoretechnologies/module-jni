@@ -54,6 +54,32 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             "desc": "A connection to a KAFKA server",
             "cls": Class::forName("KafkaConnection"),
             "options": {
+                # no default value: a connection without the option is told apart from one with "PLAINTEXT"
+                "security.protocol": <ConnectionOptionInfo>{
+                    "display_name": "Security protocol",
+                    "short_desc": "The protocol used to connect to the brokers",
+                    "type": "string",
+                    "desc": "The protocol used to connect to the brokers:\n- `PLAINTEXT`: no TLS and no login\n"
+                        "- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n"
+                        "- `SASL_SSL`: TLS and a login\n\n"
+                        "With `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form "
+                        "over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and "
+                        "the `ssl.*` and `sasl.*` options have no effect",
+                    "allowed_values": (
+                        <AllowedValueInfo>{
+                            "value": "PLAINTEXT",
+                        },
+                        <AllowedValueInfo>{
+                            "value": "SSL",
+                        },
+                        <AllowedValueInfo>{
+                            "value": "SASL_PLAINTEXT",
+                        },
+                        <AllowedValueInfo>{
+                            "value": "SASL_SSL",
+                        },
+                    ),
+                },
                 "bootstrap.servers": <ConnectionOptionInfo>{
                     "display_name": "Additional servers",
                     "short_desc": "One or more additional servers to use to connect to the Kafka cluster",
@@ -409,6 +435,8 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
         @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the
         default, and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
+        @throw CONNECTION-OPTION-ERROR the \c security.protocol option is given, and the protocol does not use a login
+        or TLS option that is given as well
     */
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
             *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
@@ -417,6 +445,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         setRealUrl(url);
         # the creator's options that name classes or a command are checked for it, and recorded (qore#8326)
         recordCreatorMembers();
+        checkSecurityProtocol();
     }
 
     #! Creates the object from the arguments
@@ -435,7 +464,8 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         - debug_data (optional bool): debug data? Default: False
         - tags (optional hash): tags for the connection; no default value
 
-        @throw CONNECTION-OPTION-ERROR missing or invalid connection option or attribute
+        @throw CONNECTION-OPTION-ERROR missing or invalid connection option or attribute, or the
+        \c security.protocol option is given, and the protocol does not use a login or TLS option that is given as well
         @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
         @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the default,
@@ -446,6 +476,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         # the creator's options that name classes or a command are checked for it, and recorded (qore#8326)
         recordCreatorMembers();
+        checkSecurityProtocol();
     }
 
     #! Checks and records the options of the deserialized connection: the deserializing code creates it (qore#8326)
@@ -467,6 +498,46 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                 "class KafkaConnection, which declares no serialized member: %y", self.className(), keys members);
         }
         recordCreatorMembers();
+    }
+
+    #! Refuses options of a new connection that its security protocol does not use (qore#9812)
+    /** Only if the \c security.protocol option is given: a stored connection without it, which can have been created
+        before the option was supported, is created again in the same way as a new one, so it works as
+        before, and the data providers log a warning when they create a client (see logUnusedOptions())
+    */
+    private:internal checkSecurityProtocol() {
+        if (!opts."security.protocol".val()) {
+            return;
+        }
+        if (*list<string> unused = KafkaDataProviderBase::getUnusedSecurityOptions(opts)) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y uses %s with the given \"security.protocol\" "
+                "option, so the options %y have no effect; remove these options, or use another one of the possible "
+                "values: %s", name, KafkaDataProviderBase::getMissingSecurity(opts), unused,
+                KafkaDataProviderBase::SecurityProtocolDesc);
+        }
+    }
+
+    #! Logs a warning for the client options that have no effect with the security protocol of a connection (qore#9812)
+    /** The data providers call it when they create a client.  The warning is logged with the connection's logger, as a
+        data provider has no logger when it is created; it gives the names of the options, never a value.
+
+        @param conn the connection
+        @param opts the options that the client is created from
+
+        @since KafkaDataProvider 2.1
+    */
+    static logUnusedOptions(KafkaConnection conn, hash<auto> opts) {
+        string missing = KafkaDataProviderBase::getMissingSecurity(opts);
+        if (*list<string> unused = KafkaDataProviderBase::getUnusedSecurityOptions(opts)) {
+            conn.warn("KafkaConnection %y: the connection uses %s: the options %y have no effect with its "
+                "\"security.protocol\" option, which is \"PLAINTEXT\" if it is not given; the possible values are %s",
+                conn.name, missing, unused, KafkaDataProviderBase::SecurityProtocolDesc);
+        }
+        if (KafkaDataProviderBase::hasOtherServerProtocol(opts)) {
+            conn.warn("KafkaConnection %y: a server is given with another security protocol than the one of the "
+                "\"security.protocol\" option, which is used for all servers%s", conn.name,
+                missing ? ": the connection uses " + missing : "");
+        }
     }
 
     #! Checks the creator's options that name classes or a command, and records the ones that select code (qore#8326)

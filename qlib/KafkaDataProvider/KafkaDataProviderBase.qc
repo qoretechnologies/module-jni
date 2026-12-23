@@ -177,6 +177,16 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "ssl.truststore.password", "ssl.truststore.type", "transaction.timeout.ms", "transactional.id"
         );
 
+        #! The values of the \c security.protocol option with TLS
+        const TlsProtocols = ("SSL", "SASL_SSL");
+
+        #! The values of the \c security.protocol option with a login
+        const LoginProtocols = ("SASL_PLAINTEXT", "SASL_SSL");
+
+        #! The possible values of the \c security.protocol option for messages
+        const SecurityProtocolDesc = "\"PLAINTEXT\" (no TLS and no login), \"SSL\" (TLS), \"SASL_PLAINTEXT\" (login) "
+            "and \"SASL_SSL\" (TLS and login)";
+
         #! Kafka's own serializers and deserializers, which every caller may use
         const BuiltinSerdeClasses = map {"org.apache.kafka.common.serialization." + $1: True}, (
             "StringSerializer", "StringDeserializer", "ByteArraySerializer", "ByteArrayDeserializer",
@@ -399,6 +409,96 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     */
     static removeAsyncApiOptions(reference<hash<auto>> opts) {
         remove opts{"asyncapi", "asyncapi_channel", "validator"};
+    }
+
+    #! Returns the security protocol that the Kafka client uses with the given options (qore#9812)
+    /** @param opts the client options
+
+        @return the value of the \c security.protocol option in upper case, as the client ignores the case, or
+        \c "PLAINTEXT", the client's default, if it is not given
+
+        @since KafkaDataProvider 2.1
+    */
+    static string getSecurityProtocol(*hash<auto> opts) {
+        auto protocol = opts."security.protocol";
+        return protocol.typeCode() == NT_STRING && protocol.val() ? trim(protocol).upr() : "PLAINTEXT";
+    }
+
+    #! Returns the given options that have no effect with the security protocol that the client uses (qore#9812)
+    /** The client uses the options whose names start with \c "ssl." only with TLS, and those whose names start with
+        \c "sasl." only with a login.
+
+        An option with its default value in @ref KafkaConnection::ConnectionScheme is not returned: the options of a
+        connection, also as they are stored, include the default values, so it is not known if it was given.  An empty
+        string is not returned either.
+
+        @param opts the client options
+
+        @return the sorted names of the options, or @ref nothing if there are none
+
+        @since KafkaDataProvider 2.1
+    */
+    static *list<string> getUnusedSecurityOptions(*hash<auto> opts) {
+        string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
+        list<string> prefixes = ();
+        if (!inlist(protocol, LoginProtocols)) {
+            prefixes += "sasl.";
+        }
+        if (!inlist(protocol, TlsProtocols)) {
+            prefixes += "ssl.";
+        }
+        list<string> rv = ();
+        foreach string prefix in (prefixes) {
+            rv += map $1.key, opts.pairIterator(), $1.key.equalPartial(prefix)
+                && KafkaDataProviderBase::isGivenOption($1.key, $1.value);
+        }
+        return rv ? sort(rv) : NOTHING;
+    }
+
+    #! Returns @ref True if the option has a value that is neither empty nor its default value
+    private:internal static bool isGivenOption(string opt, auto value) {
+        if (!exists value || value === "") {
+            return False;
+        }
+        auto default_value = KafkaConnection::ConnectionScheme.options{opt}.default_value;
+        return value.typeCode() != default_value.typeCode() || value != default_value;
+    }
+
+    #! Returns what the security protocol of the client does not have, for messages (qore#9812)
+    /** @param opts the client options
+
+        @return \c "no TLS and no login", \c "no TLS", \c "no login", or an empty string
+
+        @since KafkaDataProvider 2.1
+    */
+    static string getMissingSecurity(*hash<auto> opts) {
+        string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
+        list<string> rv = ();
+        if (!inlist(protocol, TlsProtocols)) {
+            rv += "no TLS";
+        }
+        if (!inlist(protocol, LoginProtocols)) {
+            rv += "no login";
+        }
+        return rv.join(" and ");
+    }
+
+    #! Returns @ref True if a server is given with another security protocol than the one that the client uses
+    /** The client ignores a protocol before the host of a server, as in <tt>SASL_SSL://host:9093</tt> (qore#9812)
+
+        @param opts the client options
+
+        @since KafkaDataProvider 2.1
+    */
+    static bool hasOtherServerProtocol(*hash<auto> opts) {
+        string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
+        foreach string server in (KafkaDataProviderBase::getBootstrapServers(opts."bootstrap.servers")) {
+            *string scheme = (server =~ x/^([A-Za-z_]+):\/\//)[0];
+            if (scheme && inlist(scheme.upr(), KafkaServerSchemes) && scheme.upr() != protocol) {
+                return True;
+            }
+        }
+        return False;
     }
 
     #! Refuses the client options that make the Kafka client load a class to calling code that may not load classes

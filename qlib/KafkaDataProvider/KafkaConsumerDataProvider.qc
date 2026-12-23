@@ -375,6 +375,8 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
                 "ignored: the provider commits the offset of each record after its delivery");
         }
         copts."enable.auto.commit" = False;
+        # options that have no effect are not an error here, as existing connections can have them (qore#9812)
+        KafkaConnection::logUnusedOptions(src, copts ?? {});
         # the client's errors can give the servers with their credentials, also in the Java exception; the masker
         # masks them as server URIs (qore#9331)
         cons = Priv::ConnectionUrlMasker::callServer(QoreKafkaConsumer sub () {

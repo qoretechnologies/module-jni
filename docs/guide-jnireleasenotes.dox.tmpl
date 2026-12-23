@@ -369,6 +369,12 @@
       every caller, trusted code included, unless an administrator allowed the class (\c QORE_KAFKA_ALLOWED_CLASSES,
       \c KafkaDataProviderBase::allowClass(); see @ref jni_kafka_classes; qore#5742).
 
+    - KafkaDataProvider: a Kafka connection accepts the \c security.protocol option, which TLS and a login need (see
+      @ref jni_kafka_security)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9812">issue 9812</a>):
+      - compatibility: without the option, a connection works as before, without TLS and without a login, and if it
+        has \c ssl.* or \c sasl.* options, a warning is logged when a client is created
+
     - new opt-in strict provider allowlist: when an administrator enables it (\c QORE_JNI_PROVIDER_ALLOWED_CLASSES,
       \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS, \c Jni::org::qore::jni::enable_provider_allowlist() and the related
       functions), the JDBC and Jakarta JMS providers and the \c classpath option of the \c jdbc driver accept only the

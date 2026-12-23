@@ -207,6 +207,11 @@ module KafkaDataProvider {
       \c QORE_KAFKA_ALLOWED_CLASSES environment variable or with KafkaDataProviderBase::allowClass(); see
       KafkaDataProviderBase::checkAllowedClasses()
       (<a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
+    - added the \c security.protocol option of the connection, which TLS and a login need; a connection whose given
+      protocol does not use its \c ssl.* or \c sasl.* options is refused (\c CONNECTION-OPTION-ERROR); without the
+      option, a connection works as before, without TLS and without a login, and a warning is logged if it has such
+      options
+      (<a href="https://github.com/qoretechnologies/qore/issues/9812">issue 9812</a>)
     - \c KafkaConsumerDataProvider reports \c supports_refusal_redelivery in its provider info, as a record that an
       observer refuses is delivered again (see @ref kafkaconsumerdataprovider_delivery); the module requires
       \c DataProvider 3.13

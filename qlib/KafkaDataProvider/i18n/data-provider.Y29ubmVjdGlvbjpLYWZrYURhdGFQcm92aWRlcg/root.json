@@ -15,6 +15,18 @@
           "source": "A connection to a KAFKA server",
           "message": "A connection to a KAFKA server"
         },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.display_name": {
+          "source": "Security protocol",
+          "message": "Security protocol"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.short_desc": {
+          "source": "The protocol used to connect to the brokers",
+          "message": "The protocol used to connect to the brokers"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.desc": {
+          "source": "The protocol used to connect to the brokers:\n- `PLAINTEXT`: no TLS and no login\n- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n- `SASL_SSL`: TLS and a login\n\nWith `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and the `ssl.*` and `sasl.*` options have no effect",
+          "message": "The protocol used to connect to the brokers:\n- `PLAINTEXT`: no TLS and no login\n- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n- `SASL_SSL`: TLS and a login\n\nWith `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and the `ssl.*` and `sasl.*` options have no effect"
+        },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.YXN5bmNhcGk.display_name": {
           "source": "AsyncAPI schema",
           "message": "AsyncAPI schema"

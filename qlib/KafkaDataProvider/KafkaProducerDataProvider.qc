@@ -235,6 +235,8 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         # add default values automatically
         map copts{$1.key} = $1.value.default_value, ConstructorOptions.pairIterator(),
             exists $1.value.default_value && !copts.hasKey($1.key);
+        # options that have no effect are not an error here, as existing connections can have them (qore#9812)
+        KafkaConnection::logUnusedOptions(src, copts ?? {});
         # the client's errors can give the servers with their credentials, also in the Java exception; the masker
         # masks them as server URIs (qore#9331)
         prod = Priv::ConnectionUrlMasker::callServer(QoreKafkaProducer sub () {

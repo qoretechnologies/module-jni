@@ -1,0 +1,559 @@
+// Copyright (C) 2026 Qore Technologies, s.r.o.
+// SPDX-License-Identifier: MIT
+
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
+
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
+import javax.security.auth.callback.Callback;
+import javax.security.auth.callback.NameCallback;
+import javax.security.auth.callback.UnsupportedCallbackException;
+import javax.security.auth.login.AppConfigurationEntry;
+import javax.security.sasl.SaslServer;
+
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.Uuid;
+import org.apache.kafka.common.compress.Compression;
+import org.apache.kafka.common.message.ApiVersionsResponseData;
+import org.apache.kafka.common.message.FetchRequestData;
+import org.apache.kafka.common.message.FetchResponseData;
+import org.apache.kafka.common.message.FindCoordinatorResponseData;
+import org.apache.kafka.common.message.HeartbeatResponseData;
+import org.apache.kafka.common.message.JoinGroupRequestData;
+import org.apache.kafka.common.message.JoinGroupResponseData;
+import org.apache.kafka.common.message.LeaveGroupResponseData;
+import org.apache.kafka.common.message.ListOffsetsRequestData;
+import org.apache.kafka.common.message.ListOffsetsResponseData;
+import org.apache.kafka.common.message.MetadataResponseData;
+import org.apache.kafka.common.message.OffsetCommitRequestData;
+import org.apache.kafka.common.message.SaslAuthenticateResponseData;
+import org.apache.kafka.common.message.SaslHandshakeResponseData;
+import org.apache.kafka.common.message.SyncGroupRequestData;
+import org.apache.kafka.common.message.SyncGroupResponseData;
+import org.apache.kafka.common.protocol.ApiKeys;
+import org.apache.kafka.common.protocol.Errors;
+import org.apache.kafka.common.record.MemoryRecords;
+import org.apache.kafka.common.record.SimpleRecord;
+import org.apache.kafka.common.requests.AbstractRequest;
+import org.apache.kafka.common.requests.AbstractResponse;
+import org.apache.kafka.common.requests.ApiVersionsResponse;
+import org.apache.kafka.common.requests.FetchRequest;
+import org.apache.kafka.common.requests.FetchResponse;
+import org.apache.kafka.common.requests.FindCoordinatorResponse;
+import org.apache.kafka.common.requests.HeartbeatResponse;
+import org.apache.kafka.common.requests.JoinGroupRequest;
+import org.apache.kafka.common.requests.JoinGroupResponse;
+import org.apache.kafka.common.requests.LeaveGroupResponse;
+import org.apache.kafka.common.requests.ListOffsetsRequest;
+import org.apache.kafka.common.requests.ListOffsetsResponse;
+import org.apache.kafka.common.requests.MetadataResponse;
+import org.apache.kafka.common.requests.OffsetCommitRequest;
+import org.apache.kafka.common.requests.OffsetCommitResponse;
+import org.apache.kafka.common.requests.OffsetFetchResponse;
+import org.apache.kafka.common.requests.RequestHeader;
+import org.apache.kafka.common.requests.RequestUtils;
+import org.apache.kafka.common.requests.SaslAuthenticateRequest;
+import org.apache.kafka.common.requests.SaslAuthenticateResponse;
+import org.apache.kafka.common.requests.SaslHandshakeRequest;
+import org.apache.kafka.common.requests.SaslHandshakeResponse;
+import org.apache.kafka.common.requests.SyncGroupRequest;
+import org.apache.kafka.common.requests.SyncGroupResponse;
+import org.apache.kafka.common.security.auth.AuthenticateCallbackHandler;
+import org.apache.kafka.common.security.oauthbearer.OAuthBearerValidatorCallback;
+import org.apache.kafka.common.security.oauthbearer.internals.OAuthBearerSaslServer;
+import org.apache.kafka.common.security.plain.PlainAuthenticateCallback;
+import org.apache.kafka.common.security.plain.internals.PlainSaslServer;
+import org.apache.kafka.common.security.scram.ScramCredentialCallback;
+import org.apache.kafka.common.security.scram.internals.ScramFormatter;
+import org.apache.kafka.common.security.scram.internals.ScramMechanism;
+import org.apache.kafka.common.security.scram.internals.ScramSaslServer;
+
+/** A stand-in for a Kafka broker for tests: one topic, and one consumer group with one member at a time
+
+    It listens on 127.0.0.1 only.  The batches of a partition are given before a consumer is started; a fetch returns
+    one batch for each partition, the one with the requested offset, in the order of the partitions.
+
+    It can use TLS and ask for a login: the user "user" with the password "password", or the token "token".
+ */
+public class KafkaTestBroker {
+    private static final String MEMBER = "member-1";
+
+    /** The time in milliseconds after which a fetch with no records is answered
+     */
+    private static final int EMPTY_FETCH_MS = 50;
+
+    private final ServerSocket server;
+    private final String topic;
+    private final Uuid topicId = Uuid.randomUuid();
+    /** the batches of each partition by the offset of the first record
+     */
+    private final List<TreeMap<Long, byte[]>> logs = new ArrayList<>();
+    /** the offset after the last record of each partition
+     */
+    private final List<Long> ends = new ArrayList<>();
+    private final Map<Integer, Long> committed = new HashMap<>();
+    private final List<Socket> sockets = new ArrayList<>();
+    private final boolean login;
+    /** what the clients did: the version of TLS, the client certificate, the login, and the requests
+     */
+    private final List<String> log = Collections.synchronizedList(new ArrayList<>());
+
+    /** Creates the broker with a topic with the given number of partitions
+     */
+    public KafkaTestBroker(String topic, int partitions) throws IOException {
+        this(topic, partitions, new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")), false);
+    }
+
+    /** Creates a broker with one partition that uses TLS and asks for a login if this is wanted
+
+        @param keyStore the PKCS12 file with the key and the certificate for TLS, which is also the only client
+        certificate that the broker trusts; empty for no TLS
+        @param password the password of the file
+        @param clientCert if a client certificate is needed
+        @param login if a login is needed
+     */
+    public static KafkaTestBroker create(String topic, String keyStore, String password, boolean clientCert,
+            boolean login) throws Exception {
+        InetAddress addr = InetAddress.getByName("127.0.0.1");
+        if (keyStore.isEmpty()) {
+            return new KafkaTestBroker(topic, 1, new ServerSocket(0, 50, addr), login);
+        }
+        KeyStore store = KeyStore.getInstance(new File(keyStore), password.toCharArray());
+        KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keys.init(store, password.toCharArray());
+        KeyStore trusted = KeyStore.getInstance("PKCS12");
+        trusted.load(null, null);
+        trusted.setCertificateEntry("client", store.getCertificate(store.aliases().nextElement()));
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(trusted);
+        SSLContext ctx = SSLContext.getInstance("TLS");
+        ctx.init(keys.getKeyManagers(), trust.getTrustManagers(), null);
+        SSLServerSocket s = (SSLServerSocket)ctx.getServerSocketFactory().createServerSocket(0, 50, addr);
+        s.setNeedClientAuth(clientCert);
+        return new KafkaTestBroker(topic, 1, s, login);
+    }
+
+    /** Writes the certificate of a PKCS12 file, and its key with the certificate, as PEM files for a client
+     */
+    public static void writePem(String keyStore, String password, String certFile, String keyFile) throws Exception {
+        KeyStore store = KeyStore.getInstance(new File(keyStore), password.toCharArray());
+        String alias = store.aliases().nextElement();
+        String cert = getPem("CERTIFICATE", store.getCertificate(alias).getEncoded());
+        Files.writeString(Path.of(certFile), cert);
+        Files.writeString(Path.of(keyFile), getPem("PRIVATE KEY", store.getKey(alias, password.toCharArray())
+            .getEncoded()) + cert);
+    }
+
+    private static String getPem(String type, byte[] data) {
+        return "-----BEGIN " + type + "-----\n" + Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(data)
+            + "\n-----END " + type + "-----\n";
+    }
+
+    private KafkaTestBroker(String topic, int partitions, ServerSocket server, boolean login) {
+        this.topic = topic;
+        this.server = server;
+        this.login = login;
+        for (int i = 0; i < partitions; ++i) {
+            logs.add(new TreeMap<>());
+            ends.add(0L);
+        }
+        startThread(this::accept);
+    }
+
+    public int getPort() {
+        return server.getLocalPort();
+    }
+
+    /** Adds a batch with a record for each of the values, which are separated by ","
+     */
+    public synchronized void add(int partition, String values) {
+        String[] list = values.split(",");
+        SimpleRecord[] records = new SimpleRecord[list.length];
+        for (int i = 0; i < list.length; ++i) {
+            records[i] = new SimpleRecord(1L, null, list[i].getBytes());
+        }
+        long offset = ends.get(partition);
+        ByteBuffer buf = MemoryRecords.withRecords(offset, Compression.NONE, records).buffer();
+        byte[] batch = new byte[buf.remaining()];
+        buf.get(batch);
+        logs.get(partition).put(offset, batch);
+        ends.set(partition, offset + list.length);
+    }
+
+    /** Returns the committed offset of the partition, or -1 if there is none
+     */
+    public synchronized long getCommitted(int partition) {
+        return committed.getOrDefault(partition, -1L);
+    }
+
+    /** Returns what the clients did, without repetitions, separated by ","
+     */
+    public String getLog() {
+        synchronized (log) {
+            return String.join(",", new LinkedHashSet<>(log));
+        }
+    }
+
+    /** Waits until a client did the given
+     */
+    public void await(String entry) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        synchronized (log) {
+            while (!log.contains(entry)) {
+                long ms = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
+                if (ms <= 0) {
+                    throw new IllegalStateException("no " + entry + "; the clients did: " + log);
+                }
+                log.wait(ms);
+            }
+        }
+    }
+
+    private void add(String entry) {
+        synchronized (log) {
+            log.add(entry);
+            log.notifyAll();
+        }
+    }
+
+    /** Closes the broker and all connections
+     */
+    public void close() throws IOException {
+        server.close();
+        synchronized (sockets) {
+            for (Socket s : sockets) {
+                s.close();
+            }
+        }
+    }
+
+    private static void startThread(Runnable r) {
+        Thread t = new Thread(r);
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void accept() {
+        while (true) {
+            try {
+                Socket s = server.accept();
+                synchronized (sockets) {
+                    sockets.add(s);
+                    if (server.isClosed()) {
+                        s.close();
+                    }
+                }
+                startThread(() -> serve(s));
+            } catch (IOException e) {
+                // closed
+                return;
+            }
+        }
+    }
+
+    private void serve(Socket s) {
+        try (s) {
+            if (s instanceof SSLSocket) {
+                SSLSocket ssl = (SSLSocket)s;
+                ssl.startHandshake();
+                add(ssl.getSession().getProtocol());
+                if (ssl.getNeedClientAuth()) {
+                    ssl.getSession().getPeerCertificates();
+                    add("client certificate");
+                }
+            }
+            // the login of this connection
+            SaslServer sasl = null;
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            DataOutputStream out = new DataOutputStream(s.getOutputStream());
+            while (true) {
+                byte[] data = new byte[in.readInt()];
+                in.readFully(data);
+                ByteBuffer buf = ByteBuffer.wrap(data);
+                RequestHeader header = RequestHeader.parse(buf);
+                AbstractRequest req = AbstractRequest.parseRequest(header.apiKey(), header.apiVersion(), buf).request;
+                AbstractResponse ans;
+                switch (header.apiKey()) {
+                    case SASL_HANDSHAKE: {
+                        String mechanism = ((SaslHandshakeRequest)req).data().mechanism();
+                        add(mechanism);
+                        sasl = getSaslServer(mechanism);
+                        ans = new SaslHandshakeResponse(new SaslHandshakeResponseData()
+                            .setMechanisms(List.of(mechanism)));
+                        break;
+                    }
+                    case SASL_AUTHENTICATE:
+                        ans = authenticate(sasl, ((SaslAuthenticateRequest)req).data().authBytes());
+                        break;
+                    default:
+                        if (login && header.apiKey() != ApiKeys.API_VERSIONS && (sasl == null || !sasl.isComplete())) {
+                            add("no login");
+                            return;
+                        }
+                        ans = answer(header, req);
+                        break;
+                }
+                // a client that waits for a request finds what came before it as well
+                add(header.apiKey().name());
+                ByteBuffer resp = RequestUtils.serialize(header.toResponseHeader().data(),
+                    header.toResponseHeader().headerVersion(), ans.data(), header.apiVersion());
+                out.writeInt(resp.remaining());
+                out.write(resp.array(), resp.arrayOffset() + resp.position(), resp.remaining());
+                out.flush();
+            }
+        } catch (IOException e) {
+            // the connection was closed
+        } catch (Throwable e) {
+            System.out.println("KafkaTestBroker: " + e);
+            e.printStackTrace(System.out);
+        }
+    }
+
+    private AbstractResponse authenticate(SaslServer sasl, byte[] data) {
+        SaslAuthenticateResponseData d = new SaslAuthenticateResponseData();
+        try {
+            byte[] answer = sasl.evaluateResponse(data);
+            if (answer != null) {
+                d.setAuthBytes(answer);
+            }
+            if (sasl.isComplete()) {
+                add("login: " + sasl.getAuthorizationID());
+            }
+        } catch (Exception e) {
+            add("login refused");
+            d.setErrorCode(Errors.SASL_AUTHENTICATION_FAILED.code()).setErrorMessage("login refused");
+        }
+        return new SaslAuthenticateResponse(d);
+    }
+
+    /** Checks the login of a client; Kafka's server for OAUTHBEARER needs a handler of this type
+     */
+    private static class LoginChecker implements AuthenticateCallbackHandler {
+        private final String mechanism;
+
+        LoginChecker(String mechanism) {
+            this.mechanism = mechanism;
+        }
+
+        @Override
+        public void configure(Map<String, ?> configs, String mechanism, List<AppConfigurationEntry> entries) {
+        }
+
+        @Override
+        public void handle(Callback[] callbacks) throws IOException, UnsupportedCallbackException {
+            checkLogin(mechanism, callbacks);
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    private static SaslServer getSaslServer(String mechanism) throws Exception {
+        LoginChecker checker = new LoginChecker(mechanism);
+        switch (mechanism) {
+            case "PLAIN":
+                return new PlainSaslServer(checker);
+            case "OAUTHBEARER":
+                return new OAuthBearerSaslServer(checker);
+            default:
+                return new ScramSaslServer(ScramMechanism.forMechanismName(mechanism), Map.of(), checker);
+        }
+    }
+
+    /** Checks the login of a client: the user "user" with the password "password", or the token "token"
+     */
+    private static void checkLogin(String mechanism, Callback[] callbacks) throws IOException,
+            UnsupportedCallbackException {
+        String user = null;
+        for (Callback c : callbacks) {
+            if (c instanceof NameCallback) {
+                user = ((NameCallback)c).getDefaultName();
+            } else if (c instanceof PlainAuthenticateCallback) {
+                PlainAuthenticateCallback p = (PlainAuthenticateCallback)c;
+                p.authenticated("user".equals(user) && "password".equals(new String(p.password())));
+            } else if (c instanceof ScramCredentialCallback) {
+                if ("user".equals(user)) {
+                    try {
+                        ((ScramCredentialCallback)c).scramCredential(new ScramFormatter(
+                            ScramMechanism.forMechanismName(mechanism)).generateCredential("password", 4096));
+                    } catch (NoSuchAlgorithmException e) {
+                        throw new IOException(e);
+                    }
+                }
+            } else if (c instanceof OAuthBearerValidatorCallback) {
+                OAuthBearerValidatorCallback v = (OAuthBearerValidatorCallback)c;
+                if ("token".equals(v.tokenValue())) {
+                    v.token(new KafkaTestLoginHandler.Token());
+                } else {
+                    v.error("invalid_token", null, null);
+                }
+            }
+        }
+    }
+
+    private AbstractResponse answer(RequestHeader header, AbstractRequest req) throws Exception {
+        switch (header.apiKey()) {
+            case API_VERSIONS:
+                return apiVersions();
+            case METADATA:
+                return metadata(header.apiVersion());
+            case FIND_COORDINATOR:
+                return new FindCoordinatorResponse(new FindCoordinatorResponseData().setNodeId(0).setHost("127.0.0.1")
+                    .setPort(getPort()));
+            case JOIN_GROUP:
+                return joinGroup(((JoinGroupRequest)req).data(), header.apiVersion());
+            case SYNC_GROUP: {
+                SyncGroupRequestData d = ((SyncGroupRequest)req).data();
+                return new SyncGroupResponse(new SyncGroupResponseData().setProtocolType(d.protocolType())
+                    .setProtocolName(d.protocolName()).setAssignment(d.assignments().get(0).assignment()));
+            }
+            case HEARTBEAT:
+                return new HeartbeatResponse(new HeartbeatResponseData());
+            case LEAVE_GROUP:
+                return new LeaveGroupResponse(new LeaveGroupResponseData());
+            case OFFSET_FETCH:
+                return offsetFetch();
+            case OFFSET_COMMIT:
+                return offsetCommit(((OffsetCommitRequest)req).data());
+            case LIST_OFFSETS:
+                return listOffsets(((ListOffsetsRequest)req).data());
+            case FETCH:
+                return fetch(((FetchRequest)req).data());
+            default:
+                throw new IllegalStateException("unexpected request: " + header.apiKey());
+        }
+    }
+
+    private static AbstractResponse apiVersions() {
+        ApiVersionsResponseData d = new ApiVersionsResponseData();
+        for (ApiKeys k : new ApiKeys[] {ApiKeys.API_VERSIONS, ApiKeys.SASL_HANDSHAKE, ApiKeys.SASL_AUTHENTICATE,
+                ApiKeys.METADATA, ApiKeys.FIND_COORDINATOR, ApiKeys.JOIN_GROUP, ApiKeys.SYNC_GROUP, ApiKeys.HEARTBEAT,
+                ApiKeys.LEAVE_GROUP, ApiKeys.OFFSET_FETCH, ApiKeys.OFFSET_COMMIT, ApiKeys.LIST_OFFSETS,
+                ApiKeys.FETCH}) {
+            short max = k.latestVersion();
+            // the versions of the simple requests for one group and for topics by name
+            if (k == ApiKeys.FETCH) {
+                max = 11;
+            } else if (k == ApiKeys.OFFSET_FETCH) {
+                max = 7;
+            } else if (k == ApiKeys.FIND_COORDINATOR) {
+                max = 3;
+            }
+            d.apiKeys().add(new ApiVersionsResponseData.ApiVersion().setApiKey(k.id).setMinVersion(k.oldestVersion())
+                .setMaxVersion(max));
+        }
+        return new ApiVersionsResponse(d);
+    }
+
+    private AbstractResponse metadata(short version) {
+        MetadataResponseData d = new MetadataResponseData().setClusterId("test").setControllerId(0);
+        d.brokers().add(new MetadataResponseData.MetadataResponseBroker().setNodeId(0).setHost("127.0.0.1")
+            .setPort(getPort()));
+        List<MetadataResponseData.MetadataResponsePartition> partitions = new ArrayList<>();
+        for (int i = 0; i < logs.size(); ++i) {
+            partitions.add(new MetadataResponseData.MetadataResponsePartition().setPartitionIndex(i).setLeaderId(0)
+                .setLeaderEpoch(0).setReplicaNodes(List.of(0)).setIsrNodes(List.of(0)));
+        }
+        d.topics().add(new MetadataResponseData.MetadataResponseTopic().setName(topic).setTopicId(topicId)
+            .setPartitions(partitions));
+        return new MetadataResponse(d, version);
+    }
+
+    private static AbstractResponse joinGroup(JoinGroupRequestData req, short version) {
+        if (req.memberId().isEmpty()) {
+            return new JoinGroupResponse(new JoinGroupResponseData().setErrorCode(Errors.MEMBER_ID_REQUIRED.code())
+                .setMemberId(MEMBER).setProtocolName("").setLeader(""), version);
+        }
+        JoinGroupRequestData.JoinGroupRequestProtocol p = req.protocols().iterator().next();
+        return new JoinGroupResponse(new JoinGroupResponseData().setGenerationId(1).setProtocolType("consumer")
+            .setProtocolName(p.name()).setLeader(MEMBER).setMemberId(MEMBER).setMembers(List.of(
+                new JoinGroupResponseData.JoinGroupResponseMember().setMemberId(MEMBER).setMetadata(p.metadata()))),
+            version);
+    }
+
+    private synchronized AbstractResponse offsetFetch() {
+        Map<TopicPartition, OffsetFetchResponse.PartitionData> d = new HashMap<>();
+        for (int i = 0; i < logs.size(); ++i) {
+            d.put(new TopicPartition(topic, i), new OffsetFetchResponse.PartitionData(getCommitted(i), Optional.empty(),
+                "", Errors.NONE));
+        }
+        return new OffsetFetchResponse(0, Errors.NONE, d);
+    }
+
+    private synchronized AbstractResponse offsetCommit(OffsetCommitRequestData req) {
+        Map<TopicPartition, Errors> d = new HashMap<>();
+        for (OffsetCommitRequestData.OffsetCommitRequestTopic t : req.topics()) {
+            for (OffsetCommitRequestData.OffsetCommitRequestPartition p : t.partitions()) {
+                committed.put(p.partitionIndex(), p.committedOffset());
+                d.put(new TopicPartition(t.name(), p.partitionIndex()), Errors.NONE);
+            }
+        }
+        return new OffsetCommitResponse(0, d);
+    }
+
+    private AbstractResponse listOffsets(ListOffsetsRequestData req) {
+        List<ListOffsetsResponseData.ListOffsetsPartitionResponse> partitions = new ArrayList<>();
+        for (ListOffsetsRequestData.ListOffsetsPartition p : req.topics().get(0).partitions()) {
+            partitions.add(new ListOffsetsResponseData.ListOffsetsPartitionResponse()
+                .setPartitionIndex(p.partitionIndex()).setOffset(0).setTimestamp(-1));
+        }
+        return new ListOffsetsResponse(new ListOffsetsResponseData().setTopics(List.of(
+            new ListOffsetsResponseData.ListOffsetsTopicResponse().setName(topic).setPartitions(partitions))));
+    }
+
+    private AbstractResponse fetch(FetchRequestData req) throws InterruptedException {
+        List<FetchResponseData.PartitionData> partitions = new ArrayList<>();
+        boolean empty = true;
+        synchronized (this) {
+            for (FetchRequestData.FetchTopic t : req.topics()) {
+                for (FetchRequestData.FetchPartition p : t.partitions()) {
+                    long end = ends.get(p.partition());
+                    byte[] data = new byte[0];
+                    if (p.fetchOffset() < end) {
+                        data = logs.get(p.partition()).floorEntry(p.fetchOffset()).getValue();
+                    }
+                    empty = empty && data.length == 0;
+                    partitions.add(new FetchResponseData.PartitionData().setPartitionIndex(p.partition())
+                        .setHighWatermark(end).setLastStableOffset(end)
+                        .setLogStartOffset(0).setRecords(MemoryRecords.readableRecords(ByteBuffer.wrap(data))));
+                }
+            }
+        }
+        if (empty) {
+            Thread.sleep(EMPTY_FETCH_MS);
+        }
+        // the client reads the partitions in the order of the answer
+        partitions.sort(Comparator.comparingInt(FetchResponseData.PartitionData::partitionIndex));
+        FetchResponseData d = new FetchResponseData().setSessionId(0);
+        if (!partitions.isEmpty()) {
+            d.responses().add(new FetchResponseData.FetchableTopicResponse().setTopic(topic).setPartitions(partitions));
+        }
+        return new FetchResponse(d);
+    }
+}
