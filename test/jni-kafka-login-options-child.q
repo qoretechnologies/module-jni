@@ -98,14 +98,14 @@ string sub data_context(hash<auto> o) {
     });
 }
 
-# uses a connection with the given URL whose options were changed
-string sub server(string url, string path, *hash<auto> changes) {
+# uses a connection with the given URL and options whose options were changed
+string sub server(string url, hash<auto> opts, string path, *hash<auto> changes) {
     return run_code(sub () {
         if (path == \"connection\") {
-            new KafkaConnection(\"k\", \"k\", url, {}, changes ?? {});
+            new KafkaConnection(\"k\", \"k\", url, {}, opts + changes);
             return;
         }
-        KafkaConnection c(\"k\", \"k\", url, {}, {});
+        KafkaConnection c(\"k\", \"k\", url, {}, opts);
         c.opts += changes;
         if (path == \"producer\") {
             use(c);
@@ -177,12 +177,17 @@ switch (mode) {
     # an option that is not supported and a server that is not valid, alone and together
     case "servers": {
         Program p = get_program();
-        foreach hash<auto> i in ({"valid": "127.0.0.1:1", "invalid": "127.0.0.1"}.pairIterator()) {
+        foreach hash<auto> i in ({
+                "valid": {"url": "127.0.0.1:1", "opts": {}},
+                "invalid": {"url": "127.0.0.1", "opts": {}},
+                "additional": {"url": "127.0.0.1:1", "opts": {"bootstrap.servers": ("127.0.0.1",)}},
+            }.pairIterator()) {
             foreach string path in ("connection", "producer", "consumer") {
                 string label = i.key + ":" + path;
-                out(label, p.callFunction("server", "kafka://" + i.value, path));
+                out(label, p.callFunction("server", "kafka://" + i.value.url, i.value.opts, path));
                 foreach string opt in (Unsupported) {
-                    out(label + ":" + opt, p.callFunction("server", "kafka://" + i.value, path, {opt: "x"}));
+                    out(label + ":" + opt, p.callFunction("server", "kafka://" + i.value.url, i.value.opts, path,
+                        {opt: "x"}));
                 }
             }
         }

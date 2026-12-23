@@ -379,6 +379,12 @@
       - compatibility: without the option, a connection works as before, without TLS and without a login, and if it
         has \c ssl.* or \c sasl.* options, a warning is logged when a client is created
 
+    - Fixed: KafkaDataProvider: the \c bootstrap.servers option of a Kafka connection was ignored; the client now uses
+      its servers in addition to the server of the URL, so a server of the option that is not given as
+      <tt>host:port</tt> is refused when a client is created; the servers in the information and debug messages of a
+      connection are masked as a whole up to the last login in the list
+      (<a href="https://github.com/qoretechnologies/qore/issues/9813">issue 9813</a>)
+
     - new opt-in strict provider allowlist: when an administrator enables it (\c QORE_JNI_PROVIDER_ALLOWED_CLASSES,
       \c QORE_JNI_PROVIDER_ALLOWED_CLASSPATHS, \c Jni::org::qore::jni::enable_provider_allowlist() and the related
       functions), the JDBC and Jakarta JMS providers and the \c classpath option of the \c jdbc driver accept only the

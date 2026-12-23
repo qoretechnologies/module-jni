@@ -167,13 +167,17 @@ KafkaConnection sub get_connection(string url, *hash<auto> opts, *hash<auto> cha
 #! Runs a consumer and a producer of a new connection with a broker
 /** Prints the first record or error of the consumer, and what the broker saw of both clients
 */
-sub connect(string label, hash<auto> broker_opts, *hash<auto> opts, string password = "password") {
+sub connect(string label, hash<auto> broker_opts, *hash<auto> opts, string password = "password",
+        bool additional = False) {
     foreach string kind in ("consumer", "producer") {
         object broker = pgm.callFunction("get_broker", broker_opts.tls ? key_store : "", StorePassword,
             broker_opts.client_cert ?? False, broker_opts.login ?? False);
         on_exit { broker.close(); }
         broker.add(0, "value");
-        KafkaConnection conn = get_connection("kafka://127.0.0.1:" + broker.getPort(), opts);
+        string server = "127.0.0.1:" + broker.getPort();
+        KafkaConnection conn = additional
+            ? get_connection("kafka://127.0.0.1:1", opts + {"bootstrap.servers": (server,)})
+            : get_connection("kafka://" + server, opts);
         QueueAppender appender();
         conn.setLogger(get_logger(appender));
         if (kind == "producer") {
@@ -268,6 +272,9 @@ foreach hash<auto> i in ({"SASL_PLAINTEXT": {}, "SASL_SSL": tls}.pairIterator())
 # the broker checks the login
 connect("wrong-password", {"tls": True, "login": True}, {"security.protocol": "SASL_SSL"} + tls
     + plain + {"sasl.jaas.config": jaas(PlainModule, "wrong")}, "wrong");
+
+# the server of the URL cannot be used, but an additional one (qore#9813)
+connect("additional-server", {}, NOTHING, "password", True);
 
 # options that the protocol does not use; no client can connect to the server, and no file is read
 const Url = "kafka://127.0.0.1:1";
@@ -368,6 +375,9 @@ warnings("lower-case", KafkaConnection sub () {
 # a protocol that is given for the server only
 warnings("server-protocol", KafkaConnection sub () { return get_connection("SSL://u:Value5@127.0.0.1:1"); });
 warnings("server-protocol-valid", KafkaConnection sub () { return get_connection("SSL://127.0.0.1:1"); });
+warnings("server-protocol-additional", KafkaConnection sub () {
+    return get_connection(Url, {"bootstrap.servers": ("127.0.0.1:2", "SSL://127.0.0.1:1")});
+});
 warnings("server-protocol-same", KafkaConnection sub () {
     return get_connection("SSL://127.0.0.1:1", {"security.protocol": "SSL"} + tls);
 });

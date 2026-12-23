@@ -49,6 +49,7 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
         addTestCase("connections with TLS", \tlsTest());
         addTestCase("connections with a login", \loginTest());
         addTestCase("a login that is refused", \wrongPasswordTest());
+        addTestCase("an additional server", \additionalServerTest());
         addTestCase("options without effect: no protocol is given", \notGivenTest());
         addTestCase("options without effect: a protocol is given", \givenTest());
         addTestCase("options without effect: existing connections", \existingTest());
@@ -92,6 +93,11 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
         foreach string client in (Clients) {
             checkLog("wrong-password:" + client, ("TLSv1.3", "PLAIN", "login refused"), ("login: user", "METADATA"));
         }
+    }
+
+    #! The client uses the servers of the "bootstrap.servers" option (qore#9813)
+    additionalServerTest() {
+        checkClients("additional-server", ("METADATA",), ("TLSv1.3", "SASL_HANDSHAKE"));
     }
 
     notGivenTest() {
@@ -174,6 +180,8 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
         foreach string client in (Clients) {
             assertEq("ok", res{"server-protocol-valid:" + client}, client);
             assertEq(warning, res{"server-protocol-valid:" + client + ":warnings"}, client);
+            assertEq("ok", res{"server-protocol-additional:" + client}, client);
+            assertEq(warning, res{"server-protocol-additional:" + client + ":warnings"}, client);
             # the server is not given
             assertRegex("^JNI-ERROR: .*Invalid url in bootstrap\\.servers", res{"server-protocol:" + client}, client);
             assertEq(warning, res{"server-protocol:" + client + ":warnings"}, client);

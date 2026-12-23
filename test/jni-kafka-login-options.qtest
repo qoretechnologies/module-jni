@@ -128,16 +128,18 @@ class JniKafkaLoginOptionsTest inherits QUnit::Test {
         hash<string, string> res = runChild("servers");
         foreach string path in ("connection", "producer", "consumer") {
             assertEq("ok", res{"valid:" + path}, path + ": valid server");
-            if (path == "connection") {
-                # the servers are checked when a client is created
-                assertEq("ok", res{"invalid:" + path}, path + ": invalid server");
-            } else {
-                assertRegex("^JNI-ERROR: .*Invalid url in bootstrap\\.servers", res{"invalid:" + path},
-                    path + ": invalid server");
+            foreach string server in ("invalid", "additional") {
+                if (path == "connection") {
+                    # the servers are checked when a client is created
+                    assertEq("ok", res{server + ":" + path}, path + ": " + server);
+                } else {
+                    assertRegex("^JNI-ERROR: .*Invalid url in bootstrap\\.servers", res{server + ":" + path},
+                        path + ": " + server);
+                }
             }
-            # the option is checked first, with the same error for both servers
+            # the option is checked first, with the same error for all servers
             foreach string opt in (Unsupported) {
-                foreach string server in ("valid", "invalid") {
+                foreach string server in ("valid", "invalid", "additional") {
                     string label = sprintf("%s:%s:%s", server, path, opt);
                     assertUnsupported(res{label}, opt, label);
                 }

@@ -722,10 +722,62 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     /** @param servers a comma-separated list of servers (\c host:port), as in the \c bootstrap.servers option
 
         @return \a servers with the credentials of each server masked (qore#9331); a server without a scheme is
-        masked as the user information and host of a URL; the white space around each server is kept
+        masked as the user information and host of a URL; the white space around each server is kept.  A server that
+        Kafka accepts has no \c "@", so if there is a \c "," before the last \c "@", all of the text before that
+        \c "@" is masked as one value, with any valid servers in it; the servers after it are shown
     */
     static string maskServers(string servers) {
+        if (!servers.isEncodingValid()) {
+            # masked as bytes, as the masker does
+            return force_encoding(KafkaConnection::maskServers(getServerBytes(servers)), servers.encoding());
+        }
+        if (servers.find(",") >= 0 && servers.find(",") < servers.rfind("@")) {
+            return KafkaConnection::maskServersToLast(servers);
+        }
         return (map KafkaConnection::maskServer($1), servers.split(",")).join(",");
+    }
+
+    #! Returns Kafka servers with all of the text before the last \c "@" masked as one value
+    private static string maskServersToLast(string servers) {
+        string b = getServerBytes(servers);
+        return Priv::ConnectionUrlMasker::Mask + force_encoding(b.substr(b.rfind("@")), servers.encoding());
+    }
+
+    #! Returns Kafka servers as text with one character for each byte, as they can have an invalid encoding
+    private static string getServerBytes(string servers) {
+        return force_encoding(servers, "ISO-8859-1");
+    }
+
+    #! Returns a list of Kafka servers with the credentials of the servers masked
+    /** @param servers the original values
+        @param masked the values as Priv::ConnectionUrlMasker::maskOptions() gives them, which are kept for values
+        that are not strings
+
+        @return a list with the same number of elements, masked as maskServers() masks the servers in one string: if
+        an element after the first one has an \c "@", the elements before the last one with an \c "@" are masked
+        whole, also if they are valid servers
+    */
+    private static list<auto> maskServerList(list<auto> servers, list<auto> masked) {
+        # the last element with an "@"
+        int last = -1;
+        for (int i = 0; i < servers.size(); ++i) {
+            if (servers[i].typeCode() == NT_STRING && getServerBytes(servers[i]).find("@") >= 0) {
+                last = i;
+            }
+        }
+        list<auto> rv = ();
+        for (int i = 0; i < servers.size(); ++i) {
+            if (i < last) {
+                rv += Priv::ConnectionUrlMasker::Mask;
+            } else if (servers[i].typeCode() != NT_STRING) {
+                push rv, masked[i];
+            } else if (i && i == last) {
+                rv += KafkaConnection::maskServersToLast(servers[i]);
+            } else {
+                rv += KafkaConnection::maskServers(servers[i]);
+            }
+        }
+        return rv;
     }
 
     #! Returns a Kafka server for a debug message with its credentials masked
@@ -757,14 +809,8 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             if (v.typeCode() == NT_STRING) {
                 rv{key} = KafkaConnection::maskServers(v);
             } else if (v.typeCode() == NT_LIST && rv{key}.typeCode() == NT_LIST) {
-                # other values are kept as maskOptions() gave them (as is a list that it masked whole)
-                list<auto> masked = rv{key};
-                for (int i = 0; i < v.size(); ++i) {
-                    if (v[i].typeCode() == NT_STRING) {
-                        masked[i] = KafkaConnection::maskServers(v[i]);
-                    }
-                }
-                rv{key} = masked;
+                # a list that maskOptions() masked whole is kept
+                rv{key} = KafkaConnection::maskServerList(v, rv{key});
             }
         }
         return rv;
@@ -793,16 +839,23 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     }
 
     #! Returns options that can be used to create Kafka data providers
-    /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
+    /** The \c bootstrap.servers option returned is a comma-separated string with the server of the URL and the servers
+        of the connection's \c bootstrap.servers option (qore#9813), and those of a \c bootstrap_servers option, which
+        only code that changes the options of a connection can set
+
+        @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
     */
     final hash<auto> getKafkaOptions() {
-        hash<auto> opts = self.opts + {
-            "bootstrap.servers": real_url,
-        };
-        if (self.opts.bootstrap_servers) {
-            opts."bootstrap.servers" += "," + self.opts.bootstrap_servers.join(",");
+        list<string> servers = (real_url,);
+        foreach string opt in ("bootstrap.servers", "bootstrap_servers") {
+            softlist<auto> additional = self.opts{opt};
+            # the client refuses a value of another type, which is not given in its error
+            servers += map $1.typeCode() == NT_STRING ? $1 : "<" + $1.type() + ">", additional, $1.val();
         }
+        hash<auto> opts = self.opts + {
+            "bootstrap.servers": servers.join(","),
+        };
         @debug {
             # the credentials of the URLs are masked (qore#9331)
             LoggerWrapper::debug("KafkaConnection::getKafkaOptions() bootstrap.servers: %y",

@@ -335,6 +335,20 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
             "KafkaConnection::getKafkaOptions() bootstrap.servers: \"u9331:<masked>@" + NoServer + "\"",
         ));
 
+        # an additional server (qore#9813)
+        msgs = getMessages(sub (Logger logger) {
+            KafkaConnection c({
+                "name": "kafka-9813",
+                "url": "kafka://h1:9092",
+                "opts": {"bootstrap.servers": ("u9331:Dmy9331url@" + NoServer,)},
+                "logger": logger,
+            });
+            c.getKafkaOptions();
+        });
+        checkMessages(msgs, (
+            "KafkaConnection::getKafkaOptions() bootstrap.servers: \"<masked>@" + NoServer + "\"",
+        ));
+
         # the options that the data providers log
         *hash<auto> opts = KafkaConnection::maskDebugOptions({
             "bootstrap.servers": "u9331:Dmy9331ctor@" + NoServer + ",h2:9092",
@@ -352,8 +366,8 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         }, KafkaConnection::ConnectionScheme.options);
         assertEq({"basic.auth.user.info": "<masked>", "schema.registry.basic.auth.user.info": "<masked>"}, opts);
 
-        # white space around the servers is kept; a server with a scheme is masked as a URL
-        assertEq("h1:9092, u9331:<masked>@h2:9092", KafkaConnection::maskServers("h1:9092, u9331:Dmy9331url@h2:9092"));
+        # a server list is masked as a whole up to its last login; a server with a scheme is masked as a URL
+        assertEq("<masked>@h2:9092", KafkaConnection::maskServers("h1:9092, u9331:Dmy9331url@h2:9092"));
         assertEq("SASL_SSL://u9331:<masked>@h:9093",
             KafkaConnection::maskServers("SASL_SSL://u9331:Dmy9331url@h:9093"));
         assertEq("u9331:<masked>@[::1]:9092", KafkaConnection::maskServers("u9331:Dmy9331url@[::1]:9092"));
@@ -361,7 +375,7 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         # a server without a scheme with a "://" in its password, which does not make it a URL (qore#9331)
         assertEq("u9331:<masked>@h:9092", KafkaConnection::maskServers("u9331:Dmy9331url://a@h:9092"));
         assertEq("u9331:<masked>@h:9092", KafkaConnection::maskServers("u9331:Dmy9331url://x://y@h:9092"));
-        assertEq("h1:9092,u9331:<masked>@h2:9092",
+        assertEq("<masked>@h2:9092",
             KafkaConnection::maskServers("h1:9092,u9331:a://Dmy9331url://y@h2:9092"));
         # a password that starts with "//" or "://", which makes the user look like a scheme
         assertEq("u9331:<masked>@h:9092", KafkaConnection::maskServers("u9331://Dmy9331url@h:9092"));
@@ -376,7 +390,7 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
         assertEq("BROKER:<masked>@h:9092",
             KafkaConnection::maskServers("BROKER://u9331@d:Dmy9331url://Dmy9331rt@h:9092"));
         assertEq("u9331@d:<masked>@h:9092", KafkaConnection::maskServers("u9331@d:Dmy9331url://Dmy9331rt@h:9092"));
-        assertEq("h1:9092,u9331:<masked>@h2:9092",
+        assertEq("<masked>@h2:9092",
             KafkaConnection::maskServers("h1:9092,u9331:Dmy9331url@Dmy9331rt://y@h2:9092"));
         assertEq("SASL_SSL://u9331:<masked>@h:9092",
             KafkaConnection::maskServers("SASL_SSL://u9331:Dmy9331url@Dmy9331rt://y@h:9092"));

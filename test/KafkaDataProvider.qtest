@@ -47,6 +47,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("event data types", \eventDataTypeTest());
         addTestCase("refusal redelivery in the provider info", \refusalRedeliveryInfoTest());
         addTestCase("Kafka servers", \kafkaServersTest());
+        addTestCase("additional Kafka servers", \additionalServersTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka record compression", \kafkaCompressionTest());
@@ -316,6 +317,102 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                 assertNothing(desc =~ x/(first|last)/, userinfo);
             }
         }
+    }
+
+    #! The servers of the "bootstrap.servers" option of a connection are used with the one of the URL (qore#9813)
+    additionalServersTest() {
+        string server = "127.0.0.1:1";
+        # as a list, as a string, with several servers in a string, with empty servers, and without any
+        foreach hash<auto> i in ((
+                {"value": ("127.0.0.1:2", "[::1]:3"), "expected": server + ",127.0.0.1:2,[::1]:3"},
+                {"value": "127.0.0.1:2", "expected": server + ",127.0.0.1:2"},
+                {"value": "127.0.0.1:2,127.0.0.1:3", "expected": server + ",127.0.0.1:2,127.0.0.1:3"},
+                {"value": ("", "127.0.0.1:2"), "expected": server + ",127.0.0.1:2"},
+                {"value": (), "expected": server},
+                {"value": NOTHING, "expected": server},
+            )) {
+            KafkaConnection conn = getServersConnection(server, i.value);
+            assertEq(i.expected, conn.getKafkaOptions()."bootstrap.servers", sprintf("%y", i.value));
+            assertEq(i.expected, KafkaConnection::getCheckedKafkaOptions(conn)."bootstrap.servers",
+                sprintf("%y", i.value));
+            createClients(conn, sprintf("%y", i.value));
+        }
+
+        # "bootstrap_servers" is not an option of a new connection, but it is used if code sets it afterwards
+        assertThrows("CONNECTION-OPTION-ERROR", "bootstrap_servers", sub () {
+            KafkaConnection c({
+                "name": "kafka-servers",
+                "url": "kafka://" + server,
+                "opts": {"bootstrap_servers": ("127.0.0.1:3",)},
+            });
+        });
+        KafkaConnection conn = getServersConnection(server, ("127.0.0.1:2",));
+        conn.opts.bootstrap_servers = ("127.0.0.1:3",);
+        assertEq(server + ",127.0.0.1:2,127.0.0.1:3", conn.getKafkaOptions()."bootstrap.servers");
+        remove conn.opts."bootstrap.servers";
+        assertEq(server + ",127.0.0.1:3", conn.getKafkaOptions()."bootstrap.servers");
+
+        # the options of a parent data provider without a connection
+        KafkaDataProvider parent({"server": server, "bootstrap.servers": ("127.0.0.1:2",)});
+        assertEq(server + ",127.0.0.1:2",
+            parent.getClientConfig().connection.getKafkaOptions()."bootstrap.servers");
+
+        # the additional servers are checked as the one of the URL, and the error gives no part of them
+        foreach auto servers in ((
+                ("user1:secret1@127.0.0.1:2",),
+                "user1:secret1@127.0.0.1:2",
+                ("user1:secret1,secret2@127.0.0.1:2",),
+                ("127.0.0.1",),
+                ({"user1": "secret1"},),
+            )) {
+            conn = getServersConnection(server, servers);
+            foreach string kind in ("producer", "consumer") {
+                string label = sprintf("%s: %y", kind, servers);
+                hash<ExceptionInfo> ex;
+                try {
+                    if (kind == "producer") {
+                        KafkaProducerDataProvider p(conn, NOTHING);
+                    } else {
+                        KafkaConsumerDataProvider p(conn, {"topics": "t"});
+                    }
+                } catch (hash<ExceptionInfo> ex0) {
+                    ex = ex0;
+                }
+                assertEq("JNI-ERROR", ex.err, label);
+                assertRegex("Invalid url in bootstrap.servers: server 2 cannot be used", ex.desc, label);
+                assertNothing((ex.desc + sprintf("%y", ex.arg)) =~ x/(user1|secret)/, label);
+            }
+        }
+        # the information of the connection
+        foreach hash<auto> i in ((
+                {"value": ("user1:secret1@127.0.0.1:2",), "expected": ("user1:<masked>@127.0.0.1:2",)},
+                {"value": ("user1:secret1,secret2@127.0.0.1:2",), "expected": ("<masked>@127.0.0.1:2",)},
+            )) {
+            conn = getServersConnection(server, i.value);
+            assertEq(i.expected, conn.getInfo().opts."bootstrap.servers");
+        }
+    }
+
+    #! Returns a connection with the given additional servers
+    private static KafkaConnection getServersConnection(string server, auto servers) {
+        bool is_list = servers.typeCode() == NT_LIST;
+        KafkaConnection conn({
+            "name": "kafka-servers",
+            "url": "kafka://" + server,
+            "opts": is_list ? {"bootstrap.servers": servers} : {},
+        });
+        if (!is_list && exists servers) {
+            # a new connection accepts a list only, but code can set the option to a string afterwards
+            conn.opts."bootstrap.servers" = servers;
+        }
+        return conn;
+    }
+
+    private createClients(KafkaConnection conn, string label) {
+        KafkaProducerDataProvider prod(conn, NOTHING);
+        assertEq("KafkaProducerDataProvider", prod.className(), "producer: " + label);
+        KafkaConsumerDataProvider cons(conn, {"topics": "t"});
+        assertEq("KafkaConsumerDataProvider", cons.className(), "consumer: " + label);
     }
 
     kafkaIntegrationTest() {
