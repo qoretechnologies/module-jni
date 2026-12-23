@@ -21,10 +21,27 @@
 
 package org.qore.dataprovider.camel;
 
+import org.apache.camel.component.file.FileEndpoint;
+import org.apache.camel.impl.DefaultCamelContext;
+
 /**
  * Static utility class providing common endpoint URIs for testing Camel routes.
  */
 public class CamelTestHelper {
+    /** Resolve complete URIs without starting a file consumer or writing any files. */
+    public static String fileOptions() throws Exception {
+        try (DefaultCamelContext context = new DefaultCamelContext()) {
+            context.addComponent("file", QoreCamelContext.fileComponent());
+            StringBuilder result = new StringBuilder();
+            for (String uri : new String[] {"file:default", "file:on?forceWrites=true&preSort=true",
+                    "file:off?preSort=false&forceWrites=false"}) {
+                FileEndpoint endpoint = context.getEndpoint(uri, FileEndpoint.class);
+                result.append(endpoint.isForceWrites()).append('/').append(endpoint.isPreSort()).append(' ');
+            }
+            return result.toString().trim();
+        }
+    }
+
     /**
      * Returns the direct test endpoint URI.
      *

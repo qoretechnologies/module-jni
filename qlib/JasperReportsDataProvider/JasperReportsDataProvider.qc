@@ -97,6 +97,14 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
                     "provided, the data will be serialized using the Avro schema before being "
                     "passed to the report generator",
             },
+            "allow_resource_locations": <DataProviderOptionInfo>{
+                "display_name": "Allow Resource Locations",
+                "short_desc": "Load report resources from locations that are not constants of the template",
+                "type": AbstractDataProviderType::get(BoolType),
+                "desc": "If `True`, the report can load images and fonts whose location is not a constant of the "
+                    "template",
+                "default_value": False,
+            },
         };
     }
 
@@ -168,7 +176,7 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         setOutputPath(copts.output_path);
         name = templatePath;
         setTemplateLocation(templatePath);
-        generator = new JasperReportGenerator();
+        generator = new JasperReportGenerator(copts.allow_resource_locations ?? False);
     }
 
     #! Creates the object from constructor options
@@ -208,12 +216,13 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
             error("JASPERREPORTS-OPTION-ERROR", "either \"template\" or \"template_data\" option is "
                 "required");
         }
-        generator = new JasperReportGenerator();
+        generator = new JasperReportGenerator(copts.allow_resource_locations ?? False);
     }
 
     #! Refuses a report template to code that may not load arbitrary classes (qore#5742)
     /** Every constructor takes a template, whose expressions and scriptlets are Java code that JasperReports compiles
-        and runs, so the check is made first, when the provider is created and before the template location is used
+        and runs, so the check is made first, when the provider is created and before the template location is used.  It
+        also covers the \c allow_resource_locations option, which therefore only code that can give a template can set
     */
     private static checkTemplate() {
         Jni::org::qore::jni::check_class_option("jasperreports", "template", "is a report template, whose expressions "
@@ -297,8 +306,8 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
     /** Call this method when you are done adding records to generate the report.
         This is also called automatically in the destructor if records were created.
 
-        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source in the format of JasperReports 7, or it
-        names a compiled subreport
+        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source in the format of JasperReports 7, it
+        names a compiled subreport, or the location of a resource is not a constant of the template
 
         @note With no output path, no report is generated, and the template is not read; an error reading the template
         location is raised here
@@ -345,8 +354,8 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         @note This is an alternative to using output_path - get the data directly
 
         @throw JASPERREPORTS-GENERATE-ERROR generator has already been committed
-        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source in the format of JasperReports 7, or it
-        names a compiled subreport
+        @throw JASPERREPORTS-TEMPLATE-ERROR the template is not JRXML source in the format of JasperReports 7, it
+        names a compiled subreport, or the location of a resource is not a constant of the template
 
         @note An error reading the template location is raised here
     */

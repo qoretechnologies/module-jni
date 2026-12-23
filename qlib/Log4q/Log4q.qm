@@ -24,7 +24,7 @@ module Log4q {
 
     Set the CMake variable \c LOG4Q_LOG4J_CORE_JAR to the path to the application's Log4j 2 Core JAR to build
     the optional \c qore-log4q.jar. Set \c LOG4Q_LOG4J_API_JAR to the API JAR of the same version
-    (the default is 2.24.3). The adapter installs in \c share/qore/java. Place it on the application's
+    (the default is 2.25.6). The adapter installs in \c share/qore/java. Place it on the application's
     classpath beside its Log4j implementation. The Qore module itself needs only the Logger, jni and reflection
     modules, and loads without Log4j.
 

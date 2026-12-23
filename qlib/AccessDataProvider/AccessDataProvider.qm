@@ -34,7 +34,7 @@
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-access.jar
 %module-cmd(jni) add-relative-classpath ./jar/jackcess-4.0.7.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-lang3-3.10.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-lang3-3.20.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-logging-1.2.jar
 
 %module-cmd(jni) import org.qore.dataprovider.access.AccessIterator
@@ -216,6 +216,8 @@ module AccessDataProvider {
     @section AccessDataProvider_v1_1 AccessDataProvider Module Version 1.1
     - enabled DPQL search expressions for AccessReadDataProvider and AccessTableReadDataProvider
       (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
+    - uses Commons Lang 3.20.0, which has a security fix
+      (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
 
     @section AccessDataProvider_v1_0 AccessDataProvider Module Version 1.0
     - initial release

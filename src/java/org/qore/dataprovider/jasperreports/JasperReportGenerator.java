@@ -38,11 +38,11 @@ import net.sf.jasperreports.export.SimpleHtmlExporterOutput;
 import net.sf.jasperreports.export.SimpleOutputStreamExporterOutput;
 import net.sf.jasperreports.export.SimpleWriterExporterOutput;
 import net.sf.jasperreports.engine.export.ooxml.JRXlsxExporter;
+import net.sf.jasperreports.engine.scriptlets.ScriptletFactory;
 import net.sf.jasperreports.engine.util.AbstractClassFilter;
 import net.sf.jasperreports.engine.util.DeserializationClassFilter;
 import net.sf.jasperreports.engine.util.ValueClassFilter;
 import net.sf.jasperreports.engine.xml.JRXmlLoader;
-import net.sf.jasperreports.pdf.JRPdfExporter;
 import net.sf.jasperreports.repo.RepositoryService;
 
 import java.io.ByteArrayInputStream;
@@ -70,21 +70,42 @@ public class JasperReportGenerator implements Closeable {
     private HashMap<String, Object> parameters = new HashMap<>();
 
     /**
-     * The JasperReports context of all generators, created when the first template is compiled: the default context,
-     * but compiled subreports are refused.
+     * What the contexts of all generators share, created when the first generator is created.
+     *
+     * JasperReports keeps objects in a context that take longer to create than a small report, such as its XML mapper.
      */
-    private static final class ContextHolder {
-        private static final SimpleJasperReportsContext CONTEXT = new SimpleJasperReportsContext();
+    static final class SharedContext {
+        static final SimpleJasperReportsContext CONTEXT = new SimpleJasperReportsContext();
 
         static {
-            CONTEXT.setExtensions(RepositoryService.class, List.of(new JasperRepository()));
+            CONTEXT.setProperty(JasperHtmlMarkup.PROPERTY, JasperHtmlMarkup.class.getName());
         }
+    }
+
+    /** The JasperReports context of the reports: the default context, but what a report can load is limited. */
+    private final SimpleJasperReportsContext context = new SimpleJasperReportsContext(SharedContext.CONTEXT);
+
+    /** Decides which resources the reports load. */
+    private final JasperRepository repository;
+
+    /**
+     * Creates a generator without a template, whose reports load resources only from the locations that are constants
+     * of the template; see {@link #setTemplate(byte[])}.
+     */
+    public JasperReportGenerator() {
+        this(false);
     }
 
     /**
      * Creates a generator without a template; see {@link #setTemplate(byte[])}.
+     *
+     * @param allowResourceLocations true if reports can load images and fonts from locations that are not constants of
+     * the template
      */
-    public JasperReportGenerator() {
+    public JasperReportGenerator(boolean allowResourceLocations) {
+        repository = new JasperRepository(allowResourceLocations);
+        context.setExtensions(RepositoryService.class, List.of(repository));
+        context.setExtensions(ScriptletFactory.class, List.of(repository));
     }
 
     /**
@@ -96,8 +117,8 @@ public class JasperReportGenerator implements Closeable {
     public void setTemplate(byte[] templateData) {
         JasperTemplateSource.check(templateData);
         try (ByteArrayInputStream bais = new ByteArrayInputStream(templateData)) {
-            JasperDesign design = JRXmlLoader.load(ContextHolder.CONTEXT, bais);
-            jasperReport = new JasperSourceCompiler(ContextHolder.CONTEXT).compileReport(design);
+            JasperDesign design = JRXmlLoader.load(SharedContext.CONTEXT, bais);
+            jasperReport = new JasperSourceCompiler(context).compileReport(design);
         } catch (JRException | JRRuntimeException | IOException e) {
             // Print full stack trace to stderr for debugging
             System.err.println("=== JasperReports JRXML compilation error ===");
@@ -153,33 +174,50 @@ public class JasperReportGenerator implements Closeable {
      * @throws IllegalArgumentException if the format is not supported
      */
     public void generateToStream(String format, OutputStream stream) throws JRException, IOException {
+        try {
+            export(format, stream);
+        } catch (JRException | RuntimeException e) {
+            // JasperReports can wrap the exception
+            for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+                if (cause instanceof JasperTemplateException) {
+                    throw (JasperTemplateException) cause;
+                }
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Fills the report and exports it to a stream.
+     */
+    private void export(String format, OutputStream stream) throws JRException, IOException {
         JasperPrint jasperPrint = fill();
 
         String fmt = format.toLowerCase();
         switch (fmt) {
             case "pdf": {
-                JRPdfExporter exporter = new JRPdfExporter();
+                JasperPdfExporter exporter = new JasperPdfExporter(context, repository);
                 exporter.setExporterInput(new SimpleExporterInput(jasperPrint));
                 exporter.setExporterOutput(new SimpleOutputStreamExporterOutput(stream));
                 exporter.exportReport();
                 break;
             }
             case "xlsx": {
-                JRXlsxExporter exporter = new JRXlsxExporter();
+                JRXlsxExporter exporter = new JRXlsxExporter(context);
                 exporter.setExporterInput(new SimpleExporterInput(jasperPrint));
                 exporter.setExporterOutput(new SimpleOutputStreamExporterOutput(stream));
                 exporter.exportReport();
                 break;
             }
             case "html": {
-                HtmlExporter exporter = new HtmlExporter();
+                HtmlExporter exporter = new HtmlExporter(context);
                 exporter.setExporterInput(new SimpleExporterInput(jasperPrint));
                 exporter.setExporterOutput(new SimpleHtmlExporterOutput(stream));
                 exporter.exportReport();
                 break;
             }
             case "csv": {
-                JRCsvExporter exporter = new JRCsvExporter();
+                JRCsvExporter exporter = new JRCsvExporter(context);
                 exporter.setExporterInput(new SimpleExporterInput(jasperPrint));
                 exporter.setExporterOutput(new SimpleWriterExporterOutput(stream));
                 exporter.exportReport();
@@ -230,7 +268,7 @@ public class JasperReportGenerator implements Closeable {
             dataSource = new HashListDataSource(new ArrayList<>(records));
             reportParameters = new HashMap<>(parameters);
         }
-        return JasperFillManager.getInstance(ContextHolder.CONTEXT).fill(jasperReport, reportParameters, dataSource);
+        return JasperFillManager.getInstance(context).fill(jasperReport, reportParameters, dataSource);
     }
 
     /**

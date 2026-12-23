@@ -8,6 +8,24 @@
   <artifactId>poi-download</artifactId>
   <version>1.0</version>
   
+  <dependencyManagement>
+    <dependencies>
+      <!-- newer than the versions that the dependencies below ask for; all providers have the same versions -->
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-lang3</artifactId>
+        <version>3.20.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.logging.log4j</groupId>
+        <artifactId>log4j-bom</artifactId>
+        <version>2.25.6</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>org.apache.poi</groupId>

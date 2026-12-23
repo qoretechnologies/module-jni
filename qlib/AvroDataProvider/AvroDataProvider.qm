@@ -40,7 +40,7 @@
 %module-cmd(jni) add-relative-classpath ./jar/commons-compress-1.26.2.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-codec-1.17.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-io-2.16.1.jar
-%module-cmd(jni) add-relative-classpath ./jar/commons-lang3-3.14.0.jar
+%module-cmd(jni) add-relative-classpath ./jar/commons-lang3-3.20.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/slf4j-api-2.0.13.jar
 %module-cmd(jni) add-relative-classpath ./jar/slf4j-nop-2.0.13.jar
 
@@ -302,6 +302,8 @@ module AvroDataProvider {
     @section AvroDataProvider_v1_1 AvroDataProvider Module Version 1.1
     - enabled DPQL search expressions for AvroReadDataProvider
       (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
+    - uses Commons Lang 3.20.0, which has a security fix
+      (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
 
     @section AvroDataProvider_v1_0 AvroDataProvider Module Version 1.0
     - initial release

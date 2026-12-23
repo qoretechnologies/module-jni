@@ -8,6 +8,17 @@
   <artifactId>jackcess-download</artifactId>
   <version>1.0</version>
 
+  <dependencyManagement>
+    <dependencies>
+      <!-- newer than the versions that the dependencies below ask for; all providers have the same versions -->
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-lang3</artifactId>
+        <version>3.20.0</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>com.healthmarketscience.jackcess</groupId>

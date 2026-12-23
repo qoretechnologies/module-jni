@@ -148,6 +148,10 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         #! the position attributes of a JRXML element
         const ElementPos = "x=\"0\" y=\"0\" width=\"500\" height=\"20\"";
 
+        #! a small image
+        const Png = parse_base64_string("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfK"
+            "Y52fTcuYAAAAAElFTkSuQmCC");
+
         #! the detail element of a subreport with a text
         const SubreportText = "<element kind=\"staticText\" " + ElementPos
             + "><text><![CDATA[subreport text]]></text></element>";
@@ -193,6 +197,9 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         addTestCase("subreports compiled from source", \testSourceSubreports());
         addTestCase("files, URLs and streams of other expressions", \testOtherExpressions());
         addTestCase("data adapters", \testDataAdapters());
+        addTestCase("resource locations that are constants", \testConstantLocations());
+        addTestCase("other resource locations need the option", \testOtherLocations());
+        addTestCase("resources that need no option", \testResourcesWithoutOption());
         addTestCase("concurrent reports", \testConcurrentReports());
         addTestCase("a record added while a report is generated", \testRecordDuringReport());
         addTestCase("restricted code is refused at creation", \testRestrictedCreator());
@@ -1097,6 +1104,262 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
             assertRegex("Prague", csv, i.key);
             assertRegex("Vienna", csv, i.key);
         }
+    }
+
+    #! Returns the element for an image given by a Java expression
+    private static string getImage(string expression, string attributes = "") {
+        return "<element kind=\"image\" " + attributes + " " + ElementPos + "><expression><![CDATA[" + expression
+            + "]]></expression></element>";
+    }
+
+    #! Generates a report in each format; a report that has an image is larger than one without it
+    private assertReports(string jrxml, *hash<auto> opts, *hash<auto> rec, string label) {
+        foreach string format in (("pdf", "xlsx", "html", "csv")) {
+            JasperReportsDataProvider dp = getProvider({
+                "template_data": binary(jrxml),
+                "output_format": format,
+            } + opts);
+            dp.createRecord(Record + rec);
+            binary data = dp.getData();
+            if (format == "pdf") {
+                assertTrue(data.find(binary("/Subtype/Image")) >= 0, label + ": pdf");
+            } else if (format == "html") {
+                assertRegex("<img |background-image: url", data.toString(), label + ": html");
+            } else {
+                assertGt(0, data.size(), label + ": " + format);
+            }
+        }
+    }
+
+    #! Asserts that each format refuses the report, and that the error names the option
+    private assertLocationRefused(string jrxml, *hash<auto> rec, list<string> formats = ("pdf", "xlsx", "html", "csv"),
+            string label, *string reference) {
+        foreach string format in (formats) {
+            foreach *hash<auto> opts in ((NOTHING, {"allow_resource_locations": False})) {
+                JasperReportsDataProvider dp = getProvider({
+                    "template_data": binary(jrxml),
+                    "output_format": format,
+                } + opts);
+                dp.createRecord(Record + rec);
+                string desc;
+                try {
+                    dp.getData();
+                } catch (hash<ExceptionInfo> ex) {
+                    assertEq("JASPERREPORTS-TEMPLATE-ERROR", ex.err, label + ": " + format);
+                    desc = ex.desc;
+                }
+                assertRegex("allow_resource_locations", desc, label + ": " + format);
+                if (reference) {
+                    assertTrue(desc.find("uses for locations: " + reference) > 0, label + ": " + format);
+                }
+                # the error shows neither the text of the template nor the value, which can have a password
+                assertEq(-1, desc.find(test_data_dir), label + ": " + format);
+                if (rec) {
+                    assertEq(-1, desc.find(rec.firstValue()), label + ": " + format);
+                }
+            }
+        }
+    }
+
+    private testConstantLocations() {
+        string image = writeFile("constant.png", Png);
+        on_exit unlink(image);
+        string literal = "\"" + image + "\"";
+        string sub_report = writeFile("constant-sub.jrxml", getJrxml(getImage(literal)));
+        on_exit unlink(sub_report);
+        string compile_sub = "net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"" + sub_report + "\")";
+
+        foreach hash<auto> i in ({
+            "image": getJrxml(getImage(literal)),
+            "lazy image": getJrxml(getImage(literal, "lazy=\"true\"")),
+            "image evaluated at the end": getJrxml(getImage(literal, "evaluationTime=\"Report\"")),
+            "literal with an escape": getJrxml(getImage("\"" + replace(image, "constant.png", "\\143onstant.png")
+                + "\"")),
+            "literal with a Unicode escape": getJrxml(getImage("\""
+                + replace(image, "constant.png", "\\u0063onstant.png") + "\"")),
+            "literals that are joined": getJrxml(getImage("\"" + test_data_dir + "/\" /* the image */ + \"constant\" + "
+                "\".png\"")),
+            "choice of literals": getJrxml(getImage("$F{name}.equals(\"Bob\") ? \"none.png\" : (" + literal + ")")),
+            "image in a frame": getJrxml("<element kind=\"frame\" " + ElementPos + ">" + getImage(literal)
+                + "</element>"),
+            "image in a subreport": getSubreportJrxml(compile_sub),
+        }.pairIterator()) {
+            assertReports(i.value, NOTHING, NOTHING, i.key);
+        }
+
+        # the first reports of a provider, generated at the same time
+        const int Threads = 4;
+        for (int i = 0; i < 25; ++i) {
+            JasperReportsDataProvider dp = getProvider({"template_data": binary(getJrxml(getImage(literal)))});
+            dp.createRecord(Record);
+            Counter ready(Threads);
+            Counter done(Threads);
+            Queue errors();
+            code generate = sub () {
+                on_exit done.dec();
+                ready.dec();
+                ready.waitForZero();
+                try {
+                    dp.getData();
+                } catch (hash<ExceptionInfo> ex) {
+                    errors.push(ex.err + ": " + ex.desc);
+                }
+            };
+            for (int j = 0; j < Threads; ++j) {
+                background generate();
+            }
+            done.waitForZero();
+            assertNothing(errors.empty() ? NOTHING : errors.get(), "concurrent first reports");
+        }
+
+        # a constant that cannot be loaded is another error, and the icon that is drawn in its place is not refused
+        string none = "\"" + image + ".none\"";
+        assertThrows("JNI-ERROR", \getReport(), {"template_data": binary(getJrxml(getImage(none)))});
+        assertReports(getJrxml(getImage(none, "onErrorType=\"Icon\"")), NOTHING, NOTHING, "icon");
+
+        # PDF fonts: they are looked up, so the error is that there is no such font
+        string font = "\"" + image + ".ttf\"";
+        string text = "<element kind=\"textField\" %s " + ElementPos + "><expression><![CDATA[$F{name}]]></expression>"
+            "</element>";
+        foreach hash<auto> i in ({
+            "element": getJrxml(sprintf(text, "pdfFontName=" + font)),
+            "style": replace(getJrxml(sprintf(text, "style=\"s\"")), "<field ", "<style name=\"s\" pdfFontName=" + font
+                + "/>\n<field "),
+            "styled text": getJrxml("<element kind=\"staticText\" markup=\"styled\" " + ElementPos
+                + "><text><![CDATA[<style pdfFontName=" + font + ">x</style>]]></text></element>"),
+        }.pairIterator()) {
+            assertThrows("JNI-ERROR", "constant.png.ttf", \getReport(), {
+                "template_data": binary(i.value),
+                "output_format": "pdf",
+            }, i.key);
+        }
+    }
+
+    private testOtherLocations() {
+        string image = writeFile("other.png", Png);
+        on_exit unlink(image);
+        string dir = "\"" + test_data_dir + "/\"";
+        string sub_report = writeFile("other-sub.jrxml", getJrxml(getImage(dir + ".concat(\"other.png\")")));
+        on_exit unlink(sub_report);
+        string parameter = "<parameter name=\"p\" class=\"java.lang.String\"><defaultValueExpression><![CDATA[\""
+            + image + "\"]]></defaultValueExpression></parameter>\n<field ";
+
+        foreach hash<auto> i in ({
+            "field": {"jrxml": getJrxml(getImage("$F{name}")), "name": image, "ref": "$F{name}"},
+            "field of class Object": {
+                "jrxml": replace(getJrxml(getImage("$F{name}")), "java.lang.String", "java.lang.Object"),
+                "name": image,
+            },
+            "expression": {"jrxml": getJrxml(getImage(dir + " + $F{name}")), "name": "other.png", "ref": "$F{name}"},
+            "expression with a constant at the end": {
+                "jrxml": getJrxml(getImage("$F{name} + \"/other.png\"")),
+                "name": test_data_dir,
+            },
+            "parameter": {
+                "jrxml": replace(getJrxml(getImage("$P{p}")), "<field ", parameter),
+                "ref": "$P{p}",
+            },
+            "resource that an expression loads": {
+                "jrxml": getJrxml(getImage("net.sf.jasperreports.repo.RepositoryUtil.getInstance("
+                    "$P{JASPER_REPORTS_CONTEXT}).getInputStreamFromLocation($F{name})")),
+                "name": image,
+            },
+            "variable": {
+                "jrxml": replace(getJrxml(getImage("$V{v}")), "<title ", "<variable name=\"v\" "
+                    "class=\"java.lang.String\"><expression><![CDATA[$F{name}]]></expression></variable>\n<title "),
+                "name": image,
+            },
+            "with an icon for errors": {
+                "jrxml": getJrxml(getImage("$F{name}", "onErrorType=\"Icon\"")),
+                "name": image,
+            },
+            "constant that is no location": {
+                "jrxml": getJrxml(getImage("$F{name}"), image),
+                "name": image,
+            },
+            "subreport": {"jrxml": getSubreportJrxml(
+                "net.sf.jasperreports.engine.JasperCompileManager.compileReport(\"" + sub_report + "\")")},
+        }.pairIterator()) {
+            *hash<auto> rec = i.value.name ? {"name": i.value.name} : NOTHING;
+            assertLocationRefused(i.value.jrxml, rec, NOTHING, i.key, i.value.ref);
+            assertReports(i.value.jrxml, {"allow_resource_locations": True}, rec, i.key);
+        }
+
+        # images that are loaded when the report is exported; HTML reports refer to them, and CSV reports have none
+        string lazy = getJrxml(getImage("$F{name}", "lazy=\"true\""));
+        assertLocationRefused(lazy, {"name": image}, ("pdf", "xlsx"), "lazy image");
+        assertReports(lazy, {"allow_resource_locations": True}, {"name": image}, "lazy image");
+
+        # the option does not change what a subreport can be
+        assertTemplateRefused("compiled template", {
+            "template_data": binary(getSubreportJrxml("\"" + test_data_dir + "/none.jasper\"")),
+            "allow_resource_locations": True,
+        }, "subreport location");
+
+        # the constructor with a template path
+        string path = writeFile("other.jrxml", getJrxml(getImage("$F{name}")));
+        on_exit unlink(path);
+        JasperReportsDataProvider dp(path, "pdf");
+        dp.createRecord({"name": image});
+        assertThrows("JASPERREPORTS-TEMPLATE-ERROR", "allow_resource_locations", \dp.getData());
+        dp = new JasperReportsDataProvider(path, "pdf", {"allow_resource_locations": True});
+        dp.createRecord({"name": image});
+        assertTrue(dp.getData().find(binary("/Subtype/Image")) >= 0);
+
+        # code that cannot give a template cannot set the option either, and it is no option of the actions
+        assertThrows("PERMISSION-DENIED", "UNCONTROLLED_API", \getProgram(PO_NO_UNCONTROLLED_APIS).callFunction(),
+            ("create", {"template": path, "allow_resource_locations": True}));
+        foreach string action in (("generate-report", "generate-report-data")) {
+            assertFalse(DataProviderActionCatalog::getAppActionEx("JasperReports", action).options
+                .hasKey("allow_resource_locations"), action);
+        }
+    }
+
+    private testResourcesWithoutOption() {
+        # style templates, one of which includes the other by a relative location
+        string inner = writeFile("inner.jrtx", "<?xml version=\"1.0\"?>\n<jasperTemplate><style name=\"inner\" "
+            "bold=\"true\"/></jasperTemplate>");
+        on_exit unlink(inner);
+        string outer = writeFile("outer.jrtx", "<?xml version=\"1.0\"?>\n<jasperTemplate>"
+            "<template location=\"inner.jrtx\"/><style name=\"outer\" fontSize=\"9\"/></jasperTemplate>");
+        on_exit unlink(outer);
+        string text = "<element kind=\"textField\" %s " + ElementPos + "><expression><![CDATA[%s]]></expression>"
+            "</element>";
+        string styled = getJrxml(sprintf(text, "style=\"inner\"", "$F{name}"));
+        assertRegex("Alice", getReport({"template_data": binary(replace(styled, "<field ", "<template><![CDATA[\""
+            + outer + "\"]]></template>\n<field "))}), "style templates");
+        # the report uses a style of the template that is included
+        assertThrows("JNI-ERROR", \getReport(), {"template_data": binary(styled)});
+        string computed = replace(styled, "<field ", "<template><![CDATA[\"" + test_data_dir
+            + "/\".concat(\"outer.jrtx\")]]></template>\n<field ");
+        assertLocationRefused(computed, NOTHING, NOTHING, "style template");
+        assertRegex("Alice", getReport({"template_data": binary(computed), "allow_resource_locations": True}));
+
+        # a data adapter and the file that it names
+        string csv = writeFile("adapter.csv", "city\nPrague\n");
+        on_exit unlink(csv);
+        string adapter = writeFile("adapter.jrdax", "<?xml version=\"1.0\"?>\n<csvDataAdapter "
+            "class=\"net.sf.jasperreports.data.csv.CsvDataAdapterImpl\"><name>c</name><fileName>" + csv + "</fileName>"
+            "<recordDelimiter>\n</recordDelimiter><fieldDelimiter>,</fieldDelimiter>"
+            "<useFirstRowAsHeader>true</useFirstRowAsHeader><queryExecuterMode>false</queryExecuterMode>"
+            "</csvDataAdapter>\n");
+        on_exit unlink(adapter);
+        string list_jrxml = replace(getJrxml("<element kind=\"component\" " + ElementPos + "><component kind=\"list\">"
+            "<datasetRun subDataset=\"d\"/><contents height=\"20\">" + sprintf(text, "", "$F{city}")
+            + "</contents></component></element>"), "<field ", "<dataset name=\"d\"><property "
+            "name=\"net.sf.jasperreports.data.adapter\" value=\"" + adapter + "\"/><field name=\"city\" "
+            "class=\"java.lang.String\"/></dataset>\n<field ");
+        assertRegex("Prague", getReport({"template_data": binary(list_jrxml)}), "data adapter");
+
+        # resource bundle
+        string bundle = writeFile("bundle.properties", "greeting=Hello\n");
+        on_exit unlink(bundle);
+        assertRegex("Hello", getReport({"template_data": binary(replace(getJrxml(sprintf(text, "", "$R{greeting}")),
+            "<jasperReport ", "<jasperReport resourceBundle=\"" + test_data_dir + "/bundle\" "))}), "resource bundle");
+
+        # image data
+        assertReports(replace(getJrxml(getImage("$F{name}")), "java.lang.String", "java.lang.Object"), NOTHING,
+            {"name": Png}, "image data");
     }
 
     private testConcurrentReports() {

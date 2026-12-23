@@ -11,7 +11,7 @@
 %prepend-module-path "${SCRIPT_DIR}"
 # the Access test helper creates the databases of the test
 %module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/jackcess-4.0.7.jar
-%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/commons-lang3-3.10.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/commons-lang3-3.20.0.jar
 %module-cmd(jni) add-relative-classpath ../qlib/AccessDataProvider/jar/commons-logging-1.2.jar
 %module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-access.jar
 %requires jni
