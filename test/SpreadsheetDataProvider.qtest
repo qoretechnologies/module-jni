@@ -129,6 +129,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("empty rows", \emptyRowTest());
         addTestCase("column headers", \columnHeaderTest());
         addTestCase("archive entry limit", \archiveEntryTest());
+        addTestCase("merged range limit", \mergedRangeTest());
         set_return_value(main());
     }
 
@@ -1519,6 +1520,34 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
                 {"column_formats": {"a": "General"}}), format);
             assertThrows("SPREADSHEET-OPTION-ERROR", "one or the other", \write(), (format, ({"a": 1},),
                 {"column_formats": {"a": "0.00"}, "column_masks": {"a": "#.##0,00"}}), format);
+        }
+    }
+
+    #! the merged ranges kept for a worksheet are limited in each format that is read from XML
+    mergedRangeTest() {
+        code count = int sub (binary data) {
+            string handle = SpreadsheetJavaBridge::SpreadsheetJavaBridge::openReader(data, NOTHING, {
+                "max_size": 32 * 1024 * 1024,
+                "max_uncompressed_size": 32 * 1024 * 1024,
+                "max_rows": 200000,
+            });
+            on_exit SpreadsheetJavaBridge::SpreadsheetJavaBridge::closeReader(handle);
+            return SpreadsheetJavaBridge::SpreadsheetJavaBridge::grid(handle, 10).sheets[0].merged.size();
+        };
+        # the ranges follow the sheet data
+        code xlsx = binary sub (int n) {
+            return SpreadsheetTestHelper::createXlsx("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData><mergeCells>"
+                + strmul("<mergeCell ref=\"A1:B2\"/>", n) + "</mergeCells><sheetData>");
+        };
+        code ods = binary sub (int n) {
+            return SpreadsheetTestHelper::createOds("<table:table table:name=\"T\">"
+                + strmul("<table:table-row><table:table-cell table:number-columns-spanned=\"2\"/></table:table-row>", n)
+                + "</table:table>", 0);
+        };
+        foreach code c in (xlsx, ods) {
+            assertEq(3, count(c(3)));
+            assertEq(100000, count(c(100000)));
+            assertEq(100000, count(c(100001)));
         }
     }
 
