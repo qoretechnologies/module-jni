@@ -1901,9 +1901,6 @@ qore_java_provider_profile(VcfDataProvider none)
 qore_java_provider_profile(VisioDataProvider slf4j-nop)
 qore_java_provider_profile(WordDataProvider slf4j-nop)
 
-# Install the ownership record only after all provider JARs have been installed.
-qore_jni_finalize_jar_install()
-
 # Reconcile the installed i18n catalog root against the fragments these modules
 # currently own.  Installing catalogs is otherwise additive: a fragment installed by
 # an earlier generation of these sources survives every later install, is still
@@ -2359,3 +2356,7 @@ add_test(NAME jni_qlib_jar_dependencies
         -DBUILD_DIR=${CMAKE_BINARY_DIR}
         "-DGENERATOR=${CMAKE_GENERATOR}"
         -P ${CMAKE_SOURCE_DIR}/test/test-jni-qlib-jar-dependencies.cmake)
+
+# Keep this after every install rule so a failed catalog, profile or metadata
+# install leaves the previous JARs and ownership record available for retry.
+qore_jni_finalize_jar_install()

@@ -43,7 +43,9 @@ Upgrading provider JARs
 
 A full source install records SHA-256 digests and relative provider JAR names in
 .qore-jni-jars under the user module directory. On upgrade it removes retired
-files that still match the record. Keep the record with the installed tree.
+files that still match the record. Only installed files matching the source
+or build JAR are recorded, even when CMake reports a file as up to date.
+Keep the record with the installed tree.
 Without a record, only exact historical dependencies in cmake/LegacyProviderJars.txt
 qualify. Provider classpaths use explicit filenames in the .qm files. A separate
 application that adds the whole directory to its classpath may load old versions.
