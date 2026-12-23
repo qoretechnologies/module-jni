@@ -48,6 +48,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("refusal redelivery in the provider info", \refusalRedeliveryInfoTest());
         addTestCase("Kafka servers", \kafkaServersTest());
         addTestCase("additional Kafka servers", \additionalServersTest());
+        addTestCase("URL of a Kafka connection", \safeUrlTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka record compression", \kafkaCompressionTest());
@@ -390,6 +391,26 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             )) {
             conn = getServersConnection(server, i.value);
             assertEq(i.expected, conn.getInfo().opts."bootstrap.servers");
+        }
+    }
+
+    #! The URL that a connection shows is a list of servers, which is masked as the one of the option (qore#9813)
+    safeUrlTest() {
+        foreach hash<auto> i in ((
+                {"url": "kafka://h1:9092,h2:9092", "expected": "kafka://h1:9092,h2:9092"},
+                {"url": "kafka://user1:secret1@h1:9092", "expected": "kafka://user1:<masked>@h1:9092"},
+                {"url": "user1:secret1@h1:9092", "expected": "user1:<masked>@h1:9092"},
+                {"url": "kafka://user1:secret1@h1:9092,h2:9092", "expected": "kafka://user1:<masked>@h1:9092,h2:9092"},
+                {"url": "kafka://h1:9092?password=secret1", "expected": "kafka://h1:9092?password=<masked>"},
+            )) {
+            KafkaConnection conn({"name": "k", "url": i.url});
+            assertEq(i.expected, conn.getSafeUrl(), i.url);
+            foreach hash<auto> h in ((conn.getInfo(), conn.getExtendedInfo(), conn.ping())) {
+                assertEq(i.expected, h.url, i.url);
+                assertNothing(sprintf("%y", h) =~ x/(secret)/, i.url);
+            }
+            # the information with passwords gives the URL as it is
+            assertEq(i.url, conn.getInfo({"with_passwords": True}).url, i.url);
         }
     }
 

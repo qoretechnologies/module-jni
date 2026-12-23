@@ -726,29 +726,43 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return rv;
     }
 
-    #! Returns Kafka servers for a debug message with their credentials masked
+    #! Returns Kafka servers for display with their credentials masked
     /** @param servers a comma-separated list of servers (\c host:port), as in the \c bootstrap.servers option
 
         @return \a servers with the credentials of each server masked (qore#9331); a server without a scheme is
-        masked as the user information and host of a URL; the white space around each server is kept.  A server that
-        Kafka accepts has no \c "@", so if there is a \c "," before the last \c "@", all of the text before that
-        \c "@" is masked as one value, with any valid servers in it; the servers after it are shown
+        masked as the user information and host of a URL; the white space around each server is kept, and the values of
+        URL parameters with a sensitive name are masked.  A server that Kafka accepts has no \c "@", so if there is a
+        \c "," before the last \c "@", all of the text before that \c "@" is masked as one value, with any valid
+        servers in it; the servers after it are shown, unless a part of them is masked as well.  The same is done if the
+        last \c "@" is percent-encoded, or a \c ":" before it is encoded more than once
     */
     static string maskServers(string servers) {
-        if (!servers.isEncodingValid()) {
-            # masked as bytes, as the masker does
-            return force_encoding(KafkaConnection::maskServers(getServerBytes(servers)), servers.encoding());
+        # masked as bytes, as the masker does, as the encoding can be invalid
+        string b = getServerBytes(servers);
+        # a server can have a security protocol as its scheme (as "SASL_SSL://"); a server without one can have
+        # "://" in its password, or a password that starts with "//", which makes its user look like a scheme (as
+        # u://pw\@host:9092) (qore#9331)
+        string masked = Priv::ConnectionUrlMasker::maskServerUri(b, KafkaServerSchemes);
+        int at = findLastAt(b);
+        if (at >= 0 && (b[at] != "@" || b.substr(0, at) =~ /,|%(?:25)+3a/i)) {
+            # the rest is given only if nothing in it is masked, as in the value of a URL parameter
+            string rest = b.substr(at);
+            masked = Priv::ConnectionUrlMasker::Mask + (masked.length() >= rest.length()
+                && masked.substr(masked.length() - rest.length()) == rest ? rest : "");
         }
-        if (servers.find(",") >= 0 && servers.find(",") < servers.rfind("@")) {
-            return KafkaConnection::maskServersToLast(servers);
-        }
-        return (map KafkaConnection::maskServer($1), servers.split(",")).join(",");
+        return force_encoding(masked, servers.encoding());
     }
 
-    #! Returns Kafka servers with all of the text before the last \c "@" masked as one value
-    private static string maskServersToLast(string servers) {
-        string b = getServerBytes(servers);
-        return Priv::ConnectionUrlMasker::Mask + force_encoding(b.substr(b.rfind("@")), servers.encoding());
+    #! Returns the URL of a connection, which is a list of servers after \c "kafka://", with its credentials masked
+    private static string maskServerUrl(string url) {
+        string scheme = (url =~ x/^(kafka:\/\/)/i)[0] ?? "";
+        return scheme + KafkaConnection::maskServers(url.substr(scheme.length()));
+    }
+
+    #! Returns the position of the last \c "@" in Kafka servers, also a percent-encoded one, or -1
+    private static int findLastAt(string b) {
+        *list<*string> m = (b =~ x/^(.*)(?:@|%(?:25)*40)/is);
+        return m ? m[0].length() : -1;
     }
 
     #! Returns Kafka servers as text with one character for each byte, as they can have an invalid encoding
@@ -758,48 +772,35 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
 
     #! Returns a list of Kafka servers with the credentials of the servers masked
     /** @param servers the original values
-        @param masked the values as Priv::ConnectionUrlMasker::maskOptions() gives them, which are kept for values
-        that are not strings
 
         @return a list with the same number of elements, masked as maskServers() masks the servers in one string: if
         an element after the first one has an \c "@", the elements before the last one with an \c "@" are masked
-        whole, also if they are valid servers
+        whole, also if they are valid servers; an element that is not a string, which Kafka refuses, is masked whole,
+        as are the elements before it
     */
-    private static list<auto> maskServerList(list<auto> servers, list<auto> masked) {
-        # the last element with an "@"
+    private static list<auto> maskServerList(list<auto> servers) {
+        # the last element with an "@", or of another type
         int last = -1;
         for (int i = 0; i < servers.size(); ++i) {
-            if (servers[i].typeCode() == NT_STRING && getServerBytes(servers[i]).find("@") >= 0) {
+            if (exists servers[i] && (servers[i].typeCode() != NT_STRING
+                    || findLastAt(getServerBytes(servers[i])) >= 0)) {
                 last = i;
             }
         }
         list<auto> rv = ();
         for (int i = 0; i < servers.size(); ++i) {
-            if (i < last) {
+            if (!exists servers[i]) {
+                push rv, NOTHING;
+            } else if (i < last || servers[i].typeCode() != NT_STRING) {
                 rv += Priv::ConnectionUrlMasker::Mask;
-            } else if (servers[i].typeCode() != NT_STRING) {
-                push rv, masked[i];
             } else if (i && i == last) {
-                rv += KafkaConnection::maskServersToLast(servers[i]);
+                # the text can be the end of a password with a comma, which starts in the elements before
+                rv += KafkaConnection::maskServers("," + servers[i]);
             } else {
                 rv += KafkaConnection::maskServers(servers[i]);
             }
         }
         return rv;
-    }
-
-    #! Returns a Kafka server for a debug message with its credentials masked
-    private static string maskServer(string server) {
-        *list<*string> m = server =~ x/^(\s*)(.*?)(\s*)$/s;
-        string body = m[1] ?? "";
-        if (!body.val()) {
-            return server;
-        }
-        # a server can have a security protocol as its scheme (as "SASL_SSL://"); a server without one can have
-        # "://" in its password, or a password that starts with "//", which makes its user look like a scheme (as
-        # u://pw\@host:9092) (qore#9331)
-        string masked = Priv::ConnectionUrlMasker::maskServerUri(body, KafkaServerSchemes);
-        return (m[0] ?? "") + masked + (m[2] ?? "");
     }
 
     #! Returns options for a debug message with the values of sensitive options and the credentials of URLs and servers
@@ -818,7 +819,10 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                 rv{key} = KafkaConnection::maskServers(v);
             } else if (v.typeCode() == NT_LIST && rv{key}.typeCode() == NT_LIST) {
                 # a list that maskOptions() masked whole is kept
-                rv{key} = KafkaConnection::maskServerList(v, rv{key});
+                rv{key} = KafkaConnection::maskServerList(v);
+            } else if (exists v) {
+                # the text of a value of another type can hold credentials in any form
+                rv{key} = Priv::ConnectionUrlMasker::Mask;
             }
         }
         return rv;
@@ -856,18 +860,27 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     */
     final hash<auto> getKafkaOptions() {
         list<string> servers = (real_url,);
+        bool valid_types = True;
         foreach string opt in ("bootstrap.servers", "bootstrap_servers") {
             softlist<auto> additional = self.opts{opt};
             # the client refuses a value of another type, which is not given in its error
-            servers += map $1.typeCode() == NT_STRING ? $1 : "<" + $1.type() + ">", additional, $1.val();
+            foreach auto server in (additional) {
+                if (!server.val()) {
+                    continue;
+                }
+                bool valid = server.typeCode() == NT_STRING;
+                servers += valid ? server : "<" + server.type() + ">";
+                valid_types = valid_types && valid;
+            }
         }
         hash<auto> opts = self.opts + {
             "bootstrap.servers": servers.join(","),
         };
         @debug {
-            # the credentials of the URLs are masked (qore#9331)
+            # the credentials of the URLs are masked (qore#9331), or all servers if there is a value of another type, as
+            # a password with a comma can end in it
             LoggerWrapper::debug("KafkaConnection::getKafkaOptions() bootstrap.servers: %y",
-                KafkaConnection::maskServers(opts."bootstrap.servers"));
+                valid_types ? KafkaConnection::maskServers(opts."bootstrap.servers") : Priv::ConnectionUrlMasker::Mask);
         }
         return opts;
     }
@@ -879,16 +892,16 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     */
     private hash<auto> parseUrl(string url) {
         AbstractConnectionWithInfo::parseUrl(url);
-        return Priv::ConnectionUrlMasker::parseUrl(url);
+        return Priv::ConnectionUrlMasker::parseUrl(KafkaConnection::maskServerUrl(url));
     }
 
     #! Returns the URL of the connection with its credentials masked (qore#9331)
     /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
-        password of any user information and the values of the URL parameters with a sensitive name masked (see
-        \c Priv::ConnectionUrlMasker)
+        password of any user information and the values of the URL parameters with a sensitive name masked, also
+        without a scheme and in a list of servers (see maskServers())
     */
     private string getSafeUrl(hash<auto> urlh) {
-        return Priv::ConnectionUrlMasker::maskUrl(url);
+        return KafkaConnection::maskServerUrl(url);
     }
 
     #! Returns the ConnectionSchemeInfo hash for this object

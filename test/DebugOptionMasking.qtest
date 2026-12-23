@@ -394,11 +394,11 @@ public class DebugOptionMaskingTest inherits QUnit::Test {
             KafkaConnection::maskServers("h1:9092,u9331:Dmy9331url@Dmy9331rt://y@h2:9092"));
         assertEq("SASL_SSL://u9331:<masked>@h:9092",
             KafkaConnection::maskServers("SASL_SSL://u9331:Dmy9331url@Dmy9331rt://y@h:9092"));
-        # values of other types are given as maskOptions() gives them
+        # values of other types are masked whole
         opts = KafkaConnection::maskDebugOptions({
             "bootstrap.servers": ("u9331:Dmy9331ctor@h:1", {"password": "Dmy9331opt"}),
         }, NOTHING);
-        assertFalse(sprintf("%y", opts).find("Dmy9331") >= 0, "no value of the list is given");
+        assertEq(("<masked>", "<masked>"), opts."bootstrap.servers");
         string text = sprintf("%y", opts);
         foreach string secret in (Secrets) {
             assertFalse(text.find(secret) >= 0, sprintf("%y is not given", secret));
