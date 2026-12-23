@@ -55,10 +55,10 @@ public namespace KafkaDataProvider {
     delivered again only if the partition is reassigned or the consumer restarts first; any other error of the Kafka
     client is logged and stops the consumer (qore#6395).
 
-    If a record cannot be read, or there is not enough memory, the consumer stops as well: the error gives the topic,
-    the partition and the offset from which the consumer read, or the ones of all of its partitions if the partition of
-    the record is not known.  The committed offset is not changed, so that a new consumer of the group starts at the
-    first record that was not delivered.
+    Records are read into memory completely.  If a record cannot be read, or there is not enough memory, the consumer
+    stops as well: the error gives the topic, the partition and the offset from which the consumer read, or the ones of
+    all of its partitions if the partition of the record is not known.  The committed offset is not changed, so
+    that a new consumer of the group starts at the first record that was not delivered.
 
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the Kafka consumer client,
     authenticated with the credentials of their creator, and its connection; the members that hold them are \c transient

@@ -1117,10 +1117,12 @@ KafkaConnection conn({
     \c "oauthbearer.", give a \c KAFKA-OPTION-ERROR.  Use one of the methods of @ref jni_kafka_security instead, for
     a token the login callback handler of your own.
 
-    @subsubsection jni_kafka_records Kafka Records That Cannot Be Read
+    @subsubsection jni_kafka_records Memory for Kafka Records
 
-    A consumer that cannot read a record stops with an error that gives the topic, the partition and the offset; if the
-    partition of the record is not known, it gives those of all partitions of the consumer.
+    Records are read into memory completely: plan the size of the Java heap (\c QORE_JNI_MAX_HEAP_SIZE) and the limits
+    of the topic (ex: \c max.message.bytes) accordingly.  A consumer that cannot read a record stops with an error that
+    gives the topic, the partition and the offset; if the partition of the record is not known, it gives those of all
+    partitions of the consumer.
 
     @subsubsection jni_provider_allowlist Strict Provider Allowlist for JDBC and Jakarta JMS
 
