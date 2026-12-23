@@ -52,7 +52,7 @@ default:
     # (qore#8783): the first consumer group makes the broker create it, and creating the default 50 partitions
     # one after another, with about two fsync() calls each, took longer than the test's 30s receive timeout on a
     # loaded runner
-    - name: apache/kafka:3.9.0
+    - name: apache/kafka:3.9.2
       alias: kafka
       entrypoint: ["/bin/sh", "-ec"]
       command:

@@ -78,6 +78,7 @@ BuildRequires: util-linux-core
 %endif
 %endif
 # Private Java dependency inventory; upstream coordinates remain in provenance.json.
+Provides: bundled(mvn(at.yawk.lz4:lz4-java)) = 1.16.0
 Provides: bundled(mvn(com.digitalpetri.fsm:strict-machine)) = 1.0.0
 Provides: bundled(mvn(com.digitalpetri.netty:netty-channel-fsm)) = 1.0.2
 Provides: bundled(mvn(com.fasterxml.jackson.core:jackson-annotations)) = 2.23
@@ -192,7 +193,7 @@ Provides: bundled(mvn(org.apache.commons:commons-math3)) = 3.6.1
 Provides: bundled(mvn(org.apache.jena:jena-base)) = 4.10.0
 Provides: bundled(mvn(org.apache.jena:jena-core)) = 4.10.0
 Provides: bundled(mvn(org.apache.jena:jena-iri)) = 4.10.0
-Provides: bundled(mvn(org.apache.kafka:kafka-clients)) = 3.9.0
+Provides: bundled(mvn(org.apache.kafka:kafka-clients)) = 3.9.2
 Provides: bundled(mvn(org.apache.logging.log4j:log4j-api)) = 2.24.3
 Provides: bundled(mvn(org.apache.logging.log4j:log4j-to-slf4j)) = 2.24.3
 Provides: bundled(mvn(org.apache.poi:poi)) = 5.5.0
@@ -248,7 +249,6 @@ Provides: bundled(mvn(org.json:json)) = 20251224
 Provides: bundled(mvn(org.jsoup:jsoup)) = 1.16.1
 Provides: bundled(mvn(org.jsoup:jsoup)) = 1.18.1
 Provides: bundled(mvn(org.jspecify:jspecify)) = 1.0.0
-Provides: bundled(mvn(org.lz4:lz4-java)) = 1.8.0
 Provides: bundled(mvn(org.mnode.ical4j:ical4j)) = 4.5.0
 Provides: bundled(mvn(org.odftoolkit:odfdom-java)) = 0.13.0
 Provides: bundled(mvn(org.roaringbitmap:RoaringBitmap)) = 1.0.0
@@ -263,7 +263,7 @@ Provides: bundled(mvn(org.slf4j:slf4j-nop)) = 2.0.13
 Provides: bundled(mvn(org.slf4j:slf4j-nop)) = 2.0.16
 Provides: bundled(mvn(org.slf4j:slf4j-nop)) = 2.0.18
 Provides: bundled(mvn(org.threeten:threeten-extra)) = 1.8.0
-Provides: bundled(mvn(org.xerial.snappy:snappy-java)) = 1.1.10.7
+Provides: bundled(mvn(org.xerial.snappy:snappy-java)) = 1.1.10.12
 Provides: bundled(mvn(org.yaml:snakeyaml)) = 2.5
 Provides: bundled(mvn(xalan:serializer)) = 2.7.3
 Provides: bundled(mvn(xerces:xercesImpl)) = 2.12.2

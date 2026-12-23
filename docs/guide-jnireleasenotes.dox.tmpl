@@ -308,9 +308,13 @@
       cannot load templates made for JasperReports 6 or earlier: such a template is refused and must be converted (see
       @ref JasperReportsDataProvider_templates; qore#9706).
     - AvroDataProvider, CamelDataProvider, FlywayDataProvider and VcfDataProvider use Jackson 2.23.1, the version of
-      JasperReportsDataProvider, and all five add it to the class path that every Program shares (qore#9706)
+      JasperReportsDataProvider, and all five add it to the class path that every Program shares, so Java code of a
+      Program that has another version of Jackson in its own class path must use 2.23.1 as well (qore#9706)
     - IcsDataProvider uses ical4j 4.5.0, which has security fixes (qore#9745); the time zone name
       \c "Pacific Standard Time" now has the rules of Los Angeles instead of those of the Pacific time in Canada
+    - KafkaDataProvider uses the Kafka client 3.9.2 (CVE-2026-35554, CVE-2026-33558), snappy-java
+      1.1.10.12 (CVE-2026-90559, CVE-2026-93451, CVE-2026-108106, CVE-2026-116590) and lz4-java 1.16.0
+      (CVE-2025-66566) from its maintained successor \c at.yawk.lz4 (qore#9752)
     - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
       shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
       used them first in the process, so that compiled modules that use them load in any order; see

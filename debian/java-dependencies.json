@@ -2941,8 +2941,8 @@
         "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2.jar"
       }
     },
-    "kafka-clients-3.9.0.jar": {
-      "coordinate": "org.apache.kafka:kafka-clients:3.9.0",
+    "kafka-clients-3.9.2.jar": {
+      "coordinate": "org.apache.kafka:kafka-clients:3.9.2",
       "licenses": [
         {
           "distribution": "repo",
@@ -2951,13 +2951,13 @@
         }
       ],
       "paths": [
-        "qlib/KafkaDataProvider/jar/kafka-clients-3.9.0.jar"
+        "qlib/KafkaDataProvider/jar/kafka-clients-3.9.2.jar"
       ],
-      "sha256": "15c1e137f2c2c94398e27abc4060a03b6bde10bf9fac15e8f70c02320b202f18",
+      "sha256": "014b4ef36884478a932641818b080c36a8f8e2e92dc771e800c9d2694f4f83d8",
       "upstream": {
-        "sha256": "15c1e137f2c2c94398e27abc4060a03b6bde10bf9fac15e8f70c02320b202f18",
-        "size": 9204801,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.0/kafka-clients-3.9.0.jar"
+        "sha256": "014b4ef36884478a932641818b080c36a8f8e2e92dc771e800c9d2694f4f83d8",
+        "size": 9220052,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.jar"
       }
     },
     "log4j-api-2.24.3.jar": {
@@ -2998,23 +2998,23 @@
         "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.24.3/log4j-to-slf4j-2.24.3.jar"
       }
     },
-    "lz4-java-1.8.0.jar": {
-      "coordinate": "org.lz4:lz4-java:1.8.0",
+    "lz4-java-1.16.0.jar": {
+      "coordinate": "at.yawk.lz4:lz4-java:1.16.0",
       "licenses": [
         {
           "distribution": "repo",
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
         }
       ],
       "paths": [
-        "qlib/KafkaDataProvider/jar/lz4-java-1.8.0.jar"
+        "qlib/KafkaDataProvider/jar/lz4-java-1.16.0.jar"
       ],
-      "sha256": "d74a3334fb35195009b338a951f918203d6bbca3d1d359033dc33edd1cadc9ef",
+      "sha256": "512cb85a9a0bc75c3b59ae469dd31506505924b48531a0ed3e1ba271cb2aee1e",
       "upstream": {
-        "sha256": "d74a3334fb35195009b338a951f918203d6bbca3d1d359033dc33edd1cadc9ef",
-        "size": 682804,
-        "url": "https://repo.maven.apache.org/maven2/org/lz4/lz4-java/1.8.0/lz4-java-1.8.0.jar"
+        "sha256": "512cb85a9a0bc75c3b59ae469dd31506505924b48531a0ed3e1ba271cb2aee1e",
+        "size": 850947,
+        "url": "https://repo.maven.apache.org/maven2/at/yawk/lz4/lz4-java/1.16.0/lz4-java-1.16.0.jar"
       }
     },
     "milo-sdk-client-1.1.4.jar": {
@@ -3775,8 +3775,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5.jar"
       }
     },
-    "snappy-java-1.1.10.7.jar": {
-      "coordinate": "org.xerial.snappy:snappy-java:1.1.10.7",
+    "snappy-java-1.1.10.12.jar": {
+      "coordinate": "org.xerial.snappy:snappy-java:1.1.10.12",
       "licenses": [
         {
           "distribution": "repo",
@@ -3785,13 +3785,13 @@
         }
       ],
       "paths": [
-        "qlib/KafkaDataProvider/jar/snappy-java-1.1.10.7.jar"
+        "qlib/KafkaDataProvider/jar/snappy-java-1.1.10.12.jar"
       ],
-      "sha256": "4c766cb3f855415ee734b2392949a0b6f12a60879334a74518deaf6270d32e36",
+      "sha256": "1c03ce77b3f2e926c25a952612e372404d80bc88c6c8052bede964804fabd732",
       "upstream": {
-        "sha256": "4c766cb3f855415ee734b2392949a0b6f12a60879334a74518deaf6270d32e36",
-        "size": 2338496,
-        "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.jar"
+        "sha256": "1c03ce77b3f2e926c25a952612e372404d80bc88c6c8052bede964804fabd732",
+        "size": 2448671,
+        "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.12/snappy-java-1.1.10.12.jar"
       }
     },
     "stax2-api-4.3.1.jar": {
@@ -4967,10 +4967,10 @@
       "size": 9117,
       "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2.pom"
     },
-    "poms/kafka-clients-3.9.0.pom": {
-      "sha256": "915523703c2ed5620262274de9e2022a6fe9c6bbc3eee2322e072dce86c59058",
-      "size": 1414,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.0/kafka-clients-3.9.0.pom"
+    "poms/kafka-clients-3.9.2.pom": {
+      "sha256": "569eaaf13baf0599dc3ba0cba00b625931158569787ad81fa7069dfcd601c119",
+      "size": 1419,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.pom"
     },
     "poms/kotlin-compiler-embeddable-2.3.0.pom": {
       "sha256": "cce9b111f211660c5c45393e748df46950b61c01147e0773b6dc719ee8bb77a8",
@@ -5027,10 +5027,10 @@
       "size": 5033,
       "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.24.3/log4j-to-slf4j-2.24.3.pom"
     },
-    "poms/lz4-java-1.8.0.pom": {
-      "sha256": "0db8adb51e132454a5c406debb2f1a0df81f93dd59fbe20cb947102994689034",
-      "size": 2102,
-      "url": "https://repo.maven.apache.org/maven2/org/lz4/lz4-java/1.8.0/lz4-java-1.8.0.pom"
+    "poms/lz4-java-1.16.0.pom": {
+      "sha256": "6a6c64c0da414dad7a0f89a120546ff179928156ed6c80c8b74b3c28dd8f3581",
+      "size": 68269,
+      "url": "https://repo.maven.apache.org/maven2/at/yawk/lz4/lz4-java/1.16.0/lz4-java-1.16.0.pom"
     },
     "poms/milo-sdk-client-1.1.4.pom": {
       "sha256": "be7515a434033ca65649c82e3ebd8c532ea0d3a2d309958ad9a69cd342d66a4a",
@@ -5227,10 +5227,10 @@
       "size": 21032,
       "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5.pom"
     },
-    "poms/snappy-java-1.1.10.7.pom": {
-      "sha256": "509da127808a02ed64238fa97a0ac5beb187c3d7a6c1bf910595cb51923f9cf4",
-      "size": 3066,
-      "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.pom"
+    "poms/snappy-java-1.1.10.12.pom": {
+      "sha256": "a7de2e8f79201ac427a360d9583dd5c1c07a6d000d5f131f4ba7e61afab70774",
+      "size": 2644,
+      "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.12/snappy-java-1.1.10.12.pom"
     },
     "poms/stax2-api-4.3.1.pom": {
       "sha256": "df8752f96fecefbe3640930ac791c4eee2c397e674d6ced59f4f5a0a5447914c",
@@ -6092,10 +6092,10 @@
       "size": 235883,
       "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2-sources.jar"
     },
-    "sources/kafka-clients-3.9.0-sources.jar": {
-      "sha256": "bf86f75fb73bed71bda9fcb7d83b4f87047473f71d2d776862e996acdbe43e0b",
-      "size": 3655705,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.0/kafka-clients-3.9.0-sources.jar"
+    "sources/kafka-clients-3.9.2-sources.jar": {
+      "sha256": "7b4d1fd09dbc5c8e4efe4ed3a76d48670528b6f9ac5b3a328f98e088a450aa34",
+      "size": 3669668,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2-sources.jar"
     },
     "sources/kotlin-compiler-2.3.0-sources.jar": {
       "sha256": "52733cc4e83fc94c71672419666b981f0e5d5b0ac89a50084b36c3db025cf196",
@@ -6157,10 +6157,10 @@
       "size": 18313,
       "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.24.3/log4j-to-slf4j-2.24.3-sources.jar"
     },
-    "sources/lz4-java-1.8.0-sources.jar": {
-      "sha256": "53ac09a2d80ba5d0b7078f9cbc572dd4a5377a37d08b3333dd4b2ffe2143650f",
-      "size": 67663,
-      "url": "https://repo.maven.apache.org/maven2/org/lz4/lz4-java/1.8.0/lz4-java-1.8.0-sources.jar"
+    "sources/lz4-java-1.16.0-sources.jar": {
+      "sha256": "400be8245a5fb033ed912ee1451873956c016efa56758cf2d9f43a31e929cb09",
+      "size": 123807,
+      "url": "https://repo.maven.apache.org/maven2/at/yawk/lz4/lz4-java/1.16.0/lz4-java-1.16.0-sources.jar"
     },
     "sources/milo-sdk-client-1.1.4-sources.jar": {
       "sha256": "7c381bf16443c820238241422dab125743bb076cc27910321b10f2eb9db7a9ac",
@@ -6357,10 +6357,10 @@
       "size": 209697,
       "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5-sources.jar"
     },
-    "sources/snappy-java-1.1.10.7-sources.jar": {
-      "sha256": "17d2781f5ae987ddb0355e9a2f5bd07e2df15989063756b9c63158d0136d32d0",
-      "size": 2327776,
-      "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7-sources.jar"
+    "sources/snappy-java-1.1.10.12-sources.jar": {
+      "sha256": "e1824abac0dd76c849b8b67291d6e465cd02306a211d562a34e73c83cc0b5ef2",
+      "size": 2437782,
+      "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.12/snappy-java-1.1.10.12-sources.jar"
     },
     "sources/sparsebitset-1.3.tar.gz": {
       "sha256": "89185d3014d24411af433d7d8abae1b42c2bc7b73e7dcb625481071f8d4b7f17",
