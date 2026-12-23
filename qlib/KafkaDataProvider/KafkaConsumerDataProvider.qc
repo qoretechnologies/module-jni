@@ -388,9 +388,9 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         KafkaConnection::logUnusedOptions(src, copts ?? {});
         # the client's errors can give the servers with their credentials, also in the Java exception; the masker
         # masks them as server URIs (qore#9331)
-        cons = Priv::ConnectionUrlMasker::callServer(QoreKafkaConsumer sub () {
+        cons = KafkaConnection::createClient(src, QoreKafkaConsumer sub () {
             return new QoreKafkaConsumer(copts ?? {}, EVENT_KAFKA_MESSAGE);
-        }, KafkaDataProviderBase::getBootstrapServers(copts."bootstrap.servers"), KafkaServerSchemes);
+        }, copts."bootstrap.servers");
     }
 
     destructor() {

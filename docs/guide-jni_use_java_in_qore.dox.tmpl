@@ -1116,7 +1116,9 @@ KafkaConnection conn({
     connection's logger each time a client is created.  A connection without a logger gives no warning.
 
     The servers of the \c bootstrap.servers option are used in addition to the server of the URL.  An error that names
-    a server by its number counts the server of the URL as the first one.
+    a server by its number counts the server of the URL as the first one.  A server that is not in the form
+    <tt>host:port</tt> is refused when a client is created, also one with an encoded \c "@" (\c "%40") or with more than
+    one colon that is not an IPv6 address; the error gives the name of the connection and the reason.
 
     @subsubsection jni_kafka_login Kafka Login Options That Are Not Supported
 

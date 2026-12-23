@@ -242,9 +242,9 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         KafkaConnection::logUnusedOptions(src, copts ?? {});
         # the client's errors can give the servers with their credentials, also in the Java exception; the masker
         # masks them as server URIs (qore#9331)
-        prod = Priv::ConnectionUrlMasker::callServer(QoreKafkaProducer sub () {
+        prod = KafkaConnection::createClient(src, QoreKafkaProducer sub () {
             return new QoreKafkaProducer(copts ?? {});
-        }, KafkaDataProviderBase::getBootstrapServers(copts."bootstrap.servers"), KafkaServerSchemes);
+        }, copts."bootstrap.servers");
     }
 
     string getName() {

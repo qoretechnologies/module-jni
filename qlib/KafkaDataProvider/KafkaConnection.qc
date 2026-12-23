@@ -726,6 +726,27 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return rv;
     }
 
+    #! Calls code that creates a client of a connection, and throws its error with the credentials of servers masked
+    /** The error for a server that cannot be used names the connection
+
+        @param conn the connection
+        @param c the code to call
+        @param servers the value of the \c bootstrap.servers option that the client is created with
+
+        @return the value that \a c returns
+    */
+    static auto createClient(KafkaConnection conn, code<auto()> c, auto servers) {
+        try {
+            return Priv::ConnectionUrlMasker::callServer(c, KafkaDataProviderBase::getBootstrapServers(servers),
+                KafkaServerSchemes);
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.desc =~ /Invalid url in bootstrap[.]servers/) {
+                rethrow ex.err, sprintf("connection %y: %s", conn.name, ex.desc), ex.arg;
+            }
+            rethrow;
+        }
+    }
+
     #! Returns Kafka servers for display with their credentials masked
     /** @param servers a comma-separated list of servers (\c host:port), as in the \c bootstrap.servers option
 

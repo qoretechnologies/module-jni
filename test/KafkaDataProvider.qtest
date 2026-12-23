@@ -49,6 +49,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("Kafka servers", \kafkaServersTest());
         addTestCase("additional Kafka servers", \additionalServersTest());
         addTestCase("URL of a Kafka connection", \safeUrlTest());
+        addTestCase("form of a Kafka server", \serverFormTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka record compression", \kafkaCompressionTest());
@@ -392,6 +393,46 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             )) {
             conn = getServersConnection(server, i.value);
             assertEq(i.expected, conn.getInfo().opts."bootstrap.servers");
+        }
+    }
+
+    #! Servers that are not in the form host:port are refused with the reason, and addresses are accepted
+    serverFormTest() {
+        const auto Forms = {
+            "127.0.0.1:2:3": "server 2 has more than one colon and is not an IPv6 address",
+            "SSL://127.0.0.1:2:3": "server 2 has more than one colon and is not an IPv6 address",
+            "[127.0.0.1:2]:3": "server 2 has more than one colon and is not an IPv6 address",
+            "a%40127.0.0.1:2": "server 2 has an encoded \"@\"",
+            "a%2540127.0.0.1:2": "server 2 has an encoded \"@\"",
+            "127.0.0.1": "server 2 cannot be used",
+            "127.0.0.1:2": NOTHING,
+            "SSL://127.0.0.1:2": NOTHING,
+            "[127.0.0.1]:2": NOTHING,
+            "[::1]:2": NOTHING,
+            "::1:2": NOTHING,
+            "SSL://[::1]:2": NOTHING,
+            "[::ffff:127.0.0.1]:2": NOTHING,
+        };
+        foreach hash<auto> i in (Forms.pairIterator()) {
+            KafkaConnection conn = getServersConnection("127.0.0.1:1", (i.key,));
+            foreach string kind in ("producer", "consumer") {
+                *string desc;
+                try {
+                    if (kind == "producer") {
+                        new KafkaProducerDataProvider(conn, NOTHING);
+                    } else {
+                        new KafkaConsumerDataProvider(conn, {"topics": "t"});
+                    }
+                } catch (hash<ExceptionInfo> ex) {
+                    desc = ex.desc;
+                }
+                if (i.value) {
+                    assertTrue((desc ?? "").equalPartial(sprintf("connection %y: ", conn.name)), i.key);
+                    assertTrue((desc ?? "").find(i.value + "; give each server as host:port") > 0, i.key);
+                } else {
+                    assertNothing(desc, i.key);
+                }
+            }
         }
     }
 
