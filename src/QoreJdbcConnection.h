@@ -278,7 +278,17 @@ public:
     */
     DLLLOCAL QoreValue getOption(const char* opt);
 
-    DLLLOCAL int close(Env& env);
+    //! Closes the JDBC connection, if there is one
+    /** The JDBC API does not define what Connection.close() does with an open transaction, and some drivers commit it,
+        so the work of a transaction is discarded before the connection is closed: it is rolled back or, if that
+        fails, the session is aborted.  Errors of these calls are ignored: the caller raises the error that made it
+        close the connection.  A pending thread cancellation is deferred.
+
+        @param env the JNI environment
+        @param lost the connection was found lost: it is aborted first, as a request to the server could wait for an
+        answer that never comes, and rolled back only if it cannot be aborted or is not closed afterwards
+    */
+    DLLLOCAL int close(Env& env, bool lost = false);
 
     //! Start a JDBC transaction; ordinary reads outside a transaction use auto-commit.
     /** If the connection is found lost when the transaction is started, it is re-established and the transaction is
@@ -421,6 +431,9 @@ private:
 
     //! Connection object
     GlobalReference<jobject> connection;
+
+    //! Discards the work of the open transaction of a connection that is about to be closed; see close()
+    DLLLOCAL static void discardTransaction(Env& env, jobject closing, bool lost);
 
     //! JDBC transaction mode; preserved when reconnecting before the first statement.
     bool transaction = false;

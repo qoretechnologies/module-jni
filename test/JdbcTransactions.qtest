@@ -48,6 +48,13 @@ class JdbcTransactionsTest inherits QUnit::Test {
         addTestCase("result sets survive Java native-call boundaries", \cursorLifetime());
         addTestCase("rollback defers cancellation until the next query", \cancelledRollback());
         addTestCase("a cancelled thread that uses a connection raises THREAD-CANCELLED", \cancelledThread());
+        addTestCase("a commit on a cancelled thread stores nothing", \cancelledCommitStoresNothing());
+        addTestCase("a failed commit or rollback stores nothing", \failedBoundaryStoresNothing());
+        addTestCase("the session is aborted if the rollback before the close fails", \failedRollbackAborts());
+        addTestCase("a connection reported lost in a transaction stores nothing", \reportedLostStoresNothing());
+        addTestCase("a connection that is open after an abort stores nothing", \ignoredAbortStoresNothing());
+        addTestCase("closing a datasource in a transaction stores nothing", \closeStoresNothing());
+        addTestCase("a connection without a transaction is only closed", \closeWithoutTransaction());
         set_return_value(main());
     }
 
@@ -563,5 +570,200 @@ class JdbcTransactionsTest inherits QUnit::Test {
         } catch (hash<ExceptionInfo> ex) {
             return False;
         }
+    }
+
+    # returns an open datasource; its driver commits the open transaction when a connection is closed
+    private Datasource committingDatasource() {
+        JdbcTransactionDriver::reset();
+        JdbcTransactionDriver::setCommitAtClose();
+        Datasource ds("jdbc:@qore-transaction-test:fixture");
+        ds.open();
+        return ds;
+    }
+
+    # returns the calls that ended the connection, in order
+    private list<string> endEvents() {
+        list<string> rv;
+        foreach string event in (JdbcTransactionDriver::events()) {
+            if (event == "commit" || event == "rollback" || event == "abort" || event == "close") {
+                rv += event;
+            }
+        }
+        return rv;
+    }
+
+    private cancelledCommitStoresNothing() {
+        foreach string operation in ("commit", "rollback") {
+            Datasource ds = committingDatasource();
+            JdbcTransactionDriver::resetLobLatches();
+            Queue result();
+            # the transaction belongs to the thread that is cancelled
+            int tid = background sub () {
+                try {
+                    ds.exec("write");
+                    JdbcTransactionDriver::blockUntilReleased();
+                } catch (hash<ExceptionInfo> ex) {
+                    result.push("setup: " + ex.err);
+                    return;
+                }
+                try {
+                    if (operation == "commit") {
+                        ds.commit();
+                    } else {
+                        ds.rollback();
+                    }
+                    result.push("no exception");
+                } catch (hash<ExceptionInfo> ex) {
+                    result.push(ex.err);
+                }
+            }();
+            JdbcTransactionDriver::awaitLobEntered();
+            assertTrue(cancel_thread(tid, "the test cancels the thread"), operation);
+            JdbcTransactionDriver::releaseLob();
+            assertEq("THREAD-CANCELLED", result.get(30s), operation);
+            assertEq(0, JdbcTransactionDriver::durable(), operation);
+            assertEq(("rollback", "close"), endEvents(), operation);
+        }
+    }
+
+    private failedBoundaryStoresNothing() {
+        foreach string operation in ("commit", "rollback") {
+            Datasource ds = committingDatasource();
+            ds.exec("write");
+            JdbcTransactionDriver::failNext(operation);
+            assertThrows("JNI-ERROR", "injected " + operation, sub () {
+                if (operation == "commit") {
+                    ds.commit();
+                } else {
+                    ds.rollback();
+                }
+            });
+            assertEq(0, JdbcTransactionDriver::durable(), operation);
+            assertEq((operation, "rollback", "close"), endEvents(), operation);
+        }
+
+        # the transaction was committed: the rollback before the close changes nothing
+        Datasource ds = committingDatasource();
+        ds.exec("write");
+        JdbcTransactionDriver::failNext("auto:true");
+        assertThrows("JNI-ERROR", "injected auto:true", \ds.commit());
+        assertEq(1, JdbcTransactionDriver::durable());
+    }
+
+    private failedRollbackAborts() {
+        Datasource ds = committingDatasource();
+        ds.exec("write");
+        JdbcTransactionDriver::failAlways("rollback");
+        JdbcTransactionDriver::failNext("commit");
+        # the error of the commit is raised, not the error of the rollback
+        assertThrows("JNI-ERROR", "injected commit", \ds.commit());
+        assertEq(0, JdbcTransactionDriver::durable());
+        assertEq(("commit", "rollback", "abort", "close"), endEvents());
+
+        # a driver that can neither roll back nor abort: the connection is closed, and the first error is raised
+        ds = committingDatasource();
+        ds.exec("write");
+        JdbcTransactionDriver::failAlways("rollback");
+        JdbcTransactionDriver::failAlways("abort");
+        JdbcTransactionDriver::failNext("commit");
+        assertThrows("JNI-ERROR", "injected commit", \ds.commit());
+        assertEq(("commit", "rollback", "abort", "close"), endEvents());
+        assertEq(1, ds.select("read"));
+    }
+
+    private reportedLostStoresNothing() {
+        foreach bool abort_fails in (False, True) {
+            Datasource ds = committingDatasource();
+            ds.exec("write");
+            if (abort_fails) {
+                JdbcTransactionDriver::failAlways("abort");
+            }
+            JdbcTransactionDriver::failNext("execute:write:false");
+            JdbcTransactionDriver::reportNextInvalid();
+            assertThrows("JDBC-TRANSACTION-ERROR", "transaction has been lost", sub () { ds.exec("write"); });
+            assertEq(0, JdbcTransactionDriver::durable(), "abort fails: " + abort_fails);
+            # no request is made on a lost connection if it can be ended without one
+            assertEq(abort_fails ? ("abort", "rollback", "close") : ("abort", "close"), endEvents()[0 .. (abort_fails
+                ? 2 : 1)], "abort fails: " + abort_fails);
+            # the core library can report the transaction that was lost
+            try {
+                delete ds;
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq("DATASOURCE-TRANSACTION-EXCEPTION", ex.err);
+            }
+            assertEq(0, JdbcTransactionDriver::durable(), "abort fails: " + abort_fails);
+        }
+    }
+
+    private ignoredAbortStoresNothing() {
+        # an abort that does nothing, and one after which the driver cannot tell if the connection is closed
+        foreach string how in ("ignored", "not known") {
+            Datasource ds = committingDatasource();
+            ds.exec("write");
+            if (how == "ignored") {
+                JdbcTransactionDriver::setIgnoreAbort();
+            } else {
+                JdbcTransactionDriver::failAlways("isClosed");
+            }
+            JdbcTransactionDriver::failNext("execute:write:false");
+            JdbcTransactionDriver::reportNextInvalid();
+            assertThrows("JDBC-TRANSACTION-ERROR", "transaction has been lost", sub () { ds.exec("write"); });
+            assertEq(0, JdbcTransactionDriver::durable(), how);
+            assertEq(("abort", "rollback", "close"), endEvents()[0 .. 2], how);
+            # the core library can report the transaction that was lost
+            try {
+                delete ds;
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq("DATASOURCE-TRANSACTION-EXCEPTION", ex.err, how);
+            }
+            assertEq(0, JdbcTransactionDriver::durable(), how);
+        }
+
+        # the rollback fails and the abort does nothing: each is called once, and the first error is raised
+        Datasource ds = committingDatasource();
+        ds.exec("write");
+        JdbcTransactionDriver::setIgnoreAbort();
+        JdbcTransactionDriver::failAlways("rollback");
+        JdbcTransactionDriver::failNext("commit");
+        assertThrows("JNI-ERROR", "injected commit", \ds.commit());
+        assertEq(("commit", "rollback", "abort", "close"), endEvents());
+    }
+
+    private closeStoresNothing() {
+        {
+            Datasource ds = committingDatasource();
+            ds.exec("write");
+            try {
+                ds.close();
+            } catch (hash<ExceptionInfo> ex) {
+                # the core library can report the transaction that the close ended
+                assertEq("DATASOURCE-TRANSACTION-EXCEPTION", ex.err);
+            }
+            assertEq(0, JdbcTransactionDriver::durable());
+            assertEq("close", endEvents()[-1]);
+        }
+        {
+            Datasource ds = committingDatasource();
+            ds.beginTransaction();
+            ds.exec("write");
+            JdbcTransactionDriver::failAlways("rollback");
+            try {
+                delete ds;
+            } catch (hash<ExceptionInfo> ex) {
+                assertRegex("TRANSACTION|JNI-ERROR", ex.err);
+            }
+            assertEq(0, JdbcTransactionDriver::durable());
+            assertEq(("abort", "close"), endEvents()[-2 .. -1]);
+        }
+    }
+
+    private closeWithoutTransaction() {
+        Datasource ds = committingDatasource();
+        assertEq(1, ds.select("read"));
+        ds.exec("write");
+        ds.commit();
+        ds.close();
+        assertEq(1, JdbcTransactionDriver::durable());
+        assertEq(("commit", "close"), endEvents());
     }
 }
