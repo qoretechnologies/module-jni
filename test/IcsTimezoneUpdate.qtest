@@ -34,7 +34,7 @@ class IcsTimezoneUpdateTest inherits QUnit::Test {
 
     private:internal {
         #! the jars of ical4j and its dependencies, for the class loader of the positive control
-        const Ical4jJars = ("ical4j-4.0.8.jar", "commons-codec-1.17.0.jar", "commons-lang3-3.14.0.jar",
+        const Ical4jJars = ("ical4j-4.5.0.jar", "commons-codec-1.17.0.jar", "commons-lang3-3.14.0.jar",
             "slf4j-api-2.0.12.jar", "slf4j-nop-2.0.12.jar", "threeten-extra-1.8.0.jar");
 
         #! the timezone IDs that a document names: standard, Windows, prefixed, vendor-qualified and unknown forms
@@ -47,12 +47,16 @@ class IcsTimezoneUpdateTest inherits QUnit::Test {
         # before ical4j is first used: send its timezone updates to the listener, with short timeouts
         server.bind("127.0.0.1:0", True);
         server.listen();
+        # ical4j 4.5.0 and later update only if enabled: the data provider must not fetch in either case
+        System::setProperty("net.fortuna.ical4j.timezone.update.enabled", "true");
         System::setProperty("net.fortuna.ical4j.timezone.update.scheme", "http");
         System::setProperty("net.fortuna.ical4j.timezone.update.host", "127.0.0.1");
         System::setProperty("net.fortuna.ical4j.timezone.update.port", sprintf("%d", server.getSocketInfo().port));
         System::setProperty("net.fortuna.ical4j.timezone.update.timeout.connect", "1000");
         System::setProperty("net.fortuna.ical4j.timezone.update.timeout.read", "1");
 
+        # first: in this process nothing else has used the time zones of ical4j yet
+        addTestCase("names of time zones in Windows", \windowsTimezoneTest());
         addTestCase("timezones that the document does not define are not fetched", \undefinedTimezoneTest());
         addTestCase("a recurring event with timezones does not fetch", \recurrenceTest());
         addTestCase("a document VTIMEZONE's TZURL is not fetched", \tzurlTest());
@@ -77,6 +81,20 @@ class IcsTimezoneUpdateTest inherits QUnit::Test {
     private checkNoFetch(string label) {
         *Socket conn = server.accept(0);
         assertEq(NOTHING, conn, label + ": no connection to the timezone update server");
+    }
+
+    windowsTimezoneTest() {
+        # ical4j's own definitions have the rules of Egypt before 2023, and those of Java the current ones
+        foreach hash<auto> i in ({
+            "Egypt Standard Time": (2026-01-05T10:00:00Z, 2026-07-05T09:00:00Z, 2026-11-05T10:00:00Z),
+            "Pacific Standard Time": (2026-01-05T20:00:00Z, 2026-07-05T19:00:00Z, 2026-11-05T20:00:00Z),
+        }.pairIterator()) {
+            list<auto> dates = map parse(calendar(sprintf("BEGIN:VEVENT\r\nUID:win@test.example.com\r\n"
+                "DTSTAMP:20260101T000000Z\r\nDTSTART;TZID=%s:2026%s05T120000\r\nSUMMARY:x\r\nEND:VEVENT\r\n", i.key,
+                $1)))[0].dtstart, ("01", "07", "11");
+            assertEq(i.value, dates, i.key);
+        }
+        checkNoFetch("names of time zones in Windows");
     }
 
     undefinedTimezoneTest() {

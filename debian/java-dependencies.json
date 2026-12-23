@@ -2189,8 +2189,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/freemarker/freemarker/2.3.32/freemarker-2.3.32.jar"
       }
     },
-    "ical4j-4.0.8.jar": {
-      "coordinate": "org.mnode.ical4j:ical4j:4.0.8",
+    "ical4j-4.5.0.jar": {
+      "coordinate": "org.mnode.ical4j:ical4j:4.5.0",
       "licenses": [
         {
           "distribution": "repo",
@@ -2199,13 +2199,13 @@
         }
       ],
       "paths": [
-        "qlib/IcsDataProvider/jar/ical4j-4.0.8.jar"
+        "qlib/IcsDataProvider/jar/ical4j-4.5.0.jar"
       ],
-      "sha256": "0fbbf5cee117aa504bb80390739595f126b50f8d788100559a1e3466a0b52ffe",
+      "sha256": "c51adf96d07ffbb944395c0066575108b1186945899081eacba0caa6da9a2e67",
       "upstream": {
-        "sha256": "0fbbf5cee117aa504bb80390739595f126b50f8d788100559a1e3466a0b52ffe",
-        "size": 1645725,
-        "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.0.8/ical4j-4.0.8.jar"
+        "sha256": "c51adf96d07ffbb944395c0066575108b1186945899081eacba0caa6da9a2e67",
+        "size": 1695714,
+        "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.0/ical4j-4.5.0.jar"
       }
     },
     "istack-commons-runtime-4.1.2.jar": {
@@ -4777,10 +4777,10 @@
       "size": 3335,
       "url": "https://repo.maven.apache.org/maven2/org/freemarker/freemarker/2.3.32/freemarker-2.3.32.pom"
     },
-    "poms/ical4j-4.0.8.pom": {
-      "sha256": "f1caae06f2a905e58f125b203fae002c31ab6d69ff65fb782e2842392c5a7863",
-      "size": 2832,
-      "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.0.8/ical4j-4.0.8.pom"
+    "poms/ical4j-4.5.0.pom": {
+      "sha256": "7d61391be38c9026bc40e190016c1418cef76f917fcae08c31f6152d512823b6",
+      "size": 2840,
+      "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.0/ical4j-4.5.0.pom"
     },
     "poms/istack-commons-runtime-4.1.2.pom": {
       "sha256": "1222a290beddb6f6e92bc999bcebc3696fcd6d72215856d224727a7bc2dc3aca",
@@ -5892,10 +5892,10 @@
       "size": 1321379,
       "url": "https://repo.maven.apache.org/maven2/org/freemarker/freemarker/2.3.32/freemarker-2.3.32-sources.jar"
     },
-    "sources/ical4j-4.0.8-sources.jar": {
-      "sha256": "1dcc1c675f69356022f20704bed6a0672985ae029685f35e48ac5cfa4f0c36f9",
-      "size": 1532516,
-      "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.0.8/ical4j-4.0.8-sources.jar"
+    "sources/ical4j-4.5.0-sources.jar": {
+      "sha256": "e2c51f71cf9d0725b7361854df987954f1d30bf0bdb4c21d393d3dbbfbffe28a",
+      "size": 1584272,
+      "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.0/ical4j-4.5.0-sources.jar"
     },
     "sources/istack-commons-runtime-4.1.2-sources.jar": {
       "sha256": "395597030176cf4186495a26c024bbba2f74c1f4b0f1c655063be605862846fd",

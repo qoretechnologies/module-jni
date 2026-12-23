@@ -742,11 +742,13 @@ qore_jni_install_provider_jar(${ODP_JAR} OdpDataProvider)
 
 # ICS (iCalendar) data provider jar
 set(ICS_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-ics.jar)
-set(ICS_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/ical4j-4.0.8.jar:${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/commons-codec-1.17.0.jar:${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/commons-lang3-3.14.0.jar:${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/slf4j-api-2.0.12.jar:${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/threeten-extra-1.8.0.jar)
+set(ICS_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/ical4j-4.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/commons-codec-1.17.0.jar:${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/commons-lang3-3.14.0.jar:${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/slf4j-api-2.0.12.jar:${CMAKE_SOURCE_DIR}/qlib/IcsDataProvider/jar/threeten-extra-1.8.0.jar)
 set(ICS_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(ICS_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/ical/)
 set(ICS_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/ical/IcsContentHandler.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/ical/IcsIterator.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/ical/IcsTimeZoneRegistry.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/ical/IcsWriter.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/ical/IcsTestHelper.java
 )

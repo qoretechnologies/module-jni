@@ -12,7 +12,7 @@
     <dependency>
       <groupId>org.mnode.ical4j</groupId>
       <artifactId>ical4j</artifactId>
-      <version>4.0.8</version>
+      <version>4.5.0</version>
     </dependency>
   </dependencies>
 </project>
