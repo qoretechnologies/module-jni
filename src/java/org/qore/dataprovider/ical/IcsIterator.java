@@ -22,15 +22,20 @@
 package org.qore.dataprovider.ical;
 
 import net.fortuna.ical4j.data.CalendarBuilder;
+import net.fortuna.ical4j.data.CalendarParserFactory;
 import net.fortuna.ical4j.data.ParserException;
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
+import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.TemporalAdapter;
+import net.fortuna.ical4j.model.TimeZoneRegistry;
+import net.fortuna.ical4j.model.TimeZoneRegistryImpl;
 import net.fortuna.ical4j.model.component.CalendarComponent;
 import net.fortuna.ical4j.model.component.VAlarm;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.component.VToDo;
+import net.fortuna.ical4j.model.parameter.TzId;
 import net.fortuna.ical4j.model.property.Action;
 import net.fortuna.ical4j.model.property.Attendee;
 import net.fortuna.ical4j.model.property.Categories;
@@ -64,6 +69,7 @@ import java.io.IOException;
 import java.io.Closeable;
 import java.lang.reflect.Field;
 
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -96,6 +102,8 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
         DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private Calendar calendar;
+    // the time zones that the calendar defines
+    private final IcsTimeZoneRegistry registry = new IcsTimeZoneRegistry();
     private String contentType = "events";
     private List<VEvent> events;
     private List<VToDo> todos;
@@ -108,6 +116,12 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
         System.setProperty("ical4j.parsing.relaxed", "true");
         System.setProperty("ical4j.unfolding.relaxed", "true");
         System.setProperty("ical4j.compatibility.outlook", "true");
+        // This class fills TimeZoneRegistry.ZONE_ALIASES when it is initialized
+        try {
+            Class.forName(TimeZoneRegistryImpl.class.getName(), true, IcsIterator.class.getClassLoader());
+        } catch (ClassNotFoundException e) {
+            throw new ExceptionInInitializerError(e);
+        }
     }
 
     /**
@@ -132,8 +146,8 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
     public IcsIterator(java.io.InputStream stream, String contentType) throws Throwable {
         try {
             this.contentType = contentType != null ? contentType : "events";
-            CalendarBuilder builder = new CalendarBuilder();
-            calendar = builder.build(stream);
+            calendar = new CalendarBuilder(CalendarParserFactory.getInstance().get(), registry, IcsContentHandler::new)
+                .build(stream);
             extractComponents();
         } finally {
             stream.close();
@@ -308,7 +322,7 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
         hash.put("url", url.isPresent() ? safeGetValue(url.get()) : null);
 
         // created (optional)
-        Optional<Created> created = event.getCreated();
+        Optional<Created> created = event.getProperty(Property.CREATED);
         if (created.isPresent()) {
             hash.put("created", parseDateProperty(created.get()));
         } else {
@@ -316,7 +330,7 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
         }
 
         // last_modified (optional)
-        Optional<LastModified> lastModified = event.getLastModified();
+        Optional<LastModified> lastModified = event.getProperty(Property.LAST_MODIFIED);
         if (lastModified.isPresent()) {
             hash.put("last_modified", parseDateProperty(lastModified.get()));
         } else {
@@ -328,7 +342,7 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
         hash.put("transp", transp.isPresent() ? safeGetValue(transp.get()) : null);
 
         // sequence (optional)
-        Optional<Sequence> sequence = event.getSequence();
+        Optional<Sequence> sequence = event.getProperty(Property.SEQUENCE);
         if (sequence.isPresent()) {
             try {
                 hash.put("sequence", sequence.get().getSequenceNo());
@@ -549,7 +563,7 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
         hash.put("url", url.isPresent() ? safeGetValue(url.get()) : null);
 
         // created (optional)
-        Optional<Created> created = todo.getCreated();
+        Optional<Created> created = todo.getProperty(Property.CREATED);
         if (created.isPresent()) {
             hash.put("created", parseDateProperty(created.get()));
         } else {
@@ -557,7 +571,7 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
         }
 
         // last_modified (optional)
-        Optional<LastModified> lastModified = todo.getLastModified();
+        Optional<LastModified> lastModified = todo.getProperty(Property.LAST_MODIFIED);
         if (lastModified.isPresent()) {
             hash.put("last_modified", parseDateProperty(lastModified.get()));
         } else {
@@ -565,7 +579,7 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
         }
 
         // sequence (optional)
-        Optional<Sequence> sequence = todo.getSequence();
+        Optional<Sequence> sequence = todo.getProperty(Property.SEQUENCE);
         if (sequence.isPresent()) {
             try {
                 hash.put("sequence", sequence.get().getSequenceNo());
@@ -643,37 +657,80 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
      */
     @SuppressWarnings("unchecked")
     private ZonedDateTime parseDateProperty(net.fortuna.ical4j.model.property.DateProperty<?> prop) {
+        // a local time where a time in UTC is required
+        Optional<Parameter> localValue = prop.getParameter(IcsContentHandler.LOCAL_VALUE);
+        if (localValue.isPresent()) {
+            return parseIcsDateString(localValue.get().getValue());
+        }
+
+        ZonedDateTime zoneDate = parseZoneDate(prop);
+        if (zoneDate != null) {
+            return zoneDate;
+        }
+
         // Try the normal API first
         try {
             Temporal temporal = prop.getDate();
             return temporalToZonedDateTime(temporal);
         } catch (Exception e) {
-            // Fall through to reflection approach
+            // Fall through to the raw value
         }
 
-        // Use reflection to access the internal TemporalAdapter's raw valueString
-        try {
-            Field dateField = net.fortuna.ical4j.model.property.DateProperty.class
-                .getDeclaredField("date");
-            dateField.setAccessible(true);
-            Object adapter = dateField.get(prop);
-            if (adapter != null) {
-                // Access TemporalAdapter.valueString - the raw date string
-                Field valueStringField = net.fortuna.ical4j.model.TemporalAdapter.class
-                    .getDeclaredField("valueString");
-                valueStringField.setAccessible(true);
-                String rawDateStr = (String) valueStringField.get(adapter);
-                if (rawDateStr != null && !rawDateStr.isEmpty()) {
-                    return parseIcsDateString(rawDateStr);
-                }
-            }
-        } catch (Exception e2) {
-            // Fall through to last resort
+        String rawDateStr = getRawDateString(prop);
+        if (rawDateStr != null && !rawDateStr.isEmpty()) {
+            return parseIcsDateString(rawDateStr);
         }
 
         // Last resort: extract date from toString() output (format: "DTSTART:20260315T100000Z")
         // Avoids getValue() which chains through the same broken TemporalAdapter path
         return extractDateFromPropertyString(prop.toString());
+    }
+
+    /**
+     * Returns the date of a property with a local time in a time zone that the calendar defines or, if it does not,
+     * that Java has; otherwise null.
+     *
+     * ical4j resolves a time zone that the calendar does not define from definitions of its own, which are not updated
+     * with the JDK, and which it updates from the network if this is enabled; the time zone of the JDK is used instead.
+     */
+    private ZonedDateTime parseZoneDate(net.fortuna.ical4j.model.property.DateProperty<?> prop) {
+        Optional<TzId> tzId = prop.getParameter(Parameter.TZID);
+        if (!tzId.isPresent()) {
+            return null;
+        }
+        String rawDateStr = getRawDateString(prop);
+        if (rawDateStr == null) {
+            return null;
+        }
+        String id = tzId.get().getValue();
+        try {
+            LocalDateTime local = LocalDateTime.parse(rawDateStr, BASIC_LOCAL_FORMAT);
+            ZonedDateTime date = registry.getZonedDateTime(local, id);
+            return date != null ? date : local.atZone(ZoneId.of(id, TimeZoneRegistry.ZONE_ALIASES));
+        } catch (DateTimeException e) {
+            // not a local time, or not a time zone of Java
+            return null;
+        }
+    }
+
+    /**
+     * Returns the date string of a property as it is in the calendar, or null if it is not available; uses reflection
+     * to access the internal TemporalAdapter's raw valueString.
+     */
+    private String getRawDateString(net.fortuna.ical4j.model.property.DateProperty<?> prop) {
+        try {
+            Field dateField = net.fortuna.ical4j.model.property.DateProperty.class.getDeclaredField("date");
+            dateField.setAccessible(true);
+            Object adapter = dateField.get(prop);
+            if (adapter == null) {
+                return null;
+            }
+            Field valueStringField = net.fortuna.ical4j.model.TemporalAdapter.class.getDeclaredField("valueString");
+            valueStringField.setAccessible(true);
+            return (String) valueStringField.get(adapter);
+        } catch (ReflectiveOperationException e) {
+            return null;
+        }
     }
 
     /**
@@ -837,6 +894,7 @@ public class IcsIterator extends qore.Qore.AbstractIterator implements Closeable
     @Override
     public void close() throws IOException {
         calendar = null;
+        registry.clear();
         events = null;
         todos = null;
         currentValue = null;

@@ -33,7 +33,7 @@
 
 # iCal4j JARs
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-ics.jar
-%module-cmd(jni) add-relative-classpath ./jar/ical4j-4.0.8.jar
+%module-cmd(jni) add-relative-classpath ./jar/ical4j-4.5.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-codec-1.17.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/commons-lang3-3.14.0.jar
 %module-cmd(jni) add-relative-classpath ./jar/slf4j-api-2.0.12.jar
@@ -235,6 +235,13 @@ module IcsDataProvider {
     - @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" - for writing ICS files
     - @ref IcsDataProvider::IcsWriteDataProviderFactory "IcsWriteDataProviderFactory" - factory for write providers
 
+    @par Time zones
+    A local time in a time zone that the calendar defines is read with the rules of that definition, also if Java has a
+    time zone with the same name; other names are those of Java or of Windows.  If a calendar defines a time zone more than
+    once, the last definition is used.  A calendar with a definition without usable rules is refused, as is one whose
+    rules can give more than 500000 dates together, or one whose definition has more than 500 rules; all time zones of
+    Java together have about 30000 changes of the offset.
+
     @par Sandbox access
     The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.
     Data provider consumers reject sandboxed callers with <tt>APP-SANDBOX-ACCESS-DENIED</tt>.
@@ -256,6 +263,9 @@ module IcsDataProvider {
     @section IcsDataProvider_v1_1 IcsDataProvider Module Version 1.1
     - enabled DPQL search expressions for IcsReadDataProvider
       (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
+    - uses ical4j 4.5.0, which has security fixes, and which corrects times in time zones that a calendar defines with
+      several rules, such as the full history of a time zone
+      (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
 
     @section IcsDataProvider_v1_0 IcsDataProvider Module Version 1.0
     - initial release
