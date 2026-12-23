@@ -340,6 +340,9 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
     private:internal init(*hash<auto> options, bool creator_options) {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
+        # before the options are checked against the provider's own, so that the error says that the option is not
+        # supported
+        KafkaDataProviderBase::checkSupportedOptions(options);
         # the AsyncAPI locations of the code that the provider may have been lent to, also those of the data context
         # of the thread, which any code can set (qore#7811)
         *hash<auto> ctx = DataProviderDataContextHelper::getHash(){keys ConstructorOptions};

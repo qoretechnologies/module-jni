@@ -1,0 +1,284 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+
+%exec-class JniKafkaLoginOptionsTest
+
+#! The login options of the Kafka client that KafkaDataProvider supports, and the review of all of the client's options
+/** Login through an OAuth token service is not supported: its options give the same error however they reach the
+    module.
+
+    Each option of the producer, consumer and admin configuration of the shipped Kafka client must be in
+    ReviewedOptions, so that an option that a new version of the client adds or removes is reviewed before it is used.
+
+    The checks run test/jni-kafka-login-options-child.q in a child process of its own; no case needs a Kafka broker.
+*/
+class JniKafkaLoginOptionsTest inherits QUnit::Test {
+    private:internal {
+        const EnvVar = "QORE_KAFKA_ALLOWED_CLASSES";
+
+        const Unsupported = ("sasl.oauthbearer.token.endpoint.url", "sasl.oauthbearer.jwks.endpoint.url");
+        const Prefixes = ("", "oauthbearer.", "listener.name.l1.oauthbearer.");
+
+        #! The other login methods in the error
+        const Alternatives = "; use another login method (the SASL mechanism \"PLAIN\", \"SCRAM-SHA-256\" or "
+            "\"SCRAM-SHA-512\", or a client certificate) or a login callback handler of your own that an administrator "
+            "allows";
+
+        #! The number of ways in which an option reaches the module
+        const PathCount = 18;
+
+        #! The options of the Kafka client by the way in which the module treats them
+        /** - \c class: the option can name classes, or it is an internal option of the client; checked as a class
+            - \c command: the option names a command
+            - \c plain: any value is accepted
+            - \c unsupported: the option is not supported
+        */
+        const ReviewedOptions = {
+            "class": (
+                "interceptor.classes", "internal.leave.group.on.close",
+                "internal.throw.on.fetch.stable.offset.unsupported", "key.deserializer", "key.serializer",
+                "metric.reporters", "partition.assignment.strategy", "partitioner.class",
+                "sasl.client.callback.handler.class", "sasl.jaas.config", "sasl.login.callback.handler.class",
+                "sasl.login.class", "security.providers", "ssl.engine.factory.class", "value.deserializer",
+                "value.serializer",
+            ),
+            "command": (
+                "sasl.kerberos.kinit.cmd",
+            ),
+            "plain": (
+                "acks", "allow.auto.create.topics", "auto.commit.interval.ms", "auto.include.jmx.reporter",
+                "auto.offset.reset", "batch.size", "bootstrap.controllers", "bootstrap.servers", "buffer.memory",
+                "check.crcs", "client.dns.lookup", "client.id", "client.rack", "compression.gzip.level",
+                "compression.lz4.level", "compression.type", "compression.zstd.level", "connections.max.idle.ms",
+                "default.api.timeout.ms", "delivery.timeout.ms", "enable.auto.commit", "enable.idempotence",
+                "enable.metrics.push", "exclude.internal.topics", "fetch.max.bytes", "fetch.max.wait.ms",
+                "fetch.min.bytes", "group.id", "group.instance.id", "group.protocol", "group.remote.assignor",
+                "heartbeat.interval.ms", "isolation.level", "linger.ms", "max.block.ms",
+                "max.in.flight.requests.per.connection", "max.partition.fetch.bytes", "max.poll.interval.ms",
+                "max.poll.records", "max.request.size", "metadata.max.age.ms", "metadata.max.idle.ms",
+                "metadata.recovery.strategy", "metrics.num.samples", "metrics.recording.level",
+                "metrics.sample.window.ms", "partitioner.adaptive.partitioning.enable",
+                "partitioner.availability.timeout.ms", "partitioner.ignore.keys", "receive.buffer.bytes",
+                "reconnect.backoff.max.ms", "reconnect.backoff.ms", "request.timeout.ms", "retries",
+                "retry.backoff.max.ms", "retry.backoff.ms", "sasl.kerberos.min.time.before.relogin",
+                "sasl.kerberos.service.name", "sasl.kerberos.ticket.renew.jitter",
+                "sasl.kerberos.ticket.renew.window.factor", "sasl.login.connect.timeout.ms",
+                "sasl.login.read.timeout.ms", "sasl.login.refresh.buffer.seconds",
+                "sasl.login.refresh.min.period.seconds", "sasl.login.refresh.window.factor",
+                "sasl.login.refresh.window.jitter", "sasl.login.retry.backoff.max.ms", "sasl.login.retry.backoff.ms",
+                "sasl.mechanism", "sasl.oauthbearer.clock.skew.seconds", "sasl.oauthbearer.expected.audience",
+                "sasl.oauthbearer.expected.issuer", "sasl.oauthbearer.header.urlencode",
+                "sasl.oauthbearer.jwks.endpoint.refresh.ms", "sasl.oauthbearer.jwks.endpoint.retry.backoff.max.ms",
+                "sasl.oauthbearer.jwks.endpoint.retry.backoff.ms", "sasl.oauthbearer.scope.claim.name",
+                "sasl.oauthbearer.sub.claim.name", "security.protocol", "send.buffer.bytes", "session.timeout.ms",
+                "socket.connection.setup.timeout.max.ms", "socket.connection.setup.timeout.ms", "ssl.cipher.suites",
+                "ssl.enabled.protocols", "ssl.endpoint.identification.algorithm", "ssl.key.password",
+                "ssl.keymanager.algorithm", "ssl.keystore.certificate.chain", "ssl.keystore.key",
+                "ssl.keystore.location", "ssl.keystore.password", "ssl.keystore.type", "ssl.protocol", "ssl.provider",
+                "ssl.secure.random.implementation", "ssl.trustmanager.algorithm", "ssl.truststore.certificates",
+                "ssl.truststore.location", "ssl.truststore.password", "ssl.truststore.type", "transaction.timeout.ms",
+                "transactional.id",
+            ),
+            "unsupported": (
+                "sasl.oauthbearer.jwks.endpoint.url", "sasl.oauthbearer.token.endpoint.url",
+            ),
+        };
+    }
+
+    constructor() : QUnit::Test("JNI Kafka login options", "1.0", \ARGV) {
+        addTestCase("unsupported login options", \pathTest());
+        addTestCase("unsupported login options with a server that is not valid", \serverTest());
+        addTestCase("unsupported login options and the class allowlist", \allowTest());
+        addTestCase("every option of the Kafka client is reviewed", \reviewTest());
+        set_return_value(main());
+    }
+
+    pathTest() {
+        hash<string, string> res = runChild("paths");
+        foreach string opt in (Unsupported) {
+            foreach string prefix in (Prefixes) {
+                string name = prefix + opt;
+                list<string> labels = map $1, keys res, $1 !~ /^value:/ && $1.split(":")[1] == name;
+                assertEq(PathCount, labels.size(), name + ": number of paths");
+                map assertUnsupported(res{$1}, name, $1), labels;
+            }
+            assertUnsupported(res{"check:." + opt}, "." + opt, "a name that starts with a dot");
+        }
+        # for each value
+        list<string> labels = map $1, keys res, $1 =~ /^value:/;
+        assertEq(5 * 6, labels.size(), "number of values");
+        map assertUnsupported(res{$1}, Unsupported[0], $1), labels;
+        assertEq("ok", res.context, "an option of the data context that is not one of the data provider");
+        foreach string opt in ("x" + Unsupported[0], Unsupported[0] + ".x") {
+            assertRegex("^PERMISSION-DENIED: the kafka option \"" + opt + "\" may only name", res{"similar:" + opt},
+                "similar name: " + opt);
+        }
+        assertEq("ok", res."no-options", "no options");
+    }
+
+    serverTest() {
+        hash<string, string> res = runChild("servers");
+        foreach string path in ("connection", "producer", "consumer") {
+            assertEq("ok", res{"valid:" + path}, path + ": valid server");
+            if (path == "connection") {
+                # the servers are checked when a client is created
+                assertEq("ok", res{"invalid:" + path}, path + ": invalid server");
+            } else {
+                assertRegex("^JNI-ERROR: .*Invalid url in bootstrap\\.servers", res{"invalid:" + path},
+                    path + ": invalid server");
+            }
+            # the option is checked first, with the same error for both servers
+            foreach string opt in (Unsupported) {
+                foreach string server in ("valid", "invalid") {
+                    string label = sprintf("%s:%s:%s", server, path, opt);
+                    assertUnsupported(res{label}, opt, label);
+                }
+            }
+        }
+    }
+
+    allowTest() {
+        list<string> entries = ();
+        foreach string opt in (Unsupported) {
+            foreach string prefix in (Prefixes) {
+                entries += map prefix + opt + "=" + $1, ("com.example.X", "x", "*");
+            }
+        }
+        hash<string, string> res = runChild("allow", entries.join(":"));
+        int allowed = 0;
+        int after = 0;
+        foreach hash<auto> i in (res.pairIterator()) {
+            string name = (i.key =~ x/([a-z0-9.]+)$/)[0] ?? "";
+            if (i.key =~ /^allow:/) {
+                ++allowed;
+                assertEq(sprintf("KAFKA-OPTION-ERROR: %y is not a kafka option that names classes", name), i.value,
+                    i.key);
+            } else if (i.key =~ /^after:/) {
+                ++after;
+                assertUnsupported(i.value, name, i.key);
+            }
+        }
+        assertEq(2 * 3 * 4, allowed, "calls to allow the options");
+        assertEq(2 * 3 * 3 * 4, after, "checks after the calls");
+        assertRegex(sprintf("%d entries of the %s environment variable were ignored", entries.size(), EnvVar),
+            res.note, "the entries of the environment are ignored");
+    }
+
+    reviewTest() {
+        hash<string, string> res = runChild("options");
+        hash<string, string> reviewed = {};
+        foreach hash<auto> i in (ReviewedOptions.pairIterator()) {
+            foreach string opt in (i.value) {
+                assertFalse(reviewed.hasKey(opt), "reviewed once: " + opt);
+                reviewed{opt} = i.key;
+            }
+        }
+        hash<string, string> found = map {$1.substr(7): res{$1}}, keys res, $1 =~ /^option:/;
+        assertGt(100, found.size(), "options of the client");
+        assertEq((), sort(keys (found - keys reviewed)), "options of the client that are not reviewed");
+        assertEq((), sort(keys (reviewed - keys found)), "reviewed options that the client does not have");
+        foreach hash<auto> i in (found.pairIterator()) {
+            assertEq(reviewed{i.key} ?? "not reviewed", getKind(i.key, i.value), "treatment of the option " + i.key);
+        }
+        # the module accepts no plain option that is not reviewed as one
+        list<string> plain = map $1.substr(6), keys res, $1 =~ /^plain:/;
+        assertGt(90, plain.size(), "plain options of the module");
+        assertEq((), (map $1, plain, reviewed{$1} != "plain"), "plain options of the module that are not reviewed");
+    }
+
+    #! Returns how the module treats an option from the result of its check
+    private static string getKind(string opt, string result) {
+        if (result == "ok") {
+            return "plain";
+        }
+        if (result == sprintf("KAFKA-OPTION-ERROR: the kafka option %y is not supported%s", opt, Alternatives)) {
+            return "unsupported";
+        }
+        if (result.equalPartial(sprintf("PERMISSION-DENIED: the kafka option %y may only name Kafka's own default "
+            "classes", opt))) {
+            return "class";
+        }
+        if (result.equalPartial(sprintf("PERMISSION-DENIED: the kafka option %y may only name its default command",
+            opt))) {
+            return "command";
+        }
+        return result;
+    }
+
+    private assertUnsupported(*string result, string opt, string label) {
+        assertEq(sprintf("KAFKA-OPTION-ERROR: the kafka option %y is not supported%s", opt, Alternatives), result,
+            label);
+    }
+
+    #! Runs the child in the given mode with, if given, the environment variable's value
+    private hash<string, string> runChild(string mode, *string env) {
+        string cmd = sprintf("env -u %s -u JAVA_TOOL_OPTIONS %s %s -b --enable-debug%s %s %s", EnvVar,
+            exists env ? EnvVar + "=" + shellQuote(env) : "", shellQuote(QORE_ARGV[0]), execModeOpts(),
+            shellQuote(get_script_dir() + DirSep + "jni-kafka-login-options-child.q"), shellQuote(mode));
+        int rc;
+        string out = backquote(cmd + " 2>&1", \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", cmd, rc, out);
+        }
+        assertEq(0, rc, mode + ": exit status: " + out);
+        assertRegex("(^|\n)end\n", out, mode + ": the child ran to its end: " + out);
+        hash<string, string> rv = {};
+        foreach string line in (out.split("\n")) {
+            *list<*string> m = (line =~ x/^([^\t]+)\t(.*)$/);
+            if (m) {
+                rv{m[0]} = m[1];
+            }
+        }
+        # the child runs in the execution mode given to this process
+        if (*string exec_mode = execModeOptions()."exec-mode") {
+            assertEq(string(ExecModes{exec_mode}), rv."exec mode", mode + ": exec mode");
+        }
+        return rv;
+    }
+
+    #! the values of Qore::ExecMode by the names of the --exec-mode option
+    const ExecModes = {"ast": EM_AST, "ir": EM_IR, "jit": EM_JIT, "tiered": EM_TIERED};
+
+    #! returns the options of this process that set the execution mode (--exec-mode and the JIT thresholds), given as
+    #! "--name=value" or "--name value", by name (ex: "exec-mode": "jit")
+    private static hash<string, string> execModeOptions() {
+        hash<string, string> rv = {};
+        # the options of qore are the arguments before the script path; the arguments after it, which are the
+        # arguments of the script, are in ARGV
+        int script_path = QORE_ARGV.size() - ARGV.size() - 1;
+        for (int i = 1; i < script_path; ++i) {
+            *list<auto> m = (QORE_ARGV[i] =~ x/^--(exec-mode|jit-ir-threshold|jit-jit-threshold)(?:=(.*))?$/);
+            if (!m) {
+                continue;
+            }
+            if (exists m[1]) {
+                rv{m[0]} = m[1];
+            } else if (i + 1 < script_path) {
+                rv{m[0]} = QORE_ARGV[++i];
+            }
+        }
+        return rv;
+    }
+
+    #! returns the options of this process that set the execution mode, quoted for the shell: the children, which run
+    #! the checks, get them, so that a test run in a mode runs its checks in it
+    private static string execModeOpts() {
+        string rv = "";
+        foreach hash<auto> i in (execModeOptions().pairIterator()) {
+            rv += " " + shellQuote(sprintf("--%s=%s", i.key, i.value));
+        }
+        return rv;
+    }
+
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+}

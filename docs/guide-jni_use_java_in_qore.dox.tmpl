@@ -1110,6 +1110,13 @@ KafkaConnection conn({
     login, and if it has \c ssl.* or \c sasl.* options, a warning is logged with the connection's logger each time a
     client is created.
 
+    @subsubsection jni_kafka_login Kafka Login Options That Are Not Supported
+
+    Login through an OAuth token service is not supported: the Kafka client options
+    \c sasl.oauthbearer.token.endpoint.url and \c sasl.oauthbearer.jwks.endpoint.url, also with a prefix such as
+    \c "oauthbearer.", give a \c KAFKA-OPTION-ERROR.  Use one of the methods of @ref jni_kafka_security instead, for
+    a token the login callback handler of your own.
+
     @subsubsection jni_provider_allowlist Strict Provider Allowlist for JDBC and Jakarta JMS
 
     A JDBC driver class and a JMS connection factory class, with the classpath that provides them, are needed by most

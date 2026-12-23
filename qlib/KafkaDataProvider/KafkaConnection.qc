@@ -435,11 +435,13 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
         @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the
         default, and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
         @throw CONNECTION-OPTION-ERROR the \c security.protocol option is given, and the protocol does not use a login
         or TLS option that is given as well
     */
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
-            *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
+            *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr,
+                KafkaConnection::getSupportedOptions(options), logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         setRealUrl(url);
@@ -470,8 +472,10 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
         @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the default,
         and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
     */
-    constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
+    constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(
+            KafkaConnection::getSupportedConfig(config), attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         # the creator's options that name classes or a command are checked for it, and recorded (qore#8326)
@@ -491,6 +495,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         here.
 
         @throw DESERIALIZATION-ERROR the data has members for this class
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
     */
     private:internal deserializeMembers(*hash<auto> members) {
         if (members) {
@@ -498,6 +503,25 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                 "class KafkaConnection, which declares no serialized member: %y", self.className(), keys members);
         }
         recordCreatorMembers();
+    }
+
+    #! Returns the options of a new connection after a check that they are supported
+    /** Called before the base class checks the options against the connection's scheme, so that the error says that
+        the option is not supported
+    */
+    private static hash<auto> getSupportedOptions(hash<auto> options) {
+        KafkaDataProviderBase::checkSupportedOptions(options);
+        return options;
+    }
+
+    #! Returns the configuration of a new connection after a check that its options are supported
+    /** The base class refuses options that are not a hash
+    */
+    private static hash<auto> getSupportedConfig(hash<auto> config) {
+        if (config.opts.typeCode() == NT_HASH) {
+            KafkaDataProviderBase::checkSupportedOptions(config.opts);
+        }
+        return config;
     }
 
     #! Refuses options of a new connection that its security protocol does not use (qore#9812)
@@ -661,6 +685,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
 
         @return the client options of the connection, as getKafkaOptions() returns them
 
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
         @throw CONNECTION-OPTION-ERROR a member that selects code differs from the one recorded when the connection
         was created, or an option that selects code was added
 
@@ -668,6 +693,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     */
     static hash<auto> getCheckedKafkaOptions(KafkaConnection conn) {
         hash<auto> kopts = conn.getKafkaOptions();
+        KafkaDataProviderBase::checkSupportedOptions(kopts);
         Priv::check_creator_members(conn.name, conn.creator_members, KafkaConnection::getCodeMembers(kopts));
         return kopts;
     }

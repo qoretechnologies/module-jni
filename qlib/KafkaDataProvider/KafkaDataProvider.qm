@@ -207,6 +207,10 @@ module KafkaDataProvider {
       \c QORE_KAFKA_ALLOWED_CLASSES environment variable or with KafkaDataProviderBase::allowClass(); see
       KafkaDataProviderBase::checkAllowedClasses()
       (<a href="https://github.com/qoretechnologies/qore/issues/5742">issue 5742</a>)
+    - <b>Behavior change</b>: login through an OAuth token service is not supported: the client options
+      \c sasl.oauthbearer.token.endpoint.url and \c sasl.oauthbearer.jwks.endpoint.url give a
+      \c KAFKA-OPTION-ERROR; see KafkaDataProviderBase::checkSupportedOptions()
+      (<a href="https://github.com/qoretechnologies/qore/issues/9809">issue 9809</a>)
     - added the \c security.protocol option of the connection, which TLS and a login need; a connection whose given
       protocol does not use its \c ssl.* or \c sasl.* options is refused (\c CONNECTION-OPTION-ERROR); without the
       option, a connection works as before, without TLS and without a login, and a warning is logged if it has such

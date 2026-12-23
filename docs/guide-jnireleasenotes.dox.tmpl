@@ -368,6 +368,10 @@
     - <b>Behavior change</b>: a Kafka client option that names a class other than Kafka's own defaults is refused to
       every caller, trusted code included, unless an administrator allowed the class (\c QORE_KAFKA_ALLOWED_CLASSES,
       \c KafkaDataProviderBase::allowClass(); see @ref jni_kafka_classes; qore#5742).
+    - <b>Behavior change</b>: KafkaDataProvider does not support login through an OAuth token service: the Kafka
+      client options \c sasl.oauthbearer.token.endpoint.url and \c sasl.oauthbearer.jwks.endpoint.url give a
+      \c KAFKA-OPTION-ERROR (see @ref jni_kafka_login)
+      (<a href="https://github.com/qoretechnologies/qore/issues/9809">issue 9809</a>)
 
     - KafkaDataProvider: a Kafka connection accepts the \c security.protocol option, which TLS and a login need (see
       @ref jni_kafka_security)
