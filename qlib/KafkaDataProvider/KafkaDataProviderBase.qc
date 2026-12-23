@@ -401,6 +401,36 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         }
     }
 
+    #! Returns @ref True if the text is a server that the Kafka client accepts
+    /** It is the rule that the Java part of the module uses when it creates a client (\c QoreJavaConfig.isServer()),
+        so both must be changed together; test/KafkaDataProvider.qtest has one table of forms for both.  No name is
+        resolved.
+
+        @param server the server without white space around it
+
+        @return @ref True for <tt>host:port</tt> and <tt>protocol://host:port</tt>, where the host is a name of
+        ASCII letters, digits, \c "-", \c "_" and \c ".", which can be empty, an IPv4 address or an
+        IPv6 address, which can have a zone; it can be in brackets
+
+        @since KafkaDataProvider 2.1
+    */
+    static bool isValidServer(string server) {
+        *list<*string> m = (server =~ x/^(?:[0-9a-zA-Z\-._]*:\/\/)?\[?(?:([0-9a-zA-Z\-._]*)|([0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?:%[0-9a-zA-Z\-%._:]*)?)\]?:[0-9]+\z/);
+        return exists m && (!m[1].val() || KafkaDataProviderBase::isIpv6Address(m[1]));
+    }
+
+    #! Returns @ref True if the text is an IPv6 address without a zone
+    private:internal static bool isIpv6Address(string host) {
+        # an IPv4 address at the end stands for two groups
+        host =~ s/:(?:(?:25[0-5]|2[0-4][0-9]|[01][0-9][0-9]|[0-9]{1,2})(?:\.(?!\z)|\z)){4}\z/:0:0/;
+        if (host !~ /^(?:0*[0-9a-f]{1,4}(?::0*[0-9a-f]{1,4})*)?(?:::(?:0*[0-9a-f]{1,4}(?::0*[0-9a-f]{1,4})*)?)?\z/i) {
+            return False;
+        }
+        # "::" stands for one or more groups of zeros
+        int groups = (map $1, host.split(":"), $1 != "").size();
+        return host.find("::") >= 0 ? groups < 8 : groups == 8;
+    }
+
     #! Returns the bootstrap servers for the masker of the client's errors (qore#9331)
     /** @param servers the \c bootstrap.servers option: a comma-separated string or a list of servers
 

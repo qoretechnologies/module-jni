@@ -420,7 +420,12 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             "[]:2": True,
         };
         foreach hash<auto> i in (Forms.pairIterator()) {
+            assertEq(i.value, KafkaDataProviderBase::isValidServer(i.key), i.key);
             KafkaConnection conn = getServersConnection("127.0.0.1:1", (i.key,));
+            # an entry that is not a server is not shown
+            string shown = i.value ? i.key : "<masked>";
+            assertEq((shown,), conn.getInfo().opts."bootstrap.servers", i.key);
+            assertEq(shown + ",h1:1", KafkaConnection::maskServers(i.key + ",h1:1"), i.key);
             foreach string kind in ("producer", "consumer") {
                 *string desc;
                 try {
@@ -451,7 +456,8 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                 {"url": "kafka://user1:secret1@h1:9092,h2:9092", "expected": "kafka://user1:<masked>@h1:9092,h2:9092"},
                 {"url": "kafka://h1:9092?password=secret1", "expected": "kafka://h1:9092?password=<masked>"},
                 {"url": "kafka://bücher:secret1@h1:9092", "expected": "kafka://bücher:<masked>@h1:9092"},
-                {"url": "kafka://h1:9092,user1:secret1@bücher:9092", "expected": "kafka://<masked>@bücher:9092"},
+                {"url": "kafka://h1:9092,user1:secret1@bücher:9092", "expected": "kafka://<masked>"},
+                {"url": "kafka://h1:9092,a%23h2:9092,h3:9092", "expected": "kafka://h1:9092,<masked>,h3:9092"},
             )) {
             KafkaConnection conn({"name": "k", "url": i.url});
             assertEq(i.expected, conn.getSafeUrl(), i.url);

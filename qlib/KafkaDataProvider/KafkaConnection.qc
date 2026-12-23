@@ -734,7 +734,8 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         URL parameters with a sensitive name are masked.  A server that Kafka accepts has no \c "@", so if there is a
         \c "," before the last \c "@", all of the text before that \c "@" is masked as one value, with any valid
         servers in it; the servers after it are shown, unless a part of them is masked as well.  The same is done if the
-        last \c "@" is percent-encoded, or a \c ":" before it is encoded more than once
+        last \c "@" is percent-encoded, or a \c ":" before it is encoded more than once.  An entry that is not a server
+        that Kafka accepts (see KafkaDataProviderBase::isValidServer()) is masked whole
     */
     static string maskServers(string servers) {
         # masked as bytes, as the masker does, as the encoding can be invalid
@@ -751,7 +752,25 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             masked = getServerBytes(Priv::ConnectionUrlMasker::Mask) + (masked.length() >= rest.length()
                 && masked.substr(masked.length() - rest.length()) == rest ? rest : "");
         }
+        # joined as bytes as well; split() does not give an empty string after the last ","
+        masked = foldl $1 + "," + $2, (map maskInvalidServer($1), (masked + ",").split(","));
         return force_encoding(masked, servers.encoding());
+    }
+
+    #! Returns an entry of masked Kafka servers, or the mask if it is not a server; both are as getServerBytes() gives them
+    private static string maskInvalidServer(string server) {
+        string entry = trim(server);
+        if (entry == "" || KafkaDataProviderBase::isValidServer(entry)) {
+            return server;
+        }
+        if (entry.find(Priv::ConnectionUrlMasker::Mask) >= 0) {
+            # the user information and the values of URL parameters are masked: the server is the text between them
+            *string rest = (entry =~ x/^(?:.*@)?(.*?)(?:\/?[?&;][^=?&;]*=<masked>)*\z/s)[0];
+            if (exists rest && KafkaDataProviderBase::isValidServer(rest)) {
+                return server;
+            }
+        }
+        return getServerBytes(Priv::ConnectionUrlMasker::Mask);
     }
 
     #! Returns the URL of a connection, which is a list of servers after \c "kafka://", with its credentials masked
