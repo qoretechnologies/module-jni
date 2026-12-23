@@ -407,6 +407,9 @@
       messages of a connection are masked as a whole up to the last login in the list
       (<a href="https://github.com/qoretechnologies/qore/issues/9813">issue 9813</a>)
 
+    - fixed KafkaDataProvider: the Kafka client of a producer data provider is closed when the provider and its copies
+      are deleted; its thread and connections were kept until the process ended
+
     - when a KafkaDataProvider consumer stops because a record cannot be read or because there is not enough memory, the
       error gives the topic, the partition and the offset (see @ref jni_kafka_records).
 

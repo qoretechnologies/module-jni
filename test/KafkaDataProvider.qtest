@@ -14,6 +14,9 @@
 %requires ConnectionProvider
 %requires KafkaDataProvider
 %requires AsyncApi
+%requires jni
+
+%module-cmd(jni) import java.lang.Thread
 
 %exec-class KafkaDataProviderTest
 
@@ -51,6 +54,8 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("URL of a Kafka connection", \safeUrlTest());
         addTestCase("the servers of the option", \bootstrapServersTest());
         addTestCase("form of a Kafka server", \serverFormTest());
+        addTestCase("closed Kafka producers", \closedProducersTest());
+        addTestCase("closed Kafka consumers", \closedConsumersTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka record compression", \kafkaCompressionTest());
@@ -546,6 +551,112 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         assertEq("KafkaProducerDataProvider", prod.className(), "producer: " + label);
         KafkaConsumerDataProvider cons(conn, {"topics": "t"});
         assertEq("KafkaConsumerDataProvider", cons.className(), "consumer: " + label);
+    }
+
+    #! Returns the number of threads of Kafka clients whose names start with the given text
+    private int countKafkaThreads(string name) {
+        int rv = 0;
+        foreach Thread thread in (Thread::getAllStackTraces().keySet().toArray()) {
+            if (thread.getName().equalPartial(name)) {
+                ++rv;
+            }
+        }
+        return rv;
+    }
+
+    closedProducersTest() {
+        # a producer starts its thread when it is created; no broker is needed
+        string name = "kafka-producer-network-thread";
+        KafkaConnection conn("test", "test", "kafka://127.0.0.1:1");
+        assertEq(0, countKafkaThreads(name), "no producer is open");
+
+        {
+            KafkaProducerDataProvider producer(conn);
+            assertEq(1, countKafkaThreads(name), "the producer has a thread");
+        }
+        assertEq(0, countKafkaThreads(name), "the producer is closed at the end of the block");
+
+        {
+            # the producer belongs to the copy as well
+            KafkaProducerDataProvider producer(conn);
+            KafkaProducerDataProvider producer2 = producer.copy();
+            delete producer;
+            assertEq(1, countKafkaThreads(name), "the producer is open as long as a copy of the provider");
+            delete producer2;
+            assertEq(0, countKafkaThreads(name), "the producer is closed with the last copy");
+        }
+
+        {
+            KafkaDataProvider parent(conn);
+            *AbstractDataProvider producer = parent.getChildProvider("producer");
+            delete parent;
+            assertEq(1, countKafkaThreads(name), "the producer is open after its parent is deleted");
+            delete producer;
+            assertEq(0, countKafkaThreads(name), "the producer of a parent provider is closed");
+        }
+
+        {
+            # the provider is refused after its parent class was initialized, and by the client itself
+            assertThrows("CONSTRUCTOR-ERROR", sub () { KafkaProducerDataProvider p(conn, {"unknown": 1}); });
+            assertThrows("JNI-ERROR", sub () { KafkaProducerDataProvider p(conn, {"acks": "invalid"}); });
+            assertEq(0, countKafkaThreads(name), "no thread is left after an error");
+        }
+
+        {
+            # a server that accepts the connection and never answers
+            Socket server();
+            server.bindINET("127.0.0.1", "0");
+            server.listen();
+            KafkaProducerDataProvider producer(new KafkaConnection("test", "test", "kafka://127.0.0.1:"
+                + server.getSocketInfo().port));
+            Socket client = server.accept(30s);
+            date start = now_us();
+            delete producer;
+            assertEq(0, countKafkaThreads(name), "the producer of a server that does not answer is closed");
+            assertLt(4s, now_us() - start, "closing the producer does not wait for an answer of the server");
+        }
+
+        {
+            # a thread that is cancelled closes its producer as well
+            Queue ready();
+            Queue go();
+            Queue done();
+            int tid = background sub () {
+                string err = "no exception";
+                try {
+                    KafkaProducerDataProvider producer(conn);
+                    ready.push(True);
+                    go.get();
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex.err;
+                }
+                # the provider was released at the end of the block above
+                done.push(err);
+            }();
+            assertTrue(ready.get(30s));
+            assertEq(1, countKafkaThreads(name));
+            cancel_thread(tid, "the test cancels the thread");
+            assertEq("THREAD-CANCELLED", done.get(30s));
+            assertEq(0, countKafkaThreads(name), "the producer of a cancelled thread is closed");
+        }
+    }
+
+    closedConsumersTest() {
+        KafkaConnection conn("test", "test", "kafka://127.0.0.1:1");
+        hash<auto> opts = {"topics": ("topic",), "group.id": "group"};
+        date start = now_us();
+        {
+            KafkaConsumerDataProvider consumer(conn, opts);
+        }
+        assertLt(20s, now_us() - start, "a consumer without a broker is closed without a long wait");
+        {
+            KafkaConsumerDataProvider consumer(conn, opts);
+            consumer.observersReady();
+            # the polling thread uses the provider, so it is not deleted at the end of the block
+            delete consumer;
+        }
+        assertEq(0, countKafkaThreads("kafka-coordinator-heartbeat-thread"));
+        assertLt(20s, now_us() - start, "a polling consumer without a broker is closed without a long wait");
     }
 
     kafkaIntegrationTest() {
