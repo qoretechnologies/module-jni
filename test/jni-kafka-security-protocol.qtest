@@ -36,7 +36,6 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
             "SASL_PLAINTEXT": "no TLS",
         };
 
-        #! The possible values in the messages
         #! The forms of a server that are accepted with a protocol, except those that are with every protocol
         const AcceptedForms = {
             "PLAINTEXT": ("PLAINTEXT://",),
@@ -47,6 +46,7 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
                 "kafka:// tls://"),
         };
 
+        #! The possible values in the messages
         const Values = "\"PLAINTEXT\" (no TLS and no login), \"SSL\" (TLS), \"SASL_PLAINTEXT\" (login) and "
             "\"SASL_SSL\" (TLS and login)";
 

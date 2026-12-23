@@ -726,27 +726,6 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return rv;
     }
 
-    #! Calls code that creates a client of a connection, and throws its error with the credentials of servers masked
-    /** The error for a server that cannot be used names the connection
-
-        @param conn the connection
-        @param c the code to call
-        @param servers the value of the \c bootstrap.servers option that the client is created with
-
-        @return the value that \a c returns
-    */
-    static auto createClient(KafkaConnection conn, code<auto()> c, auto servers) {
-        try {
-            return Priv::ConnectionUrlMasker::callServer(c, KafkaDataProviderBase::getBootstrapServers(servers),
-                KafkaServerSchemes);
-        } catch (hash<ExceptionInfo> ex) {
-            if (ex.desc =~ /Invalid url in bootstrap[.]servers/) {
-                rethrow ex.err, sprintf("connection %y: %s", conn.name, ex.desc), ex.arg;
-            }
-            rethrow;
-        }
-    }
-
     #! Returns Kafka servers for display with their credentials masked
     /** @param servers a comma-separated list of servers (\c host:port), as in the \c bootstrap.servers option
 
@@ -768,7 +747,8 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         if (at >= 0 && (b[at] != "@" || b.substr(0, at) =~ /,|%(?:25)+3a/i)) {
             # the rest is given only if nothing in it is masked, as in the value of a URL parameter
             string rest = b.substr(at);
-            masked = Priv::ConnectionUrlMasker::Mask + (masked.length() >= rest.length()
+            # both parts have one character for each byte, so that nothing is converted when they are joined
+            masked = getServerBytes(Priv::ConnectionUrlMasker::Mask) + (masked.length() >= rest.length()
                 && masked.substr(masked.length() - rest.length()) == rest ? rest : "");
         }
         return force_encoding(masked, servers.encoding());

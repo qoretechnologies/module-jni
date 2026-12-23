@@ -49,6 +49,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("Kafka servers", \kafkaServersTest());
         addTestCase("additional Kafka servers", \additionalServersTest());
         addTestCase("URL of a Kafka connection", \safeUrlTest());
+        addTestCase("the servers of the option", \bootstrapServersTest());
         addTestCase("form of a Kafka server", \serverFormTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
@@ -444,6 +445,8 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                 {"url": "user1:secret1@h1:9092", "expected": "user1:<masked>@h1:9092"},
                 {"url": "kafka://user1:secret1@h1:9092,h2:9092", "expected": "kafka://user1:<masked>@h1:9092,h2:9092"},
                 {"url": "kafka://h1:9092?password=secret1", "expected": "kafka://h1:9092?password=<masked>"},
+                {"url": "kafka://bücher:secret1@h1:9092", "expected": "kafka://bücher:<masked>@h1:9092"},
+                {"url": "kafka://h1:9092,user1:secret1@bücher:9092", "expected": "kafka://<masked>@bücher:9092"},
             )) {
             KafkaConnection conn({"name": "k", "url": i.url});
             assertEq(i.expected, conn.getSafeUrl(), i.url);
@@ -454,6 +457,14 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             # the information with passwords gives the URL as it is
             assertEq(i.url, conn.getInfo({"with_passwords": True}).url, i.url);
         }
+    }
+
+    #! There are no servers to mask in an error if the option is not set
+    bootstrapServersTest() {
+        assertEq((), KafkaDataProviderBase::getBootstrapServers(NOTHING));
+        assertEq((), KafkaDataProviderBase::getBootstrapServers(({"a": 1},)));
+        assertEq(("h1:1", "h2:2"), KafkaDataProviderBase::getBootstrapServers("h1:1, h2:2"));
+        assertEq(("h1:1",), KafkaDataProviderBase::getBootstrapServers(("h1:1", 2)));
     }
 
     #! Returns a connection with the given additional servers

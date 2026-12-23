@@ -377,6 +377,27 @@ sub check_creator_members(string conn_name, *hash<auto> recorded, hash<auto> cur
     }
 }
 
+#! Creates a client of a connection, and throws its error with the credentials of servers masked
+/** The error for a server that cannot be used names the connection
+
+    @param conn the connection
+    @param c the code that creates the client
+    @param servers the value of the \c bootstrap.servers option that the client is created with
+
+    @return the client
+*/
+object sub create_client(KafkaConnection conn, code<object()> c, auto servers) {
+    try {
+        return ConnectionUrlMasker::callServer(c, KafkaDataProviderBase::getBootstrapServers(servers),
+            KafkaServerSchemes);
+    } catch (hash<ExceptionInfo> ex) {
+        if (ex.desc =~ /Invalid url in bootstrap[.]servers/) {
+            rethrow ex.err, sprintf("connection %y: %s", conn.name, ex.desc), ex.arg;
+        }
+        rethrow;
+    }
+}
+
 #! If the ConnectionProvider module records the classes that the creator of a connection chose (qore#5742)
 /** @ref True if \c ConnectionProvider::AbstractConnection declares the method \c isCreatorClassOption(), which it
     declares final;

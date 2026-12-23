@@ -405,13 +405,13 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     /** @param servers the \c bootstrap.servers option: a comma-separated string or a list of servers
 
         @return each server that is a string, which the masker masks as a server URI (see
-        ConnectionUrlMasker::callServer())
+        ConnectionUrlMasker::callServer()); an empty list if there are none
     */
     static list<string> getBootstrapServers(auto servers) {
         if (servers.typeCode() == NT_STRING) {
             servers = map trim($1), servers.split(",");
         }
-        return map $1, servers, $1.typeCode() == NT_STRING;
+        return (map $1, servers, $1.typeCode() == NT_STRING) ?? ();
     }
 
     #! Removes AsyncAPI-only options before passing hashes to Java Kafka clients
