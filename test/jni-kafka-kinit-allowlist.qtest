@@ -6,6 +6,7 @@
 %no-child-restrictions
 
 %requires QUnit
+%requires FsUtil
 
 %exec-class JniKafkaKinitAllowlistTest
 
@@ -46,11 +47,65 @@ class JniKafkaKinitAllowlistTest inherits QUnit::Test {
         set_return_value(main());
     }
 
+    #! Resolves QORE_ARGV[0] to an absolute path so env -i can exec it without PATH
+    private static string resolveQoreBin() {
+        string bin = QORE_ARGV[0];
+        if (bin.startsWith("/")) {
+            return bin;
+        }
+        if (is_executable(bin)) {
+            return realpath(bin);
+        }
+        foreach string dir in ((ENV.PATH ?? "").split(":")) {
+            string cand = dir + DirSep + bin;
+            if (is_executable(cand)) {
+                return cand;
+            }
+        }
+        return bin;
+    }
+
+    #! Checks whether KafkaDataProvider is installed on Qore's system user-module path
+    private static bool hasInstalledKafkaModule() {
+        string prefix = dirname(dirname(resolveQoreBin()));
+        string base = prefix + DirSep + "share" + DirSep + "qore-modules";
+        foreach string cand in (
+            base + DirSep + "KafkaDataProvider",
+            base + DirSep + Qore::VersionString + DirSep + "KafkaDataProvider",
+            base + DirSep + sprintf("%d.%d.%d", Qore::VersionMajor, Qore::VersionMinor, Qore::VersionSub)
+                + DirSep + "KafkaDataProvider",
+        ) {
+            if (is_dir(cand) || is_file(cand + ".qm") || is_file(cand + ".qmod")) {
+                return True;
+            }
+        }
+        return False;
+    }
+
     #! Runs the child in the given mode with the arguments and, if given, the environment variable's value
-    private hash<string, string> runChild(string mode, list<string> args, *string env) {
-        string cmd = sprintf("env -u %s %s %s -b --enable-debug %s %s", EnvVar,
-            exists env ? EnvVar + "=" + shellQuote(env) : "", shellQuote(QORE_ARGV[0]),
-            shellQuote(get_script_dir() + DirSep + "jni-kafka-kinit-allowlist-child.q"),
+    private hash<string, string> runChild(string mode, list<string> args, *string env, bool empty_env = False,
+            *string child_script, *hash<string, string> extra_env) {
+        string env_prefix;
+        if (empty_env) {
+            # Note: env -i also clears LD_LIBRARY_PATH and QORE_MODULE_DIR, so this child runs against the
+            # installed libqore and system module path.
+            env_prefix = "env -i";
+        } else {
+            list<string> env_parts = ("env", "-u", EnvVar);
+            if (exists env) {
+                env_parts += EnvVar + "=" + shellQuote(env);
+            }
+            if (extra_env) {
+                foreach hash<auto> i in (extra_env.pairIterator()) {
+                    env_parts += i.key + "=" + shellQuote(i.value);
+                }
+            }
+            env_prefix = env_parts.join(" ");
+        }
+        string script = child_script ?? (get_script_dir() + DirSep + "jni-kafka-kinit-allowlist-child.q");
+        string cmd = sprintf("%s %s -b --enable-debug %s %s", env_prefix,
+            shellQuote(empty_env ? resolveQoreBin() : QORE_ARGV[0]),
+            shellQuote(script),
             (map shellQuote($1), (mode,) + args).join(" "));
         int rc;
         string out = backquote(cmd + " 2>&1", \rc);
@@ -139,17 +194,72 @@ class JniKafkaKinitAllowlistTest inherits QUnit::Test {
     }
 
     withheldTest() {
-        hash<string, string> res = runChild("withheld", (Cmd,), Cmd);
-        assertEq("ok", res."restricted-load", "loaded by restricted code");
-        # the variable was not read: fails closed, and the refusal says why
-        assertPaths(res, Cmd, False, "environment withheld");
+        string repo_root = realpath(get_script_dir() + DirSep + "..");
+        string child_src = ReadOnlyFile::readTextFile(get_script_dir() + DirSep + "jni-kafka-kinit-allowlist-child.q");
+
+        # 1. Library mode: child without %prepend-module-path, with the tree's qlib on QORE_MODULE_DIR
+        # (process-wide module path -> found_in->process_path == true).  Fixed expectation: restricted load
+        # succeeds and the library module keeps the process's ENV so trusted callers get the allowlist, while
+        # sandboxed callers are still refused.
+        {
+            TmpDir td("jni-kafka-lib-");
+            string lib_child = td.path + DirSep + "child-lib.q";
+            string stripped = regex_subst(child_src, "^%prepend-module-path[^\n]*\n", "", RE_Global | RE_MultiLine);
+            File f();
+            f.open2(lib_child, O_CREAT | O_WRONLY | O_TRUNC);
+            f.write(stripped);
+            f.close();
+
+            list<string> mod_dirs = (
+                repo_root + DirSep + "build",
+                repo_root + DirSep + "qlib",
+                repo_root + DirSep + "build" + DirSep + "qlib",
+                repo_root + DirSep + "build" + DirSep + "qlib-qmod",
+            );
+            if (ENV.QORE_MODULE_DIR.val()) {
+                mod_dirs += ENV.QORE_MODULE_DIR;
+            }
+            hash<string, string> res = runChild("withheld", (Cmd,), Cmd, False, lib_child, {
+                "QORE_MODULE_DIR": mod_dirs.join(":"),
+            });
+            assertEq("ok", res."restricted-load", "library mode: restricted load succeeds");
+            assertPaths(res, Cmd, True, "library mode: keeps ENV for trusted callers");
+            assertRegex("^JNI-SANDBOX-ERROR:", res."sandboxed:check" ?? "", "library mode: sandboxed caller refused");
+            assertPaths(res, "default", True, "library mode: default command allowed");
+        }
+
+        # 2. Non-library mode: child with %prepend-module-path pointing to the local tree (not on QORE_MODULE_DIR).
+        # Fixed expectation decided solely from whether an installed KafkaDataProvider exists on the system path:
+        # if installed, ModuleManager refuses a restricted shadow load (LOAD-MODULE-ERROR); otherwise the local
+        # non-library module inherits PO_NO_EXTERNAL_INFO, sees an empty ENV, and fails closed with the note.
+        {
+            bool installed = hasInstalledKafkaModule();
+            hash<string, string> res = runChild("withheld", (Cmd,), Cmd);
+            if (installed) {
+                assertRegex("^LOAD-MODULE-ERROR:", res."restricted-load" ?? "",
+                    "non-library mode with installed copy: shadow load refused to restricted code");
+            } else {
+                assertEq("ok", res."restricted-load", "non-library mode without installed copy: load succeeds");
+                assertPaths(res, Cmd, False, "non-library mode: environment withheld");
+                assertRegex("; the " + EnvVar + " environment variable could not be read, as the environment was "
+                    "empty or withheld", res{Cmd + ":check"} ?? "", "non-library mode: withheld noted");
+                assertNotAllowed(res."no-external-info:check", "non-library mode: restricted caller refused");
+                assertFalse((res."no-external-info:check" ?? "") =~ /could not be read/,
+                    "non-library mode: restricted caller gets no note");
+            }
+            assertRegex("^JNI-SANDBOX-ERROR:", res."sandboxed:check" ?? "", "non-library mode: sandboxed refused");
+            assertPaths(res, "default", True, "non-library mode: default command allowed");
+        }
+
+        # 3. Process started with an empty environment (env -i): even a library module sees !ENV and fails closed.
+        hash<string, string> eres = runChild("empty-env", (Cmd,), NOTHING, True);
+        assertPaths(eres, Cmd, False, "empty environment");
         assertRegex("; the " + EnvVar + " environment variable could not be read, as the environment was empty or "
-            "withheld", res{Cmd + ":check"} ?? "", "environment withheld: noted");
-        # code restricted from external information is not given the note
-        assertNotAllowed(res."no-external-info:check", "restricted from external information");
-        assertFalse((res."no-external-info:check" ?? "") =~ /could not be read/,
-            "restricted from external information: no note");
-        assertPaths(res, "default", True, "environment withheld");
+            "withheld", eres{Cmd + ":check"} ?? "", "empty environment: noted");
+        assertNotAllowed(eres."no-external-info:check", "empty environment: restricted caller refused");
+        assertFalse((eres."no-external-info:check" ?? "") =~ /could not be read/,
+            "empty environment: restricted caller gets no note");
+        assertPaths(eres, "default", True, "empty environment: default allowed");
     }
 
     setenvTest() {
