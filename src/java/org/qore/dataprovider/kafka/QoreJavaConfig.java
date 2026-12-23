@@ -25,14 +25,11 @@ class QoreJavaConfig {
         FLOAT,
     }
 
-    /** A server as "host:port" or "protocol://host:port"; an IPv6 address can be in brackets
+    /** A server as "host:port" or "protocol://host:port": the host is a name, which can be empty, an IPv4 address or an
+        IPv6 address (group 1), which can have a zone; it can be in brackets
      */
-    private static final Pattern SERVER_RE =
-        Pattern.compile("(?:[0-9a-zA-Z\\-%._]*://)?\\[?([0-9a-zA-Z\\-%._:]*)\\]?:[0-9]+");
-
-    /** An "@" that is percent-encoded, also more than once, which no host has
-     */
-    private static final Pattern ENCODED_AT_RE = Pattern.compile("%(?:25)*40");
+    private static final Pattern SERVER_RE = Pattern.compile("(?:[0-9a-zA-Z\\-._]*://)?"
+        + "\\[?(?:[0-9a-zA-Z\\-._]*|([0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?:%[0-9a-zA-Z\\-%._:]*)?)\\]?:[0-9]+");
 
     /** @param config the input configuration
         @param prop_types the types of the actual configuration names after the prefix has been stripped
@@ -82,44 +79,29 @@ class QoreJavaConfig {
             if (!(server instanceof String) || ((String)server).isEmpty()) {
                 continue;
             }
-            String issue = getServerIssue((String)server);
-            if (issue != null) {
+            if (!isServer((String)server)) {
                 // the text can be a part of a password, so it is not in the error
                 throw new ConfigException("Invalid url in " + CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG
-                    + ": server " + pos + " " + issue + "; give each server as host:port");
+                    + ": server " + pos + " is not in the form host:port");
             }
         }
     }
 
-    /** Returns why a server is not in the form "host:port" or "protocol://host:port", or null if it is
+    /** Returns true if the text is a server in the form "host:port" or "protocol://host:port"
 
-        @return the reason without any part of the text of the server
+        KafkaDataProviderBase::isValidServer() has the same rule.
      */
-    private static String getServerIssue(String server) {
+    private static boolean isServer(String server) {
         Matcher m = SERVER_RE.matcher(server);
-        if (!m.matches()) {
-            return "cannot be used";
-        }
-        if (ENCODED_AT_RE.matcher(server).find()) {
-            return "has an encoded \"@\"";
-        }
-        String host = m.group(1);
-        if (host.indexOf(':') >= 0 && !isIpv6Address(host)) {
-            return "has more than one colon and is not an IPv6 address";
-        }
-        return null;
+        return m.matches() && (m.group(1) == null || isIpv6Address(m.group(1)));
     }
 
-    /** Returns true if the text is an IPv6 address, which can have a zone
-
-        @param host the text, which has at least one ":"
+    /** Returns true if the text, which has at least one ":", is an IPv6 address without a zone
      */
     private static boolean isIpv6Address(String host) {
-        int zone = host.indexOf('%');
         try {
-            // in brackets, the text is only read as an address; the zone, which names an interface of the machine, is
-            // not checked here
-            InetAddress.getByName("[" + (zone < 0 ? host : host.substring(0, zone)) + "]");
+            // in brackets, the text is only read as an address
+            InetAddress.getByName("[" + host + "]");
             return true;
         } catch (UnknownHostException e) {
             return false;

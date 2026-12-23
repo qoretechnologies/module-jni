@@ -381,9 +381,9 @@
       - a new connection with the option is refused if it has options or a server that do not match the protocol
 
     - Fixed: KafkaDataProvider: the \c bootstrap.servers option of a Kafka connection was ignored; the client now uses
-      its servers in addition to the server of the URL, so a server of the option that is not given as
-      <tt>host:port</tt> is refused when a client is created; the servers in the information and debug messages of a
-      connection are masked as a whole up to the last login in the list
+      its servers in addition to the server of the URL; every entry of the server list must be a valid host and port,
+      otherwise the client is not created, also if other entries are right; the servers in the information and debug
+      messages of a connection are masked as a whole up to the last login in the list
       (<a href="https://github.com/qoretechnologies/qore/issues/9813">issue 9813</a>)
 
     - when a KafkaDataProvider consumer stops because a record cannot be read or because there is not enough memory, the

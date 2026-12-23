@@ -316,7 +316,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                 } catch (hash<ExceptionInfo> ex) {
                     desc = ex.desc;
                 }
-                assertRegex("server [12] cannot be used; give each server as host:port", desc, userinfo);
+                assertRegex("server [12] is not in the form host:port", desc, userinfo);
                 assertNothing(desc =~ x/(first|last)/, userinfo);
             }
         }
@@ -383,7 +383,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                     ex = ex0;
                 }
                 assertEq("JNI-ERROR", ex.err, label);
-                assertRegex("Invalid url in bootstrap.servers: server 2 cannot be used", ex.desc, label);
+                assertRegex("Invalid url in bootstrap.servers: server 2 is not in the form host:port", ex.desc, label);
                 assertNothing((ex.desc + sprintf("%y", ex.arg)) =~ x/(user1|secret)/, label);
             }
         }
@@ -397,22 +397,27 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         }
     }
 
-    #! Servers that are not in the form host:port are refused with the reason, and addresses are accepted
+    #! Servers that are not in the form host:port are refused, and addresses are accepted
     serverFormTest() {
         const auto Forms = {
-            "127.0.0.1:2:3": "server 2 has more than one colon and is not an IPv6 address",
-            "SSL://127.0.0.1:2:3": "server 2 has more than one colon and is not an IPv6 address",
-            "[127.0.0.1:2]:3": "server 2 has more than one colon and is not an IPv6 address",
-            "a%40127.0.0.1:2": "server 2 has an encoded \"@\"",
-            "a%2540127.0.0.1:2": "server 2 has an encoded \"@\"",
-            "127.0.0.1": "server 2 cannot be used",
-            "127.0.0.1:2": NOTHING,
-            "SSL://127.0.0.1:2": NOTHING,
-            "[127.0.0.1]:2": NOTHING,
-            "[::1]:2": NOTHING,
-            "::1:2": NOTHING,
-            "SSL://[::1]:2": NOTHING,
-            "[::ffff:127.0.0.1]:2": NOTHING,
+            "127.0.0.1:2:3": False,
+            "SSL://127.0.0.1:2:3": False,
+            "[127.0.0.1:2]:3": False,
+            "a%23127.0.0.1:2": False,
+            "a%40127.0.0.1:2": False,
+            "a%b://127.0.0.1:2": False,
+            "127.0.0.1": False,
+            "127.0.0.1:2": True,
+            "SSL://127.0.0.1:2": True,
+            "[127.0.0.1]:2": True,
+            "[::1]:2": True,
+            "::1:2": True,
+            "SSL://[::1]:2": True,
+            "[::ffff:127.0.0.1]:2": True,
+            "::1%lo:2": True,
+            ":2": True,
+            "SSL://:2": True,
+            "[]:2": True,
         };
         foreach hash<auto> i in (Forms.pairIterator()) {
             KafkaConnection conn = getServersConnection("127.0.0.1:1", (i.key,));
@@ -428,10 +433,10 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                     desc = ex.desc;
                 }
                 if (i.value) {
-                    assertTrue((desc ?? "").equalPartial(sprintf("connection %y: ", conn.name)), i.key);
-                    assertTrue((desc ?? "").find(i.value + "; give each server as host:port") > 0, i.key);
-                } else {
                     assertNothing(desc, i.key);
+                } else {
+                    assertTrue((desc ?? "").equalPartial(sprintf("connection %y: ", conn.name)), i.key);
+                    assertTrue((desc ?? "").find("server 2 is not in the form host:port") > 0, i.key);
                 }
             }
         }
