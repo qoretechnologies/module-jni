@@ -46,6 +46,7 @@ class JdbcTransactionsTest inherits QUnit::Test {
             \lostAtTransactionStartCleanupFails());
         addTestCase("lost connection: a failed validity check is not a lost connection", \lostValidityCheckFails());
         addTestCase("result sets survive Java native-call boundaries", \cursorLifetime());
+        addTestCase("rollback defers cancellation until the next query", \cancelledRollback());
         addTestCase("a cancelled thread that uses a connection raises THREAD-CANCELLED", \cancelledThread());
         set_return_value(main());
     }
@@ -470,12 +471,58 @@ class JdbcTransactionsTest inherits QUnit::Test {
     #! a thread whose cancellation is pending uses a connection: the call raises THREAD-CANCELLED; the attach to the
     #! JVM raised it as a C++ exception that some calls (ex: rollback(), which begins an implicit transaction, and
     #! the close of the connection) did not catch, which terminated the process
+    private cancelledRollback() {
+        # Probe cancellation during an idle rollback first. Older cores can deliver it at rollback itself.
+        foreach bool write in ((False, True)) {
+            JdbcTransactionDriver::reset();
+            Datasource ds("jdbc:@qore-transaction-test:fixture");
+            ds.open();
+            JdbcTransactionDriver::resetLobLatches();
+            Queue result();
+            int tid = background sub () {
+                string step = "setup";
+                try {
+                    if (write) {
+                        ds.exec("write");
+                    }
+                    result.push("ready");
+                    JdbcTransactionDriver::blockUntilReleased();
+                    step = "rollback";
+                    ds.rollback();
+                    step = "query";
+                    ds.select("multi:typed=all");
+                    result.push("no exception");
+                } catch (hash<ExceptionInfo> ex) {
+                    result.push(step + ": " + ex.err);
+                }
+            }();
+            on_exit JdbcTransactionDriver::releaseLob();
+            assertEq("ready", result.get(30s));
+            JdbcTransactionDriver::awaitLobEntered();
+            assertTrue(cancel_thread(tid, "cancel during the Java call"));
+            JdbcTransactionDriver::releaseLob();
+            string outcome = result.get(30s);
+            if (!write && outcome == "rollback: THREAD-CANCELLED") {
+                testSkip("this core delivers cancellation during rollback");
+            }
+            assertEq("query: THREAD-CANCELLED", outcome);
+            if (write) {
+                assertTrue(inlist("execute:write:false", JdbcTransactionDriver::events()));
+                assertTrue(inlist("rollback", JdbcTransactionDriver::events()));
+                assertEq(0, JdbcTransactionDriver::durable());
+                # The next commit on the same connection must not publish the cancelled thread's write.
+                ds.exec("write");
+                ds.commit();
+                assertEq(1, JdbcTransactionDriver::durable());
+            }
+        }
+    }
+
     private cancelledThread() {
         # each call is the first that the cancelled thread makes after the cancellation (a cancelled thread raises the
         # cancellation at its next cancellation point, ex: a loop)
         # the call and the result it gives: the close of the connection, a cleanup, completes on a cancelled thread
         hash<string, list<auto>> calls = {
-            "rollback": (sub (Datasource ds) { ds.rollback(); }, "THREAD-CANCELLED"),
             "select": (sub (Datasource ds) { ds.select("multi:typed=all"); }, "THREAD-CANCELLED"),
             "close": (sub (Datasource ds) { ds.close(); }, "no exception"),
         };
