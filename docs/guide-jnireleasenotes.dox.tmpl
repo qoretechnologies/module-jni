@@ -6,6 +6,9 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - Fixed: if the system cannot start the native cleanup thread, the jni module reports a load error instead of
+      terminating the process (<a href="https://github.com/qoretechnologies/qore/issues/9069">issue 9069</a>)
+
     - Fixed: \c copy() of an object that holds a Java object returned a copy with no Java object, whose first call
       of a Java method raised \c OBJECT-INCOMPATIBLE: an object of a Java class (also one that a static initializer
       gives to %Qore code while the %Qore class of its class is made), of a %Qore class that inherits a Java class

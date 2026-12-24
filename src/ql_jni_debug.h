@@ -216,6 +216,9 @@ enum class DbgJniFailPoint {
     ProgramData,
     //! JniExternalProgramData::copy() fails to attach the thread to the JVM (jni::UnableToAttachException)
     ProgramCopy,
+    //! Creating the native cleanup thread fails with std::system_error or std::bad_alloc
+    NativeCleanupStart,
+    NativeCleanupStartOom,
     //! Globals::stopNativeCleanupThread() fails to attach the thread to the JVM (jni::UnableToAttachException)
     NativeCleanupStop,
     //! JniExternalProgramData::addClasspath() or addGlobalClasspath(): the class loader raises a Java exception

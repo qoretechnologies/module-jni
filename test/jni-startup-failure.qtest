@@ -58,7 +58,20 @@ public class JniStartupFailureTest inherits QUnit::Test {
         addTestCase("regression: another thread cannot use the classes between their publication and the end of the "
             "initialization (qore#7985)", \publishedWindowTest());
         addTestCase("negative: an invalid skip count in QORE_JNI_DBG_FAIL_POINT", \badSkipCountTest());
+        addTestCase("regression: native cleanup thread startup failures (qore#9069)", \cleanupStartTest());
         set_return_value(main());
+    }
+
+    cleanupStartTest() {
+        checkDebug();
+        foreach string point in ("native-cleanup-start", "native-cleanup-start-oom") {
+            hash<auto> res = runChild(point);
+            checkChildEnded(res, point);
+            string reason = point == "native-cleanup-start" ? "system error" : "out of memory";
+            assertRegex("exception: .*MODULE-INIT-ERROR.*Failed to start native cleanup thread: " + reason,
+                res.out, point + ": the initialization reports the cause");
+            assertFalse(res.out =~ /result: loaded/, point + ": the module is not loaded");
+        }
     }
 
     javaExceptionTest() {

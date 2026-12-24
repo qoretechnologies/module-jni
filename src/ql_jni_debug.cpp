@@ -524,6 +524,8 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"attach", DbgJniFailPoint::Attach},
     {"program-data", DbgJniFailPoint::ProgramData},
     {"program-copy", DbgJniFailPoint::ProgramCopy},
+    {"native-cleanup-start", DbgJniFailPoint::NativeCleanupStart},
+    {"native-cleanup-start-oom", DbgJniFailPoint::NativeCleanupStartOom},
     {"native-cleanup-stop", DbgJniFailPoint::NativeCleanupStop},
     {"classpath", DbgJniFailPoint::Classpath},
     {"program-release", DbgJniFailPoint::ProgramRelease},
@@ -616,8 +618,10 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
 /** \a point: \c "attach" (the next jni::Env on the calling thread fails to attach the thread to the JVM),
     \c "program-data" (JniExternalProgramData::getCreateJniProgramData() fails, as for a Program that is being
     deleted), \c "program-copy" (the copy of the jni data of a Program for a child Program fails to attach the thread
-    to the JVM), \c "native-cleanup-stop" (stopping the NativeCleanup thread in the module's teardown fails to attach
-    the thread to the JVM), \c "classpath" (the class loader raises a Java exception while the next classpath is
+    to the JVM), \c "native-cleanup-start" and \c "native-cleanup-start-oom" (starting the NativeCleanup thread
+    during module initialization raises a system error or an allocation failure, respectively, with
+    \c QORE_JNI_DBG_FAIL_POINT), \c "native-cleanup-stop" (stopping the NativeCleanup thread in the module's teardown
+    fails to attach the thread to the JVM), \c "classpath" (the class loader raises a Java exception while the next classpath is
     added on the calling thread, as for an entry that cannot be added: qore#6779, see test/jni-classpath-error.qtest),
     \c "program-release" (the release of the jni data of a Program raises an error once it has cleared the class
     loader's pointer to the Program: qore#6917; the error is raised to the code that deletes the Program if
@@ -684,7 +688,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
     const QoreStringNode* then = get_param_value(args, 2).get<const QoreStringNode>();
     if (int rc = dbg_jni_set_fail_point(point->c_str(), skip, then ? then->c_str() : nullptr)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
-            "\"program-data\", \"program-copy\", \"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
+            "\"program-data\", \"program-copy\", \"native-cleanup-start\", \"native-cleanup-start-oom\", "
+            "\"native-cleanup-stop\", \"classpath\", \"governed-stack\", "
             "\"class-populate\", \"class-constructors\", \"inherited-methods\", \"init-tail\", \"class-wake\", "
             "\"package-access-check\", \"pending-bind\", \"convert-map-entry\", \"convert-list-element\", "
             "\"jdbc-column-list\", \"jdbc-column-key\", \"class-track-method\", \"class-map-add\", "

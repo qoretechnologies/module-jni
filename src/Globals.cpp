@@ -48,6 +48,8 @@
 #include <future>
 #include <mutex>
 #include <set>
+#include <new>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <unistd.h>
@@ -5815,7 +5817,7 @@ void Globals::initKotlinScriptEngine() {
 // happen.
 //
 // Lifecycle:
-//   - startNativeCleanupThread(): called from Jvm::createVM after Globals::init.
+//   - startNativeCleanupThread(): called by jni_module_init after Globals::init.
 //     Caches NativeCleanup / Ref class refs, the queue static, the markProcessed
 //     and shutdown methods, and Ref's atomic acquire method/kind field. Spawns the thread.
 //   - The thread main loop calls queue.remove() (blocking). On each Ref it claims
@@ -5991,7 +5993,8 @@ void native_cleanup_thread_main(JavaVM* vm) {
 }  // anonymous namespace
 
 void Globals::startNativeCleanupThread() {
-    if (native_cleanup_thread_started.exchange(true)) {
+    // Module initialization serializes startup. Teardown must only see a successfully created thread.
+    if (native_cleanup_thread_started.load()) {
         return;
     }
 
@@ -6014,13 +6017,23 @@ void Globals::startNativeCleanupThread() {
         "()[Lorg/qore/jni/NativeCleanup$Ref;");
 
     JavaVM* vm = Jvm::getVm();
+#ifdef DEBUG
+    if (dbg_jni_fail_at(DbgJniFailPoint::NativeCleanupStart)) {
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+    }
+    if (dbg_jni_fail_at(DbgJniFailPoint::NativeCleanupStartOom)) {
+        throw std::bad_alloc();
+    }
+#endif
     native_cleanup_thread = new std::thread([vm]() { native_cleanup_thread_main(vm); });
+    native_cleanup_thread_started.store(true);
 }
 
 void Globals::stopNativeCleanupThread() {
     if (!native_cleanup_thread_started.load()) {
         return;
     }
+    assert(native_cleanup_thread);
     try {
         stopNativeCleanupThreadIntern();
     } catch (...) {
