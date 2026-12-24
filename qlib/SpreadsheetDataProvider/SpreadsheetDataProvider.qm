@@ -599,6 +599,8 @@ workbook may expand to when it is read; all parts read together may expand to fo
       Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
     - \c .xlsx workbooks whose table of shared strings does not have the optional number of its strings, or a wrong one,
       are read
+    - an error while records are read is raised as itself also if nothing but the iterator of the records is left of the
+      data provider; \c OBJECT-ALREADY-DELETED was raised before for a workbook that exceeds a limit
 
     @section spreadsheetdataprovider_v1_4 SpreadsheetDataProvider v1.4
     - preserved trailing empty rows when reading \c .ods worksheets with \c preserve_empty_rows while skipping

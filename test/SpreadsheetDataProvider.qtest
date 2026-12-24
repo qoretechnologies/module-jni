@@ -119,6 +119,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("ods XML external entities and DTDs", \xxeOdsTest());
         addTestCase("text with character entities", \entityTextTest());
         addTestCase("shared string tables", \sharedStringTest());
+        addTestCase("an iterator without its data provider", \iteratorTest());
         addTestCase("xlsx external links and OLE objects", \externalLinkXlsxTest());
         addTestCase("xls external links and OLE objects", \externalLinkXlsTest());
         addTestCase("compressible archives and archive entries", \zipRatioTest());
@@ -1056,6 +1057,27 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         } catch (hash<ExceptionInfo> ex) {
             assertFalse(ex.desc =~ /secret/, ex.desc);
         }
+    }
+
+    #! The error of a workbook is raised also when only the iterator of its records is left
+    iteratorTest() {
+        # the limit is reached while the second batch of records is read
+        binary data = textXlsx((map SHA512(string($1)), xrange(20000)));
+        code create = AbstractIterator sub () {
+            return new SpreadsheetReadDataProvider({"data": data, "max_uncompressed_size": 1500000}).searchRecords();
+        };
+        AbstractIterator i = create();
+        assertThrows("SPREADSHEET-LIMIT-ERROR", "max_uncompressed_size", sub () { while (i.next()) {} });
+        # the records can be read to their end as well
+        create = AbstractIterator sub () {
+            return new SpreadsheetReadDataProvider({"data": data}).searchRecords();
+        };
+        int count = 0;
+        i = create();
+        while (i.next()) {
+            ++count;
+        }
+        assertEq(20000, count);
     }
 
     externalLinkXlsxTest() {
