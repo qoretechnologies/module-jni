@@ -115,6 +115,11 @@ final class WordTemplatePackage {
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
+        // entities such as "&amp;" as well; a DTD is refused, so there are no entities that expand
+        factory.setAttribute("jdk.xml.maxGeneralEntitySizeLimit", "0");
+        factory.setAttribute("jdk.xml.totalEntitySizeLimit", "0");
+        factory.setAttribute("jdk.xml.entityExpansionLimit", "0");
         DocumentBuilder builder = factory.newDocumentBuilder();
         builder.setErrorHandler(new org.xml.sax.helpers.DefaultHandler() {
             @Override

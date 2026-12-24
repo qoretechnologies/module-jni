@@ -1473,6 +1473,22 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         assertEq("variable", bn."1:PfxVar".kind, "prefixed variable kind");
         assertEq("method-call", bn."1:PfxReset".kind, "prefixed method kind");
 
+        # text with more character entities than Java 24 and later allow in a document (qore#9932)
+        {
+            string file = writeTempXml('<?xml version="1.0" encoding="utf-8"?>
+<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris>
+    <Uri>urn:qore:opcua:text</Uri>
+  </NamespaceUris>
+  <UAVariable NodeId="ns=1;s=Text" BrowseName="1:Text" DataType="i=11" ValueRank="-1">
+    <DisplayName>Text</DisplayName>
+    <Description>' + strmul("&amp;", 110000) + '</Description>
+  </UAVariable>
+</UANodeSet>');
+            on_exit unlink(file);
+            assertEq("imported", prov.importNodeSet2(file).source);
+        }
+
         # an out-of-range namespace index must fail with a clear parse error rather than a Java NPE
         string bad = '<?xml version="1.0" encoding="utf-8"?>
 <UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">

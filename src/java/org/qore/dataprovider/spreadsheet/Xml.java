@@ -32,6 +32,9 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import javax.xml.stream.XMLStreamWriter;
 
+import org.xml.sax.SAXException;
+import org.xml.sax.XMLReader;
+
 /**
  * The XML readers and writers of the workbook parts
  *
@@ -39,6 +42,10 @@ import javax.xml.stream.XMLStreamWriter;
  * no external entity, so a part can make the parser open no file or URL.
  */
 final class Xml {
+    // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
+    // entities such as "&amp;" as well; no DTD is read, so there are no entities that expand
+    private static final String[] ENTITY_LIMITS = {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit",
+        "jdk.xml.entityExpansionLimit"};
     private static final XMLInputFactory IN;
     private static final XMLOutputFactory OUT;
 
@@ -48,6 +55,9 @@ final class Xml {
         IN.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
         IN.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, Boolean.TRUE);
         IN.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
+        for (String limit : ENTITY_LIMITS) {
+            IN.setProperty(limit, "0");
+        }
         IN.setXMLResolver((publicID, systemID, baseURI, namespace) -> {
             throw new XMLStreamException("external entities are not resolved");
         });
@@ -61,6 +71,17 @@ final class Xml {
     static XMLStreamReader reader(InputStream in) throws XMLStreamException {
         synchronized (IN) {
             return IN.createXMLStreamReader(in);
+        }
+    }
+
+    /** Removes the limits of the JDK for text with character entities from a parser that refuses a DTD */
+    static void allowCharacterEntities(XMLReader parser) {
+        for (String limit : ENTITY_LIMITS) {
+            try {
+                parser.setProperty(limit, "0");
+            } catch (SAXException e) {
+                // a parser of another library, which does not have the limit
+            }
         }
     }
 

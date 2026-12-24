@@ -114,7 +114,7 @@ final class XlsxSheetSource implements SheetSource {
     private boolean date1904;
     // whether each cell style has a date format, by style index
     private final HashMap<Integer, Boolean> date_styles = new HashMap<Integer, Boolean>();
-    private final XMLInputFactory xml_factory = XMLHelper.newXMLInputFactory();
+    private final XMLInputFactory xml_factory = newXMLInputFactory();
     // true if the formula text of the cells is read
     private boolean read_formulas = false;
     // the names of the sheets of the workbook in order and the 0-based position of the selected sheet among them
@@ -249,7 +249,7 @@ final class XlsxSheetSource implements SheetSource {
     static ArrayList<String> getSheetNames(File file) throws IOException, InvalidFormatException {
         OPCPackage pkg = openPackage(file);
         try {
-            WorkbookInfo info = readWorkbook(pkg, XMLHelper.newXMLInputFactory());
+            WorkbookInfo info = readWorkbook(pkg, newXMLInputFactory());
             ArrayList<String> rv = new ArrayList<String>();
             for (SheetInfo sheet : info.sheets) {
                 rv.add(sheet.name);
@@ -268,7 +268,7 @@ final class XlsxSheetSource implements SheetSource {
     static ArrayList<Hash> getWorksheetInfo(File file) throws IOException, InvalidFormatException {
         OPCPackage pkg = openPackage(file);
         try {
-            WorkbookInfo info = readWorkbook(pkg, XMLHelper.newXMLInputFactory());
+            WorkbookInfo info = readWorkbook(pkg, newXMLInputFactory());
             ArrayList<Hash> rv = new ArrayList<Hash>();
             for (SheetInfo sheet : info.sheets) {
                 Hash h = new Hash();
@@ -290,7 +290,7 @@ final class XlsxSheetSource implements SheetSource {
     static ArrayList<String[]> getDefinedNames(File file) throws IOException, InvalidFormatException {
         OPCPackage pkg = openPackage(file);
         try {
-            return readWorkbook(pkg, XMLHelper.newXMLInputFactory()).names;
+            return readWorkbook(pkg, newXMLInputFactory()).names;
         } finally {
             pkg.revert();
         }
@@ -538,6 +538,20 @@ final class XlsxSheetSource implements SheetSource {
                 "hidden".equals(state) || "veryHidden".equals(state)));
         }
         return info;
+    }
+
+    // the factory of POI, which reads no DTD
+    private static XMLInputFactory newXMLInputFactory() {
+        XMLInputFactory factory = XMLHelper.newXMLInputFactory();
+        // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
+        // entities such as "&amp;" as well; no DTD is read, so there are no entities that expand
+        for (String limit : new String[] {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit",
+                "jdk.xml.entityExpansionLimit"}) {
+            if (factory.isPropertySupported(limit)) {
+                factory.setProperty(limit, "0");
+            }
+        }
+        return factory;
     }
 
     /**

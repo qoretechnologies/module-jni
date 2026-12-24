@@ -177,6 +177,14 @@ final class OdsSheetReader implements Closeable {
         factory.setProperty(XMLInputFactory.IS_VALIDATING, false);
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
+        // entities such as "&amp;" as well; no DTD is read, so there are no entities that expand
+        for (String limit : new String[] {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit",
+                "jdk.xml.entityExpansionLimit"}) {
+            if (factory.isPropertySupported(limit)) {
+                factory.setProperty(limit, "0");
+            }
+        }
         return factory;
     }
 

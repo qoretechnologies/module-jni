@@ -23,6 +23,7 @@ package org.qore.dataprovider.spreadsheet;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
@@ -31,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
@@ -39,8 +41,13 @@ import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.BuiltinFormats;
 import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.util.XMLHelper;
 import org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable;
 import org.apache.poi.xssf.eventusermodel.XSSFReader;
+
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.XMLReader;
 
 /**
  * The worksheets of an Excel 2007+ (.xlsx) workbook, read from memory as a stream
@@ -169,13 +176,40 @@ final class XlsxSource extends SheetSource {
         return sheets;
     }
 
+    /** The shared strings, read with POI's parser without its limit for text with character entities */
+    private static final class SharedStringTable extends ReadOnlySharedStringsTable {
+        SharedStringTable(OPCPackage pkg) throws IOException, SAXException {
+            super(pkg, false);
+        }
+
+        // called by the constructor of the base class
+        @Override
+        public void readFrom(InputStream in) throws IOException, SAXException {
+            PushbackInputStream data = new PushbackInputStream(in, 1);
+            int first = data.read();
+            if (first < 0) {
+                return;
+            }
+            data.unread(first);
+            XMLReader parser;
+            try {
+                parser = XMLHelper.newXMLReader();
+            } catch (ParserConfigurationException e) {
+                throw new IOException("no parser for the shared strings: " + e.getMessage(), e);
+            }
+            Xml.allowCharacterEntities(parser);
+            parser.setContentHandler(this);
+            parser.parse(new InputSource(data));
+        }
+    }
+
     @Override
     void openSheet(int index) throws IOException {
         closeSheet();
         if (sst == null) {
             try {
-                sst = new ReadOnlySharedStringsTable(pkg, false);
-            } catch (org.xml.sax.SAXException e) {
+                sst = new SharedStringTable(pkg);
+            } catch (SAXException e) {
                 throw new IOException("the shared strings of the workbook cannot be read: " + e.getMessage(), e);
             }
         }

@@ -117,6 +117,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("the capabilities declare EXTERNAL_PROCESS only", \capabilityDomainsTest());
         addTestCase("xlsx XML external entities and DTDs", \xxeXlsxTest());
         addTestCase("ods XML external entities and DTDs", \xxeOdsTest());
+        addTestCase("text with character entities", \entityTextTest());
         addTestCase("xlsx external links and OLE objects", \externalLinkXlsxTest());
         addTestCase("xls external links and OLE objects", \externalLinkXlsTest());
         addTestCase("compressible archives and archive entries", \zipRatioTest());
@@ -925,6 +926,115 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             assertEq({"A": "x", "B": 5}, rv[0], what);
             # the link's text, not its target
             assertEq("l", rv[1].A, what);
+        }
+    }
+
+    #! Creates an .xlsx workbook with texts in the first column of its worksheet
+    /** @param texts the texts as XML
+        @param sst the attributes of the table of shared strings, or NOTHING for texts in the cells
+        @param doctype a document type declaration for the part with the texts
+        @param first the number of the shared string of the first cell
+    */
+    private static binary textXlsx(list<string> texts, *string sst, *string doctype, int first = 0) {
+        string pkg = "http://schemas.openxmlformats.org/package/2006/";
+        string rows;
+        string strings;
+        for (int i = 0, int e = texts.size(); i < e; ++i) {
+            rows += sprintf("<row r=\"%d\">", i + 1);
+            if (exists sst) {
+                rows += sprintf("<c r=\"A%d\" t=\"s\"><v>%d</v></c></row>", i + 1, i + first);
+                strings += "<si><t>" + texts[i] + "</t></si>";
+            } else {
+                rows += sprintf("<c r=\"A%d\" t=\"inlineStr\"><is><t>", i + 1) + texts[i] + "</t></is></c></row>";
+            }
+        }
+        string types = (map sprintf("<Override PartName=\"/xl/%s.xml\" ContentType=\"%s%s+xml\"/>", $1.key, CtPrefix,
+            $1.value), {
+                "workbook": "sheet.main",
+                "sharedStrings": "sharedStrings",
+                "worksheets/sheet1": "worksheet",
+            }.pairIterator()).join("");
+        string rels = XmlDecl + "<Relationships xmlns=\"" + pkg + "relationships\">";
+        string rel = "<Relationship Id=\"%s\" Type=\"" + NsRel + "/%s\" Target=\"%s\"/>";
+        return SpreadsheetTestHelper::createZip({
+            "[Content_Types].xml": XmlDecl + "<Types xmlns=\"" + pkg + "content-types\"><Default Extension=\"rels\" "
+                "ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" + types + "</Types>",
+            "_rels/.rels": rels + sprintf(rel, "rId1", "officeDocument", "xl/workbook.xml") + "</Relationships>",
+            "xl/workbook.xml": XmlDecl + "<workbook xmlns=\"" + NsMain + "\" xmlns:r=\"" + NsRel + "\"><sheets>"
+                "<sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",
+            "xl/_rels/workbook.xml.rels": rels + sprintf(rel, "rId1", "worksheet", "worksheets/sheet1.xml")
+                + sprintf(rel, "rId2", "sharedStrings", "sharedStrings.xml") + "</Relationships>",
+            "xl/worksheets/sheet1.xml": XmlDecl + (exists sst ? "" : doctype) + "<worksheet xmlns=\"" + NsMain
+                + "\"><sheetData>" + rows + "</sheetData></worksheet>",
+            "xl/sharedStrings.xml": XmlDecl + (exists sst ? doctype : "") + "<sst xmlns=\"" + NsMain + "\" " + sst
+                + ">" + strings + "</sst>",
+        });
+    }
+
+    #! Text with more character entities than Java 24 and later allow in a document (qore#9932)
+    entityTextTest() {
+        # 110,000 entities, of which Java counts each one; an archive with uniform text is refused by the library that the
+        # Excel data provider uses
+        list<string> expected = ("h",);
+        for (int i = 0; i < 11; ++i) {
+            expected += (map SHA1(sprintf("%d %d", i, $1)).substr(0, 2) + "&", xrange(9999)).join("");
+        }
+        list<string> texts = map replace($1, "&", "&amp;"), expected;
+        string column = "<table:table-column/>";
+        hash<string, code> cases = {
+            "cells": binary sub (list<string> l, *string dtd) { return textXlsx(l, NOTHING, dtd); },
+            "shared strings": binary sub (list<string> l, *string dtd) {
+                return textXlsx(l, sprintf("count=\"%d\" uniqueCount=\"%d\"", l.size(), l.size()), dtd);
+            },
+            "ods": binary sub (list<string> l, *string dtd) {
+                return SpreadsheetTestHelper::createZip({
+                    "mimetype": "application/vnd.oasis.opendocument.spreadsheet",
+                    "content.xml": dtd + "<office:document-content "
+                        "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+                        "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" "
+                        "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\">"
+                        "<office:body><office:spreadsheet>"
+                        "<table:table table:name=\"S\">" + column + (map "<table:table-row><table:table-cell "
+                            "office:value-type=\"string\"><text:p>" + $1 + "</text:p></table:table-cell>"
+                            "</table:table-row>", l).join("") + "</table:table></office:spreadsheet></office:body>"
+                        "</office:document-content>",
+                });
+            },
+        };
+        string dtd = "<!DOCTYPE r [<!ENTITY e \"MARKER\">]>";
+        foreach hash<auto> i in (cases.pairIterator()) {
+            code create = i.value;
+            binary data = create(texts);
+            hash<string, code> readers = {
+                "spreadsheet": list<auto> sub (binary b) {
+                    SpreadsheetReadDataProvider dp({"data": b});
+                    return map $1.firstValue(), dp.searchRecords();
+                },
+                "other": list<auto> sub (binary b) {
+                    AbstractDataProvider dp = i.key == "ods"
+                        ? new OdsReadDataProvider(new BinaryInputStream(b))
+                        : new ExcelReadDataProvider(new BinaryInputStream(b));
+                    return map $1.firstValue(), dp.searchRecords();
+                },
+            };
+            foreach hash<auto> j in (readers.pairIterator()) {
+                string what = i.key + " " + j.key;
+                assertEq(expected, j.value(data), what);
+                # an entity of a document type is not expanded
+                *string err;
+                try {
+                    j.value(create(("h", "a&e;b"), dtd));
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex.err + ": " + ex.desc;
+                }
+                assertRegex("entity|DOCTYPE", err ?? "no error", what);
+                assertFalse(err =~ /MARKER/, what);
+            }
+            # the limit of the data provider for the size of a part does not depend on the parser
+            assertThrows("SPREADSHEET-LIMIT-ERROR", "max_uncompressed_size", sub () {
+                new SpreadsheetReadDataProvider({"data": data, "max_uncompressed_size": 500000});
+            }, NOTHING, i.key);
         }
     }
 

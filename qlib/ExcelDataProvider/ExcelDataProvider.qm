@@ -57,7 +57,7 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
-    version = "1.6";
+    version = "1.7";
     desc = "user module providing a data provider API for reading and writing Excel spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -734,6 +734,10 @@ module ExcelDataProvider {
 */
 
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
+
+    @section ExcelDataProvider_v1_7 ExcelDataProvider v1.7
+    - .xlsx workbooks with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
+      Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
 
     @section ExcelDataProvider_v1_6 ExcelDataProvider v1.6
     - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" that is released

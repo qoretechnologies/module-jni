@@ -109,7 +109,7 @@
 %requires FileLocationHandler >= 3.13
 %requires Util
 module OpcUaDataProvider {
-    version = "1.11.0";
+    version = "1.11.1";
     desc = "user module providing a data provider API for OPC UA servers";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -634,6 +634,10 @@ OpcUaDataProvider opcua({
 */
 
 /** @page opcuadataproviderreleasenotes OpcUaDataProvider Release Notes
+
+    @section opcuadataproviderv1111 OpcUaDataProvider Module Version 1.11.1
+    - NodeSet2 files with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
+      Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
 
     @section opcuadataproviderv1110 OpcUaDataProvider Module Version 1.11.0
     - <b>Behavior change</b>: the certificate of the server is verified by default.  \c ssl.truststore.location was

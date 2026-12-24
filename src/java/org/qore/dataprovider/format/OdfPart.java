@@ -82,8 +82,7 @@ public final class OdfPart implements Closeable {
         // the levels are limited by the archive; the defaults of the parser differ between the releases of Java
         FACTORY.setProperty("jdk.xml.maxElementDepth", "0");
         FACTORY.setProperty("jdk.xml.elementAttributeLimit", "10000");
-        // these count plain text with character entities such as "&amp;" as well; a document type is refused, so there
-        // are no other entities
+        // these count character entities such as "&amp;" as well; a document type is refused, so there are no others
         FACTORY.setProperty("jdk.xml.maxGeneralEntitySizeLimit", "0");
         FACTORY.setProperty("jdk.xml.totalEntitySizeLimit", "0");
         FACTORY.setProperty("jdk.xml.entityExpansionLimit", "0");

@@ -68,7 +68,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ods.OdsWriter
 
 module OdsDataProvider {
-    version = "1.4";
+    version = "1.5";
     desc = "user module providing a data provider API for reading and writing ODS spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -539,6 +539,10 @@ module OdsDataProvider {
 */
 
 /** @page odsdataproviderreleasenotes OdsDataProvider Release Notes
+
+    @section OdsDataProvider_v1_5 OdsDataProvider Module Version 1.5
+    - spreadsheets with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
+      Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
 
     @section OdsDataProvider_v1_4 OdsDataProvider Module Version 1.4
     - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" that is released without a record does not
