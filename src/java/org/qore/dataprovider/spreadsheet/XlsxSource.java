@@ -406,11 +406,14 @@ final class XlsxSource extends SheetSource {
                 } catch (NumberFormatException e) {
                     throw new IOException("cell " + where + " has an invalid shared string index \"" + v + "\"");
                 }
-                if (idx < 0 || idx >= sst.getCount()) {
+                // the attributes of the table with the number of its strings are optional and can be wrong
+                try {
+                    return sst.getItemAt(idx).getString();
+                } catch (IllegalStateException | IndexOutOfBoundsException e) {
+                    // the message of POI has all strings of the table
                     throw new IOException("cell " + where + " refers to shared string " + idx + ", which the "
                         + "workbook does not have");
                 }
-                return sst.getItemAt(idx).getString();
             }
             case "str":
                 return v;

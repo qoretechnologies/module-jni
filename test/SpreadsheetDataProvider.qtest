@@ -118,6 +118,7 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         addTestCase("xlsx XML external entities and DTDs", \xxeXlsxTest());
         addTestCase("ods XML external entities and DTDs", \xxeOdsTest());
         addTestCase("text with character entities", \entityTextTest());
+        addTestCase("shared string tables", \sharedStringTest());
         addTestCase("xlsx external links and OLE objects", \externalLinkXlsxTest());
         addTestCase("xls external links and OLE objects", \externalLinkXlsTest());
         addTestCase("compressible archives and archive entries", \zipRatioTest());
@@ -1035,6 +1036,25 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             assertThrows("SPREADSHEET-LIMIT-ERROR", "max_uncompressed_size", sub () {
                 new SpreadsheetReadDataProvider({"data": data, "max_uncompressed_size": 500000});
             }, NOTHING, i.key);
+        }
+    }
+
+    #! The attributes of a table of shared strings with their number are optional
+    sharedStringTest() {
+        code read_rows = list<auto> sub (binary data) {
+            SpreadsheetReadDataProvider dp({"data": data});
+            return map $1.firstValue(), dp.searchRecords();
+        };
+        foreach string attributes in ("", "count=\"3\"", "uniqueCount=\"3\"", "count=\"1\" uniqueCount=\"1\"") {
+            assertEq(("h", "a", "b"), read_rows(textXlsx(("h", "a", "b"), attributes)), attributes);
+        }
+        # a number that the table does not have; its strings are not in the message
+        binary data = textXlsx(("h", "a", "secret"), "count=\"9\"", NOTHING, 4);
+        assertThrows("SPREADSHEET-READ-ERROR", "refers to shared string", read_rows, data);
+        try {
+            read_rows(data);
+        } catch (hash<ExceptionInfo> ex) {
+            assertFalse(ex.desc =~ /secret/, ex.desc);
         }
     }
 
