@@ -28,7 +28,23 @@ class ReleaseVersionTest(unittest.TestCase):
 
     def test_api_since_and_migration_help_use_the_released_version(self):
         qpp = (ROOT / 'src/ql_jni.qpp').read_text()
-        self.assertEqual(4, qpp.count('@since jni 3.0'))
+        # The APIs introduced in 3.0 must keep their own release annotation. Adding
+        # another API with the same annotation must not hide a missing one.
+        for name in (
+            'get_java_name', 'kotlin_eval', 'kotlin_scripting_available', 'kotlin_scripting_retry',
+            'class_owner_module_supported', 'conditional_access_supported',
+            'conditional_access_object_supported', 'base_destructor_java_calls_supported',
+            'pending_class_types_supported', 'check_class_option', 'provider_allowlist_enabled',
+            'enable_provider_allowlist', 'allow_provider_class', 'allow_provider_classpath',
+            'check_provider_class', 'check_provider_classpath',
+        ):
+            with self.subTest(api=name):
+                decl = re.search(rf'^\w+ {name}\(', qpp, re.MULTILINE)
+                self.assertIsNotNone(decl, 'missing API declaration')
+                doc = qpp[:decl.start()].rstrip()
+                self.assertTrue(doc.endswith('*/'), 'missing API documentation')
+                comment = doc.rsplit('/**', 1)[-1]
+                self.assertEqual(['3.0'], re.findall(r'@since jni (\S+)', comment))
         self.assertNotRegex(qpp, r'@since jni 2\.[567]')
         migration = (ROOT / 'bin/qjava-migrate-imports').read_text()
         self.assertIn('jni 3.0.0+', migration)
