@@ -69,7 +69,9 @@ class KafkaClientCloser {
     }
 
     #! Closes a client; raises no exception, as it is called by destructors
-    /** A pending cancellation of the thread is delivered after the client has been closed.
+    /** A pending cancellation of the thread is delivered after the client has been closed.  It is deferred although
+        closing a consumer talks to the server: that ends with Kafka's own time limit, a producer does not wait for the
+        server, and a wait in Java could not be cancelled anyway; a client left open would keep its threads.
 
         @param client the client to close
         @param stop if @ref True, the client is a consumer that a thread uses: it is stopped, and that thread closes it

@@ -52,7 +52,7 @@
 %endtry
 
 module KafkaDataProvider {
-    version = "2.2";
+    version = "2.3";
     desc = "user module providing a data provider API for Kafka messaging";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -175,6 +175,12 @@ module KafkaDataProvider {
 */
 
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
+
+    @section kafkadataprovider_v2_3 KafkaDataProvider v2.3
+    - fixed the producer data provider to close its Kafka client when the provider and its copies are deleted; the
+      client's thread and connections were kept until the process ended
+    - the Kafka client of a producer or consumer data provider is closed also when the last reference to the provider
+      ends in a sandboxed %Program that the provider was lent to
 
     @section kafkadataprovider_v2_2 KafkaDataProvider v2.2
     - <b>Behavior change</b>: login through an OAuth token service is not supported: the client options

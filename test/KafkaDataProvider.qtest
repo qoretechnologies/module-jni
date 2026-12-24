@@ -619,6 +619,51 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             }
         }
 
+        # the polling thread cannot be started: no thread closes the consumer or reports its end, so the owner does it
+        foreach string way in (("stopEvents", "observersReady", "delete")) {
+            string desc = "no polling thread: " + way + " by the owner";
+            int before = count();
+            KafkaConsumerDataProvider consumer = create();
+            Program p(PO_NEW_STYLE);
+            SandboxManager sm();
+            sm.setMaxThreads(1);
+            p.setSandboxManager(sm);
+            p.parse(LentClientCloseTest::Src + "\nsub park(Queue started, Queue end) {
+    background sub () { started.push(True); end.get(); }();
+}", "limited");
+            p.callFunction("take", consumer);
+            Queue started();
+            Queue end();
+            on_exit end.push(True);
+            p.callFunction("park", started, end);
+            started.get(60s);
+            assertThrows("THREAD-CREATION-FAILURE", \p.callFunction(), ("use", "observersReady"), desc);
+            assertEq(before + 1, count(), desc + ": the client is open");
+            Queue done();
+            background sub () {
+                string rv = "ok";
+                try {
+                    if (way == "observersReady") {
+                        # the start that failed can be repeated, and starts the polling thread
+                        int threads = num_threads();
+                        consumer.observersReady();
+                        if (num_threads() != threads + 1) {
+                            throw "TEST-ERROR", "the polling thread was not started";
+                        }
+                        consumer.stopEvents();
+                    } else if (way == "stopEvents") {
+                        consumer.stopEvents();
+                    }
+                    delete consumer;
+                } catch (hash<ExceptionInfo> ex) {
+                    rv = ex.err + ": " + ex.desc;
+                }
+                done.push(rv);
+            }();
+            assertEq("ok", done.get(60s), desc);
+            assertEq(before, count(), desc + ": the client is closed");
+        }
+
         # the class that closes the clients cannot be reached outside the module, also not by its name
         assertEq("KafkaConnection", Class::forName("KafkaDataProvider::KafkaConnection").getName());
         foreach string name in (("Priv::KafkaClientCloser", "KafkaClientCloser",
