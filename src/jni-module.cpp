@@ -40,7 +40,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <new>
 #include <optional>
+#include <system_error>
 #include <string>
 #include <vector>
 
@@ -998,6 +1000,13 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
     // defined and the JNI ID caches the thread depends on can be populated.
     try {
         Globals::startNativeCleanupThread();
+    } catch (const std::system_error& e) {
+        xsink.raiseException("MODULE-INIT-ERROR", "Failed to start native cleanup thread: system error %d (%s)",
+            e.code().value(), e.what());
+        return;
+    } catch (const std::bad_alloc&) {
+        xsink.raiseException("MODULE-INIT-ERROR", "Failed to start native cleanup thread: out of memory");
+        return;
     } catch (JavaException& e) {
         xsink.raiseException("MODULE-INIT-ERROR", e.toString());
         return;
