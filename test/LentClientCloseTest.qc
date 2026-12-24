@@ -10,7 +10,8 @@ class LentClientCloseTest {
         const Src = "our auto o;
 sub take(auto x) { o = x; }
 sub drop() { remove o; }
-sub explicit_delete() { delete o; }";
+sub explicit_delete() { delete o; }
+sub use(string method) { call_object_method(o, method); }";
 
         #! The restrictions of the Program that the provider is lent to
         const ParseOptions = {
@@ -30,8 +31,10 @@ sub explicit_delete() { delete o; }";
         @param label the name of the provider for the assertions
         @param create creates a provider with a client that is open
         @param count returns the number of open clients of this kind
+        @param use the name of a method of the provider that the code calls before its reference ends, if any; it can be
+        refused
     */
-    static check(QUnit::Test t, string label, code create, code count) {
+    static check(QUnit::Test t, string label, code create, code count, *string use) {
         foreach hash<auto> i in (ParseOptions.pairIterator()) {
             foreach string way in (Ways) {
                 foreach bool manager in ((False, True)) {
@@ -44,6 +47,14 @@ sub explicit_delete() { delete o; }";
                     p.parse(Src, "restricted");
                     p.callFunction("take", create());
                     t.assertEq(before + 1, count(), desc + ": the client is open");
+                    if (use) {
+                        try {
+                            p.callFunction("use", use);
+                        } catch (hash<ExceptionInfo> ex) {
+                            # the sandbox of the code can refuse what the method does
+                            t.assertEq("INVALID-FUNCTION-ACCESS", ex.err, desc);
+                        }
+                    }
                     if (way == "delete the Program") {
                         delete p;
                     } else {

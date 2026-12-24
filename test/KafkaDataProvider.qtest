@@ -566,13 +566,58 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         }, int sub () {
             return countKafkaThreads("kafka-producer-network-thread");
         });
-        LentClientCloseTest::check(self, "consumer", AbstractDataProvider sub () {
+        code create = AbstractDataProvider sub () {
             return new KafkaConsumerDataProvider(conn, {"topics": ("topic",), "group.id": "group"});
-        }, int sub () {
+        };
+        code count = int sub () {
             # Kafka registers each open client with the platform's MBean server
             return ManagementFactory::getPlatformMBeanServer()
                 .queryNames(new ObjectName("kafka.consumer:type=app-info,id=*"), NOTHING).size();
-        });
+        };
+        LentClientCloseTest::check(self, "consumer", create, count);
+        LentClientCloseTest::check(self, "consumer, stopEvents()", create, count, "stopEvents");
+        # the code may not close the consumer, and its owner can still do it; or the code starts the
+        # consumer, whose polling thread then runs under the sandbox of the code
+        foreach string method in (("stopEvents", "observersReady")) {
+            foreach hash<auto> i in (LentClientCloseTest::ParseOptions.pairIterator()) {
+                foreach bool manager in ((False, True)) {
+                    foreach string way in (("stopEvents", "delete")) {
+                        string desc = sprintf("%s: %s%s: %s by the owner", method, i.key,
+                            manager ? " with a sandbox manager" : "", way);
+                        int before = count();
+                        KafkaConsumerDataProvider consumer = create();
+                        Program p(PO_NEW_STYLE | i.value);
+                        if (manager) {
+                            p.setSandboxManager(new SandboxManager());
+                        }
+                        p.parse(LentClientCloseTest::Src, "restricted");
+                        p.callFunction("take", consumer);
+                        try {
+                            p.callFunction("use", method);
+                        } catch (hash<ExceptionInfo> ex) {
+                            assertTrue(manager, desc);
+                            assertEq("INVALID-FUNCTION-ACCESS", ex.err, desc);
+                        }
+                        Queue done();
+                        background sub () {
+                            *hash<ExceptionInfo> err;
+                            try {
+                                if (way == "delete") {
+                                    delete consumer;
+                                } else {
+                                    consumer.stopEvents();
+                                }
+                            } catch (hash<ExceptionInfo> ex) {
+                                err = ex;
+                            }
+                            done.push(err.err ?? "ok");
+                        }();
+                        assertEq("ok", done.get(60s), desc);
+                        assertEq(before, count(), desc + ": the client is closed");
+                    }
+                }
+            }
+        }
 
         # the class that closes the clients cannot be reached outside the module, also not by its name
         assertEq("KafkaConnection", Class::forName("KafkaDataProvider::KafkaConnection").getName());

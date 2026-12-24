@@ -421,14 +421,15 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             event_wg.add();
         }
         background sub () {
-            on_exit {
-                closeConsumer();
-                {
-                    AutoLock al(event_m);
-                    events_started = False;
-                }
-                event_wg.done();
-            }
+            # stopEvents() and the destructor wait for this, so it is done whatever happens before
+            on_exit event_wg.done();
+            # the consumer is given up here for good, also if this thread runs under the sandbox of the code that
+            # started it, and also if the thread is cancelled
+            on_exit defer_thread_cancel(sub () {
+                closeConsumer(True);
+                AutoLock al(event_m);
+                events_started = False;
+            });
             try {
                 cons.start();
                 # consecutive refusals; gives the back-off before the next delivery
@@ -606,6 +607,9 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
     #! Stops polling for new events and closes the consumer
     /** @param destroy if @ref True, the provider is being deleted: the consumer is closed also if the last reference to
         the provider ended in code under a sandbox that refuses uncontrolled APIs
+
+        If the calling code may not stop or close the consumer, the error is raised, and the consumer can still be
+        closed
     */
     private:internal stopEventsIntern(bool destroy) {
         bool wait;
@@ -618,21 +622,25 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             return;
         }
         if (destroy) {
-            closeForDestructor(True);
+            closeForGood(True);
         } else {
             cons.stop();
         }
         event_wg.wait();
     }
 
-    #! Stops or closes the consumer when the provider is deleted
-    private:internal closeForDestructor(bool stop) {
+    #! Stops or closes the consumer when the provider is deleted or its polling thread ends
+    private:internal closeForGood(bool stop) {
         if (*string err = Priv::KafkaClientCloser::close(cons, stop)) {
             LoggerWrapper::debug("KafkaConsumerDataProvider: error closing the Kafka client: %s", err);
         }
     }
 
-    private:internal closeConsumer(bool destroy = False) {
+    #! Closes the consumer once
+    /** @param for_good if @ref True, the consumer is closed whatever the calling code may do, and no exception is
+        raised
+    */
+    private:internal closeConsumer(bool for_good = False) {
         bool close;
         {
             AutoLock al(event_m);
@@ -640,9 +648,14 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             events_closed = True;
         }
         if (close) {
-            if (destroy) {
-                closeForDestructor(False);
+            if (for_good) {
+                closeForGood(False);
             } else {
+                # for example refused by the sandbox of the calling code: the consumer is still to be closed
+                on_error defer_thread_cancel(sub () {
+                    AutoLock al(event_m);
+                    events_closed = False;
+                });
                 cons.done();
             }
         }

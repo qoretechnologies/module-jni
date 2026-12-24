@@ -69,29 +69,33 @@ class KafkaClientCloser {
     }
 
     #! Closes a client; raises no exception, as it is called by destructors
-    /** @param client the client to close
+    /** A pending cancellation of the thread is delivered after the client has been closed.
+
+        @param client the client to close
         @param stop if @ref True, the client is a consumer that a thread uses: it is stopped, and that thread closes it
 
         @return a description of the error, if there was one
     */
     static *string close(object client, bool stop = False) {
         try {
-            *code cap = close_cap;
-            if (cap) {
-                string id;
-                {
-                    AutoLock al(client_m);
-                    id = string(++last_id);
-                    clients{id} = client;
+            defer_thread_cancel(sub () {
+                *code cap = close_cap;
+                if (cap) {
+                    string id;
+                    {
+                        AutoLock al(client_m);
+                        id = string(++last_id);
+                        clients{id} = client;
+                    }
+                    on_exit {
+                        AutoLock al(client_m);
+                        remove clients{id};
+                    }
+                    call_function(cap, id, stop);
+                } else {
+                    KafkaClientCloser::closeIntern(client, stop);
                 }
-                on_exit {
-                    AutoLock al(client_m);
-                    remove clients{id};
-                }
-                call_function(cap, id, stop);
-            } else {
-                KafkaClientCloser::closeIntern(client, stop);
-            }
+            });
         } catch (hash<ExceptionInfo> ex) {
             return sprintf("%s: %s", ex.err, ex.desc);
         }
