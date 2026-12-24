@@ -115,6 +115,10 @@ class JdbcTransactionsTest inherits QUnit::Test {
         SQLStatement stmt(ds);
         stmt.prepare("write");
         stmt.exec();
+        if (hasServerAutocommit()) {
+            assertTrue(inlist("ServerAutocommit", ds.getCapabilityList()));
+            assertFalse(ds.inTransaction());
+        }
         stmt.commit();
         assertEq(2, JdbcTransactionDriver::durable());
         assertFalse(inlist("auto:false", JdbcTransactionDriver::events()));
@@ -501,6 +505,16 @@ class JdbcTransactionsTest inherits QUnit::Test {
             assertTrue(cancel_thread(tid, "the test cancels the thread"), i.key);
             JdbcTransactionDriver::releaseLob();
             assertEq(i.value[1], result.get(30s), i.key);
+        }
+    }
+
+    private bool hasServerAutocommit() {
+        Program p(PO_NEW_STYLE);
+        try {
+            p.parse("int sub f() { return DBI_CAP_SERVER_AUTOCOMMIT; }", "check");
+            return True;
+        } catch (hash<ExceptionInfo> ex) {
+            return False;
         }
     }
 }

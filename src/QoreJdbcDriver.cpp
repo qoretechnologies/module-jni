@@ -41,6 +41,9 @@ static constexpr int jdbc_caps = DBI_CAP_TRANSACTION_MANAGEMENT
    // other options are not counted as code that chose the connection (qore#8343)
    | DBI_CAP_DESTINATION_OPTIONS
 #endif
+#ifdef DBI_CAP_SERVER_AUTOCOMMIT
+   | DBI_CAP_SERVER_AUTOCOMMIT
+#endif
    | DBI_CAP_CHARSET_SUPPORT
    | DBI_CAP_STORED_PROCEDURES
    | DBI_CAP_LOB_SUPPORT
