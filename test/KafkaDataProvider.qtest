@@ -391,10 +391,26 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         foreach hash<auto> i in ((
                 {"value": ("user1:secret1@127.0.0.1:2",), "expected": ("user1:<masked>@127.0.0.1:2",)},
                 {"value": ("user1:secret1,secret2@127.0.0.1:2",), "expected": ("<masked>@127.0.0.1:2",)},
+                {"value": (convert_encoding("h1:2", "UTF-16"),), "expected": ("h1:2",)},
+                {"value": (convert_encoding("h1:2,h2:2", "UTF-16"),), "expected": ("h1:2,h2:2",)},
+                {"value": (convert_encoding("user1:secret1@h1:2", "UTF-16LE"), "h2:2"),
+                    "expected": ("user1:<masked>@h1:2", "h2:2")},
+                {"value": (convert_encoding("user1:secret1", "UTF-16"), convert_encoding("secret2@h1:2", "UTF-16")),
+                    "expected": ("<masked>", "<masked>@h1:2")},
+                {"value": ("h1:2", convert_encoding("user1:secret1%40h1:2", "UTF-16")),
+                    "expected": ("<masked>", "<masked>")},
             )) {
             conn = getServersConnection(server, i.value);
-            assertEq(i.expected, conn.getInfo().opts."bootstrap.servers");
+            hash<auto> info = conn.getInfo();
+            assertEq(i.expected, info.opts."bootstrap.servers");
+            assertNothing(sprintf("%y", info) =~ x/(secret)/, sprintf("%y", i.expected));
         }
+        # text that is not valid UTF-16 is not shown; a new connection refuses it
+        string invalid = force_encoding("h1:", "UTF-16");
+        assertEq("<masked>", KafkaConnection::maskServers(invalid));
+        assertEq(("<masked>", "<masked>"),
+            KafkaConnection::maskDebugOptions({"bootstrap.servers": ("h1:2", invalid)})."bootstrap.servers");
+        assertThrows("ENCODING-CONVERSION-ERROR", sub () { getServersConnection(server, (invalid,)); });
     }
 
     #! Servers that are not in the form host:port are refused, and addresses are accepted
@@ -407,7 +423,27 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             "a%40127.0.0.1:2": False,
             "a%b://127.0.0.1:2": False,
             "127.0.0.1": False,
+            "127.0.0.1:65536": False,
+            "127.0.0.1:65540": False,
+            "127.0.0.1:65600": False,
+            "127.0.0.1:66000": False,
+            "127.0.0.1:70000": False,
+            "127.0.0.1:065536": False,
+            "127.0.0.1:123456789012": False,
+            "SSL://127.0.0.1:65536": False,
+            "[::1]:65536": False,
+            ":65536": False,
             "127.0.0.1:2": True,
+            "127.0.0.1:0": True,
+            "127.0.0.1:01": True,
+            "127.0.0.1:9999": True,
+            "127.0.0.1:59999": True,
+            "127.0.0.1:64999": True,
+            "127.0.0.1:65499": True,
+            "127.0.0.1:65529": True,
+            "127.0.0.1:65535": True,
+            "127.0.0.1:00065535": True,
+            "[::1]:65535": True,
             "SSL://127.0.0.1:2": True,
             "[127.0.0.1]:2": True,
             "[::1]:2": True,
@@ -455,6 +491,12 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                 {"url": "user1:secret1@h1:9092", "expected": "user1:<masked>@h1:9092"},
                 {"url": "kafka://user1:secret1@h1:9092,h2:9092", "expected": "kafka://user1:<masked>@h1:9092,h2:9092"},
                 {"url": "kafka://h1:9092?password=secret1", "expected": "kafka://h1:9092?password=<masked>"},
+                {"url": "kafka://user1:secret1@h1:9092?password=secret2",
+                    "expected": "kafka://user1:<masked>@h1:9092?password=<masked>"},
+                # a user name without a password is not a part of a server
+                {"url": "kafka://user1@h1:9092", "expected": "kafka://<masked>"},
+                {"url": "kafka://user1@h1:9092?password=secret1", "expected": "kafka://<masked>"},
+                {"url": "kafka://h1:65535", "expected": "kafka://h1:65535"},
                 {"url": "kafka://bücher:secret1@h1:9092", "expected": "kafka://bücher:<masked>@h1:9092"},
                 {"url": "kafka://h1:9092,user1:secret1@bücher:9092", "expected": "kafka://<masked>"},
                 {"url": "kafka://h1:9092,a%23h2:9092,h3:9092", "expected": "kafka://h1:9092,<masked>,h3:9092"},

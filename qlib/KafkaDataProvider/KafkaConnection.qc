@@ -735,9 +735,11 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         \c "," before the last \c "@", all of the text before that \c "@" is masked as one value, with any valid
         servers in it; the servers after it are shown, unless a part of them is masked as well.  The same is done if the
         last \c "@" is percent-encoded, or a \c ":" before it is encoded more than once.  An entry that is not a server
-        that Kafka accepts (see KafkaDataProviderBase::isValidServer()) is masked whole
+        that Kafka accepts (see KafkaDataProviderBase::isValidServer()) is masked whole.  Servers in an encoding such as
+        UTF-16 are given in UTF-8
     */
     static string maskServers(string servers) {
+        servers = getServerText(servers);
         # masked as bytes, as the masker does, as the encoding can be invalid
         string b = getServerBytes(servers);
         # a server can have a security protocol as its scheme (as "SASL_SSL://"); a server without one can have
@@ -764,8 +766,9 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             return server;
         }
         if (entry.find(Priv::ConnectionUrlMasker::Mask) >= 0) {
-            # the user information and the values of URL parameters are masked: the server is the text between them
-            *string rest = (entry =~ x/^(?:.*@)?(.*?)(?:\/?[?&;][^=?&;]*=<masked>)*\z/s)[0];
+            # the user information and the values of URL parameters are masked: the server is the text between them;
+            # user information without a mask is not a part of a server
+            *string rest = (entry =~ x/^(?:.*<masked>@)?(.*?)(?:\/?[?&;][^=?&;]*=<masked>)*\z/s)[0];
             if (exists rest && KafkaDataProviderBase::isValidServer(rest)) {
                 return server;
             }
@@ -785,6 +788,24 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return m ? m[0].length() : -1;
     }
 
+    #! Returns Kafka servers in an encoding that has the ASCII characters as single bytes, which the masker needs
+    /** @param servers the servers
+
+        @return \a servers as they are, also with an invalid encoding, or converted to UTF-8 from an encoding such as
+        UTF-16; the mask with an \c "@" if they cannot be converted, so that they are masked as servers with a login
+    */
+    private static string getServerText(string servers) {
+        string enc = servers.encoding();
+        if (enc == "UTF-8") {
+            return servers;
+        }
+        try {
+            return getServerBytes(convert_encoding("@", enc)) == "@" ? servers : convert_encoding(servers, "UTF-8");
+        } catch (hash<ExceptionInfo> ex) {
+            return Priv::ConnectionUrlMasker::Mask + "@";
+        }
+    }
+
     #! Returns Kafka servers as text with one character for each byte, as they can have an invalid encoding
     private static string getServerBytes(string servers) {
         return force_encoding(servers, "ISO-8859-1");
@@ -802,6 +823,9 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         # the last element with an "@", or of another type
         int last = -1;
         for (int i = 0; i < servers.size(); ++i) {
+            if (servers[i].typeCode() == NT_STRING) {
+                servers[i] = getServerText(servers[i]);
+            }
             if (exists servers[i] && (servers[i].typeCode() != NT_STRING
                     || findLastAt(getServerBytes(servers[i])) >= 0)) {
                 last = i;

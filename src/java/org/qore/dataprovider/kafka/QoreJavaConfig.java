@@ -26,10 +26,11 @@ class QoreJavaConfig {
     }
 
     /** A server as "host:port" or "protocol://host:port": the host is a name, which can be empty, an IPv4 address or an
-        IPv6 address (group 1), which can have a zone; it can be in brackets
+        IPv6 address (group 1), which can have a zone; it can be in brackets; the port is a number from 0 to 65535
      */
     private static final Pattern SERVER_RE = Pattern.compile("(?:[0-9a-zA-Z\\-._]*://)?"
-        + "\\[?(?:[0-9a-zA-Z\\-._]*|([0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?:%[0-9a-zA-Z\\-%._:]*)?)\\]?:[0-9]+");
+        + "\\[?(?:[0-9a-zA-Z\\-._]*|([0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?:%[0-9a-zA-Z\\-%._:]*)?)\\]?:"
+        + "0*(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])");
 
     /** @param config the input configuration
         @param prop_types the types of the actual configuration names after the prefix has been stripped

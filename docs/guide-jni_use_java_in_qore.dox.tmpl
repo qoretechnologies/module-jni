@@ -1121,6 +1121,8 @@ KafkaConnection conn({
     Every entry of the server list must be a valid host and port, otherwise the client is not created, also if other
     entries are right.  The host is a name of ASCII letters, digits, \c "-", \c "_" and \c ".", or an IP address; an IPv6
     address can be in brackets and have a zone.  An empty host, as in <tt>:9092</tt>, stands for the local host.
+    The port is a number from 0 to 65535.  An entry that is not valid is shown as <tt>&lt;masked&gt;</tt> in the
+    information of the connection.
 
     @subsubsection jni_kafka_login Kafka Login Options That Are Not Supported
 

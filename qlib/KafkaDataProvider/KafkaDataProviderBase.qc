@@ -410,12 +410,13 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         @return @ref True for <tt>host:port</tt> and <tt>protocol://host:port</tt>, where the host is a name of
         ASCII letters, digits, \c "-", \c "_" and \c ".", which can be empty, an IPv4 address or an
-        IPv6 address, which can have a zone; it can be in brackets
+        IPv6 address, which can have a zone; it can be in brackets; the port is a number from 0 to 65535, also with
+        zeros before it
 
         @since KafkaDataProvider 2.1
     */
     static bool isValidServer(string server) {
-        *list<*string> m = (server =~ x/^(?:[0-9a-zA-Z\-._]*:\/\/)?\[?(?:([0-9a-zA-Z\-._]*)|([0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?:%[0-9a-zA-Z\-%._:]*)?)\]?:[0-9]+\z/);
+        *list<*string> m = (server =~ x/^(?:[0-9a-zA-Z\-._]*:\/\/)?\[?(?:([0-9a-zA-Z\-._]*)|([0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?:%[0-9a-zA-Z\-%._:]*)?)\]?:0*(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])\z/);
         return exists m && (!m[1].val() || KafkaDataProviderBase::isIpv6Address(m[1]));
     }
 
