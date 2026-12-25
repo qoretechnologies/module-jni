@@ -40,7 +40,7 @@
 # implements support for Kafka connections
 %requires(reexport) ConnectionProvider
 %requires AsyncApi >= 1.0
-%requires FileLocationHandler
+%requires FileLocationHandler >= 3.12
 %requires Util
 
 %try-module json >= 1.5
@@ -501,17 +501,10 @@ sub check_request_location(string provider, string field, string location) {
     }
     string scheme = (location =~ x/^(\w+):\/\//)[0] ?? "file";
     *hash<auto> opts;
-    if (*string opt_str = (location =~ x/((?:{).*(?:}))$/)[0]) {
-        try {
-            auto v = parse_to_qore_value(opt_str);
-            if (v.typeCode() == NT_HASH) {
-                opts = v;
-            } else if (v.strp()) {
-                opts = {v: True};
-            }
-        } catch (hash<ExceptionInfo> ex) {
-            # an option string that cannot be parsed is refused by FileLocationHandler when the location is used
-        }
+    try {
+        opts = get_location_options(location);
+    } catch (hash<ExceptionInfo> ex) {
+        # an option string that cannot be parsed is refused by FileLocationHandler when the location is used
     }
     AbstractFileLocationHandler handler;
     try {

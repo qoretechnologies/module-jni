@@ -745,6 +745,10 @@ string sub kafka_own_client_config(object conn) {
             assertDenied(p.callFunction("request", lent."word inspect-template",
                 {"template_path": TestScheme + "://x{opt=1}"}), "template_path",
                 l + "word inspect-template location with options");
+            # an option with a value that is not a literal is refused before the location is used
+            assertRegex("^PARSE-ERROR: ", p.callFunction("request", lent."word inspect-template",
+                {"template_path": TestScheme + "://x{opt=(%EVAL=1+2)}"}),
+                l + "word inspect-template location with an option without a literal value");
             # a scheme that has no handler when it is checked could have one when the location is used
             assertDenied(p.callFunction("request", lent."ods profile", {"path": "provpathnone://x"}), "path",
                 l + "ods profile location of an unknown scheme");
