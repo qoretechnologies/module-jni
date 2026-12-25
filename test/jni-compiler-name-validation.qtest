@@ -1417,14 +1417,23 @@ public class %s extends AbstractProcessor {
 
     #! asserts that the add-classpath module command was refused to sandboxed code, as to code with
     #! PO_NO_UNCONTROLLED_APIS, before the path was checked (qore#7832)
-    /** the description ends with the command, which has the path as the caller gave it
+    /** the description ends with the command, which has the path as the caller gave it; the Qore library shortens a long
+        command and marks the end with "...", so of such a command only the part that is shown is compared
     */
     private assertCmdRefused(hash<auto> rv, string path, string label) {
         assertFalse(rv.ok, label + ": refused");
         assertEq("JNI-SANDBOX-ERROR", rv.err, label + ": refused: " + rv.desc);
         assertRegex(AddClasspathRefused, rv.desc, label + ": refused");
-        assertEq(True, rv.desc.find("module command error from command 'add-classpath " + path) >= 0,
-            label + ": the command: " + rv.desc);
+        string cmd = "add-classpath " + path;
+        *string shown = (rv.desc =~ x/module command error from command '(.*)'$/)[0];
+        assertEq(Type::String, shown.type(), label + ": the command: " + rv.desc);
+        if (shown.val() && shown.endsWith("...")) {
+            shown = shown.substr(0, -3);
+            # the part that is shown has at least the start of the path
+            assertGt("add-classpath ".length(), shown.length(), label + ": the shortened command: " + rv.desc);
+            cmd = cmd.substr(0, shown.length());
+        }
+        assertEq(cmd, shown.substr(0, cmd.length()), label + ": the command: " + rv.desc);
     }
 
     #! returns names that must be refused; none of them can leave the scratch directory
