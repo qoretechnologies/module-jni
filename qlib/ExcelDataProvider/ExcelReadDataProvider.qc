@@ -365,6 +365,9 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         #! The input stream for the Excel data; copied to a temporary file on first use, then released
         *InputStream i;
 
+        #! Only a stream opened here belongs to the provider and can be handed to the first reader
+        bool path_stream;
+
         #! The Excel data given with the \c data option; copied to a temporary file on first use, then released
         *binary data;
 
@@ -412,7 +415,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
     constructor(string path, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(ExcelDataProvider::AppName);
-        i = FileLocationHandler::getBinaryStreamFromLocation(path);
+        openPath(path);
         name = path;
         self.opts = processCellOptions(checkOptions("EXCEL-READ-OPTION-ERROR", ConstructorOptions, opts));
         sheet = self.opts.worksheet ?? "";
@@ -461,7 +464,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
                 error("EXCEL-READ-OPTION-ERROR", "cannot provide both \"data\" and \"path\" options; use either "
                     "one or the other");
             }
-            i = FileLocationHandler::getBinaryStreamFromLocation(copts.path);
+            openPath(copts.path);
             name = copts.path;
         } else if (copts.stream) {
             if (copts.data) {
@@ -625,6 +628,13 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         return rv;
     }
 
+    #! Open in the constructor as before, but let the first reader claim the stream under data_lock
+    private openPath(string path) {
+        i = FileLocationHandler::getBinaryStreamFromLocation(path);
+        i.unassignThread();
+        path_stream = True;
+    }
+
     #! Returns the workbook file, copying the input to it on first use
     /** The input is copied once and released; every later use of the workbook opens the file, so the record type,
         the records, the worksheet names, and the worksheet providers can be acquired in any order
@@ -634,6 +644,12 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
     private ExcelFile getWorkbookFile() {
         AutoLock al(data_lock);
         if (!file) {
+            if (path_stream) {
+                i.reassignThread();
+            }
+            on_error if (path_stream) {
+                i.unassignThread();
+            }
             file = new ExcelFile(exists data ? new BinaryInputStream(data) : i);
             remove i;
             remove data;

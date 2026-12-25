@@ -57,7 +57,7 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
-    version = "1.3";
+    version = "1.4";
     desc = "user module providing a data provider API for reading and writing Excel spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -734,6 +734,10 @@ module ExcelDataProvider {
 */
 
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
+
+    @section ExcelDataProvider_v1_4 ExcelDataProvider v1.4
+    - a path-based @ref ExcelDataProvider::ExcelReadDataProvider can be searched first in a different thread
+      (<a href="https://github.com/qoretechnologies/qore/issues/10058">issue 10058</a>)
 
     @section ExcelDataProvider_v1_3 ExcelDataProvider v1.3
     - enabled DPQL search expressions for ExcelReadDataProvider and ExcelWorksheetReadDataProvider
