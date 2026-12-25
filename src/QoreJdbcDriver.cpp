@@ -653,6 +653,18 @@ void setup_jdbc_driver() {
 #endif
     register_plain_option(JDBC_OPT_LOB_MAX_SIZE, "the most bytes or characters read from a large object whose "
         "length the driver does not give (default: 2 GiB); a larger one raises JDBC-LOB-SIZE-ERROR", bigIntTypeInfo);
+    // whoever sets it decides which login the connection has, so the setter counts as code that chose the connection
+    {
+        constexpr const char* desc = "when True, a connection uses only the values given in the datasource, and none "
+            "that a JDBC driver takes from the process, such as the password file or the name of the system user, and "
+            "only an allow-listed client/server driver and URL (default: False; always the case for a connection that "
+            "sandboxed code chose)";
+#ifdef QORE_HAVE_DBI_DESTINATION_OPTIONS
+        methods.registerOption(JDBC_OPT_NO_PROCESS_DEFAULTS, desc, boolTypeInfo, QDBI_OPT_DESTINATION);
+#else
+        register_plain_option(JDBC_OPT_NO_PROCESS_DEFAULTS, desc, boolTypeInfo);
+#endif
+    }
 
     DBID_JDBC = DBI.registerDriver("jdbc", methods, jdbc_caps);
 }

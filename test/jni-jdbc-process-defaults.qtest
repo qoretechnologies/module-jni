@@ -1,0 +1,340 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The PostgreSQL JDBC driver completes a connection with a password file, a client certificate and the user name of the
+# process; a connection that sandboxed code chose, or that has the no-process-defaults option, has only the values of
+# its datasource.  The driver connects to a listener of this test, which records the login that arrives: no server and
+# no login of the environment is used.  The needed driver is the jar in PGJDBC_JAR; the test skips without it.
+# The properties that the module gives to each driver are tested in jni-jdbc-restricted-url.qtest.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires jni
+%requires QUnit
+%requires FsUtil
+%requires Util
+
+%module-cmd(jni) import java.lang.System
+
+%exec-class JniJdbcProcessDefaultsTest
+
+#! A listener that asks for the password in clear text, records the login and refuses it
+class LoginListener {
+    public {
+        int port;
+    }
+
+    private {
+        const Timeout = 20s;
+        #! the request codes of the PostgreSQL protocol
+        const SslRequest = 80877103;
+        const GssEncRequest = 80877104;
+
+        Socket listener();
+        Counter running(1);
+        bool stopped = False;
+        bool tls;
+        Mutex lck();
+        list<hash<auto>> logins = ();
+    }
+
+    constructor(bool tls) {
+        self.tls = tls;
+        listener.bindINET("127.0.0.1", 0, True);
+        listener.listen();
+        port = listener.getSocketInfo().port;
+        background run();
+    }
+
+    #! ends the listener and returns the logins that arrived
+    list<hash<auto>> stop() {
+        stopped = True;
+        {
+            # the thread waits for a connection
+            Socket s();
+            s.connectINET("127.0.0.1", port, Timeout);
+            s.close();
+        }
+        running.waitForZero();
+        return logins;
+    }
+
+    private run() {
+        on_exit running.dec();
+        while (True) {
+            Socket s = listener.accept();
+            if (stopped) {
+                return;
+            }
+            try {
+                hash<auto> login = serve(s);
+                AutoLock al(lck);
+                logins += login;
+            } catch (hash<ExceptionInfo> ex) {
+                AutoLock al(lck);
+                logins += {"error": ex.err + ": " + ex.desc};
+            }
+        }
+    }
+
+    private hash<auto> serve(Socket s) {
+        hash<auto> rv;
+        int len;
+        while (True) {
+            len = s.recvi4(Timeout);
+            int code = s.recvi4(Timeout);
+            if (code == SslRequest && tls) {
+                s.send("S", Timeout);
+                s.setCertificate(new SSLCertificate(JniJdbcProcessDefaultsTest::Cert));
+                s.setPrivateKey(new SSLPrivateKey(JniJdbcProcessDefaultsTest::Key));
+                # ask for a client certificate and take any
+                s.setSslVerifyMode(SSL_VERIFY_PEER);
+                s.acceptAllCertificates(True);
+                s.captureRemoteCertificates(True);
+                s.upgradeServerToSSL(Timeout);
+                *SSLCertificate cert = s.getRemoteCertificate();
+                rv.cert = exists cert ? cert.getSubjectHash().commonName : NOTHING;
+                continue;
+            }
+            if (code == SslRequest || code == GssEncRequest) {
+                s.send("N", Timeout);
+                continue;
+            }
+            break;
+        }
+        # the startup message: names and values that end with a zero byte
+        list<string> l = getStrings(s.recvBinary(len - 8, Timeout));
+        for (int i = 0; i + 1 < l.size() && l[i]; i += 2) {
+            if (l[i] == "user") {
+                rv.user = l[i + 1];
+            }
+        }
+        # AuthenticationCleartextPassword
+        s.send("R", Timeout);
+        s.sendi4(8, Timeout);
+        s.sendi4(3, Timeout);
+        string type = s.recv(1, Timeout);
+        if (type != "p") {
+            throw "PROTOCOL-ERROR", sprintf("unexpected message %y", type);
+        }
+        rv.password = getStrings(s.recvBinary(s.recvi4(Timeout) - 4, Timeout))[0];
+        # the login is refused with "invalid_password"
+        binary msg = binary("SERROR") + <00> + binary("C28P01") + <00> + binary("Mrefused by the test") + <0000>;
+        s.send("E", Timeout);
+        s.sendi4(msg.size() + 4, Timeout);
+        s.send(msg, Timeout);
+        return rv;
+    }
+
+    private static list<string> getStrings(binary b) {
+        list<string> rv = ();
+        int start = 0;
+        for (int i = 0; i < b.size(); ++i) {
+            if (!b[i]) {
+                rv += i > start ? b.substr(start, i - start).toString("UTF-8") : "";
+                start = i + 1;
+            }
+        }
+        return rv;
+    }
+}
+
+class JniJdbcProcessDefaultsTest inherits QUnit::Test {
+    public {
+        #! a certificate and key without any use, made for this test
+        const Cert = "-----BEGIN CERTIFICATE-----
+MIIBizCCATGgAwIBAgIUeJMkSBvqo6oM1jtKAQk6wwiUmswwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPaW52ZW50ZWQtY2xpZW50MCAXDTI2MTIyNTIwMjU0OVoYDzIx
+MjYxMjAxMjAyNTQ5WjAaMRgwFgYDVQQDDA9pbnZlbnRlZC1jbGllbnQwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAATgJc8tMfDGEpAKIwXfKj26rJx9i/T0qjCNXdGG
+mbO+3NY4XxCY8r2Q+KQPUDyRObaBjN+b1vw1P4QsXPliHeAfo1MwUTAdBgNVHQ4E
+FgQUpEJaqzB4NIWxG6IWZYacM7simPowHwYDVR0jBBgwFoAUpEJaqzB4NIWxG6IW
+ZYacM7simPowDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiAppg8j
+i0gVlGwzI3muhGhrgDe0pRjo9dz9RqrZ6m3tzQIhAPNhaUA4+c3ULFg3DcwMdSRt
+4VsZnJSplZtXItbx1H7E
+-----END CERTIFICATE-----";
+        const Key = "-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgd/JefVUY6CdjhNN9
+VNvyVS23wtwVLJx02JcmnAtrWeKhRANCAATgJc8tMfDGEpAKIwXfKj26rJx9i/T0
+qjCNXdGGmbO+3NY4XxCY8r2Q+KQPUDyRObaBjN+b1vw1P4QsXPliHeAf
+-----END PRIVATE KEY-----";
+    }
+
+    private {
+        const Option = "no-process-defaults";
+        const User = "invented-user";
+        const Password = "invented-password";
+        const FilePassword = "password-of-the-invented-file";
+        const CertName = "invented-client";
+
+        const ChooserSource = "%modern
+nothing sub set_url(Datasource ds, string url) {
+    ds.setOption(\"url\", url);
+}
+";
+
+        *string jar = ENV.PGJDBC_JAR;
+        TmpDir tmp("jni-jdbc-process-defaults-");
+    }
+
+    constructor() : Test("JNI jdbc values of the process", "1.0", \ARGV) {
+        addTestCase("the password file", \passwordTest());
+        addTestCase("the client certificate", \certificateTest());
+        addTestCase("the user name", \userTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        # the files of the user of the process, in a directory of the test
+        writeFile("pgpass", "*:*:*:*:" + FilePassword + "\n");
+        mkdir(tmp.path + "/.postgresql", 0700);
+        writeFile(".postgresql/postgresql.crt", Cert);
+        writeFile(".postgresql/postgresql.pk8", parse_base64_string(foldl $1 + $2,
+            (select Key.split("\n"), $1 !~ /^-/)));
+    }
+
+    setUp() {
+        if (!jar || !is_file(jar)) {
+            testSkip("no PostgreSQL JDBC driver in PGJDBC_JAR");
+        }
+    }
+
+    private writeFile(string name, data contents) {
+        File f();
+        f.open2(tmp.path + "/" + name, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+        f.write(contents);
+        f.close();
+    }
+
+    #! sets a system property and returns the code that restores it
+    private static code setProperty(string name, string value) {
+        *string old = System::getProperty(name);
+        System::setProperty(name, value);
+        return sub () {
+            if (exists old) {
+                System::setProperty(name, old);
+            } else {
+                System::clearProperty(name);
+            }
+        };
+    }
+
+    #! returns the ways to choose a connection: the name, and if the values of the process are used
+    private static hash<string, bool> getWays() {
+        return {
+            "trusted": True,
+            "sandboxed": False,
+            "sandboxed, files": False,
+            "sandboxed, trusted with everything": True,
+            # parse options without a sandbox
+            "restricted": True,
+            "trusted, option False": True,
+            "trusted, option True": False,
+            "sandboxed, option False": False,
+            "restricted, option True": False,
+        };
+    }
+
+    #! opens a connection to the listener in the given way and returns the logins that arrived
+    private hash<auto> connect(string way, hash<auto> conf, string params = "", bool tls = False) {
+        hash<auto> opts = {} + {"classpath": jar};
+        if (way =~ /option/) {
+            opts{Option} = way =~ /True/ ? True : False;
+        }
+        hash<auto> rv;
+        # nothing after this may raise an exception outside of the block that ends the listener
+        LoginListener listener(tls);
+        {
+            on_exit rv.logins = listener.stop();
+            string url = sprintf("postgresql://127.0.0.1:%d/db?sslmode=%s%s", listener.port,
+                tls ? "require" : "disable", params);
+            try {
+                Datasource ds({"type": "jdbc", "db": "ignored"} + conf + {"options": opts});
+                if (way !~ /^trusted/) {
+                    Program p(way =~ /everything/ ? PO_DEFAULT
+                        : way =~ /files/ ? PO_NO_FILESYSTEM
+                        : PO_NO_FILESYSTEM | PO_NO_EXTERNAL_INFO);
+                    if (way =~ /^sandboxed/) {
+                        SandboxManager sm();
+                        sm.setNetworkDefaultPolicy(True);
+                        sm.setFilesystemDefaultPolicy(True);
+                        # the jdbc driver connects only for code with this trust
+                        sm.setUncontrolledApiPolicy(True);
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+                        sm.setRawDatasourcePolicy(True);
+%endif
+                        p.setSandboxManager(sm);
+                    }
+                    p.parse(ChooserSource, "chooser");
+                    p.callFunction("set_url", ds, url);
+                } else {
+                    ds.setOption("url", url);
+                }
+                ds.open();
+                ds.close();
+            } catch (hash<ExceptionInfo> ex) {
+                rv.ex = ex;
+            }
+        }
+        return rv;
+    }
+
+    passwordTest() {
+        code restore = setProperty("org.postgresql.pgpassfile", tmp.path + "/pgpass");
+        on_exit restore();
+
+        foreach hash<auto> i in (getWays().pairIterator()) {
+            # without a password: only a connection that may use the values of the process has that of the file
+            hash<auto> r = connect(i.key, {"user": User});
+            assertGt(0, r.logins.size(), i.key);
+            foreach hash<auto> login in (r.logins) {
+                assertEq({"user": User, "password": i.value ? FilePassword : ""}, login, i.key);
+            }
+            # an error does not show it
+            assertFalse((r.ex.desc ?? "").find(FilePassword) >= 0, i.key);
+
+            # the password of the datasource
+            r = connect(i.key, {"user": User, "pass": Password});
+            assertGt(0, r.logins.size(), i.key);
+            foreach hash<auto> login in (r.logins) {
+                assertEq({"user": User, "password": Password}, login, i.key + ": password");
+            }
+            # the user and password in the URL
+            r = connect(i.key, {}, sprintf("&user=%s&password=%s", User, Password));
+            assertGt(0, r.logins.size(), i.key);
+            foreach hash<auto> login in (r.logins) {
+                assertEq({"user": User, "password": Password}, login, i.key + ": URL");
+            }
+        }
+    }
+
+    certificateTest() {
+        code restore = setProperty("user.home", tmp.path);
+        on_exit restore();
+
+        foreach hash<auto> i in (getWays().pairIterator()) {
+            hash<auto> r = connect(i.key, {"user": User, "pass": Password}, "", True);
+            assertGt(0, r.logins.size(), i.key);
+            foreach hash<auto> login in (r.logins) {
+                assertEq({"cert": i.value ? CertName : NOTHING, "user": User, "password": Password}, login, i.key);
+            }
+        }
+    }
+
+    userTest() {
+        foreach hash<auto> i in (getWays().pairIterator()) {
+            hash<auto> r = connect(i.key, {"pass": Password});
+            if (i.value) {
+                # the driver takes the name of the system user; the value is not shown
+                assertGt(0, r.logins.size(), i.key);
+                assertTrue(r.logins[0].user == System::getProperty("user.name"), i.key);
+            } else {
+                assertEq("JNI-SANDBOX-ERROR", r.ex.err, i.key);
+                assertRegex("connection has no user name", r.ex.desc ?? "", i.key);
+                assertEq((), r.logins, i.key + ": no connection is made");
+            }
+        }
+    }
+}

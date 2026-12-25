@@ -52,8 +52,10 @@ struct QoreJdbcRestrictedUrl {
     //! the driver properties that the connection is made with, which turn off the features of the driver that reach
     //! the filesystem or the credentials of the host for the server (ex: MariaDB's LOAD DATA LOCAL INFILE, which the
     //! driver allows by default, or Kerberos authentication that the server requests); the URL cannot set them, as
-    //! they are not on the driver's list of parameters
+    //! they are not on the driver's list of parameters, except for the password, which replaces an empty one
     std::vector<std::pair<std::string, std::string>> properties;
+    //! true if the URL names a user; only set for a connection that has only its own values
+    bool has_user = false;
 };
 
 //! Checks a JDBC URL that code restricted by JDBC_RESTRICTING_OPTIONS chose (qore#7867)
@@ -70,14 +72,17 @@ struct QoreJdbcRestrictedUrl {
     is not on the driver's allow-list are refused.
 
     @param url the JDBC URL, with or without the \c "jdbc:" prefix
+    @param own_values true if the connection has only the values of its datasource and its URL and none that the
+    driver takes from the process: the properties also turn off the password file and the client certificate of the
+    user of the process, and a user parameter without a value is refused
     @param allowed the driver classes and the properties of the connection, if the URL is allowed
     @param error the reason if the URL is refused; it names the subprotocol and the refused parameter, but not the
     URL, which can contain secrets
 
     @return true if the URL is allowed, false if not
 */
-DLLLOCAL bool qore_jdbc_check_restricted_url(const std::string& url, QoreJdbcRestrictedUrl& allowed,
-    std::string& error);
+DLLLOCAL bool qore_jdbc_check_restricted_url(const std::string& url, bool own_values,
+    QoreJdbcRestrictedUrl& allowed, std::string& error);
 
 }
 
