@@ -365,6 +365,9 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         #! The input stream for the Excel data; copied to a temporary file on first use, then released
         *InputStream i;
 
+        #! Only a stream opened here belongs to the provider and can be handed to the first reader
+        bool path_stream;
+
         #! The Excel data given with the \c data option; copied to a temporary file on first use, then released
         *binary data;
 
@@ -378,8 +381,8 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         #! Serializes copying the input on first use
         Mutex data_lock();
 
-        #! the iterator object
-        ExcelIterator it;
+        #! Serializes resolution of the worksheet name
+        Mutex sheet_lock();
 
         #! The name of the object
         string name;
@@ -412,7 +415,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
     constructor(string path, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(ExcelDataProvider::AppName);
-        i = FileLocationHandler::getBinaryStreamFromLocation(path);
+        openPath(path);
         name = path;
         self.opts = processCellOptions(checkOptions("EXCEL-READ-OPTION-ERROR", ConstructorOptions, opts));
         sheet = self.opts.worksheet ?? "";
@@ -461,7 +464,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
                 error("EXCEL-READ-OPTION-ERROR", "cannot provide both \"data\" and \"path\" options; use either "
                     "one or the other");
             }
-            i = FileLocationHandler::getBinaryStreamFromLocation(copts.path);
+            openPath(copts.path);
             name = copts.path;
         } else if (copts.stream) {
             if (copts.data) {
@@ -625,6 +628,13 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         return rv;
     }
 
+    #! Open in the constructor as before, but let the first reader claim the stream under data_lock
+    private openPath(string path) {
+        i = FileLocationHandler::getBinaryStreamFromLocation(path);
+        i.unassignThread();
+        path_stream = True;
+    }
+
     #! Returns the workbook file, copying the input to it on first use
     /** The input is copied once and released; every later use of the workbook opens the file, so the record type,
         the records, the worksheet names, and the worksheet providers can be acquired in any order
@@ -634,6 +644,12 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
     private ExcelFile getWorkbookFile() {
         AutoLock al(data_lock);
         if (!file) {
+            if (path_stream) {
+                i.reassignThread();
+            }
+            on_error if (path_stream) {
+                i.unassignThread();
+            }
             file = new ExcelFile(exists data ? new BinaryInputStream(data) : i);
             remove i;
             remove data;
@@ -653,6 +669,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         @throw EXCEL-WORKSHEET-AMBIGUOUS more than one worksheet matches the pattern
     */
     private resolveSheet() {
+        AutoLock al(sheet_lock);
         if (sheet_resolved) {
             return;
         }
@@ -710,17 +727,13 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
             sheet, names), {"worksheet": sheet, "available": names};
     }
 
-    #! Common setup code
-    private checkIterator() {
-        if (it) {
-            return;
-        }
+    #! Each search owns its position and the resources of a separate workbook reader
+    private ExcelIterator getIterator() {
         resolveSheet();
-        # set once configured: a configuration that fails is made again by the next call (qore#7751)
         ExcelIterator i = new ExcelIterator(getWorkbookFile().getPath(), sheet);
         on_error i.close();
         ExcelReadDataProvider::configureIterator(i, opts);
-        it = i;
+        return i;
     }
 
     #! Configures an iterator from processed options
@@ -880,8 +893,10 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         @param search_options the search options after processing by validateSearchOptions()
     */
     private AbstractDataProviderRecordIterator searchRecordsImpl(*hash<auto> where_cond, *hash<auto> search_options) {
-        checkIterator();
-        return new DefaultRecordIterator(it, where_cond, search_options, getRecordType());
+        ExcelIterator it = getIterator();
+        ExcelSearchIterator rows(it);
+        return new DefaultRecordIterator(rows, where_cond, search_options,
+            ExcelReadDataProvider::getIteratorRecordType(it, sheet, opts));
     }
 
     #! Returns the description of the record type, if any
@@ -889,7 +904,8 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         if (dummy) {
             return {};
         }
-        checkIterator();
+        ExcelIterator it = getIterator();
+        on_exit it.close();
         return ExcelReadDataProvider::getIteratorRecordType(it, sheet, opts);
     }
 
@@ -919,4 +935,32 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         return ProviderInfo;
     }
 }
+
+#! Owns the Java reader until DefaultRecordIterator releases its input, including at a search limit
+class ExcelSearchIterator inherits AbstractIterator {
+    private {
+        ExcelIterator reader;
+    }
+
+    constructor(ExcelIterator reader) {
+        self.reader = reader;
+    }
+
+    destructor() {
+        reader.close();
+    }
+
+    bool next() {
+        return reader.next();
+    }
+
+    bool valid() {
+        return reader.valid();
+    }
+
+    hash<auto> getValue() {
+        return reader.getValue();
+    }
+}
+
 } # ExcelDataProvider namespace

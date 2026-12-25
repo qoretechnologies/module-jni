@@ -108,8 +108,11 @@ public class ExcelWorksheetReadDataProvider inherits DataProvider::AbstractDataP
 
     #! Releases the workbook file, if any
     destructor() {
-        if (file) {
+        on_exit if (file) {
             file.close();
+        }
+        if (i) {
+            i.close();
         }
     }
 
@@ -189,7 +192,8 @@ public class ExcelWorksheetReadDataProvider inherits DataProvider::AbstractDataP
             AutoLock al(lck);
             it = remove i;
         }
-        return new DefaultRecordIterator(it ?? getIterator(), where_cond, search_options, rec_type);
+        return new DefaultRecordIterator(new ExcelSearchIterator(it ?? getIterator()), where_cond, search_options,
+            rec_type);
     }
 
     #! Returns the description of the record type, if any
