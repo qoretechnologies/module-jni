@@ -1,0 +1,215 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+#! @file DocumentInputLimits.qm limits of the documents that data providers read in memory with Java libraries
+
+/*  DocumentInputLimits.qm Copyright 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+*/
+
+# minimum required Qore version
+%requires qore >= 3.0
+
+%modern
+
+%requires(reexport) DataProvider >= 3.12
+
+module DocumentInputLimits {
+    version = "1.0";
+    desc = "user module providing the limits of the documents that data providers read in memory";
+    author = "David Nichols <david@qore.org>";
+    url = "http://qore.org";
+    license = "MIT";
+    # the ceilings of the limits are process-wide settings
+    domains = "PROCESS_CONTROL";
+}
+
+/** @mainpage DocumentInputLimits Module
+
+    @tableofcontents
+
+    @section documentinputlimitsintro Introduction to the DocumentInputLimits Module
+
+    The DocumentInputLimits module provides the limits of the documents that the following data provider modules read
+    with Java, holding the file in memory:
+    - <a href="../../AvroDataProvider/html/index.html">AvroDataProvider</a>
+    - <a href="../../OdpDataProvider/html/index.html">OdpDataProvider</a>
+    - <a href="../../OdtDataProvider/html/index.html">OdtDataProvider</a>
+
+    A document that exceeds a limit is refused with \c INPUT-LIMIT-ERROR.
+
+    |!Limit|!Default for sandboxed code|!Hard maximum, and the default for other code|!Description
+    |\c max_size|32 MiB|256 MiB|the size of the document
+    |\c max_uncompressed_size|32 MiB|1 GiB|the bytes that the parts read expand to, and the characters of the text \
+        made from them with their repetitions; for Avro data, the bytes that all blocks expand to
+    |\c max_items|2,000,000|20,000,000|the XML tags, attributes and namespaces of the parts read, and the rows and \
+        cells of the table read with their repetitions; for Avro data, the values of a record
+
+    The limits are options of the data providers.  Code in a sandbox can use values up to the ceilings, which are the
+    defaults for sandboxed code unless the host raises or lowers them with
+    @ref DocumentInputLimits::DocumentLimits::setCeilings() "DocumentLimits::setCeilings()"; other code can use values
+    up to the hard maximums.
+
+    The limits are for one document.  They do not limit the memory of the process: 20,000,000 items can take several
+    gigabytes, and documents that are read at the same time add up.  A process that reads documents of others needs a
+    limit of the Java heap and of its memory as well.
+
+    @par Example: let sandboxed code read larger documents
+    @code{.py}
+%requires DocumentInputLimits
+
+DocumentLimits::setCeilings({"max_size": 64 * 1024 * 1024, "max_uncompressed_size": 256 * 1024 * 1024});
+    @endcode
+
+    @section documentinputlimitsrelnotes Release Notes
+
+    @subsection documentinputlimits_v1_0 DocumentInputLimits v1.0
+    - initial release of the module
+*/
+
+#! Contains all public definitions in the DocumentInputLimits module
+public namespace DocumentInputLimits {
+#! The values of the limits of a document
+public hashdecl DocumentLimitInfo {
+    #! the largest document read, in bytes
+    int max_size;
+    #! the most bytes that the parts read of a document may expand to, and the most characters of its text
+    int max_uncompressed_size;
+    #! the most XML tags, attributes and namespaces, and rows and cells with their repetitions
+    /** for Avro data: the most values of a record
+    */
+    int max_items;
+}
+
+#! The hard maximums of the limits
+public const DocumentLimitMaximums = <DocumentLimitInfo>{
+    "max_size": 256 * 1024 * 1024,
+    "max_uncompressed_size": 1024 * 1024 * 1024,
+    "max_items": 20000000,
+};
+
+#! The ceilings of the limits for sandboxed code, unless the host sets others
+public const DocumentLimitSandboxDefaults = <DocumentLimitInfo>{
+    "max_size": 32 * 1024 * 1024,
+    "max_uncompressed_size": 32 * 1024 * 1024,
+    "max_items": 2000000,
+};
+
+#! The data provider options with the limits
+public const DocumentLimitOptions = {
+    "max_size": <DataProviderOptionInfo>{
+        "display_name": "Maximum Size",
+        "short_desc": "The largest document read, in bytes",
+        "type": AbstractDataProviderType::get(SoftIntType),
+        "desc": "The largest document read, in bytes; a larger document is refused.\n\n"
+            "The default is 256 MiB, or the ceiling set by the host for code in a sandbox (32 MiB if none is set)",
+        "example_value": 1048576,
+    },
+    "max_uncompressed_size": <DataProviderOptionInfo>{
+        "display_name": "Maximum Uncompressed Size",
+        "short_desc": "The most bytes that the document may expand to",
+        "type": AbstractDataProviderType::get(SoftIntType),
+        "desc": "The most bytes that the parts read of the document may expand to, and the most characters of the text "
+            "made from them; a document with more is refused.\n\n"
+            "The default is 1 GiB, or the ceiling set by the host for code in a sandbox (32 MiB if none is set)",
+        "example_value": 16777216,
+    },
+    "max_items": <DataProviderOptionInfo>{
+        "display_name": "Maximum Items",
+        "short_desc": "The most elements of the document",
+        "type": AbstractDataProviderType::get(SoftIntType),
+        "desc": "The most XML tags, attributes and namespaces that are read, with the rows and cells of the table "
+            "read and their repetitions; for Avro data, the most values that a record may have, with the items of its "
+            "arrays and maps.  A document with more is refused.\n\n"
+            "The default is 20,000,000, or the ceiling set by the host for code in a sandbox (2,000,000 if none is "
+            "set)",
+        "example_value": 1000000,
+    },
+};
+
+#! Decides the limits of the documents that a data provider reads
+public final class DocumentLimits {
+    private:internal {
+        # the ceilings for sandboxed code and their lock
+        static hash<DocumentLimitInfo> current = DocumentLimitSandboxDefaults;
+        static Mutex lck();
+    }
+
+    #! Returns the ceilings of the limits for sandboxed code
+    static hash<DocumentLimitInfo> getCeilings() {
+        lck.lock();
+        on_exit lck.unlock();
+        return current;
+    }
+
+    #! Sets ceilings of the limits for sandboxed code; the others are not changed
+    /** @param ceilings one or more of \c max_size, \c max_uncompressed_size and \c max_items, each at least 1 and
+        at most its hard maximum (@ref DocumentLimitMaximums)
+
+        @throw SANDBOX-REGISTRATION-ERROR the calling code is sandboxed or acts for sandboxed code
+        @throw INPUT-LIMIT-SETTING-DENIED the calling code is restricted from process control
+        @throw INPUT-LIMIT-OPTION-ERROR a ceiling is unknown or not valid
+    */
+    static setCeilings(hash<auto> ceilings) {
+        SandboxManager::checkProcessWideRegistration("set the ceilings of the document input limits");
+        if (SandboxManager::isCallerRestricted(DOM_PROCESS_CONTROL)) {
+            throw "INPUT-LIMIT-SETTING-DENIED", "code that is restricted from process control cannot set the "
+                "ceilings of the document input limits, which apply to every Program of the process";
+        }
+        foreach hash<auto> i in (ceilings.pairIterator()) {
+            if (!DocumentLimitMaximums.hasKey(i.key)) {
+                throw "INPUT-LIMIT-OPTION-ERROR", sprintf("unknown limit %y; valid limits: %y", i.key,
+                    keys DocumentLimitMaximums);
+            }
+            DocumentLimits::check(i.key, i.value, DocumentLimitMaximums{i.key});
+        }
+        lck.lock();
+        on_exit lck.unlock();
+        current += ceilings;
+    }
+
+    #! Returns the limits for the calling code
+    /** @param opts the options of a data provider; limits that are not set get the largest value that the calling code
+        can use
+
+        @return the limits
+
+        @throw INPUT-LIMIT-OPTION-ERROR a limit is less than 1 or more than the calling code can use
+    */
+    static hash<DocumentLimitInfo> getLimits(*hash<auto> opts) {
+        hash<DocumentLimitInfo> rv = SandboxManager::isSandboxed()
+            ? DocumentLimits::getCeilings()
+            : DocumentLimitMaximums;
+        foreach string key in (keys DocumentLimitMaximums) {
+            if (exists opts{key}) {
+                DocumentLimits::check(key, opts{key}, rv{key});
+                rv{key} = opts{key};
+            }
+        }
+        return rv;
+    }
+
+    # checks the value of a limit
+    private:internal static check(string key, auto value, int max) {
+        if (value.typeCode() != NT_INT || value < 1 || value > max) {
+            throw "INPUT-LIMIT-OPTION-ERROR", sprintf("limit %y must be an integer between 1 and %d; got %y", key, max,
+                value);
+        }
+    }
+}
+}

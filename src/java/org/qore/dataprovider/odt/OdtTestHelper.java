@@ -29,7 +29,14 @@ import org.odftoolkit.odfdom.dom.element.office.OfficeTextElement;
 import org.odftoolkit.odfdom.dom.element.text.TextPElement;
 import org.odftoolkit.odfdom.dom.element.text.TextHElement;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+
+import java.nio.charset.StandardCharsets;
+
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Helper class for creating test ODT files for the OdtDataProvider tests.
@@ -106,6 +113,94 @@ public class OdtTestHelper {
             try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 doc.save(out);
                 return out.toByteArray();
+            }
+        }
+    }
+
+    /**
+     * Creates an ODT document with the given XML as its text.
+     *
+     * @param body The XML elements of the text
+     * @return The document as a byte array
+     */
+    public static byte[] createOdtWithBody(String body) throws Exception {
+        return createOdtWithObject(body, null);
+    }
+
+    /**
+     * Creates an ODT document with the given XML as its text and an embedded document, <tt>Object 1</tt>.
+     *
+     * @param body The XML elements of the text
+     * @param object The XML elements of the text of the embedded document; null for none
+     * @return The document as a byte array
+     */
+    public static byte[] createOdtWithObject(String body, String object) throws Exception {
+        byte[] base = createSimpleOdtBytes();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            addParts(zip, base, "", body, object != null);
+            if (object != null) {
+                addParts(zip, base, "Object 1/", object, false);
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Creates a package with the given parts.
+     *
+     * @param parts The name and the text of each part, one after the other
+     * @param method The compression method of the first part as in the ZIP format; the others are deflated
+     * @return The package as a byte array
+     */
+    public static byte[] createPackage(String[] parts, int method) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (int i = 0; i < parts.length; i += 2) {
+                zip.putNextEntry(new ZipEntry(parts[i]));
+                zip.write(parts[i + 1].getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        byte[] rv = out.toByteArray();
+        // the methods in the local header and in the directory
+        rv[8] = (byte)method;
+        for (int i = rv.length - 22; i >= 0; --i) {
+            if (rv[i] == 'P' && rv[i + 1] == 'K' && rv[i + 2] == 1 && rv[i + 3] == 2 && rv[i + 42] == 0
+                    && rv[i + 43] == 0 && rv[i + 44] == 0 && rv[i + 45] == 0) {
+                rv[i + 10] = (byte)method;
+                break;
+            }
+        }
+        return rv;
+    }
+
+    // adds the parts of a document with another text; an embedded document has only its content and styles
+    private static void addParts(ZipOutputStream zip, byte[] base, String prefix, String body, boolean has_object)
+            throws Exception {
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(base))) {
+            ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                String name = entry.getName();
+                String xml = null;
+                byte[] data = in.readAllBytes();
+                if (name.equals("content.xml")) {
+                    xml = new String(data, StandardCharsets.UTF_8);
+                    int start = xml.indexOf('>', xml.indexOf("<office:text")) + 1;
+                    xml = xml.substring(0, start) + body + xml.substring(xml.lastIndexOf("</office:text>"));
+                } else if (!prefix.isEmpty() && !name.equals("styles.xml")) {
+                    continue;
+                } else if (has_object && name.equals("META-INF/manifest.xml")) {
+                    xml = new String(data, StandardCharsets.UTF_8);
+                    int end = xml.lastIndexOf("</");
+                    xml = xml.substring(0, end) + "<manifest:file-entry manifest:full-path=\"Object 1/\" "
+                        + "manifest:media-type=\"application/vnd.oasis.opendocument.text\"/>"
+                        + "<manifest:file-entry manifest:full-path=\"Object 1/content.xml\" "
+                        + "manifest:media-type=\"text/xml\"/>" + xml.substring(end);
+                }
+                zip.putNextEntry(new ZipEntry(prefix + name));
+                zip.write(xml != null ? xml.getBytes(StandardCharsets.UTF_8) : data);
+                zip.closeEntry();
             }
         }
     }

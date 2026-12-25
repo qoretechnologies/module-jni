@@ -73,7 +73,7 @@ public class AvroReadDataProvider inherits DataProvider::AbstractDataProvider {
                 "type": AbstractDataProviderType::get(new Type("InputStream")),
                 "desc": "An input stream for Avro data; mutually exclusive with `data` and `path`",
             },
-        };
+        } + DocumentLimitOptions;
     }
 
     private {
@@ -86,6 +86,9 @@ public class AvroReadDataProvider inherits DataProvider::AbstractDataProvider {
         #! The name of the object
         string name;
 
+        #! The limits of the data
+        hash<DocumentLimitInfo> limits;
+
         #! dummy iterator
         bool dummy;
     }
@@ -95,6 +98,7 @@ public class AvroReadDataProvider inherits DataProvider::AbstractDataProvider {
         @ref FileLocationHandler::FileLocationHandler::getBinaryStreamFromLocation()
         @param opts a hash of optional options
 
+        @throw INPUT-LIMIT-OPTION-ERROR a limit is less than 1 or more than the calling code can use
         @throw AVRO-READ-OPTION-ERROR invalid or unknown option; invalid data type for option
     */
     constructor(string path, *hash<auto> opts) {
@@ -102,31 +106,34 @@ public class AvroReadDataProvider inherits DataProvider::AbstractDataProvider {
         DataProviderActionCatalog::checkSandboxAccess(AvroDataProvider::AppName);
         i = FileLocationHandler::getBinaryStreamFromLocation(path);
         name = path;
-        checkOptions("AVRO-READ-OPTION-ERROR", ConstructorOptions, opts);
+        limits = DocumentLimits::getLimits(checkOptions("AVRO-READ-OPTION-ERROR", ConstructorOptions, opts));
     }
 
     #! Creates the AvroReadDataProvider with the input data stream and optionally an option hash
     /** @param stream the input stream to iterate
         @param opts a hash of optional options
 
+        @throw INPUT-LIMIT-OPTION-ERROR a limit is less than 1 or more than the calling code can use
         @throw AVRO-READ-OPTION-ERROR invalid or unknown option; invalid data type for option
     */
     constructor(InputStream stream, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(AvroDataProvider::AppName);
         i = stream;
-        checkOptions("AVRO-READ-OPTION-ERROR", ConstructorOptions, opts);
+        limits = DocumentLimits::getLimits(checkOptions("AVRO-READ-OPTION-ERROR", ConstructorOptions, opts));
         name = sprintf("stream=%s", stream.uniqueHash());
     }
 
     #! Creates the object from constructor options
     /**
+        @throw INPUT-LIMIT-OPTION-ERROR a limit is less than 1 or more than the calling code can use
         @throw AVRO-READ-OPTION-ERROR invalid or unknown option; invalid data type for option
     */
     constructor(*hash<auto> options) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(AvroDataProvider::AppName);
         *hash<auto> copts = checkOptions("AVRO-READ-OPTION-ERROR", ConstructorOptions, options);
+        limits = DocumentLimits::getLimits(copts);
         if (copts.path) {
             if (copts.stream) {
                 error("AVRO-READ-OPTION-ERROR", "cannot provide both \"stream\" and \"path\" options; use either "
@@ -168,7 +175,7 @@ public class AvroReadDataProvider inherits DataProvider::AbstractDataProvider {
         if (it) {
             return;
         }
-        it = new AvroIterator(i);
+        it = new AvroIterator(i, limits.max_size, limits.max_uncompressed_size, limits.max_items);
     }
 
     #! Returns an iterator for zero or more records matching the search options

@@ -1,0 +1,370 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+/*  AvroDataProvider.qtest Copyright 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+*/
+
+%modern
+
+# Add classpaths BEFORE module requires to ensure the JNI classpath is available
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-avro.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/avro-1.12.2.jar
+%module-cmd(jni) global-add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-core-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-databind-2.23.1.jar
+%module-cmd(jni) global-add-relative-classpath ../qlib/AvroDataProvider/jar/jackson-annotations-2.23.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-compress-1.26.2.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-codec-1.17.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-io-2.16.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/commons-lang3-3.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/slf4j-api-2.0.13.jar
+%module-cmd(jni) add-relative-classpath ../qlib/AvroDataProvider/jar/slf4j-nop-2.0.13.jar
+
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires Util
+%requires FsUtil
+%requires DataProvider
+%requires jni
+%requires AvroDataProvider
+%requires DocumentInputLimits
+
+%module-cmd(jni) import org.qore.dataprovider.avro.AvroTestHelper
+
+%exec-class AvroInputLimitsTest
+
+public class AvroInputLimitsTest inherits QUnit::Test {
+    private {
+        const Mib = 1024 * 1024;
+    }
+
+    constructor() : Test("AvroInputLimitsTest", "1.0", \ARGV) {
+        addTestCase("size", \sizeTest());
+        addTestCase("codecs", \codecTest());
+        addTestCase("items", \itemsTest());
+        addTestCase("records without data", \recordsTest());
+        addTestCase("several blocks", \blocksTest());
+        addTestCase("invalid", \invalidTest());
+        addTestCase("same results as Avro", \sameResultsTest());
+        addTestCase("types and schemas", \typesTest());
+        addTestCase("codecs that are not supported", \otherCodecTest());
+        addTestCase("sizes that only the schema or the data declares", \declaredTest());
+        addTestCase("values that take no bytes", \noBytesTest());
+        addTestCase("depth", \depthTest());
+        addTestCase("header", \headerTest());
+        set_return_value(main());
+    }
+
+    #! Reads all records of a container
+    private list<hash<auto>> read(binary data, *hash<auto> opts) {
+        AvroReadDataProvider dp(opts + {"data": data});
+        return map $1, dp.searchRecords();
+    }
+
+    sizeTest() {
+        binary data = AvroTestHelper::createTestAvroData();
+        int count = read(data).size();
+        assertGt(0, count);
+        assertEq(count, read(data, {"max_size": data.size()}).size());
+        assertThrows("INPUT-LIMIT-ERROR", "max_size", \read(), (data, {"max_size": data.size() - 1}));
+        AvroReadDataProvider dp(new BinaryInputStream(data), {"max_size": data.size() - 1});
+        assertThrows("INPUT-LIMIT-ERROR", "max_size", \dp.searchRecords());
+    }
+
+    codecTest() {
+        # the length of a string of 3 MiB takes 4 bytes
+        int size = 3 * Mib + 4;
+        foreach string codec in ("null", "deflate", "bzip2") {
+            binary data = AvroTestHelper::createTextData(codec, 3 * Mib);
+            if (codec != "null") {
+                assertGt(data.size(), 10000, codec);
+            }
+            assertEq(3 * Mib, read(data)[0].text.size(), codec);
+            assertEq(3 * Mib, read(data, {"max_uncompressed_size": size})[0].text.size(), codec);
+            assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", \read(),
+                (data, {"max_uncompressed_size": size - 1}), codec);
+        }
+        # more than the limit that Avro has for a block if none is set
+        assertEq(210 * Mib, read(AvroTestHelper::createTextData("deflate", 210 * Mib))[0].text.size());
+    }
+
+    itemsTest() {
+        assertEq(({"nulls": ()},), read(AvroTestHelper::createNullsData(1, 0, 1)));
+        assertEq(2000, read(AvroTestHelper::createNullsData(1, 1000, 1))[0].nulls.size());
+        # the field and the items of its array
+        assertEq(2000, read(AvroTestHelper::createNullsData(1, 1000, 1), {"max_items": 2001})[0].nulls.size());
+        # one part of the array is within the limit, both are not
+        foreach int max in (2000, 1001, 1000, 1) {
+            assertThrows("INPUT-LIMIT-ERROR", "max_items", \read(),
+                (AvroTestHelper::createNullsData(1, 1000, 1), {"max_items": max}), max.toString());
+        }
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", \read(), AvroTestHelper::createNullsData(1, 20000001, 1));
+        # a map: the field and its two entries
+        binary data = block("{\"name\":\"m\",\"type\":{\"type\":\"map\",\"values\":\"null\"}}", <040261026200>);
+        assertEq(({"m": {"a": NOTHING, "b": NOTHING}},), read(data, {"max_items": 3}));
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", \read(), (data, {"max_items": 2}));
+        # the limit is for each record
+        data = AvroTestHelper::createNullsData(3, 1000, 3);
+        assertEq((2000, 2000, 2000), (map $1.nulls.size(), read(data, {"max_items": 2001})));
+    }
+
+    #! The limit is for all blocks together
+    blocksTest() {
+        string field = "{\"name\":\"i\",\"type\":\"string\"}";
+        # 10 blocks with 11 bytes each
+        binary data = block(field, binary("\x14" + strmul("x", 10)));
+        binary next_block = <0216> + binary("\x14" + strmul("x", 10)) + data.substr(-16);
+        for (int i = 0; i < 9; ++i) {
+            data += next_block;
+        }
+        assertEq(10, read(data, {"max_uncompressed_size": 110}).size());
+        assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", \read(), (data, {"max_uncompressed_size": 109}));
+        # 2 blocks with 60 records that take no bytes
+        data = AvroTestHelper::createEmptyRecordsData(60);
+        data += <7800> + data.substr(-16);
+        assertEq(120, read(data, {"max_uncompressed_size": 120}).size());
+        assertThrows("INPUT-LIMIT-ERROR", "more records", \read(), (data, {"max_uncompressed_size": 119}));
+    }
+
+    recordsTest() {
+        assertEq(1000, read(AvroTestHelper::createEmptyRecordsData(1000)).size());
+        assertEq(1000, read(AvroTestHelper::createEmptyRecordsData(1000), {"max_uncompressed_size": 1000}).size());
+        assertThrows("INPUT-LIMIT-ERROR", "more records", \read(),
+            (AvroTestHelper::createEmptyRecordsData(1001), {"max_uncompressed_size": 1000}));
+        assertThrows("INPUT-LIMIT-ERROR", "more records", \read(), AvroTestHelper::createEmptyRecordsData(MAXINT));
+        foreach int count in (-1, -1000, MAXINT + 1) {
+            assertThrows("JNI-ERROR", "negative number of records", \read(),
+                AvroTestHelper::createEmptyRecordsData(count), count.toString());
+        }
+    }
+
+    invalidTest() {
+        binary data = AvroTestHelper::createTextData("deflate", 1000);
+        # the library reports data that is not valid
+        foreach binary b in (binary("x"), data.substr(0, 20)) {
+            string err;
+            try {
+                read(b);
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err + ex.desc;
+            }
+            assertTrue(err.val(), "refused");
+            assertFalse(err =~ /INPUT-LIMIT/, err);
+        }
+        # Avro ends without an error at a block that is not complete, or without its whole marker
+        assertEq((), read(data.substr(0, data.size() - 20)));
+        assertEq((), read(data.substr(0, data.size() - 5)));
+        # a block with a negative size, and one with 2 GiB
+        data = block("{\"name\":\"i\",\"type\":\"int\"}", binary(), 0);
+        foreach binary b in (<0201>, <028080808010>) {
+            assertThrows("JNI-ERROR", "invalid size", \read(), data + b + binary(strmul("x", 100)), b.toHex());
+        }
+    }
+
+    #! Returns the containers' records as Avro's own reader reads them
+    private static list<auto> readWithAvro(binary data) {
+        return AvroTestHelper::readWithAvro(data);
+    }
+
+    #! Generated schemas and records give the same results as with Avro's own reader
+    sameResultsTest() {
+        int records;
+        foreach string codec in ("null", "deflate", "bzip2", "blocking") {
+            for (int seed = 0; seed < 100; ++seed) {
+                binary data = AvroTestHelper::createRandomData(seed, codec);
+                list<auto> expected = readWithAvro(data);
+                records += expected.size();
+                assertEq(expected, read(data), sprintf("%s %d", codec, seed));
+            }
+        }
+        assertGt(1000, records);
+    }
+
+    #! Creates a container with one block of an uncompressed record
+    private static binary block(string fields, binary data, int records = 1) {
+        return AvroTestHelper::createBlockData(sprintf("{\"type\":\"record\",\"name\":\"R\",\"fields\":[%s]}", fields),
+            records, data);
+    }
+
+    #! Creates a container with one record; the schema is not checked
+    private static binary container(string schema, binary data) {
+        binary marker = binary(strmul("m", 16));
+        # the sizes are those of numbers of two bytes
+        int size = schema.size() * 2;
+        return binary("Obj\x01") + <0216> + binary("avro.schema") + binary(chr(size % 128 + 128, "ISO-8859-1"))
+            + binary(chr(size / 128, "ISO-8859-1")) + binary(schema) + <00> + marker + <02>
+            + binary(chr(data.size() * 2, "ISO-8859-1")) + data + marker;
+    }
+
+    #! Schemas and data that the generated ones do not have
+    typesTest() {
+        # a named type that is used before its definition
+        binary data = block("{\"name\":\"a\",\"type\":\"E\"},"
+            "{\"name\":\"b\",\"type\":{\"type\":\"enum\",\"name\":\"E\",\"symbols\":[\"X\",\"Y\"]}}", <0200>);
+        assertEq(({"a": "Y", "b": "X"},), readWithAvro(data));
+        assertEq(readWithAvro(data), read(data), "used before its definition");
+        # the longest numbers, and numbers that are not finite
+        data = block("{\"name\":\"i\",\"type\":\"int\"},{\"name\":\"l\",\"type\":\"long\"},"
+            "{\"name\":\"d\",\"type\":\"double\"}", <ffffffff0fffffffffffffffffff01000000000000f0ff>);
+        assertEq(({"i": -2147483648, "l": MININT, "d": -@inf@},), read(data));
+        assertEq(readWithAvro(data), read(data), "numbers");
+        # text that is not valid UTF-8, and a boolean value other than 0 and 1
+        data = block("{\"name\":\"s\",\"type\":\"string\"},{\"name\":\"b\",\"type\":\"boolean\"}", <04ff6102>);
+        assertEq(readWithAvro(data), read(data), "text that is not valid");
+        # a key that is used twice
+        data = block("{\"name\":\"m\",\"type\":{\"type\":\"map\",\"values\":\"int\"}}", <0402610202610400>);
+        assertEq(({"m": {"a": 2}},), read(data));
+        assertEq(readWithAvro(data), read(data), "a key that is used twice");
+        # parts of an array with a number that is negative: the size of the part follows, and is not used
+        string arr = "{\"name\":\"a\",\"type\":{\"type\":\"array\",\"items\":\"int\"}}";
+        assertEq(({"a": (1, 2, 3)},), read(block(arr,<03040204020600>)));
+        # numbers that are not valid
+        foreach binary b in (<ffffffffffffffffff0100>, <0301>, <0502>, <08020202>, <ffffffffffffffffffff01>) {
+            assertThrows("JNI-ERROR", "Error reading Avro record", \read(), block(arr, b), b.toHex());
+        }
+        # the smallest number has no positive counterpart
+        assertThrows("JNI-ERROR", "Invalid number of items", \read(), block(arr, <ffffffffffffffffff010200>));
+        assertThrows("JNI-ERROR", "Negative size", \read(), block("{\"name\":\"s\",\"type\":\"string\"}", <01>));
+        # an int has 5 bytes at most
+        assertThrows("JNI-ERROR", "Invalid number", \read(),
+            block("{\"name\":\"i\",\"type\":\"int\"}", <808080808001>));
+        # an unknown branch of a union and an unknown symbol
+        foreach binary b in (<04>, <01>) {
+            assertThrows("JNI-ERROR", "branch of a union", \read(),
+                block("{\"name\":\"u\",\"type\":[\"null\",\"int\"]}", b), b.toHex());
+            assertThrows("JNI-ERROR", "symbol of an enum", \read(),
+                block("{\"name\":\"e\",\"type\":{\"type\":\"enum\",\"name\":\"E\",\"symbols\":[\"X\",\"Y\"]}}", b),
+                b.toHex());
+        }
+        # more records than the block has, and more data than its records
+        data = block("{\"name\":\"i\",\"type\":\"int\"}", <0204>, 3);
+        assertThrows("JNI-ERROR", "ends in a value", \read(), data);
+        data = block("{\"name\":\"i\",\"type\":\"int\"}", <0204>, 1);
+        assertThrows("JNI-ERROR", "partially", \read(), data);
+        # the values of a container can have another type than a record
+        assertThrows("JNI-ERROR", "not records", \read(), AvroTestHelper::createBlockData("\"int\"", 1, <02>));
+        data = AvroTestHelper::createBlockData("[\"null\",{\"type\":\"record\",\"name\":\"R\",\"fields\":["
+            "{\"name\":\"i\",\"type\":\"int\"}]}]", 1, <0204>);
+        assertEq(({"i": 2},), read(data), "a union of the records");
+        # the marker after a block
+        data = block("{\"name\":\"i\",\"type\":\"int\"}", <02>);
+        assertThrows("JNI-ERROR", "sync", \read(), data.substr(0, data.size() - 1) + <00>
+            + (data.substr(-1) == <00> ? <01> : binary()));
+    }
+
+    otherCodecTest() {
+        binary data = AvroTestHelper::createTextData("deflate", 1000);
+        int pos = data.toString("ISO-8859-1").find("deflate");
+        assertGt(0, pos);
+        # names of the same length
+        foreach string codec in ("unknown", "snappy\0", "zstd\0\0\0") {
+            assertThrows("JNI-ERROR", "codec", \read(),
+                data.substr(0, pos) + binary(codec) + data.substr(pos + 7), codec);
+        }
+    }
+
+    #! Memory is not taken for a size that the data does not have
+    declaredTest() {
+        string fixed = "{\"name\":\"b\",\"type\":{\"type\":\"fixed\",\"name\":\"B\",\"size\":2147483639}}";
+        assertThrows("JNI-ERROR", "ends in a value", \read(), block(fixed, binary()));
+        foreach string type in ("string", "bytes") {
+            # 2147483639 bytes
+            assertThrows("JNI-ERROR", "ends in a value", \read(),
+                block(sprintf("{\"name\":\"b\",\"type\":%y}", type), <eeffffff0f>), type);
+        }
+        # an array of 19,999,999 numbers, of which there are two
+        assertThrows("JNI-ERROR", "ends in a value", \read(),
+            block("{\"name\":\"a\",\"type\":{\"type\":\"array\",\"items\":\"int\"}}", <feb389130202>));
+    }
+
+    #! Values that take no bytes are counted for a record, and for the document
+    noBytesTest() {
+        # 1,000 records in each other's fields: 10 + 100 + 1000 values
+        string type = "\"null\"";
+        for (int i = 0; i < 3; ++i) {
+            string fields = join(",", (map sprintf("{\"name\":\"f%d\",\"type\":%s}", $1, $1 ? (i ? sprintf("\"L%d\"", i)
+                : "\"null\"") : type), xrange(10)));
+            type = sprintf("{\"type\":\"record\",\"name\":\"L%d\",\"fields\":[%s]}", i + 1, fields);
+        }
+        binary data = AvroTestHelper::createBlockData(type, 1, binary());
+        assertEq(10, read(data, {"max_items": 1110})[0].f0.f9.size());
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", \read(), (data, {"max_items": 1109}));
+        # the values of all records count for the document
+        data = AvroTestHelper::createBlockData(type, 10, binary());
+        assertEq(10, read(data, {"max_uncompressed_size": 11100}).size());
+        assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", \read(), (data, {"max_uncompressed_size": 11000}));
+    }
+
+    depthTest() {
+        # a record in itself takes no bytes
+        assertThrows("INPUT-LIMIT-ERROR", "512", \read(), block("{\"name\":\"a\",\"type\":\"R\"}", binary()));
+        string list_type = "{\"name\":\"n\",\"type\":[\"null\",\"R\"]}";
+        # 512 records in each other
+        hash<auto> h = read(block(list_type, binary(strmul("\x02", 511)) + <00>))[0];
+        int depth = 1;
+        while (exists h.n) {
+            h = h.n;
+            ++depth;
+        }
+        assertEq(512, depth);
+        assertThrows("INPUT-LIMIT-ERROR", "512", \read(), block(list_type, binary(strmul("\x02", 512)) + <00>));
+        # values beside each other are no deeper: 600 records, arrays and maps
+        string beside = "{\"name\":\"r\",\"type\":{\"type\":\"array\",\"items\":%s}}";
+        foreach hash<auto> i in ({
+            "records": ("{\"type\":\"record\",\"name\":\"I\",\"fields\":[{\"name\":\"i\",\"type\":\"int\"}]}", <02>),
+            "arrays": ("{\"type\":\"array\",\"items\":\"int\"}", <020200>),
+            "maps": ("{\"type\":\"map\",\"values\":\"int\"}", <0202610200>),
+        }.pairIterator()) {
+            binary items;
+            for (int j = 0; j < 600; ++j) { items += i.value[1]; }
+            assertEq(600, read(block(sprintf(beside, i.value[0]), <b009> + items + <00>))[0].r.size(), i.key);
+        }
+        # the depth is counted again for each record
+        assertEq(3, read(block(list_type, binary(strmul(strmul("\x02", 511) + "\0", 3)), 3)).size());
+    }
+
+    headerTest() {
+        # an empty block is no end of the file
+        binary data = block("{\"name\":\"i\",\"type\":\"int\"}", binary(), 0);
+        assertEq((), read(data));
+        # a second block with one record; it ends with the marker of the file as well
+        data += <020202> + data.substr(-16);
+        assertEq(({"i": 1},), read(data));
+        # 10,001 entries that are declared, and as many bytes
+        binary many = binary("Obj\x01") + <a29c01> + binary(strmul("\0", 20002)) + <00>;
+        assertThrows("INPUT-LIMIT-ERROR", "header", \read(), many);
+        # in two parts, each of which is within the limit
+        many = binary("Obj\x01") + <a09c01> + binary(strmul("\0", 20000)) + <02> + binary(strmul("\0", 18));
+        assertThrows("INPUT-LIMIT-ERROR", "header", \read(), many);
+        # a schema that is not valid
+        assertThrows("JNI-ERROR", "schema of the Avro data file is not valid", \read(),
+            container("{\"type\":\"none\"}", <02>));
+        # as with Avro, names and defaults that are not valid do not prevent reading
+        data = container("{\"type\":\"record\",\"name\":\"R\",\"fields\":[{\"name\":\"a-b\",\"type\":\"int\","
+            "\"default\":\"text\"}]}", <02>);
+        assertEq(({"a-b": 1},), read(data));
+        assertEq(readWithAvro(data), read(data));
+        # no schema
+        assertThrows("JNI-ERROR", "no schema", \read(), binary("Obj\x01") + <00> + binary(strmul("x", 16)));
+    }
+}

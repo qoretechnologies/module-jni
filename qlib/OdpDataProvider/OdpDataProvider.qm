@@ -28,6 +28,7 @@
 
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
+%requires DocumentInputLimits
 %requires FileLocationHandler
 %requires Util
 
@@ -65,7 +66,7 @@
 %module-cmd(jni) import org.qore.dataprovider.odp.OdpWriter
 
 module OdpDataProvider {
-    version = "1.2";
+    version = "1.3";
     desc = "user module providing a data provider API for reading and writing ODP presentations";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -146,7 +147,7 @@ module OdpDataProvider {
                 }
             ) + DataProviderActionCatalog::getActionOptionFromFields(
                 OdpReadDataProvider::ConstructorOptions - ("path", "content_type", "slide_index", "table_index",
-                    "header_row", "stream", "data"), {
+                    "header_row", "stream", "data") - keys DocumentLimitOptions, {
                     "loc": "constructor",
                 }
             ),
@@ -184,7 +185,7 @@ module OdpDataProvider {
                 }
             ) + DataProviderActionCatalog::getActionOptionFromFields(
                 OdpReadDataProvider::ConstructorOptions - ("path", "content_type", "slide_index", "table_index",
-                    "header_row", "stream", "data"), {
+                    "header_row", "stream", "data") - keys DocumentLimitOptions, {
                     "loc": "constructor",
                 }
             ),
@@ -334,6 +335,27 @@ module OdpDataProvider {
     - \c header_row: If \c True, first row of table contains headers
     - \c headers: List of header names to use
 
+    @subsection OdpDataProvider_reading_limits Limits
+
+    The file is held in memory while it is read, and one record at a time is made from it.  Reading ends with
+    \c INPUT-LIMIT-ERROR where the document exceeds a limit, which can be after some records; the limits are set with
+    the following options:
+
+    |!Option|!Description
+    |\c max_size|the size of the document, in bytes
+    |\c max_uncompressed_size|the bytes that the parts read expand to, and the characters of the text made \
+        from them with their repetitions
+    |\c max_items|the XML tags, attributes and namespaces of the parts read, and the rows and cells of the \
+        table read with their repetitions
+
+    See @ref documentinputlimitsintro "DocumentInputLimits" for the defaults, the largest values, and the ceilings for
+    code in a sandbox.
+
+    @par Example
+    @code{.py}
+OdpReadDataProvider dp("input.odp", {"max_size": 1024 * 1024, "max_uncompressed_size": 16 * 1024 * 1024});
+    @endcode
+
     @section OdpDataProvider_writing Writing ODP Presentations
 
     @subsection OdpDataProvider_writing_slides Writing Slides
@@ -409,6 +431,12 @@ module OdpDataProvider {
     Common exceptions:
     - \c ODP-READ-OPTION-ERROR: Invalid read options or option conflicts
     - \c ODP-WRITE-OPTION-ERROR: Invalid write options or option conflicts
+    A document can have at most 512 levels of XML elements, with those of its embedded documents, which can be 10
+    levels deep, and at most 10000 archive entries.
+
+    - \c INPUT-LIMIT-ERROR: The document exceeds a limit
+    - \c ODF-FORMAT-ERROR: The document is damaged or encrypted, or it is no presentation
+    - \c INPUT-LIMIT-OPTION-ERROR: The value of a limit is not valid
 
     @anchor OdpDataProvider_relnotes
 
@@ -416,6 +444,18 @@ module OdpDataProvider {
 */
 
 /** @page odpdataproviderreleasenotes OdpDataProvider Release Notes
+
+    @section OdpDataProvider_v1_3 OdpDataProvider Module Version 1.3
+    - added the \c max_size, \c max_uncompressed_size and \c max_items options with the limits of the document
+      read, which also apply when they are not set (see @ref OdpDataProvider_reading_limits)
+    - documents are read by a reader of the module and no longer with ODFDOM; the results are the same except for the
+      following:
+      - in tables, the cells after a merged cell are read; they were missing before
+      - a table with another table in its first row, and a row with too few cells, have no column that is not declared,
+        and all rows of a table have all its columns
+      - the text of a document with such a table is complete; all of it was missing before
+      - rows in row groups are read
+      - a damaged document raises \c ODF-FORMAT-ERROR where it is damaged, which can be after some records
 
     @section OdpDataProvider_v1_2 OdpDataProvider Module Version 1.2
     - a @ref OdpDataProvider::OdpWriteDataProvider "OdpWriteDataProvider" that is released without a record does not
