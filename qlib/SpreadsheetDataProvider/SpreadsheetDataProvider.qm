@@ -35,7 +35,7 @@
 %requires SpreadsheetJavaBridge
 
 module SpreadsheetDataProvider {
-    version = "1.0";
+    version = "1.2";
     desc = "user module providing a sandbox-safe data provider API for reading and writing Excel and OpenDocument "
         "spreadsheets in memory";
     author = "David Nichols <david@qore.org>";
@@ -569,6 +569,12 @@ workbook may expand to when it is read; all parts read together may expand to fo
 */
 
 /** @page spreadsheetdataproviderreleasenotes SpreadsheetDataProvider Release Notes
+
+    @section spreadsheetdataprovider_v1_2 SpreadsheetDataProvider v1.2
+    - added @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readWorkbookGrid() to read an \c .xlsx,
+      \c .xls, or \c .ods workbook given as binary data as a raw @ref DataProvider::TabularWorkbookGrid
+      "TabularWorkbookGrid" (including sheet order, hidden flags, raw rows with blanks preserved, full \c row_count,
+      and zero-based merged cell ranges)
 
     @section spreadsheetdataprovider_v1_0 SpreadsheetDataProvider v1.0
     - initial release: a sandbox-safe data provider that reads and writes Excel (\c .xlsx, \c .xls) and OpenDocument
