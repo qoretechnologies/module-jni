@@ -8,15 +8,10 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
-%requires Util
 %requires DataProvider
-%requires json
 %requires FsUtil
-%requires CsvUtil
 %requires jni
-%requires reflection
 %requires ExcelDataProvider
-%requires ValueMask
 
 # Add classpaths for the test helper - must come after ExcelDataProvider to share its POI classpath
 %module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-excel.jar
@@ -46,7 +41,7 @@ public class ExcelReadLifetimeTest inherits QUnit::Test {
         string path;
     }
 
-    constructor() : Test("ExcelReadLifetime", "1.0") {
+    constructor() : Test("ExcelReadLifetime", "1.0", \ARGV) {
         path = tmp.path + DirSep + "simple.xlsx";
         ExcelTestHelper::createSimpleExcel(path);
         addTestCase("first search on a worker, string path", sub () {
@@ -55,6 +50,8 @@ public class ExcelReadLifetimeTest inherits QUnit::Test {
         addTestCase("first search on a worker, path option", sub () {
             firstSearch(new ExcelReadDataProvider({"path": path, "header_names": True}));
         });
+        addTestCase("independent searches", \independentSearches());
+        addTestCase("workbook descriptors close with searches", \descriptorLifetime());
         set_return_value(main());
     }
 
@@ -70,5 +67,61 @@ public class ExcelReadLifetimeTest inherits QUnit::Test {
         list<string> names = ("Alice", "Bob", "Charlie");
         assertEq(names, q.get());
         assertEq(names, (map $1.Name, provider.searchRecords()));
+    }
+
+    private independentSearches() {
+        ExcelReadDataProvider p(path, {"header_names": True});
+        AbstractDataProviderRecordIterator first = p.searchRecords();
+        assertTrue(first.next());
+        assertEq("Alice", first.getValue().Name);
+        assertEq(("Alice", "Bob", "Charlie"), (map $1.Name, p.searchRecords()));
+        assertTrue(first.next());
+        assertEq("Bob", first.getValue().Name);
+    }
+
+    private static int workbooks() {
+        Dir d();
+        d.chdir("/proc/self/fd");
+        int n = 0;
+        foreach string fd in (d.list()) {
+            try {
+                if (readlink("/proc/self/fd/" + fd) =~ /qore-excelfile-/) {
+                    ++n;
+                }
+            } catch (hash<ExceptionInfo> ex) {
+                # The descriptor used to list the directory has already closed.
+            }
+        }
+        return n;
+    }
+
+    private descriptorLifetime() {
+        if (!is_dir("/proc/self/fd")) {
+            testSkip("no /proc/self/fd");
+        }
+        ExcelReadDataProvider p(path, {"header_names": True});
+        int before = workbooks();
+        p.getRecordType();
+        assertEq(before, workbooks(), "metadata alone releases the workbook");
+        {
+            AbstractDataProvider unused = p.getChildProvider(p.getChildProviderNames()[0]);
+            delete unused;
+        }
+        assertEq(before, workbooks(), "worksheet discarded before its first search");
+        foreach bool child in ((False, True)) {
+            AbstractDataProvider provider = child ? p.getChildProvider(p.getChildProviderNames()[0]) : p;
+            AbstractDataProviderRecordIterator it = provider.searchRecords();
+            assertTrue(it.next());
+            assertTrue(workbooks() > before);
+            while (it.next()) {
+            }
+            assertEq(before, workbooks(), "exhausted iterator still in scope");
+            it = provider.searchRecords();
+            assertTrue(it.next());
+            delete it;
+            assertEq(before, workbooks(), "deleted after one row");
+            assertEq(("Alice",), (map $1.Name, provider.searchRecords(NOTHING, {"limit": 1})));
+            assertEq(before, workbooks(), "limit reached");
+        }
     }
 }

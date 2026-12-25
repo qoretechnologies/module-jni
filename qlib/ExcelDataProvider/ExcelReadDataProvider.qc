@@ -381,8 +381,8 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         #! Serializes copying the input on first use
         Mutex data_lock();
 
-        #! the iterator object
-        ExcelIterator it;
+        #! Serializes resolution of the worksheet name
+        Mutex sheet_lock();
 
         #! The name of the object
         string name;
@@ -669,6 +669,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         @throw EXCEL-WORKSHEET-AMBIGUOUS more than one worksheet matches the pattern
     */
     private resolveSheet() {
+        AutoLock al(sheet_lock);
         if (sheet_resolved) {
             return;
         }
@@ -726,17 +727,13 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
             sheet, names), {"worksheet": sheet, "available": names};
     }
 
-    #! Common setup code
-    private checkIterator() {
-        if (it) {
-            return;
-        }
+    #! Each search owns its position and the resources of a separate workbook reader
+    private ExcelIterator getIterator() {
         resolveSheet();
-        # set once configured: a configuration that fails is made again by the next call (qore#7751)
         ExcelIterator i = new ExcelIterator(getWorkbookFile().getPath(), sheet);
         on_error i.close();
         ExcelReadDataProvider::configureIterator(i, opts);
-        it = i;
+        return i;
     }
 
     #! Configures an iterator from processed options
@@ -896,8 +893,10 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         @param search_options the search options after processing by validateSearchOptions()
     */
     private AbstractDataProviderRecordIterator searchRecordsImpl(*hash<auto> where_cond, *hash<auto> search_options) {
-        checkIterator();
-        return new DefaultRecordIterator(it, where_cond, search_options, getRecordType());
+        ExcelIterator it = getIterator();
+        ExcelSearchIterator rows(it);
+        return new DefaultRecordIterator(rows, where_cond, search_options,
+            ExcelReadDataProvider::getIteratorRecordType(it, sheet, opts));
     }
 
     #! Returns the description of the record type, if any
@@ -905,7 +904,8 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         if (dummy) {
             return {};
         }
-        checkIterator();
+        ExcelIterator it = getIterator();
+        on_exit it.close();
         return ExcelReadDataProvider::getIteratorRecordType(it, sheet, opts);
     }
 
@@ -935,4 +935,32 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         return ProviderInfo;
     }
 }
+
+#! Owns the Java reader until DefaultRecordIterator releases its input, including at a search limit
+class ExcelSearchIterator inherits AbstractIterator {
+    private {
+        ExcelIterator reader;
+    }
+
+    constructor(ExcelIterator reader) {
+        self.reader = reader;
+    }
+
+    destructor() {
+        reader.close();
+    }
+
+    bool next() {
+        return reader.next();
+    }
+
+    bool valid() {
+        return reader.valid();
+    }
+
+    hash<auto> getValue() {
+        return reader.getValue();
+    }
+}
+
 } # ExcelDataProvider namespace

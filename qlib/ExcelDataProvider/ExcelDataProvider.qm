@@ -738,6 +738,8 @@ module ExcelDataProvider {
     @section ExcelDataProvider_v1_4 ExcelDataProvider v1.4
     - a path-based @ref ExcelDataProvider::ExcelReadDataProvider can be searched first in a different thread
       (<a href="https://github.com/qoretechnologies/qore/issues/10058">issue 10058</a>)
+    - Excel searches now close their workbook readers when the iterator ends or is discarded
+      (<a href="https://github.com/qoretechnologies/qore/issues/10059">issue 10059</a>)
 
     @section ExcelDataProvider_v1_3 ExcelDataProvider v1.3
     - enabled DPQL search expressions for ExcelReadDataProvider and ExcelWorksheetReadDataProvider
