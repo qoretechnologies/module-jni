@@ -28,7 +28,7 @@
 
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
-%requires FileLocationHandler >= 3.12
+%requires FileLocationHandler >= 3.13
 %requires Util
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-word.jar
@@ -459,7 +459,11 @@ sub check_request_location(string provider, string field, string location) {
     try {
         opts = get_location_options(location);
     } catch (hash<ExceptionInfo> ex) {
-        # an option string that cannot be parsed is refused by FileLocationHandler when the location is used
+        # an option string that cannot be read is refused by FileLocationHandler with one of these errors when the
+        # location is used; any other exception, for example of a thread that is stopped, goes on
+        if (ex.err != "PARSE-ERROR" && ex.err != "LOCATION-ERROR" && ex.err != "ENCODING-CONVERSION-ERROR") {
+            rethrow;
+        }
     }
     AbstractFileLocationHandler handler;
     try {
