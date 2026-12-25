@@ -56,6 +56,27 @@ public class SpreadsheetProfileDataProvider inherits AbstractTabularProfileDataP
     }
 
     #! Reads a spreadsheet as a raw grid of cells
+    /** @param content the spreadsheet content
+        @param max_rows the maximum number of rows read per worksheet
+
+        @return the raw grid of every worksheet
+
+        @throw SPREADSHEET-OPTION-ERROR \a max_rows is not positive
+        @throw SPREADSHEET-FORMAT-ERROR \a content is not a valid spreadsheet
+        @throw SPREADSHEET-LIMIT-ERROR the spreadsheet exceeds the configured limits
+
+        @since SpreadsheetDataProvider 1.2
+    */
+    static hash<TabularWorkbookGrid> readWorkbookGrid(binary content, int max_rows) {
+        string reader = SpreadsheetBridge::call("open-reader", NOTHING, {
+            "data": content,
+            "limits": SpreadsheetOptions::getLimits({}),
+        });
+        on_exit SpreadsheetBridge::call("close-reader", reader);
+        return TabularProfiler::gridFromHash(SpreadsheetBridge::call("grid", reader, {"max_rows": max_rows}));
+    }
+
+    #! Reads a spreadsheet as a raw grid of cells
     /** @param content the spreadsheet
         @param max_rows the maximum number of rows read per worksheet
 
