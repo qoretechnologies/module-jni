@@ -39,6 +39,68 @@ switch (ARGV[0]) {
         Holder::keep = new Log4qRegistration(new SilentLogger(), fixture.newAppender());
         break;
     }
+    # same as "module", and a Java daemon thread logs through the still-attached appender during the jni module's
+    # shutdown window (qore#9368)
+    case "module-log": {
+        Holder::keep = new Log4qRegistration(new SilentLogger(), fixture.newAppender());
+        bool debug = False;
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_set_shutdown_window_hook", fixture.shutdownWindowProbe());
+            debug = True;
+        } catch (hash<ExceptionInfo> ex) {
+            # debug diagnostics exist in debug builds only
+        }
+        printf("debug: %y\n", debug);
+        break;
+    }
+    # same as "module-log", but triggered at the shutdown-gate-closing hook when neither q_libqore_shutdown() nor
+    # Globals::isShuttingDown() is set yet (red without enterShutdownGate() in QoreCodeDispatcher::dispatch())
+    case "module-log-gate-closing": {
+        Holder::keep = new Log4qRegistration(new SilentLogger(), fixture.newAppender());
+        bool debug = False;
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_set_shutdown_gate_closing_hook",
+                fixture.shutdownWindowProbe());
+            debug = True;
+        } catch (hash<ExceptionInfo> ex) {
+            # debug diagnostics exist in debug builds only
+        }
+        printf("debug: %y\n", debug);
+        break;
+    }
+    # a module keeps a registration created inside a sandboxed Program, and a Java daemon thread logs through the
+    # still-attached appender during the jni module's shutdown window (qore#9368)
+    case "sandboxed-module-log": {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(False);
+        sm.setNetworkDefaultPolicy(False);
+        sm.setUncontrolledApiPolicy(False);
+        p.setSandboxManager(sm);
+        p.loadModule("jni");
+        p.parse("%requires Logger
+%requires Log4q
+class SilentLogger inherits Qore::Logger::Logger {
+    constructor() : Qore::Logger::Logger(\"sandboxed\", \"TRACE\") {
+    }
+    logEvent(LoggerEvent ev) {
+    }
+}
+Log4qRegistration sub make_registration(object obj) {
+    return new Log4qRegistration(new SilentLogger(), obj);
+}
+", "sandboxed-module-log");
+        Holder::keep = p.callFunction("make_registration", fixture.newAppender());
+        bool debug = False;
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_set_shutdown_window_hook", fixture.shutdownWindowProbe());
+            debug = True;
+        } catch (hash<ExceptionInfo> ex) {
+            # debug diagnostics exist in debug builds only
+        }
+        printf("debug: %y\n", debug);
+        break;
+    }
     # a global variable of the script keeps it
     case "global":
     case "exit": {
