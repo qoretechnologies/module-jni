@@ -1,0 +1,257 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires FsUtil
+%requires QUnit
+
+%exec-class JniKafkaConsumerErrorsTest
+
+#! The error of a Kafka consumer that stops because a record cannot be read or because there is not enough memory
+/** The error of the Kafka client is given unchanged, with the topic, the partition and the offset; a partition is only
+    given as the one of the record if it is known.  The offsets of the records that were delivered are committed, and no
+    other ones.
+
+    The checks run test/jni-kafka-consumer-errors-child.q in a child process of its own with a stand-in broker; no Kafka
+    broker is needed.
+*/
+class JniKafkaConsumerErrorsTest inherits QUnit::Test {
+    private:internal {
+        const EnvVar = "QORE_KAFKA_ALLOWED_CLASSES";
+
+        const Allowed = "value.deserializer=KafkaTestDeserializer"
+            ":partition.assignment.strategy=KafkaTestAssignor";
+
+        #! The results of the child
+        hash<string, string> res;
+
+        #! The error output of the child
+        string error_text;
+    }
+
+    constructor() : QUnit::Test("JNI Kafka consumer errors", "1.0", \ARGV) {
+        addTestCase("not enough memory", \memoryTest());
+        addTestCase("not enough memory with several partitions", \partitionsTest());
+        addTestCase("records of other partitions", \othersTest());
+        addTestCase("damaged record", \damagedTest());
+        addTestCase("value that is refused", \valueTest());
+        addTestCase("record that cannot be converted", \conversionTest());
+        addTestCase("error as a cause", \causeTest());
+        addTestCase("other errors", \otherTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        res = runChild();
+    }
+
+    memoryTest() {
+        # the error of the client comes first, with its type
+        string error = "JNI-ERROR: java.lang.OutOfMemoryError: test: value (the consumer was at topic "
+            "\"topic.memory\", partition 0, offset 2 or later)";
+        check("memory", "a,b", "2");
+        assertEq(error, res.memory);
+        # the offset was not changed
+        check("memory-again", "", "2");
+        assertEq(error, res."memory-again");
+        # the Java exception is the argument of the error that the thread of the consumer reports
+        assertTrue(error_text.find(error + ", arg: class OutOfMemoryError") >= 0, "argument");
+    }
+
+    partitionsTest() {
+        # the partition is not known: no partition is given as the one of the record
+        string prefix = "JNI-ERROR: java.lang.OutOfMemoryError: test: value (it is not known which partition was read; "
+            "the consumer was at ";
+        check("partitions", "", "-1,-1");
+        assertTrue(res.partitions.equalPartial(prefix), res.partitions);
+        assertEq((
+            "topic \"topic.partitions\", partition 0, offset 0 or later",
+            "topic \"topic.partitions\", partition 1, offset 0 or later",
+        ), sort(res.partitions.substr(prefix.size(), -1).split("; ")));
+
+        # a limited number of partitions
+        assertTrue(res.many.equalPartial(prefix), res.many);
+        list<string> l = res.many.substr(prefix.size(), -1).split("; ");
+        assertEq(11, l.size());
+        assertEq("and 2 more", l[10]);
+        map assertRegex("^topic \"topic\\.many\", partition \\d+, offset 0 or later$", $1), l[0..9];
+    }
+
+    #! Records that the client read before one that fails, and that were not delivered, are not lost
+    /** The broker gives the partitions in their order, and the last one has the record that fails.  Whether the client
+        returns some of the records before with an earlier poll depends on its threads, so no check depends on it.
+    */
+    othersTest() {
+        checkOthers("others");
+        # with a poll for each record, all others are delivered
+        checkOthers("others-single");
+        assertEq(("a0", "a1", "a2", "a3"), sort(getValues("others-single")));
+
+        # a damaged record
+        checkCommitted("damaged-others", ("a0", "b", "a2"), 1);
+    }
+
+    #! Checks five partitions with one record each, of which the last one fails
+    private checkOthers(string label) {
+        # the client moved its position after the records of all other partitions
+        string prefix = "JNI-ERROR: java.lang.OutOfMemoryError: test: value (it is not known which partition was read; "
+            "the consumer was at ";
+        string result = res{label} ?? "";
+        assertTrue(result.equalPartial(prefix), label + ": " + result);
+        assertEq((
+            sprintf("topic \"topic.%s\", partition 0, offset 1 or later", label),
+            sprintf("topic \"topic.%s\", partition 1, offset 1 or later", label),
+            sprintf("topic \"topic.%s\", partition 2, offset 1 or later", label),
+            sprintf("topic \"topic.%s\", partition 3, offset 1 or later", label),
+            sprintf("topic \"topic.%s\", partition 4, offset 0 or later", label),
+        ), sort(result.substr(prefix.size(), -1).split("; ")), label);
+        checkCommitted(label, ("a0", "a1", "a2", "a3", "memory"), 4);
+        # the next consumer of the group gets exactly the records that were not delivered
+        assertEq("no error", res{label + "-again"}, label);
+        assertEq("1,1,1,1,1", res{label + "-again:committed"}, label);
+        assertEq(("a0", "a1", "a2", "a3", "memory"),
+            sort(getValues(label) + getValues(label + "-again")), label + ": each record is delivered once");
+    }
+
+    #! Checks that the offset of each partition with one record is committed if, and only if, it was delivered
+    private checkCommitted(string label, list<string> records, int failed) {
+        list<string> values = getValues(label);
+        assertFalse(inlist(records[failed], values), label + ": the record that fails is not delivered");
+        assertEq((map inlist($1, values) ? "1" : "-1", records).join(","), res{label + ":committed"},
+            label + ": only the offsets of delivered records are committed");
+    }
+
+    #! Returns the values of the delivered records
+    private list<string> getValues(string label) {
+        string values = res{label + ":values"} ?? "";
+        return values == "" ? cast<list<string>>(()) : values.split(",");
+    }
+
+    damagedTest() {
+        check("damaged", "a,b,c", "3");
+        assertDamaged("damaged", 0, 3);
+        # the client tells the partition, and only this one is given
+        check("damaged-partitions", "a", "-1,1");
+        assertDamaged("damaged-partitions", 1, 1);
+        assertNRegex("partition 0|not known", res."damaged-partitions");
+    }
+
+    valueTest() {
+        check("value", "a", "-1,1");
+        # the message of the client gives the partition and the offset
+        assertRegex("^JNI-ERROR: org\\.apache\\.kafka\\.common\\.errors\\.RecordDeserializationException: Error "
+            "deserializing VALUE for partition topic\\.value-1 at offset 1\\.", res.value);
+        assertNRegex("offset 1.*offset|consumer was", res.value, "nothing is added");
+    }
+
+    conversionTest() {
+        # the partition and the offset of the record are known
+        check("conversion", "a", "-1,1");
+        assertEq("JNI-ERROR: java.lang.OutOfMemoryError: test: header (topic \"topic.conversion\", partition 1, "
+            "offset 2)", res.conversion);
+    }
+
+    causeTest() {
+        check("cause", "", "-1");
+        assertRegex("^JNI-ERROR: org\\.apache\\.kafka\\.common\\.KafkaException: User rebalance callback throws an "
+            "error \\(the consumer was at topic \"topic\\.cause\", partition 0, offset not known\\)$", res.cause);
+    }
+
+    otherTest() {
+        check("authorization", "", "-1");
+        assertEq("JNI-ERROR: org.apache.kafka.common.errors.TopicAuthorizationException: Not authorized to access "
+            "topics: [topic.authorization]", res.authorization);
+        assertEq("no error", res.stopped, "a consumer that is stopped");
+        assertEq("a", res."stopped:values", "a consumer that is stopped");
+        check("stopped-waiting", "", "-1");
+        assertEq("no error", res."stopped-waiting", "a consumer that is stopped while its poll waits");
+    }
+
+    #! Checks the values of the delivered records and the committed offsets
+    private check(string label, string values, string committed) {
+        assertEq(values, res{label + ":values"}, label + ": delivered values");
+        assertEq(committed, res{label + ":committed"}, label + ": committed offsets");
+    }
+
+    private assertDamaged(string label, int partition, int offset) {
+        string tp = sprintf("topic.%s-%d", label, partition);
+        # the error, the place and the cause
+        assertEq(sprintf("JNI-ERROR: org.apache.kafka.common.KafkaException: Received exception when fetching the "
+            "next record from %s. If needed, please seek past the record to continue consumption. (topic \"topic.%s\", "
+            "partition %d, offset %d or later; org.apache.kafka.common.KafkaException: Record batch for partition %s "
+            "at offset %d is invalid, cause: ", tp, label, partition, offset, tp, offset),
+            (res{label} =~ x/^(.*is invalid, cause: )/)[0], label);
+    }
+
+    #! Runs the child
+    private hash<string, string> runChild() {
+        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS %s %s -b --enable-debug%s %s", EnvVar + "="
+            + shellQuote(Allowed), shellQuote(QORE_ARGV[0]), execModeOpts(),
+            shellQuote(get_script_dir() + DirSep + "jni-kafka-consumer-errors-child.q"));
+        # the errors that the threads of the consumers report are kept apart from the results
+        TmpDir dir();
+        string errors = dir.path + DirSep + "errors.txt";
+        int rc;
+        string out = backquote(cmd + " 2>" + shellQuote(errors), \rc);
+        error_text = File::readTextFile(errors);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n%s\n", cmd, rc, out, error_text);
+        }
+        assertRegex("(^|\n)end\n", out, "the child ran to its end: " + out + error_text);
+        hash<string, string> rv = {};
+        foreach string line in (out.split("\n")) {
+            *list<*string> m = (line =~ x/^([^\t]+)\t(.*)$/);
+            if (m) {
+                rv{m[0]} = m[1];
+            }
+        }
+        # the child runs in the execution mode given to this process
+        if (*string exec_mode = execModeOptions()."exec-mode") {
+            assertEq(string(ExecModes{exec_mode}), rv."exec mode", "exec mode");
+        }
+        return rv;
+    }
+
+    #! the values of Qore::ExecMode by the names of the --exec-mode option
+    const ExecModes = {"ast": EM_AST, "ir": EM_IR, "jit": EM_JIT, "tiered": EM_TIERED};
+
+    #! returns the options of this process that set the execution mode (--exec-mode and the JIT thresholds), given as
+    #! "--name=value" or "--name value", by name (ex: "exec-mode": "jit")
+    private static hash<string, string> execModeOptions() {
+        hash<string, string> rv = {};
+        # the options of qore are the arguments before the script path; the arguments after it, which are the
+        # arguments of the script, are in ARGV
+        int script_path = QORE_ARGV.size() - ARGV.size() - 1;
+        for (int i = 1; i < script_path; ++i) {
+            *list<auto> m = (QORE_ARGV[i] =~ x/^--(exec-mode|jit-ir-threshold|jit-jit-threshold)(?:=(.*))?$/);
+            if (!m) {
+                continue;
+            }
+            if (exists m[1]) {
+                rv{m[0]} = m[1];
+            } else if (i + 1 < script_path) {
+                rv{m[0]} = QORE_ARGV[++i];
+            }
+        }
+        return rv;
+    }
+
+    #! returns the options of this process that set the execution mode, quoted for the shell: the children, which run
+    #! the checks, get them, so that a test run in a mode runs its checks in it
+    private static string execModeOpts() {
+        string rv = "";
+        foreach hash<auto> i in (execModeOptions().pairIterator()) {
+            rv += " " + shellQuote(sprintf("--%s=%s", i.key, i.value));
+        }
+        return rv;
+    }
+
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+}
