@@ -709,7 +709,7 @@ static bool jdbc_chooser_refused(bool trusted, const QoreSandboxManager* mgr) {
 #endif
 }
 
-int QoreJdbcConnection::checkChoosers(bool& restricted, ExceptionSink* xsink) {
+int QoreJdbcConnection::checkChoosers(bool& restricted, bool& own_values, ExceptionSink* xsink) {
     // the url option and the database name choose the destination of the connection and carry the driver properties
     // that make a JDBC driver instantiate classes, so they are judged by the code that set them, as the classpath
     // option is: trusted code that opens a datasource that sandboxed code configured is otherwise refused nothing.
@@ -720,7 +720,14 @@ int QoreJdbcConnection::checkChoosers(bool& restricted, ExceptionSink* xsink) {
     // that opens the connection is not judged by them: a connection that trusted code chose is a capability that it
     // can lend to restricted code, which can also open it (a DatasourcePool grows on the thread that needs a
     // connection)
+    //
+    // A connection that sandboxed code chose also has only its own values: the login that the driver takes from the
+    // process otherwise belongs to the host.  Parse options without a sandbox do not change that, and trusted code
+    // that chose the connection in a system-policy call (SandboxManager::callWithSystemPolicy()) acts as the system
+    // for its caller and is not sandboxed here; therefore the policy decides and not
+    // QoreModuleCommandRestrictions::isSandboxed(), which sees a caller beyond that barrier
     restricted = false;
+    own_values = false;
     const QoreParseOptions restricting_options(JDBC_RESTRICTING_OPTIONS);
 #ifdef _QORE_HAS_DATASOURCE_CONNECT_CHOOSERS
     // the code that chose the connection (qore#6142): the creators of the datasource, the setters of the connection
@@ -735,6 +742,7 @@ int QoreJdbcConnection::checkChoosers(bool& restricted, ExceptionSink* xsink) {
     // a missing record is never a permission: a datasource always has a creator
     if (!choosers.size()) {
         restricted = true;
+        own_values = true;
     }
     for (size_t i = 0, e = choosers.size(); i < e; ++i) {
         ReferenceHolder<QoreSandboxManager> mgr(choosers.getPolicyManagerRef(i), xsink);
@@ -744,18 +752,29 @@ int QoreJdbcConnection::checkChoosers(bool& restricted, ExceptionSink* xsink) {
                 "set its database name, connection values or '%s' option)", JDBC_OPT_URL);
             return -1;
         }
-        if (!restricted) {
-            QoreModuleCommandRestrictions r;
-            // a missing record is not a permission
-            restricted = !choosers.getRestrictions(i, r) || r.hasAny(restricting_options);
+        QoreModuleCommandRestrictions r;
+        // a missing record is not a permission
+        bool known = choosers.getRestrictions(i, r);
+        if (!known || r.hasAny(restricting_options)) {
+            restricted = true;
+        }
+        // code that its sandbox trusts with uncontrolled APIs can read the values of the process itself, unless it is
+        // restricted from the environment or from files
+        const QoreParseOptions process_options(PO_NO_EXTERNAL_INFO | PO_NO_FILESYSTEM);
+        if (!known || !choosers.allowsUncontrolledApis(i) || (*mgr && r.hasAny(process_options))) {
+            own_values = true;
         }
 #ifdef _QORE_HAS_DATASOURCE_CHOOSER_CALLER_DOMAINS
         // the domains of the code that the chooser acted for (qore#7910): library module code has no parse options
         // of its own, so a datasource that a library module creates or configures from a value that restricted code
         // gives is judged by the restricted code
-        if (!restricted) {
-            QoreParseOptions dom;
-            restricted = !choosers.getCallerDomainRestrictions(i, dom) || dom.hasAny(restricting_options);
+        QoreParseOptions dom;
+        known = choosers.getCallerDomainRestrictions(i, dom);
+        if (!known || dom.hasAny(restricting_options)) {
+            restricted = true;
+        }
+        if (!known || (*mgr && dom.hasAny(process_options))) {
+            own_values = true;
         }
 #endif
     }
@@ -788,15 +807,24 @@ int QoreJdbcConnection::checkChoosers(bool& restricted, ExceptionSink* xsink) {
                 return -1;
             }
             restricted = setter.hasAny(restricting_options);
+            // a setter that its sandbox does not trust was refused above
+            own_values = *mgr && setter.hasAny(QoreParseOptions(PO_NO_EXTERNAL_INFO | PO_NO_FILESYSTEM));
         }
     }
     // this Qore library records no other code that chose the connection: it is judged by the code that opens it
-    if (!restricted) {
-        restricted = QoreModuleCommandRestrictions::getCallerRestrictions().hasAny(restricting_options);
+    {
+        QoreModuleCommandRestrictions caller = QoreModuleCommandRestrictions::getCallerRestrictions();
+        if (caller.hasAny(restricting_options)) {
+            restricted = true;
+        }
+        if (QoreSandboxManagerHelper(QoreSandboxManagerHelper::Policy)) {
+            own_values = true;
+        }
     }
 #else
     // this Qore library records no code that chose the connection: it is judged by the code that opens it
     restricted = QoreReflectionCaller().getParseOptions().hasAny(restricting_options);
+    own_values = (bool)QoreSandboxManagerHelper(QoreSandboxManagerHelper::Policy);
 #endif
     return 0;
 }
@@ -805,8 +833,16 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
     assert(!connection);
     // also for a reconnect, which can be made for other code than the code that opened the connection
     bool restricted;
-    if (checkSandbox(xsink) || checkChoosers(restricted, xsink)) {
+    bool own_values;
+    if (checkSandbox(xsink) || checkChoosers(restricted, own_values, xsink)) {
         return -1;
+    }
+    if (no_process_defaults) {
+        own_values = true;
+    }
+    if (own_values) {
+        // only for the drivers on the list is it known what they take from the process
+        restricted = true;
     }
 
     // get URL
@@ -827,14 +863,27 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
         url = !str.rfind("jdbc:", 0) ? str : "jdbc:" + str;
         if (restricted) {
             std::string error;
-            if (!qore_jdbc_check_restricted_url(url, allowed, error)) {
-                xsink->raiseException("JNI-SANDBOX-ERROR", "the jdbc driver cannot connect for code that chose the "
-                    "connection and is restricted from the filesystem, the network, external processes, uncontrolled "
-                    "APIs or embedded logic, except with an allow-listed client/server driver and URL: %s",
-                    error.c_str());
+            if (!qore_jdbc_check_restricted_url(url, own_values, allowed, error)) {
+                if (no_process_defaults) {
+                    xsink->raiseException("JNI-SANDBOX-ERROR", "the jdbc driver connects with the '%s' option only "
+                        "with an allow-listed client/server driver and URL: %s", JDBC_OPT_NO_PROCESS_DEFAULTS,
+                        error.c_str());
+                } else {
+                    xsink->raiseException("JNI-SANDBOX-ERROR", "the jdbc driver cannot connect for code that chose "
+                        "the connection and is sandboxed or restricted from the filesystem, the network, external "
+                        "processes, uncontrolled APIs or embedded logic, except with an allow-listed client/server "
+                        "driver and URL: %s", error.c_str());
+                }
                 return -1;
             }
             assert(!driver_classes.empty());
+            // a driver takes the name of the system user of the process if there is none
+            if (own_values && !qore_jdbc_check_own_login(allowed, !ds->getUsernameStr().empty(),
+                !ds->getPasswordStr().empty(), error)) {
+                xsink->raiseException("JNI-SANDBOX-ERROR", "%s for a connection that sandboxed code chose or that has "
+                    "the '%s' option; set it in the datasource", error.c_str(), JDBC_OPT_NO_PROCESS_DEFAULTS);
+                return -1;
+            }
         }
     } catch (std::exception& e) {
         xsink->raiseException("JDBC-CONNECTION-ERROR", "error building the JDBC URL: %s", e.what());
@@ -850,6 +899,11 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
 
     try {
         LocalReference<jobject> props = env.newObject(Globals::classProperties, Globals::ctorProperties, nullptr);
+        // the properties that turn off the features of an allowed driver that reach local files or the credentials
+        // of the host (qore#7867); before the user and password, which replace an empty one
+        for (const auto& i : allowed.properties) {
+            set_prop(env, props, i.first.c_str(), ds, i.second);
+        }
         {
             const std::string& str = ds->getUsernameStr();
             if (!str.empty()) {
@@ -861,11 +915,6 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
             if (!str.empty()) {
                 set_prop(env, props, "password", ds, str);
             }
-        }
-        // the properties that turn off the features of an allowed driver that reach local files or the credentials
-        // of the host (qore#7867)
-        for (const auto& i : allowed.properties) {
-            set_prop(env, props, i.first.c_str(), ds, i.second);
         }
 
         // use the dynamic API to ensure that the DriverManager.getConnection() call is made in the right context
@@ -930,14 +979,72 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
 
 int QoreJdbcConnection::parseOptions(ExceptionSink* xsink) {
     ConstHashIterator hi(ds->getConnectOptions());
+    // the name of the option is accepted in any case; if there are several, one true value is enough
+    bool own_values = false;
     while (hi.next()) {
         //printd(5, "QoreJdbcConnection::parseOptions() this: %p '%s' = %s\n", this, hi.getKey(),
         //    hi.get().getFullTypeName());
         if (setOption(hi.getKey(), hi.get(), xsink)) {
             return -1;
         }
+        if (!strcasecmp(hi.getKey(), JDBC_OPT_NO_PROCESS_DEFAULTS)) {
+            own_values = own_values || no_process_defaults;
+        }
     }
+    no_process_defaults = own_values;
     return 0;
+}
+
+//! Reads a value of the no-process-defaults option
+/** An option in a datasource string is text, which the conversions of Qore do not read as a boolean, so the text is read
+    here; a value with no clear meaning is an error, as it would otherwise decide which login is used
+
+    @param v the value: a boolean, 0 or 1, or one of these texts in any case: true, false, yes, no, on, off, 1, 0
+    @param on set to the value of the option
+    @param xsink exception sink
+
+    @return 0 for OK, -1 if an exception was raised
+*/
+static int parse_no_process_defaults(const QoreValue& v, bool& on, ExceptionSink* xsink) {
+    switch (v.getType()) {
+        case NT_NOTHING:
+            on = false;
+            return 0;
+        case NT_BOOLEAN:
+            on = v.getAsBool();
+            return 0;
+        case NT_INT: {
+            int64 i = v.getAsBigInt();
+            if (!i || i == 1) {
+                on = i;
+                return 0;
+            }
+            break;
+        }
+        case NT_STRING: {
+            QoreString str(*v.get<const QoreStringNode>());
+            str.trim();
+            for (const char* t : {"true", "yes", "on", "1"}) {
+                if (!strcasecmp(str.c_str(), t)) {
+                    on = true;
+                    return 0;
+                }
+            }
+            for (const char* t : {"false", "no", "off", "0"}) {
+                if (!strcasecmp(str.c_str(), t)) {
+                    on = false;
+                    return 0;
+                }
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    // the value is not shown, as it can be a part of a datasource string that was split in another way than intended
+    xsink->raiseException("JDBC-OPTION-ERROR", "the value of the '%s' option must be a boolean or one of the texts "
+        "true, false, yes, no, on, off, 1 and 0", JDBC_OPT_NO_PROCESS_DEFAULTS);
+    return -1;
 }
 
 int QoreJdbcConnection::close(Env& env) {
@@ -1133,6 +1240,12 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
             return -1;
         }
         lob_max_size = v;
+    } else if (!strcasecmp(opt, JDBC_OPT_NO_PROCESS_DEFAULTS)) {
+        bool on;
+        if (parse_no_process_defaults(val, on, xsink)) {
+            return -1;
+        }
+        no_process_defaults = on;
     } else if (!strcasecmp(opt, DBI_OPT_NUMBER_OPT)) {
         numeric = ENO_OPTIMAL;
     } else if (!strcasecmp(opt, DBI_OPT_NUMBER_STRING)) {
@@ -1153,6 +1266,8 @@ QoreValue QoreJdbcConnection::getOption(const char* opt) {
         return db.empty() ? QoreValue() : new QoreStringNode(db, QCS_UTF8);
     } else if (!strcasecmp(opt, JDBC_OPT_LOB_MAX_SIZE)) {
         return lob_max_size;
+    } else if (!strcasecmp(opt, JDBC_OPT_NO_PROCESS_DEFAULTS)) {
+        return no_process_defaults;
     } else if (!strcasecmp(opt, DBI_OPT_NUMBER_OPT)) {
         return numeric == ENO_OPTIMAL;
     } else if (!strcasecmp(opt, DBI_OPT_NUMBER_STRING)) {

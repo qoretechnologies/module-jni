@@ -82,6 +82,33 @@ const QoreJdbcDriverPolicy pg_policy = {
     },
 };
 
+//! the further properties of a PostgreSQL connection that has only its own values
+const std::vector<std::pair<std::string, std::string>> pg_own_values_properties = {
+    // no password from the password file of the process user, which the driver reads if there is none; a password of
+    // the datasource or the URL replaces it
+    {"password", ""},
+    // no client certificate and key from the .postgresql directory of the process user: the driver takes no
+    // certificate for an empty name
+    {"sslcert", ""},
+};
+
+//! the further properties of a MySQL or MariaDB connection that has only its own values
+const std::vector<std::pair<std::string, std::string>> my_own_values_properties = {
+    // no client certificate from the key store of the JVM (javax.net.ssl.keyStore); a driver without the property
+    // ignores it: Connector/J has it since 8.0.22 (on by default), and the MariaDB driver since 3.4.0 (off by default)
+    {"fallbackToSystemKeyStore", "false"},
+};
+
+//! What a URL says about the user of the connection
+struct UrlUser {
+    //! true if the user must have a value, if the URL has the parameter
+    bool check;
+    //! true if the URL has a user
+    bool found = false;
+    //! true if the URL has a password; only set for an Oracle URL
+    bool password = false;
+};
+
 const QoreJdbcDriverPolicy mysql_policy = {
     "mysql",
     // not the legacy com.mysql.jdbc.Driver class, which is also the class of the Connector/J 5.1 drivers, whose
@@ -250,9 +277,22 @@ bool check_param(const QoreJdbcDriverPolicy& policy, const std::string& name, st
     return false;
 }
 
+//! Checks the value of a user parameter: an empty one replaces the user of the datasource with none
+bool check_user_value(const QoreJdbcDriverPolicy& policy, bool has_value, UrlUser& user, std::string& error) {
+    if (!user.check) {
+        return true;
+    }
+    if (!has_value) {
+        error = std::string("the user in the '") + policy.subprotocol + "' JDBC URL is empty";
+        return false;
+    }
+    user.found = true;
+    return true;
+}
+
 //! Checks "k=v" parameters separated by \a sep from \a pos to the end of \a str; a final separator is allowed
 bool check_params(const QoreJdbcDriverPolicy& policy, const std::string& str, size_t pos, char sep,
-        std::string& error) {
+        UrlUser& user, std::string& error) {
     while (pos < str.size()) {
         size_t end = str.find(sep, pos);
         if (end == std::string::npos) {
@@ -268,13 +308,16 @@ bool check_params(const QoreJdbcDriverPolicy& policy, const std::string& str, si
         if (!check_param(policy, name, error)) {
             return false;
         }
+        if (name == "user" && !check_user_value(policy, eq != std::string::npos && eq + 1 < end, user, error)) {
+            return false;
+        }
         pos = end + 1;
     }
     return true;
 }
 
 //! Checks the URL of a driver with the "//hosts[/db][?k=v&k=v]" form (PostgreSQL, MySQL, MariaDB)
-bool check_query_url(const QoreJdbcDriverPolicy& policy, const std::string& rest, std::string& error,
+bool check_query_url(const QoreJdbcDriverPolicy& policy, const std::string& rest, UrlUser& user, std::string& error,
         bool allow_host_list) {
     // rest follows "jdbc:<subprotocol>:"
     if (rest.compare(0, 2, "//")) {
@@ -313,14 +356,14 @@ bool check_query_url(const QoreJdbcDriverPolicy& policy, const std::string& rest
         error = std::string("the '") + policy.subprotocol + "' JDBC URL has a fragment ('#')";
         return false;
     }
-    return check_params(policy, rest, pos + 1, '&', error);
+    return check_params(policy, rest, pos + 1, '&', user, error);
 }
 
 //! Checks a SQL Server URL: "//[host[\\instance][:port]][;k=v...]"
 /** Braced values (\c "{a;b}") are refused: the drivers have parsed them differently across versions, which could make
     a value a parameter of its own; a password with such characters is given as the password of the datasource
 */
-bool check_sqlserver_url(const std::string& rest, std::string& error) {
+bool check_sqlserver_url(const std::string& rest, UrlUser& user, std::string& error) {
     const QoreJdbcDriverPolicy& policy = sqlserver_policy;
     if (rest.compare(0, 2, "//")) {
         error = "only the '//host' network form of 'sqlserver' JDBC URLs can be used";
@@ -378,16 +421,24 @@ bool check_sqlserver_url(const std::string& rest, std::string& error) {
         while (ne > ns && rest[ne - 1] == ' ') {
             --ne;
         }
-        if (!check_param(policy, rest.substr(ns, ne - ns), error)) {
+        std::string name = rest.substr(ns, ne - ns);
+        if (!check_param(policy, name, error)) {
             return false;
         }
         pos = semi == std::string::npos ? rest.size() : semi;
+        if (!strcasecmp(name.c_str(), "user") || !strcasecmp(name.c_str(), "username")) {
+            // the driver ignores the spaces around a value
+            size_t v = rest.find_first_not_of(' ', eq + 1);
+            if (!check_user_value(policy, v != std::string::npos && v < pos, user, error)) {
+                return false;
+            }
+        }
     }
     return true;
 }
 
 //! Checks a DB2 URL: "//host[:port]/database[:k=v;k=v;]"
-bool check_db2_url(const std::string& rest, std::string& error) {
+bool check_db2_url(const std::string& rest, UrlUser& user, std::string& error) {
     const QoreJdbcDriverPolicy& policy = db2_policy;
     if (rest.compare(0, 2, "//")) {
         error = "only the '//host' network form of 'db2' JDBC URLs can be used";
@@ -414,11 +465,11 @@ bool check_db2_url(const std::string& rest, std::string& error) {
         error = "the database name of the 'db2' JDBC URL is invalid";
         return false;
     }
-    return check_params(policy, rest, pos + 1, ';', error);
+    return check_params(policy, rest, pos + 1, ';', user, error);
 }
 
 //! Checks an Oracle thin URL in the EZConnect form: "[user[/password]]@host:port:sid", "@[//]host[:port]/service"
-bool check_oracle_url(const std::string& rest, std::string& error) {
+bool check_oracle_url(const std::string& rest, UrlUser& user, std::string& error) {
     // rest follows "jdbc:oracle:"
     if (rest.compare(0, 5, "thin:")) {
         error = "only the 'thin' driver can be used for 'oracle' JDBC URLs";
@@ -444,6 +495,8 @@ bool check_oracle_url(const std::string& rest, std::string& error) {
                 return false;
             }
         }
+        user.found = at > 5;
+        user.password = slash;
     }
     std::string dest = rest.substr(at + 1);
     if (dest.find('?') != std::string::npos) {
@@ -534,8 +587,10 @@ bool check_oracle_url(const std::string& rest, std::string& error) {
 
 }
 
-bool qore_jdbc_check_restricted_url(const std::string& url, QoreJdbcRestrictedUrl& allowed, std::string& error) {
+bool qore_jdbc_check_restricted_url(const std::string& url, bool own_values, QoreJdbcRestrictedUrl& allowed,
+        std::string& error) {
     allowed = QoreJdbcRestrictedUrl();
+    UrlUser user{own_values};
     if (has_invalid_byte(url)) {
         error = "the JDBC URL has a control character or a non-ASCII character";
         return false;
@@ -552,46 +607,73 @@ bool qore_jdbc_check_restricted_url(const std::string& url, QoreJdbcRestrictedUr
 
     bool ok;
     if (subprotocol == "postgresql") {
-        ok = check_query_url(pg_policy, rest, error, true);
+        ok = check_query_url(pg_policy, rest, user, error, true);
         if (ok) {
             allowed.driver_classes = pg_policy.driver_classes;
             allowed.properties = pg_policy.properties;
+            if (own_values) {
+                allowed.properties.insert(allowed.properties.end(), pg_own_values_properties.begin(),
+                    pg_own_values_properties.end());
+            }
         }
     } else if (subprotocol == "mysql") {
-        ok = check_query_url(mysql_policy, rest, error, true);
+        ok = check_query_url(mysql_policy, rest, user, error, true);
         if (ok) {
             allowed.driver_classes = mysql_policy.driver_classes;
             allowed.properties = mysql_policy.properties;
+            if (own_values) {
+                allowed.properties.insert(allowed.properties.end(), my_own_values_properties.begin(),
+                    my_own_values_properties.end());
+            }
         }
     } else if (subprotocol == "mariadb") {
-        ok = check_query_url(mariadb_policy, rest, error, true);
+        ok = check_query_url(mariadb_policy, rest, user, error, true);
         if (ok) {
             allowed.driver_classes = mariadb_policy.driver_classes;
             allowed.properties = mariadb_policy.properties;
+            if (own_values) {
+                allowed.properties.insert(allowed.properties.end(), my_own_values_properties.begin(),
+                    my_own_values_properties.end());
+            }
         }
     } else if (subprotocol == "sqlserver") {
-        ok = check_sqlserver_url(rest, error);
+        ok = check_sqlserver_url(rest, user, error);
         if (ok) {
             allowed.driver_classes = sqlserver_policy.driver_classes;
             allowed.properties = sqlserver_policy.properties;
         }
     } else if (subprotocol == "db2") {
-        ok = check_db2_url(rest, error);
+        ok = check_db2_url(rest, user, error);
         if (ok) {
             allowed.driver_classes = db2_policy.driver_classes;
             allowed.properties = db2_policy.properties;
         }
     } else if (subprotocol == "oracle") {
-        ok = check_oracle_url(rest, error);
+        ok = check_oracle_url(rest, user, error);
         if (ok) {
             allowed.driver_classes = oracle_driver_classes;
+            allowed.needs_password = own_values && !user.password;
         }
     } else {
         error = "the '" + subprotocol + "' JDBC driver is not on the list of client/server drivers that cannot reach "
             "the filesystem, other destinations or classes";
         return false;
     }
+    allowed.has_user = user.found;
     return ok;
+}
+
+bool qore_jdbc_check_own_login(const QoreJdbcRestrictedUrl& allowed, bool has_user, bool has_password,
+        std::string& error) {
+    if (!has_user && !allowed.has_user) {
+        error = "the connection has no user name: the name of the system user of the process is not used";
+        return false;
+    }
+    if (!has_password && allowed.needs_password) {
+        error = "the connection has no password: a password of the driver's configuration files is not used";
+        return false;
+    }
+    return true;
 }
 
 }

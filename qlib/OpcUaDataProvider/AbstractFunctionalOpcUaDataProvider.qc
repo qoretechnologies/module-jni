@@ -415,7 +415,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         const REQUEST_GET_SERVER_STATUS = "get-server-status";
 
         #! Request type for the provider
-        const RequestType = new HashDataType("OpcUaRequest", {
+        const RequestType = (new HashDataType("OpcUaRequest")).addQoreFields({
             "action": {
                 "display_name": "Action",
                 "type": StringType,

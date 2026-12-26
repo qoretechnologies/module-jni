@@ -74,6 +74,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         addTestCase("OPC UA OpenAPI projection", \openApiProjectionTest());
         addTestCase("OPC UA schema projection artifacts", \schemaProjectionArtifactsTest());
         addTestCase("action registration", \actionRegistrationTest());
+        addTestCase("request type fields", \requestTypeFieldsTest());
         addTestCase("provider info", \providerInfoTest());
         addTestCase("example event data", \exampleEventDataTest());
         addTestCase("connection scheme", \connectionSchemeTest());
@@ -688,6 +689,23 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             by_type."json-schema".hash, "artifact hash matches content");
         assertEq("Manufacturing.schema.json", by_type."json-schema".artifact_name,
             "artifact name uses service name");
+    }
+
+    #! The request type of the functional data providers has its fields (qore#10125)
+    requestTypeFieldsTest() {
+        HashDataType rt = AbstractFunctionalOpcUaDataProvider::RequestType;
+        *hash<string, AbstractDataField> fields = rt.getFields();
+        assertEq(("action", "node_id", "node_ids", "direction", "max_results", "object_id", "method_id", "arguments",
+            "start_time", "end_time", "max_values"), keys fields);
+        # the action has its allowed values
+        assertEq(8, fields.action.getAllowedValues().size());
+        assertEq("read-value", (map $1.value, fields.action.getAllowedValues(),
+            $1.value == AbstractFunctionalOpcUaDataProvider::REQUEST_READ_VALUE)[0]);
+        # a request is checked with them
+        hash<auto> req = rt.acceptsValue({"action": "read-value", "node_id": "ns=2;s=Invented"});
+        assertEq("read-value", req.action);
+        assertThrows("TYPE-VALUE-ERROR", "field \"action\" does not accept value", \rt.acceptsValue(),
+            {"action": "invented-action"});
     }
 
     actionRegistrationTest() {

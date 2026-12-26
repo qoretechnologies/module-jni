@@ -1,0 +1,224 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires DataProvider
+%requires jni
+%requires SpreadsheetDataProvider
+%requires ExcelDataProvider
+%requires OdsDataProvider
+%requires SpreadsheetJavaBridge
+
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-spreadsheet.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-compress-1.28.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-io-2.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-codec-1.19.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-collections4-4.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-lang3-3.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-math3-3.6.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/SparseBitSet-1.3.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/log4j-api-2.25.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.25.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
+%module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetTestHelper
+%module-cmd(jni) import org.apache.poi.xssf.usermodel.XSSFWorkbook
+%module-cmd(jni) import org.apache.poi.hssf.usermodel.HSSFWorkbook
+%module-cmd(jni) import org.apache.poi.ss.util.CellRangeAddress
+%module-cmd(jni) import java.io.ByteArrayOutputStream
+
+%exec-class SpreadsheetWorkbookGridTest
+
+public class SpreadsheetWorkbookGridTest inherits QUnit::Test {
+    private {
+        hash<string, binary> fixtures;
+    }
+
+    constructor() : QUnit::Test("SpreadsheetWorkbookGridTest", "1.0", \ARGV) {
+        addTestCase("readWorkbookGrid parity with Excel and ODS for xlsx, xls, and ods", \testParity());
+        addTestCase("readWorkbookGrid merged cell ranges with zero-based bounds for xlsx, xls, and ods",
+            \testMergedRanges());
+        addTestCase("readWorkbookGrid max_rows truncation and full row_count", \testTruncation());
+        addTestCase("readWorkbookGrid rejects malformed data and non-positive max_rows", \testErrors());
+        addTestCase("readWorkbookGrid works in a sandboxed Program with no filesystem access", \testSandboxed());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        fixtures = {
+            "xlsx": SpreadsheetTestHelper::createWorkbook(False),
+            "xls": SpreadsheetTestHelper::createWorkbook(True),
+            "ods": SpreadsheetTestHelper::createOds(),
+        };
+    }
+
+    testParity() {
+        foreach string format in (Formats) {
+            hash<TabularWorkbookGrid> ours = SpreadsheetProfileDataProvider::readWorkbookGrid(fixtures{format}, 50);
+            hash<TabularWorkbookGrid> theirs = format == "ods"
+                ? OdsProfileDataProvider::readWorkbookGrid(fixtures{format}, 50)
+                : ExcelProfileDataProvider::readWorkbookGrid(fixtures{format}, 50);
+
+            assertEq(format, ours.format, format + ": format matches");
+            assertEq(sort(keys theirs), sort(keys ours), format + ": top-level keys match");
+            assertEq(("Data", "Empty", "Single", "Hidden", "Errors", "Gaps"), map $1.name, ours.sheets,
+                format + ": sheet order and names");
+            assertTrue(ours.sheets[3].hidden, format + ": Hidden sheet flagged hidden");
+            assertFalse(ours.sheets[0].hidden, format + ": Data sheet not hidden");
+
+            # Verify merged ranges have zero-based bounds
+            list<hash<TabularCellRange>> all_merged = ();
+            foreach hash<TabularSheetGrid> sh in (ours.sheets) {
+                if (sh.merged) {
+                    foreach hash<TabularCellRange> mr in (sh.merged) {
+                        assertGe(0, mr.first_row, format + ": merged first_row >= 0");
+                        assertGe(mr.first_row, mr.last_row, format + ": merged last_row >= first_row");
+                        assertGe(0, mr.first_col, format + ": merged first_col >= 0");
+                        assertGe(mr.first_col, mr.last_col, format + ": merged last_col >= first_col");
+                        push all_merged, mr;
+                    }
+                }
+            }
+
+            # Compare all non-Errors sheets identically with ExcelProfileDataProvider / OdsProfileDataProvider
+            # (on the Errors sheet, SpreadsheetDataProvider drops trailing null error cells while keeping the formula)
+            list<hash<TabularSheetGrid>> our_non_err = select ours.sheets, $1.name != "Errors";
+            list<hash<TabularSheetGrid>> their_non_err = select theirs.sheets, $1.name != "Errors";
+            assertEq(their_non_err, our_non_err, format + ": non-error sheets match reference provider");
+            assertEq(theirs.named_ranges, ours.named_ranges, format + ": named_ranges match");
+            hash<TabularSheetGrid> err_sh = (select ours.sheets, $1.name == "Errors")[0];
+            assertEq({"B2": "1/0"}, err_sh.formulas, format + ": Errors sheet formula preserved");
+        }
+    }
+
+    private binary createMergedExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        auto sh = wb.createSheet("Merged");
+        auto r0 = sh.createRow(0);
+        r0.createCell(0).setCellValue("Banner");
+        auto r1 = sh.createRow(1);
+        r1.createCell(0).setCellValue("Left");
+        r1.createCell(1).setCellValue("Tall");
+        r1.createCell(2).setCellValue(10.0);
+        auto r2 = sh.createRow(2);
+        r2.createCell(0).setCellValue("Bottom");
+        r2.createCell(2).setCellValue(20.0);
+        sh.addMergedRegion(new CellRangeAddress(0, 0, 0, 2));
+        sh.addMergedRegion(new CellRangeAddress(1, 2, 1, 1));
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary createMergedOds() {
+        string table = "<table:table table:name=\"Merged\">"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\" table:number-columns-spanned=\"3\">"
+            + "<text:p>Banner</text:p></table:table-cell>"
+            + "<table:covered-table-cell/><table:covered-table-cell/>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Left</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\" table:number-rows-spanned=\"2\">"
+            + "<text:p>Tall</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"10\"><text:p>10</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Bottom</text:p></table:table-cell>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"20\"><text:p>20</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>";
+        return SpreadsheetTestHelper::createOds(table, 0);
+    }
+
+    testMergedRanges() {
+        hash<string, binary> merged_fixtures = {
+            "xlsx": createMergedExcel(False),
+            "xls": createMergedExcel(True),
+            "ods": createMergedOds(),
+        };
+        list<hash<TabularCellRange>> expected_merged = (
+            <TabularCellRange>{"first_row": 0, "last_row": 0, "first_col": 0, "last_col": 2},
+            <TabularCellRange>{"first_row": 1, "last_row": 2, "first_col": 1, "last_col": 1},
+        );
+        foreach string format in (Formats) {
+            hash<TabularWorkbookGrid> ours = SpreadsheetProfileDataProvider::readWorkbookGrid(merged_fixtures{format}, 50);
+            hash<TabularWorkbookGrid> theirs = format == "ods"
+                ? OdsProfileDataProvider::readWorkbookGrid(merged_fixtures{format}, 50)
+                : ExcelProfileDataProvider::readWorkbookGrid(merged_fixtures{format}, 50);
+            assertEq(format, ours.format, format + ": format");
+            assertEq(1, ours.sheets.size(), format + ": 1 sheet");
+            assertEq("Merged", ours.sheets[0].name, format + ": sheet name");
+            assertEq(expected_merged, ours.sheets[0].merged, format + ": zero-based merged cell ranges");
+            assertEq(theirs, ours, format + ": merged workbook grid matches reference provider");
+        }
+    }
+
+    testTruncation() {
+        foreach string format in (Formats) {
+            hash<TabularWorkbookGrid> full = SpreadsheetProfileDataProvider::readWorkbookGrid(fixtures{format}, 50);
+            hash<TabularWorkbookGrid> partial = SpreadsheetProfileDataProvider::readWorkbookGrid(fixtures{format}, 2);
+
+            assertEq(format, partial.format, format + ": partial format");
+            assertEq(2, partial.sheets[0].rows.size(), format + ": max_rows=2 keeps 2 rows");
+            assertEq(4, partial.sheets[0].row_count, format + ": full row_count preserved despite max_rows=2");
+            assertEq(full.sheets[0].rows[0], partial.sheets[0].rows[0], format + ": row 0 matches");
+            assertEq(full.sheets[0].rows[1], partial.sheets[0].rows[1], format + ": row 1 matches");
+
+            # Blanks preserved in Gaps sheet
+            hash<TabularSheetGrid> gaps = (select full.sheets, $1.name == "Gaps")[0];
+            assertGt(0, gaps.rows.size(), format + ": Gaps sheet has rows");
+        }
+    }
+
+    testErrors() {
+        assertThrows("SPREADSHEET-FORMAT-ERROR", \SpreadsheetProfileDataProvider::readWorkbookGrid(),
+            (binary("not a spreadsheet"), 10), "malformed bytes throw SPREADSHEET-FORMAT-ERROR");
+        assertThrows("SPREADSHEET-FORMAT-ERROR", \SpreadsheetProfileDataProvider::readWorkbookGrid(),
+            (binary(), 10), "empty bytes throw SPREADSHEET-FORMAT-ERROR");
+        foreach string format in (Formats) {
+            assertThrows("SPREADSHEET-OPTION-ERROR", \SpreadsheetProfileDataProvider::readWorkbookGrid(),
+                (fixtures{format}, 0), format + ": max_rows=0 throws SPREADSHEET-OPTION-ERROR");
+            assertThrows("SPREADSHEET-OPTION-ERROR", \SpreadsheetProfileDataProvider::readWorkbookGrid(),
+                (fixtures{format}, -5), format + ": negative max_rows throws SPREADSHEET-OPTION-ERROR");
+        }
+    }
+
+    testSandboxed() {
+        if (get_module_hash().jni.info.uncontrolled_api_enforcement) {
+            testSkip("this jni module enforces qore#7832 step 1 without library-module relief");
+        }
+        SandboxManager mgr();
+        mgr.setFilesystemDefaultPolicy(False);
+        mgr.setNetworkDefaultPolicy(False);
+        Program p(PO_NEW_STYLE | PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_EXTERNAL_PROCESS);
+        p.setSandboxManager(mgr);
+        p.parse("
+%requires SpreadsheetDataProvider
+hash<TabularWorkbookGrid> sub read_grid(binary data, int max_rows) {
+    return SpreadsheetProfileDataProvider::readWorkbookGrid(data, max_rows);
+}
+", "sandboxed-workbook-grid");
+
+        foreach string format in (Formats) {
+            hash<TabularWorkbookGrid> expected = SpreadsheetProfileDataProvider::readWorkbookGrid(fixtures{format}, 5);
+            hash<TabularWorkbookGrid> actual = p.callFunction("read_grid", fixtures{format}, 5);
+            assertEq(expected, actual, format + ": sandboxed readWorkbookGrid matches direct call");
+        }
+    }
+}

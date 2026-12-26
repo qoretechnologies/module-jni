@@ -427,6 +427,8 @@ foreach hash<auto> column in (result.schemaV2()) {
       driver
     - \c "lob-max-size": @ref jdbc_option_lob_max_size "the most bytes or characters" read from a large object whose
       length the driver does not give
+    - \c "no-process-defaults": @ref jdbc_option_no_process_defaults "uses only the values given in the datasource", and
+      none that a \c jdbc driver takes from the process
     - \c "numeric-numbers": return received \c SQL_NUMERIC and \c SQL_DECIMAL values as arbitrary-precision numbers
       (Qore number values)
     - \c "optimal-numbers": return received \c SQL_NUMERIC and \c SQL_DECIMAL values as integers if possible, if not
@@ -562,6 +564,8 @@ foreach hash<auto> column in (result.schemaV2()) {
     - the driver that \c DriverManager selects for the URL is of one of the classes of the table: it makes the
       connection, so no other driver on the classpath that accepts the URL can serve it
 
+    A connection that sandboxed code chose has these limits too, and @ref jdbc_own_values "only its own values".
+
     |!Driver|!URL forms|!Driver classes
     |PostgreSQL|\c postgresql://host[:port][,host[:port]...][/database][?params]|\c org.postgresql.Driver
     |MySQL|\c mysql://host[:port][,host[:port]...][/database][?params]|\c com.mysql.cj.jdbc.Driver
@@ -603,9 +607,9 @@ foreach hash<auto> column in (result.schemaV2()) {
     client certificate and root certificate of a TLS connection from the user's \c .postgresql directory, as
     \c libpq does; the MySQL and MariaDB drivers present the client certificate of the JVM's key store
     (\c javax.net.ssl.keyStore) to a server of a TLS connection; and the Oracle driver uses the \c ojdbc.properties
-    file and a wallet of its \c TNS_ADMIN directory.  The user and password of a datasource are sent to the server
-    that the URL names, so trusted code that sets them on a datasource whose URL restricted code can set lets that
-    code choose the server that receives them.
+    file and a wallet of its \c TNS_ADMIN directory (see also @ref jdbc_own_values).  The user and password of a
+    datasource are sent to the server that the URL names, so trusted code that sets them on a datasource whose URL
+    restricted code can set lets that code choose the server that receives them.
 
     The code that opens the connection is not judged by its parse options: a connection that trusted code chose is a
     capability that trusted code can lend to restricted code, which can then use it, also to open new connections of
@@ -617,6 +621,58 @@ foreach hash<auto> column in (result.schemaV2()) {
     without it, such a datasource is judged by the sandbox only.  Without a %Qore
     library that records the code that chose a connection, the connection is judged by the setter of the \c url
     option, and otherwise by the code that opens it.
+
+    @subsection jdbc_own_values Connections with Only Their Own Values
+
+    A driver completes a connection with values of the process, such as the name of the system user and the user's
+    password file.  They belong to the host, so a connection that sandboxed code chose, or library code that acts for
+    it, does not use them:
+    - the driver and the URL must be on the lists of @ref jdbc_restricted_choosers, whatever parse options the code has,
+      and the connection has the properties given there
+    - the datasource or the URL must have a user name; a URL with an empty \c user parameter is refused
+    - PostgreSQL: the connection also has an empty \c password, unless the datasource or the URL has one, and an empty
+      \c sslcert, so that the driver does not look for a password in the \c .pgpass file, or for a client certificate
+      and key in the \c .postgresql directory, of the user of the process
+    - MySQL and MariaDB: the connection also has \c fallbackToSystemKeyStore with \c false, so that the driver does not
+      present the client certificate of the JVM's key store; MySQL Connector/J knows the property from version 8.0.22,
+      and MariaDB Connector/J from version 3.4.0
+    - Oracle: the datasource or the URL must have a password too, as the driver can take one from its configuration
+      files
+
+    Restricting parse options without a sandbox do not have this effect.  The code of a sandbox that trusts it with
+    uncontrolled APIs can read these values itself, so its connections use them, unless the code has \c PO_NO_FILESYSTEM
+    or \c PO_NO_EXTERNAL_INFO.  Trusted code that chose the connection inside \c SandboxManager::callWithSystemPolicy()
+    or in a \c SandboxManager::createSystemPolicyCall() capability on behalf of a sandboxed caller acts as the system, so
+    its connections use them too; such code sets the \c no-process-defaults option if they must not.
+
+    Connections with only their own values still use the root certificates of the user's \c .postgresql directory, which
+    verify the server; the client certificate of the JVM's key store with older versions of the MySQL and MariaDB
+    drivers; and the Oracle driver still reads its \c ojdbc.properties file and the wallet of its \c TNS_ADMIN
+    directory for its other settings.
+
+    The connections and data providers of the \c JdbcDataProvider and \c FlywayDataProvider modules, which connect
+    without a datasource, follow the same rule: sandboxed code that creates one, or that gives options to one that it
+    was lent or changes its user name or password, chose the connection that it makes, and a connection that trusted
+    code created and lent without options uses the values that trusted code uses.  Trusted code that uses such a
+    connection itself makes it as its own, also after sandboxed code has changed the user name or the password; the URL
+    is always the one that the connection was created with.  Other modules that connect with a JDBC driver themselves
+    can use @ref Jni::org::qore::jni::jdbc_own_values_required() "jdbc_own_values_required()" and
+    @ref Jni::org::qore::jni::jdbc_get_own_values() "jdbc_get_own_values()".
+
+    @subsection jdbc_option_no_process_defaults jdbc no-process-defaults Option
+
+    If the \c no-process-defaults option is @ref True (default: @ref False), every connection of the datasource has
+    @ref jdbc_own_values "only its own values", whoever configured it.  It is for code that opens connections with the
+    values of somebody else:
+    @code{.py}
+Datasource ds("jdbc:user/pass@ignored{url=postgresql://db.example.com/sales,no-process-defaults=True}");
+    @endcode
+
+    The name of the option is accepted in any case.  The value is a boolean, \c 0 or \c 1, or one of the texts
+    \c true, \c false, \c yes, \c no, \c on, \c off, \c 1 and \c 0 in any case; any other value is refused with
+    \c JDBC-OPTION-ERROR.  The option counts as one that chooses the connection, so the code that sets it is judged as
+    the code that sets the \c url option is.  A connection that sandboxed code chose is always made in this way, also
+    if the option is @ref False.
 
     @subsection jdbc_sandbox_reconnect Reconnecting a Lost Connection
 

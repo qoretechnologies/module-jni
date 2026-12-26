@@ -1,0 +1,646 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The PostgreSQL JDBC driver completes a connection with a password file, a client certificate and the user name of the
+# process; a connection that sandboxed code chose, or that has the no-process-defaults option, has only the values of
+# its datasource.  The driver connects to a listener of this test, which records the login that arrives: no server and
+# no login of the environment is used.  The needed driver is the jar in PGJDBC_JAR; the test skips without it.
+# The data providers and connections of the JdbcDataProvider and FlywayDataProvider modules connect without a Datasource
+# and follow the same rule: the values that sandboxed code chose, as the creator or with options, are the only ones.
+# The properties that the module gives to each driver are tested in jni-jdbc-restricted-url.qtest.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires jni
+%requires JdbcDataProvider
+%requires FlywayDataProvider
+%requires QUnit
+%requires FsUtil
+%requires Util
+
+%module-cmd(jni) import java.lang.System
+
+%exec-class JniJdbcProcessDefaultsTest
+
+#! A listener that asks for the password in clear text, records the login and refuses it
+class LoginListener {
+    public {
+        int port;
+    }
+
+    private {
+        const Timeout = 20s;
+        #! the request codes of the PostgreSQL protocol
+        const SslRequest = 80877103;
+        const GssEncRequest = 80877104;
+
+        Socket listener();
+        Counter running(1);
+        bool stopped = False;
+        bool tls;
+        Mutex lck();
+        list<hash<auto>> logins = ();
+    }
+
+    constructor(bool tls) {
+        self.tls = tls;
+        listener.bindINET("127.0.0.1", 0, True);
+        listener.listen();
+        port = listener.getSocketInfo().port;
+        background run();
+    }
+
+    #! ends the listener and returns the logins that arrived
+    list<hash<auto>> stop() {
+        stopped = True;
+        {
+            # the thread waits for a connection
+            Socket s();
+            s.connectINET("127.0.0.1", port, Timeout);
+            s.close();
+        }
+        running.waitForZero();
+        return logins;
+    }
+
+    private run() {
+        on_exit running.dec();
+        while (True) {
+            Socket s = listener.accept();
+            if (stopped) {
+                return;
+            }
+            try {
+                hash<auto> login = serve(s);
+                AutoLock al(lck);
+                logins += login;
+            } catch (hash<ExceptionInfo> ex) {
+                AutoLock al(lck);
+                logins += {"error": ex.err + ": " + ex.desc};
+            }
+        }
+    }
+
+    private hash<auto> serve(Socket s) {
+        hash<auto> rv;
+        int len;
+        while (True) {
+            len = s.recvi4(Timeout);
+            int code = s.recvi4(Timeout);
+            if (code == SslRequest && tls) {
+                s.send("S", Timeout);
+                s.setCertificate(new SSLCertificate(JniJdbcProcessDefaultsTest::Cert));
+                s.setPrivateKey(new SSLPrivateKey(JniJdbcProcessDefaultsTest::Key));
+                # ask for a client certificate and take any
+                s.setSslVerifyMode(SSL_VERIFY_PEER);
+                s.acceptAllCertificates(True);
+                s.captureRemoteCertificates(True);
+                s.upgradeServerToSSL(Timeout);
+                *SSLCertificate cert = s.getRemoteCertificate();
+                rv.cert = exists cert ? cert.getSubjectHash().commonName : NOTHING;
+                continue;
+            }
+            if (code == SslRequest || code == GssEncRequest) {
+                s.send("N", Timeout);
+                continue;
+            }
+            break;
+        }
+        # the startup message: names and values that end with a zero byte
+        list<string> l = getStrings(s.recvBinary(len - 8, Timeout));
+        for (int i = 0; i + 1 < l.size() && l[i]; i += 2) {
+            if (l[i] == "user") {
+                rv.user = l[i + 1];
+            }
+        }
+        # AuthenticationCleartextPassword
+        s.send("R", Timeout);
+        s.sendi4(8, Timeout);
+        s.sendi4(3, Timeout);
+        string type = s.recv(1, Timeout);
+        if (type != "p") {
+            throw "PROTOCOL-ERROR", sprintf("unexpected message %y", type);
+        }
+        rv.password = getStrings(s.recvBinary(s.recvi4(Timeout) - 4, Timeout))[0];
+        # the login is refused with "invalid_password"
+        binary msg = binary("SERROR") + <00> + binary("C28P01") + <00> + binary("Mrefused by the test") + <0000>;
+        s.send("E", Timeout);
+        s.sendi4(msg.size() + 4, Timeout);
+        s.send(msg, Timeout);
+        return rv;
+    }
+
+    private static list<string> getStrings(binary b) {
+        list<string> rv = ();
+        int start = 0;
+        for (int i = 0; i < b.size(); ++i) {
+            if (!b[i]) {
+                rv += i > start ? b.substr(start, i - start).toString("UTF-8") : "";
+                start = i + 1;
+            }
+        }
+        return rv;
+    }
+}
+
+class JniJdbcProcessDefaultsTest inherits QUnit::Test {
+    public {
+        #! a certificate and key without any use, made for this test
+        const Cert = "-----BEGIN CERTIFICATE-----
+MIIBizCCATGgAwIBAgIUeJMkSBvqo6oM1jtKAQk6wwiUmswwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPaW52ZW50ZWQtY2xpZW50MCAXDTI2MTIyNTIwMjU0OVoYDzIx
+MjYxMjAxMjAyNTQ5WjAaMRgwFgYDVQQDDA9pbnZlbnRlZC1jbGllbnQwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAATgJc8tMfDGEpAKIwXfKj26rJx9i/T0qjCNXdGG
+mbO+3NY4XxCY8r2Q+KQPUDyRObaBjN+b1vw1P4QsXPliHeAfo1MwUTAdBgNVHQ4E
+FgQUpEJaqzB4NIWxG6IWZYacM7simPowHwYDVR0jBBgwFoAUpEJaqzB4NIWxG6IW
+ZYacM7simPowDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiAppg8j
+i0gVlGwzI3muhGhrgDe0pRjo9dz9RqrZ6m3tzQIhAPNhaUA4+c3ULFg3DcwMdSRt
+4VsZnJSplZtXItbx1H7E
+-----END CERTIFICATE-----";
+        const Key = "-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgd/JefVUY6CdjhNN9
+VNvyVS23wtwVLJx02JcmnAtrWeKhRANCAATgJc8tMfDGEpAKIwXfKj26rJx9i/T0
+qjCNXdGGmbO+3NY4XxCY8r2Q+KQPUDyRObaBjN+b1vw1P4QsXPliHeAf
+-----END PRIVATE KEY-----";
+    }
+
+    private {
+        const Option = "no-process-defaults";
+        const User = "invented-user";
+        const Password = "invented-password";
+        const FilePassword = "password-of-the-invented-file";
+        const CertName = "invented-client";
+
+        const ChooserSource = "%modern
+nothing sub set_url(Datasource ds, string url) {
+    ds.setOption(\"url\", url);
+}
+";
+
+        #! the code that uses the modules that connect themselves; each function connects once
+        const ProviderSource = "%modern
+AbstractConnection sub jdbc_conn(hash<auto> opts) {
+    return new JdbcConnection(\"c\", \"c\", \"jdbc-dp://name\", {}, opts);
+}
+
+AbstractConnection sub flyway_conn(hash<auto> opts) {
+    return new FlywayConnection(\"c\", \"c\", \"flyway://name\", {}, opts - \"driver_class\");
+}
+
+AbstractConnection sub jdbc_config(hash<auto> opts) {
+    return new JdbcConnection({\"name\": \"c\", \"desc\": \"c\", \"url\": \"jdbc-dp://name\", \"opts\": opts});
+}
+
+AbstractConnection sub flyway_config(hash<auto> opts) {
+    return new FlywayConnection({\"name\": \"c\", \"desc\": \"c\", \"url\": \"flyway://name\", \"opts\": opts - \"driver_class\"});
+}
+
+AbstractConnection sub remake(AbstractConnection conn) {
+    return cast<AbstractConnection>(Serializable::deserialize(conn.serialize()));
+}
+
+nothing sub change(AbstractConnection conn, hash<auto> login) {
+    foreach hash<auto> i in (login.pairIterator()) {
+        if (exists i.value) {
+            conn.opts{i.key} = i.value;
+        } else {
+            remove conn.opts{i.key};
+        }
+    }
+}
+
+nothing sub jdbc_get(AbstractConnection conn, *hash<auto> opts) {
+    conn.get(True, opts).close();
+}
+
+nothing sub jdbc_dp(AbstractConnection conn, *hash<auto> opts) {
+    JdbcDataProvider dp(cast<JdbcConnection>(conn), opts);
+}
+
+nothing sub jdbc_options(hash<auto> opts) {
+    JdbcDataProvider dp(opts);
+}
+
+nothing sub flyway_get(AbstractConnection conn, *hash<auto> opts) {
+    conn.get(True, opts).info();
+}
+
+nothing sub flyway_dp(AbstractConnection conn, *hash<auto> opts) {
+    FlywayDataProvider dp(cast<FlywayConnection>(conn), opts);
+    dp.getChildProviderEx(\"info\").searchRecords().next();
+}
+
+nothing sub flyway_options(hash<auto> opts) {
+    FlywayDataProvider dp(opts - \"driver_class\");
+    dp.getChildProviderEx(\"info\").searchRecords().next();
+}
+";
+
+        *string jar = ENV.PGJDBC_JAR;
+        TmpDir tmp("jni-jdbc-process-defaults-");
+    }
+
+    constructor() : Test("JNI jdbc values of the process", "1.0", \ARGV) {
+        addTestCase("the password file", \passwordTest());
+        addTestCase("the client certificate", \certificateTest());
+        addTestCase("the user name", \userTest());
+        addTestCase("the client certificate: modules that connect themselves", \providerTest());
+        addTestCase("modules that connect themselves: a login that was changed", \changedLoginTest());
+        addTestCase("modules that connect themselves: other drivers", \providerDriverTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        # the files of the user of the process, in a directory of the test
+        writeFile("pgpass", "*:*:*:*:" + FilePassword + "\n");
+        mkdir(tmp.path + "/.postgresql", 0700);
+        writeFile(".postgresql/postgresql.crt", Cert);
+        writeFile(".postgresql/postgresql.pk8", parse_base64_string(foldl $1 + $2,
+            (select Key.split("\n"), $1 !~ /^-/)));
+    }
+
+    setUp() {
+        if (!jar || !is_file(jar)) {
+            testSkip("no PostgreSQL JDBC driver in PGJDBC_JAR");
+        }
+    }
+
+    private writeFile(string name, data contents) {
+        File f();
+        f.open2(tmp.path + "/" + name, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+        f.write(contents);
+        f.close();
+    }
+
+    #! sets a system property and returns the code that restores it
+    private static code setProperty(string name, string value) {
+        *string old = System::getProperty(name);
+        System::setProperty(name, value);
+        return sub () {
+            if (exists old) {
+                System::setProperty(name, old);
+            } else {
+                System::clearProperty(name);
+            }
+        };
+    }
+
+    #! returns the ways to choose a connection: the name, and if the values of the process are used
+    private static hash<string, bool> getWays() {
+        return {
+            "trusted": True,
+            "sandboxed": False,
+            "sandboxed, files": False,
+            "sandboxed, trusted with everything": True,
+            # parse options without a sandbox
+            "restricted": True,
+            "trusted, option False": True,
+            "trusted, option True": False,
+            "sandboxed, option False": False,
+            "restricted, option True": False,
+        };
+    }
+
+    #! opens a connection to the listener in the given way and returns the logins that arrived
+    private hash<auto> connect(string way, hash<auto> conf, string params = "", bool tls = False) {
+        hash<auto> opts = {} + {"classpath": jar};
+        if (way =~ /option/) {
+            opts{Option} = way =~ /True/ ? True : False;
+        }
+        hash<auto> rv;
+        # nothing after this may raise an exception outside of the block that ends the listener
+        LoginListener listener(tls);
+        {
+            on_exit rv.logins = listener.stop();
+            string url = sprintf("postgresql://127.0.0.1:%d/db?sslmode=%s%s", listener.port,
+                tls ? "require" : "disable", params);
+            try {
+                Datasource ds({"type": "jdbc", "db": "ignored"} + conf + {"options": opts});
+                if (way !~ /^trusted/) {
+                    Program p(way =~ /everything/ ? PO_DEFAULT
+                        : way =~ /files/ ? PO_NO_FILESYSTEM
+                        : PO_NO_FILESYSTEM | PO_NO_EXTERNAL_INFO);
+                    if (way =~ /^sandboxed/) {
+                        SandboxManager sm();
+                        sm.setNetworkDefaultPolicy(True);
+                        sm.setFilesystemDefaultPolicy(True);
+                        # the jdbc driver connects only for code with this trust
+                        sm.setUncontrolledApiPolicy(True);
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+                        sm.setRawDatasourcePolicy(True);
+%endif
+                        p.setSandboxManager(sm);
+                    }
+                    p.parse(ChooserSource, "chooser");
+                    p.callFunction("set_url", ds, url);
+                } else {
+                    ds.setOption("url", url);
+                }
+                ds.open();
+                ds.close();
+            } catch (hash<ExceptionInfo> ex) {
+                rv.ex = ex;
+            }
+        }
+        return rv;
+    }
+
+    passwordTest() {
+        code restore = setProperty("org.postgresql.pgpassfile", tmp.path + "/pgpass");
+        on_exit restore();
+
+        foreach hash<auto> i in (getWays().pairIterator()) {
+            # without a password: only a connection that may use the values of the process has that of the file
+            hash<auto> r = connect(i.key, {"user": User});
+            assertGt(0, r.logins.size(), i.key);
+            foreach hash<auto> login in (r.logins) {
+                assertEq({"user": User, "password": i.value ? FilePassword : ""}, login, i.key);
+            }
+            # an error does not show it
+            assertFalse((r.ex.desc ?? "").find(FilePassword) >= 0, i.key);
+
+            # the password of the datasource
+            r = connect(i.key, {"user": User, "pass": Password});
+            assertGt(0, r.logins.size(), i.key);
+            foreach hash<auto> login in (r.logins) {
+                assertEq({"user": User, "password": Password}, login, i.key + ": password");
+            }
+            # the user and password in the URL
+            r = connect(i.key, {}, sprintf("&user=%s&password=%s", User, Password));
+            assertGt(0, r.logins.size(), i.key);
+            foreach hash<auto> login in (r.logins) {
+                assertEq({"user": User, "password": Password}, login, i.key + ": URL");
+            }
+        }
+    }
+
+    certificateTest() {
+        code restore = setProperty("user.home", tmp.path);
+        on_exit restore();
+
+        foreach hash<auto> i in (getWays().pairIterator()) {
+            hash<auto> r = connect(i.key, {"user": User, "pass": Password}, "", True);
+            assertGt(0, r.logins.size(), i.key);
+            foreach hash<auto> login in (r.logins) {
+                assertEq({"cert": i.value ? CertName : NOTHING, "user": User, "password": Password}, login, i.key);
+            }
+        }
+    }
+
+    userTest() {
+        foreach hash<auto> i in (getWays().pairIterator()) {
+            hash<auto> r = connect(i.key, {"pass": Password});
+            if (i.value) {
+                # the driver takes the name of the system user; the value is not shown
+                assertGt(0, r.logins.size(), i.key);
+                assertTrue(r.logins[0].user == System::getProperty("user.name"), i.key);
+            } else {
+                assertEq("JNI-SANDBOX-ERROR", r.ex.err, i.key);
+                assertRegex("connection has no user name", r.ex.desc ?? "", i.key);
+                assertEq((), r.logins, i.key + ": no connection is made");
+            }
+        }
+    }
+
+    #! returns a Program that uses the modules that connect themselves
+    private Program getProviderProgram(int opts, bool sandbox) {
+        Program p(opts);
+        map p.loadModule($1), ("jni", "JdbcDataProvider", "FlywayDataProvider");
+        if (sandbox) {
+            SandboxManager sm();
+            # the modules connect only for code with this trust, in a sandbox that restricts neither files nor the
+            # network, also not the ports that code listens on
+            sm.setNetworkDefaultPolicy(True);
+            sm.setNetworkBindDefaultPolicy(True);
+            sm.setFilesystemDefaultPolicy(True);
+            sm.setUncontrolledApiPolicy(True);
+            p.setSandboxManager(sm);
+        }
+        p.parse(ProviderSource, "providers");
+        return p;
+    }
+
+    #! calls the code with the options of a connection to a listener that asks for a client certificate
+    private hash<auto> connectProvider(code c) {
+        hash<auto> rv;
+        # nothing after this may raise an exception outside of the block that ends the listener
+        LoginListener listener(True);
+        {
+            on_exit rv.logins = listener.stop();
+            try {
+                c({
+                    "url": sprintf("jdbc:postgresql://127.0.0.1:%d/db?sslmode=require", listener.port),
+                    "user": User,
+                    "password": Password,
+                    "driver_class": "org.postgresql.Driver",
+                });
+            } catch (hash<ExceptionInfo> ex) {
+                rv.ex = ex;
+            }
+        }
+        return rv;
+    }
+
+    #! makes the driver visible for Flyway and the values of the process those of the test; returns the code to undo it
+    private code setUpProviders() {
+        # the class loader of Flyway must see the driver, and code that is restricted cannot give a classpath
+        Program loader();
+        loader.loadModule("jni");
+        loader.issueModuleCmd("jni", "global-add-classpath " + jar);
+        return setProperty("user.home", tmp.path);
+    }
+
+    providerTest() {
+        code restore = setUpProviders();
+        on_exit restore();
+
+        Program host = getProviderProgram(PO_DEFAULT, False);
+        Program sandboxed = getProviderProgram(PO_NO_EXTERNAL_INFO, True);
+        Program trusted = getProviderProgram(PO_DEFAULT, True);
+        Program restricted = getProviderProgram(PO_NO_EXTERNAL_INFO, False);
+
+        foreach string mod in ("jdbc", "flyway") {
+            code check = sub (string label, bool process, code c) {
+                hash<auto> r = connectProvider(c);
+                label = mod + ": " + label;
+                assertGt(0, r.logins.size(), sprintf("%s: %s: %s", label, r.ex.err, r.ex.desc));
+                foreach hash<auto> login in (r.logins) {
+                    assertEq({"cert": process ? CertName : NOTHING, "user": User, "password": Password}, login, label);
+                }
+                assertFalse((r.ex.desc ?? "").find(Password) >= 0, label + ": the error does not show the password");
+            };
+            foreach hash<auto> i in ((
+                {"name": "host", "p": host, "process": True},
+                {"name": "sandboxed", "p": sandboxed, "process": False},
+                {"name": "sandboxed, trusted with everything", "p": trusted, "process": True},
+                {"name": "restricted", "p": restricted, "process": True},
+            )) {
+                Program p = i.p;
+                check(i.name + ": data provider with options", i.process, sub (hash<auto> opts) {
+                    p.callFunction(mod + "_options", opts);
+                });
+                foreach string how in ("get", "dp") {
+                    check(i.name + ": own connection: " + how, i.process, sub (hash<auto> opts) {
+                        p.callFunction(mod + "_" + how, p.callFunction(mod + "_conn", opts));
+                    });
+                    # the creator chose the values, whoever connects
+                    check(i.name + ": connection used by the host: " + how, i.process, sub (hash<auto> opts) {
+                        host.callFunction(mod + "_" + how, p.callFunction(mod + "_conn", opts));
+                    });
+                    check(i.name + ": connection of the host: " + how, True, sub (hash<auto> opts) {
+                        p.callFunction(mod + "_" + how, host.callFunction(mod + "_conn", opts));
+                    });
+                    # the user of the connection chooses the options that it gives
+                    check(i.name + ": connection of the host with options: " + how, i.process, sub (hash<auto> opts) {
+                        p.callFunction(mod + "_" + how, host.callFunction(mod + "_conn", opts), {"user": User});
+                    });
+                    # a copy that is made from data has the creator that makes it
+                    check(i.name + ": deserialized connection: " + how, i.process, sub (hash<auto> opts) {
+                        AbstractConnection conn = p.callFunction(mod + "_conn", opts);
+                        host.callFunction(mod + "_" + how, p.callFunction("remake", conn));
+                    });
+                }
+            }
+        }
+    }
+
+    changedLoginTest() {
+        code restore = setUpProviders();
+        on_exit restore();
+        code restore_file = setProperty("org.postgresql.pgpassfile", tmp.path + "/pgpass");
+        on_exit restore_file();
+
+        Program host = getProviderProgram(PO_DEFAULT, False);
+        hash<string, hash<auto>> users = {
+            "host": {"p": host, "process": True},
+            "sandboxed": {"p": getProviderProgram(PO_NO_EXTERNAL_INFO, True), "process": False},
+            "sandboxed, trusted with everything": {"p": getProviderProgram(PO_DEFAULT, True), "process": True},
+            "restricted": {"p": getProviderProgram(PO_NO_EXTERNAL_INFO, False), "process": True},
+        };
+        const string OtherUser = "other-invented-user";
+        const string OtherPassword = "other-invented-password";
+        # the changes, and the login that arrives without values of the process; no user: no connection is made
+        list<hash<auto>> changes = (
+            {"name": "user", "change": {"user": OtherUser}, "login": {"user": OtherUser, "password": Password}},
+            {"name": "password", "change": {"password": OtherPassword},
+                "login": {"user": User, "password": OtherPassword}},
+            {"name": "no password", "change": {"password": NOTHING}, "login": {"user": User, "password": ""}},
+            {"name": "user, no password", "change": {"user": OtherUser, "password": NOTHING},
+                "login": {"user": OtherUser, "password": ""}},
+            {"name": "no user", "change": {"user": NOTHING}},
+            {"name": "no user and no password", "change": {"user": NOTHING, "password": NOTHING}},
+        );
+
+        foreach string mod in ("jdbc", "flyway") {
+            foreach string how in ("get", "dp") {
+                foreach hash<auto> i in (users.pairIterator()) {
+                    Program p = i.value.p;
+                    foreach hash<auto> c in (changes) {
+                        string label = sprintf("%s: %s: %s: %s", mod, how, i.key, c.name);
+                        hash<auto> r = connectProvider(sub (hash<auto> opts) {
+                            AbstractConnection conn = host.callFunction(mod + "_conn", opts);
+                            p.callFunction("change", conn, c.change);
+                            p.callFunction(mod + "_" + how, conn);
+                        });
+                        checkChanged(label, i.value.process, c.login, r);
+                    }
+                    # changed and set back: the connection of the host as it was
+                    hash<auto> r = connectProvider(sub (hash<auto> opts) {
+                        AbstractConnection conn = host.callFunction(mod + "_conn", opts);
+                        p.callFunction("change", conn, {"user": OtherUser});
+                        p.callFunction("change", conn, {"user": User});
+                        p.callFunction(mod + "_" + how, conn);
+                    });
+                    checkChanged(sprintf("%s: %s: %s: set back", mod, how, i.key), True,
+                        {"user": User, "password": Password}, r);
+                }
+                # without the login of the members, sandboxed code has that of the URL, which the host has given
+                hash<auto> url_login = connectProvider(sub (hash<auto> opts) {
+                    opts.url += sprintf("&user=%s&password=%s", OtherUser, OtherPassword);
+                    AbstractConnection conn = host.callFunction(mod + "_conn", opts);
+                    Program p = users.sandboxed.p;
+                    p.callFunction("change", conn, {"user": NOTHING, "password": NOTHING});
+                    p.callFunction(mod + "_" + how, conn);
+                });
+                checkChanged(sprintf("%s: %s: the login of the URL", mod, how), False,
+                    {"user": OtherUser, "password": OtherPassword}, url_login);
+                # the other ways to create the connection of the host; unchanged and changed
+                foreach string way in ("config", "deserialized") {
+                    foreach *string user in ((NOTHING, OtherUser)) {
+                        hash<auto> r = connectProvider(sub (hash<auto> opts) {
+                            AbstractConnection conn = way == "config"
+                                ? host.callFunction(mod + "_config", opts)
+                                : host.callFunction("remake", host.callFunction(mod + "_conn", opts));
+                            Program p = users.sandboxed.p;
+                            if (user) {
+                                p.callFunction("change", conn, {"user": user});
+                            }
+                            p.callFunction(mod + "_" + how, conn);
+                        });
+                        checkChanged(sprintf("%s: %s: %s: user %y", mod, how, way, user), !user,
+                            {"user": user ?? User, "password": Password}, r);
+                    }
+                }
+                # the host uses a connection that sandboxed code has changed: it is the connection of the host
+                hash<auto> r = connectProvider(sub (hash<auto> opts) {
+                    AbstractConnection conn = host.callFunction(mod + "_conn", opts);
+                    Program p = users.sandboxed.p;
+                    p.callFunction("change", conn, {"user": OtherUser});
+                    host.callFunction(mod + "_" + how, conn);
+                });
+                checkChanged(sprintf("%s: %s: used by the host after the change", mod, how), True,
+                    {"user": OtherUser, "password": Password}, r);
+            }
+        }
+    }
+
+    #! checks the logins of a changed connection; a value of the process is never shown
+    private checkChanged(string label, bool process, *hash<auto> login, hash<auto> r) {
+        assertFalse((r.ex.desc ?? "").find(FilePassword) >= 0, label + ": the error does not show the password");
+        if (!process && !login) {
+            assertEq("JNI-SANDBOX-ERROR", r.ex.err, label + ": " + r.ex.desc);
+            assertRegex("connection has no user name", r.ex.desc ?? "", label);
+            assertEq((), r.logins, label + ": no connection is made");
+            return;
+        }
+        assertGt(0, r.logins.size(), sprintf("%s: %s: %s", label, r.ex.err, r.ex.desc));
+        foreach hash<auto> l in (r.logins) {
+            assertEq(process ? CertName : NOTHING, l.cert, label + ": certificate");
+            if (login) {
+                assertEq(login.user, l.user, label + ": user");
+                assertTrue(l.password == (process && !login.password ? FilePassword : login.password),
+                    label + ": password");
+            }
+        }
+    }
+
+    providerDriverTest() {
+        Program sandboxed = getProviderProgram(PO_NO_EXTERNAL_INFO, True);
+        foreach string mod in ("jdbc", "flyway") {
+            foreach string how in ("get", "dp", "options") {
+                foreach hash<auto> i in ({
+                    "jdbc:h2:mem:x": "'h2' JDBC driver is not on the list",
+                    "jdbc:postgresql://127.0.0.1:1/db?sslcert=x": "parameter 'sslcert'",
+                }.pairIterator()) {
+                    hash<auto> opts = {"url": i.key, "user": User, "password": Password};
+                    *hash<ExceptionInfo> ex;
+                    try {
+                        sandboxed.callFunction(mod + "_" + how, how == "options"
+                            ? opts
+                            : sandboxed.callFunction(mod + "_conn", opts));
+                    } catch (hash<ExceptionInfo> ex0) {
+                        ex = ex0;
+                    }
+                    string label = sprintf("%s %s %s", mod, how, i.key);
+                    assertEq("JNI-SANDBOX-ERROR", ex.err, label + ": " + ex.desc);
+                    assertRegex(i.value, ex.desc ?? "", label);
+                }
+            }
+        }
+    }
+}

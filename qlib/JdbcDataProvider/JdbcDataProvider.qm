@@ -36,6 +36,7 @@
 
 # import JDK built-in JDBC classes
 %module-cmd(jni) import java.sql.DriverManager
+%module-cmd(jni) import org.qore.jni.QoreJavaApi
 
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
@@ -482,6 +483,37 @@ Jni::org::qore::jni::CreatorClasspath sub get_creator_classpath(*string classpat
         }
     }
     return new Jni::org::qore::jni::CreatorClasspath(entries);
+}
+
+#! Returns an open \c java.sql.Connection
+/** @param copts the options of the connection: \c url, \c user and \c password
+    @param own_values if True, the driver gets no value of the process: the connection is made as the \c jdbc driver
+    makes one that sandboxed code chose, only with an allow-listed driver and URL
+
+    @throw JNI-SANDBOX-ERROR \a own_values is True, and the driver or the URL is not allowed for such a connection
+*/
+object sub get_java_connection(hash<auto> copts, bool own_values) {
+    if (!own_values) {
+        return DriverManager::getConnection(copts.url, copts.user, copts.password);
+    }
+    hash<auto> own = Jni::org::qore::jni::jdbc_get_own_values(copts.url, copts.user, copts.password);
+    hash<auto> props = own.properties;
+    if (copts.user.val()) {
+        props.user = copts.user;
+    }
+    if (copts.password.val()) {
+        props.password = copts.password;
+    }
+    # the driver that is checked is the one that connects
+    auto driver = DriverManager::getDriver(copts.url);
+    string name = driver.getClass().getName();
+    QoreJavaApi::checkRestrictedJdbcDriver(name, driver.getMajorVersion(), driver.getMinorVersion(),
+        own.driver_classes);
+    *object connection = driver.connect(copts.url, props);
+    if (!connection) {
+        throw "JDBC-CONNECTION-ERROR", sprintf("the JDBC driver of class %y did not accept the URL", name);
+    }
+    return connection;
 }
 
 #! Refuses a connection whose classpath member differs from the one recorded when it was created (qore#7350)

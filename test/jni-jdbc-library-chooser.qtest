@@ -8,7 +8,8 @@
 # chose the connection (QoreDatasourceConnectChoosers::getCallerDomainRestrictions()).  Code restricted from the
 # filesystem, the network, external processes, uncontrolled APIs or embedded logic is then limited to the allow-listed
 # drivers (qore#7867), also through DbDataProvider; a datasource that trusted code creates, also through a library
-# module, and lends to restricted code is not.
+# module, and lends to restricted code is not.  A connection that library code chose for sandboxed code has only its own
+# values, as one that the sandboxed code chose itself.
 
 %modern
 %no-child-restrictions
@@ -59,6 +60,7 @@ object sub own_conn(string url) {
 
     constructor() : QUnit::Test("JNI jdbc datasources that library modules create", "1.0", \ARGV) {
         addTestCase("a library module creates a datasource for restricted code", \libraryTest());
+        addTestCase("a library module creates a datasource for sandboxed code", \sandboxedTest());
         addTestCase("trusted code lends a datasource that a library module created", \lendTest());
         set_return_value(main());
     }
@@ -71,11 +73,22 @@ object sub own_conn(string url) {
         }
     }
 
-    #! returns a caller Program with the given parse options
-    private:internal static Program caller(int opts) {
+    #! returns a caller Program with the given parse options, optionally with a sandbox that trusts it
+    private:internal static Program caller(int opts, bool sandbox = False) {
         Program p(PO_NEW_STYLE | opts);
         # found in the module path: a library module
         p.loadModule("DbDataProvider");
+        if (sandbox) {
+            SandboxManager sm();
+            sm.setNetworkDefaultPolicy(True);
+            sm.setFilesystemDefaultPolicy(True);
+            # the jdbc driver connects only for code with this trust
+            sm.setUncontrolledApiPolicy(True);
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+            sm.setRawDatasourcePolicy(True);
+%endif
+            p.setSandboxManager(sm);
+        }
         p.parse(Source, "jni-jdbc-library-chooser");
         return p;
     }
@@ -115,6 +128,28 @@ object sub own_conn(string url) {
         *hash<ExceptionInfo> ex = open(p.callFunction("dbdp_get", "jdbc:u/p@h2:mem:x"));
         assertNeq(Refused, ex.err, "unrestricted");
         assertRegex("No suitable driver", ex.desc ?? "", "unrestricted");
+    }
+
+    sandboxedTest() {
+        skipIfUnsupported();
+        const string Url = "ignored{url=postgresql://127.0.0.1:1/x}";
+        foreach int opts in (PO_NO_FILESYSTEM, PO_NO_EXTERNAL_INFO) {
+            string label = sprintf("0x%x", opts);
+            Program p = caller(opts, True);
+            # the name of the system user is not used, also when trusted code opens the datasource
+            *hash<ExceptionInfo> ex = open(p.callFunction("dbdp_get", "jdbc:@" + Url));
+            assertEq(Refused, ex.err, label);
+            assertRegex("connection has no user name", ex.desc ?? "", label);
+            # with a user name, the connection is attempted (no driver serves it in the test)
+            ex = open(p.callFunction("dbdp_get", "jdbc:u/p@" + Url));
+            assertRegex("No suitable driver", ex.desc ?? "", label + ": user");
+            # a datasource that trusted code lends
+            ex = p.callFunction("use", DbDataProvider::getDatasource("jdbc:@" + Url));
+            assertRegex("No suitable driver", ex.desc ?? "", label + ": lent");
+            # the parse options without a sandbox
+            ex = open(caller(opts).callFunction("dbdp_get", "jdbc:@" + Url));
+            assertRegex("No suitable driver", ex.desc ?? "", label + ": without a sandbox");
+        }
     }
 
     lendTest() {

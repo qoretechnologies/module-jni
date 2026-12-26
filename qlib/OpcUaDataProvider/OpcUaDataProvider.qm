@@ -106,7 +106,7 @@
 %requires FileLocationHandler
 %requires Util
 module OpcUaDataProvider {
-    version = "1.10.0";
+    version = "1.10.1";
     desc = "user module providing a data provider API for OPC UA servers";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -559,6 +559,11 @@ module OpcUaDataProvider {
 */
 
 /** @page opcuadataproviderreleasenotes OpcUaDataProvider Release Notes
+
+    @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
+    - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken
+      as unknown options, so a request was not checked against the fields and the forms had none
+      (<a href="https://github.com/qoretechnologies/qore/issues/10125">issue 10125</a>)
 
     @section opcuadataproviderv1100 OpcUaDataProvider Module Version 1.10.0
     - uses Netty 4.1.142.Final and Bouncy Castle 1.87, which have security fixes

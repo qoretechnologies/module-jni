@@ -869,6 +869,7 @@ set(FLYWAY_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/flyway
 # the jar is rebuilt when one of these files changes (a directory dependency only changes when files are added)
 set(FLYWAY_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/flyway/QoreFlywayRunner.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/flyway/OwnValuesDataSource.java
 )
 
 add_custom_command(

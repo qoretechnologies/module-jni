@@ -449,6 +449,8 @@ private:
 
     //! the most bytes or characters read from a large object of an unknown length
     int64 lob_max_size = JDBC_LOB_MAX_SIZE_DEFAULT;
+    //! the "no-process-defaults" option: every connection is made as one that sandboxed code chose
+    bool no_process_defaults = false;
 
 #if 0
     //! DB type
@@ -483,9 +485,11 @@ private:
 
         @param restricted set to true if code that chose the connection has a parse option of
         JDBC_RESTRICTING_OPTIONS, which limits the connection to the allow-listed drivers and URLs (qore#7867)
+        @param own_values set to true if sandboxed code chose the connection, or code acting for it: the connection
+        has only its own values and none that the driver takes from the process
         @param xsink exception sink
     */
-    DLLLOCAL int checkChoosers(bool& restricted, ExceptionSink* xsink);
+    DLLLOCAL int checkChoosers(bool& restricted, bool& own_values, ExceptionSink* xsink);
 
     //! Parse options passed through the Datasource
     /** @param xsink exception sink
