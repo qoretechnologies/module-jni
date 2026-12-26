@@ -244,6 +244,24 @@ sub first_bytes(string label, hash<auto> opts) {
     out("first-bytes:" + label + ":warnings", appender.getMessages().join(" "));
 }
 
+#! Prints the result of a client with options or servers but without a protocol, and what the broker saw
+/** @param server what is before the host of the broker
+    @param additional give the broker in the \c bootstrap.servers option after another server
+*/
+sub no_protocol(string label, *hash<auto> opts, string server = "kafka://", bool additional = False) {
+    object broker = pgm.callFunction("get_broker", "", StorePassword, False, False);
+    on_exit { broker.close(); }
+    out("no-protocol-refused:" + label, run_code(sub () {
+        string url = server + "127.0.0.1:" + broker.getPort();
+        KafkaProducerDataProvider p(additional
+            ? get_connection("kafka://127.0.0.1:" + broker.getPort(),
+                {"bootstrap.servers": ("127.0.0.1:" + broker.getPort(), url)} + opts)
+            : get_connection(url, opts));
+        broker.await("METADATA");
+    }));
+    out("no-protocol-refused:" + label + ":broker", broker.getLog());
+}
+
 string sub jaas(string module, string password = "password") {
     return sprintf("%s required username=\"user\" password=\"%s\";", module, password);
 }
@@ -335,7 +353,7 @@ foreach hash<auto> i in ((Unused + {"all": Unused."login" + Unused."key-store" +
         out(sprintf("given-arguments:%s:%s", protocol, i.key), run_code(sub () {
             new KafkaConnection("k", "k", Url, {}, opts + i.value);
         }));
-        # an existing connection has a warning only; its login is the one that it was created with
+        # an existing connection is refused when a client is created; its login is the one that it was created with
         hash<auto> existing = opts - "security.protocol" + i.value;
         hash<auto> changes = {"security.protocol": protocol};
         warnings(sprintf("changed:%s:%s", protocol, i.key),
@@ -386,9 +404,9 @@ hash<auto> handler = {
     "sasl.login.callback.handler.class": "KafkaTestLoginHandler",
 };
 first_bytes("tls", {"security.protocol": "SSL"} + tls);
-first_bytes("tls:no-protocol", tls);
+no_protocol("tls", tls);
 first_bytes("handler", {"security.protocol": "SASL_SSL"} + handler);
-first_bytes("handler:no-protocol", handler);
+no_protocol("handler", handler);
 # the client ignores the case of the protocol
 warnings("lower-case", KafkaConnection sub () {
     return get_connection(Url, NOTHING, {"security.protocol": "ssl"} + tls);
@@ -399,6 +417,15 @@ warnings("server-protocol-valid", KafkaConnection sub () { return get_connection
 warnings("server-protocol-additional", KafkaConnection sub () {
     return get_connection(Url, {"bootstrap.servers": ("127.0.0.1:2", "SSL://127.0.0.1:1")});
 });
+# "PLAINTEXT" is what the client uses
+warnings("server-protocol-plaintext", KafkaConnection sub () {
+    return get_connection("PLAINTEXT://127.0.0.1:1", {"bootstrap.servers": ("PLAINTEXT://127.0.0.1:2",)});
+});
+# the broker, which accepts clients without TLS and without a login, sees only the client of "PLAINTEXT"
+foreach string scheme in ("SSL", "SASL_SSL", "SASL_PLAINTEXT", "tls", "PLAINTEXT") {
+    no_protocol("url:" + scheme, NOTHING, scheme + "://");
+    no_protocol("option:" + scheme, NOTHING, scheme + "://", True);
+}
 warnings("server-protocol-same", KafkaConnection sub () {
     return get_connection("SSL://127.0.0.1:1", {"security.protocol": "SSL"} + tls);
 });
@@ -438,7 +465,7 @@ out("server-provider", run_code(sub () {
     KafkaDataProvider p({"server": "tls://127.0.0.1:1", "security.protocol": "PLAINTEXT"});
     p.getChildProvider("producer");
 }));
-# an existing connection has a warning only, with and without the option
+# an existing connection can be loaded and is refused when a client is created, with and without the option
 foreach string scheme in ("SSL", "tls") {
     string url = scheme + "://127.0.0.1:1";
     warnings("server-not-given:" + scheme, KafkaConnection sub () { return get_connection(url); });

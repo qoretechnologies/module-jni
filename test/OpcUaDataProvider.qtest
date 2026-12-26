@@ -434,7 +434,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
 
         # verify defaults
         assertEq("QoreOpcUaClient", opts.application_name.default_value);
-        assertEq("urn:qore:opcua:client", opts.application_uri.default_value);
+        assertNothing(opts.application_uri.default_value, "the application URI of the certificate is used");
         assertEq(10000, opts.connect_timeout.default_value);
         assertEq(10000, opts.request_timeout.default_value);
         assertEq(120000, opts.session_timeout.default_value);
@@ -491,8 +491,8 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         assertTrue(opts.hasKey("auth_type"), "should have 'auth_type' option");
 
         # verify defaults
-        assertEq("None", opts.security_policy.default_value);
-        assertEq("None", opts.message_security_mode.default_value);
+        assertNothing(opts.security_policy.default_value, "no connection without protection by default");
+        assertNothing(opts.message_security_mode.default_value);
         assertEq("Anonymous", opts.auth_type.default_value);
 
         # verify security_policy allowed values
@@ -805,7 +805,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
 
     providerInfoTest() {
         # verify provider instance info
-        OpcUaDataProvider prov({"url": "opc.tcp://localhost:4840"});
+        OpcUaDataProvider prov({"url": "opc.tcp://localhost:4840", "security_policy": "None"});
         hash<DataProviderInfo> info = prov.getInfo();
         assertTrue(info.supports_observable, "should support observable");
         assertTrue(info.supports_request, "should support request");
@@ -825,7 +825,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
     }
 
     exampleEventDataTest() {
-        OpcUaDataProvider prov({"url": "opc.tcp://localhost:4840"});
+        OpcUaDataProvider prov({"url": "opc.tcp://localhost:4840", "security_policy": "None"});
         hash<auto> event_types = prov.getEventTypes();
 
         # verify all event types exist
@@ -905,7 +905,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         hash<auto> schemes = OpcUaConnection::ConnectionScheme.schemes;
         assertTrue(schemes.hasKey("opcua"), "should have 'opcua' scheme");
         assertTrue(schemes.hasKey("opcuatcp"), "should have 'opcuatcp' scheme");
-        assertTrue(schemes.hasKey("opcuahttps"), "should have 'opcuahttps' scheme");
+        assertEq(("opcua", "opcuatcp"), sort(keys schemes), "no other scheme");
     }
 
     #! Tests the generic OPC UA status code mapping (Phase 0)
@@ -1007,7 +1007,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         first.start();
         second.start();
         foreach auto server in ((first, second)) {
-            OpcUaDataProvider prov({"url": server.getEndpointUrl(), "monitored_nodes": ()});
+            OpcUaDataProvider prov({"url": server.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()});
             hash<auto> endpoints = prov.doRequest({"action": "discover-endpoints"});
             assertEq(server.getEndpointUrl(), endpoints.endpoints[0].endpoint_url,
                 "discovery advertises the reserved port");
@@ -1022,7 +1022,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         server.start();
         on_exit server.stop();
 
-        OpcUaDataProvider prov({"url": server.getEndpointUrl(), "monitored_nodes": ()});
+        OpcUaDataProvider prov({"url": server.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()});
 
         # read-value with status enrichment (Phase 0 status mapping over a real server)
         hash<auto> r = prov.doRequest({"action": "read-value", "node_id": "ns=2;s=Int32Var"});
@@ -1141,6 +1141,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         # --- data-change subscription ---
         OpcUaDataProvider prov({
             "url": server.getEndpointUrl(),
+            "security_policy": "None",
             "monitored_nodes": ("ns=2;s=Int32Var",),
             "publishing_interval": 100,
             "sampling_interval": 50,
@@ -1191,7 +1192,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
     nodeSet2ImportTest() {
         string file = normalize_dir(get_script_dir()) + DirSep + "opcua-nodeset2-minimal.xml";
         # importNodeSet2 does not connect; a placeholder url satisfies the required option
-        OpcUaDataProvider prov({"url": "opc.tcp://localhost:14840", "monitored_nodes": ()});
+        OpcUaDataProvider prov({"url": "opc.tcp://localhost:14840", "security_policy": "None", "monitored_nodes": ()});
         hash<auto> snap = prov.importNodeSet2(file);
 
         assertEq("1", snap.opcua, "imported snapshot root marker");
@@ -1232,7 +1233,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
     }
 
     nodeSet2ImportRobustnessTest() {
-        OpcUaDataProvider prov({"url": "opc.tcp://localhost:14840", "monitored_nodes": ()});
+        OpcUaDataProvider prov({"url": "opc.tcp://localhost:14840", "security_policy": "None", "monitored_nodes": ()});
 
         # namespace-prefixed serialization: the same model with an explicit prefix (e.g. <ua:UAVariable>)
         # must import identically to the default-namespace form (element matching is on the local name)
@@ -1893,7 +1894,7 @@ sub sandboxProbe() {
         runtime.start();
         hash<string, hash<auto>> by_id = map {$1.endpoint_id: $1}, runtime.getSchemaSnapshot().endpoints;
         {
-            OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "monitored_nodes": ()});
+            OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()});
             assertEq("fixed", prov.doRequest({"action": "read-value", "node_id": by_id{"readonly"}.node_id}).value,
                 "the runtime serves on the assigned port");
         }
@@ -1937,7 +1938,7 @@ sub sandboxProbe() {
         runtime.start();
         hash<string, hash<auto>> by_id = map {$1.endpoint_id: $1}, runtime.getSchemaSnapshot().endpoints;
         # a client stays connected while the runtime is stopped: its accepted connection has the port as well
-        OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "monitored_nodes": ()});
+        OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()});
         assertEq("fixed", prov.doRequest({"action": "read-value", "node_id": by_id{"readonly"}.node_id}).value,
             "the runtime serves on the assigned port");
         assertTrue(processHoldsPort(port), "this process holds the port while the runtime runs");
@@ -2162,7 +2163,7 @@ sub sandboxProbe() {
             string node_id = (map $1.node_id, runtime.getSchemaSnapshot().endpoints,
                 $1.endpoint_id == "temperature")[0];
             {
-                OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "monitored_nodes": ()});
+                OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()});
                 assertEq(42, prov.doRequest({"action": "read-value", "node_id": node_id}).value,
                     label + ": the endpoint keeps its value");
             }
@@ -2516,7 +2517,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         on_exit runtime.stop();
         string node_id = (map $1.node_id, runtime.getSchemaSnapshot().endpoints, $1.endpoint_id == "blob")[0];
 
-        OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "monitored_nodes": ()});
+        OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()});
         binary value = binary("ab\x00cd");
         prov.sendMessage("write-value", {"node_id": node_id, "value": value, "data_type": "ByteString"});
         auto read = prov.doRequest({"action": "read-value", "node_id": node_id}).value;
@@ -2568,7 +2569,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertTrue(projection_by_type."json-schema".content{"$defs"}.hasKey("temperature_read_result"),
             "runtime projection includes variable read result schema");
 
-        OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "monitored_nodes": ()});
+        OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()});
 
         hash<auto> read = prov.doRequest({"action": "read-value", "node_id": by_id{temp_id}.node_id});
         assertEq(21, read.value, "generic runtime read");
@@ -2666,6 +2667,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         OpcUaTestObserver obs(events);
         OpcUaDataProvider subscriber({
             "url": runtime.getEndpointUrl(),
+            "security_policy": "None",
             "monitored_nodes": (by_id{temp_id}.node_id,),
             "publishing_interval": 100,
             "sampling_interval": 50,
@@ -2721,7 +2723,7 @@ hash<auto> sub sandboxRuntimeSchema() {
 
         # a provider that connects when its observers are ready
         {
-            OpcUaDataProvider provider({"url": url, "auto_reconnect": False});
+            OpcUaDataProvider provider({"url": url, "security_policy": "None", "auto_reconnect": False});
             provider.setLogger(logger);
             *hash<ExceptionInfo> err;
             try {
@@ -2738,7 +2740,7 @@ hash<auto> sub sandboxRuntimeSchema() {
 
         # a connection, as when it is pinged
         {
-            OpcUaConnection c({"name": "opcua-9331", "url": url});
+            OpcUaConnection c({"name": "opcua-9331", "url": url, "opts": {"security_policy": "None"}});
             *hash<ExceptionInfo> err;
             try {
                 c.get(True);
@@ -2752,7 +2754,7 @@ hash<auto> sub sandboxRuntimeSchema() {
 
         # a discovery request with a URL that is refused
         {
-            OpcUaDataProvider provider({"url": endpoint, "auto_reconnect": False});
+            OpcUaDataProvider provider({"url": endpoint, "security_policy": "None", "auto_reconnect": False});
             provider.setLogger(logger);
             *hash<ExceptionInfo> err;
             try {
@@ -2793,7 +2795,7 @@ hash<auto> sub sandboxRuntimeSchema() {
             logger.addAppender(log);
             OpcUaTestEventCapture events();
             {
-                OpcUaDataProvider provider({"url": url, "auto_reconnect": False});
+                OpcUaDataProvider provider({"url": url, "security_policy": "None", "auto_reconnect": False});
                 provider.setLogger(logger);
                 provider.registerObserver(events);
                 # connects, and raises the connected event
@@ -2827,7 +2829,7 @@ hash<auto> sub sandboxRuntimeSchema() {
 
         # the positive control: the endpoint is connected to
         {
-            OpcUaConnection c({"name": "opcua-9331", "url": endpoint});
+            OpcUaConnection c({"name": "opcua-9331", "url": endpoint, "opts": {"security_policy": "None"}});
             hash<PingInfo> ping = c.ping();
             assertTrue(ping.ok, "the endpoint is connected to: " + (ping.info ?? ""));
         }
@@ -2847,7 +2849,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         };
         foreach hash<auto> i in (cases.pairIterator()) {
             string label = replace(i.key, "Dmy9331opc", "<dummy>");
-            OpcUaConnection c({"name": "opcua-9331", "url": i.key});
+            OpcUaConnection c({"name": "opcua-9331", "url": i.key, "opts": {"security_policy": "None"}});
             *hash<ExceptionInfo> err;
             try {
                 c.get(True);
@@ -2911,7 +2913,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         on_exit listener.close();
         string url = sprintf("opc.tcp://127.0.0.1:%d/qore;password=Dmy9331opc", listener.getSocketInfo().port);
 
-        OpcUaConnection c({"name": "opcua-9331", "url": url, "opts": {"connect_timeout": 1000}});
+        OpcUaConnection c({"name": "opcua-9331", "url": url, "opts": {"security_policy": "None", "connect_timeout": 1000}});
         *hash<ExceptionInfo> err;
         date start = now_us();
         try {
@@ -2994,7 +2996,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         background serve();
 
         string url = sprintf("opc.tcp://127.0.0.1:%d/qore;password=Dmy9331opc", listener.getSocketInfo().port);
-        OpcUaConnection c({"name": "opcua-9331", "url": url, "opts": {"connect_timeout": 1000}});
+        OpcUaConnection c({"name": "opcua-9331", "url": url, "opts": {"security_policy": "None", "connect_timeout": 1000}});
 
         *hash<ExceptionInfo> err;
         date start = now_us();
@@ -3068,7 +3070,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         that the operation gives
     */
     awaitFutureFailedTest() {
-        OpcUaTestConnectProvider p({"url": "opc.tcp://127.0.0.1:1/qore", "request_timeout": 300});
+        OpcUaTestConnectProvider p({"url": "opc.tcp://127.0.0.1:1/qore", "security_policy": "None", "request_timeout": 300});
         CompletableFuture f();
         f.completeExceptionally(new TimeoutException("io.netty.channel.ConnectTimeoutException: connection timed out"));
         Queue results();
@@ -3168,6 +3170,7 @@ hash<auto> sub sandboxRuntimeSchema() {
             background sub () {
                 OpcUaTestConnectProvider p({
                     "url": runtime.getEndpointUrl(),
+                    "security_policy": "None",
                     "connect_timeout": connect_timeout,
                     "auto_reconnect": False,
                 });
@@ -3256,6 +3259,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         Queue results();
         OpcUaTestConnectProvider p({
             "url": sprintf("opc.tcp://127.0.0.1:%d/qore", port),
+            "security_policy": "None",
             "connect_timeout": 2000,
         });
         code connect = sub () {
@@ -3312,6 +3316,7 @@ hash<auto> sub sandboxRuntimeSchema() {
             {
                 OpcUaTestConnectProvider p({
                     "url": runtime.getEndpointUrl(),
+                    "security_policy": "None",
                     "connect_timeout": t,
                     "auto_reconnect": False,
                 });
@@ -3322,7 +3327,7 @@ hash<auto> sub sandboxRuntimeSchema() {
             }
             assertEq(0, runtime.getSessionCount(), sprintf("%d: the provider closes its session", t));
 
-            OpcUaConnection c({"name": "opcua-9331", "url": runtime.getEndpointUrl(), "opts": {"connect_timeout": t}});
+            OpcUaConnection c({"name": "opcua-9331", "url": runtime.getEndpointUrl(), "opts": {"security_policy": "None", "connect_timeout": t}});
             hash<PingInfo> ping = c.ping();
             assertTrue(ping.ok, sprintf("%d: the ping succeeds: %s", t, ping.info ?? ""));
             assertEq(0, runtime.getSessionCount(), sprintf("%d: the client of the ping closes its session", t));
@@ -3394,6 +3399,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         # longer than the test
         OpcUaTestConnectProvider p({
             "url": sprintf("opc.tcp://127.0.0.1:%d/qore", port),
+            "security_policy": "None",
             "connect_timeout": 240000,
             "auto_reconnect": False,
         });
@@ -3475,7 +3481,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         runtime.start();
         assertEq(0, runtime.getSessionCount(), "no session before a client connects");
 
-        OpcUaConnection c({"name": "opcua-9331", "url": runtime.getEndpointUrl()});
+        OpcUaConnection c({"name": "opcua-9331", "url": runtime.getEndpointUrl(), "opts": {"security_policy": "None"}});
         {
             # the disconnect of the destructor completes when the server has closed the session
             auto w1 = c.get(True);
@@ -3518,6 +3524,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         Queue events();
         OpcUaDataProvider subscriber({
             "url": runtime.getEndpointUrl(),
+            "security_policy": "None",
             "monitored_nodes": (by_id.temperature.node_id,),
             "publishing_interval": 100,
             "sampling_interval": 50,
@@ -3737,7 +3744,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertTrue(by_path.hasKey(container_path + sprintf("/%d:Temperature/%d:EngineeringUnits", idx, idx)),
             "the materialized snapshot keeps the nested browse path");
 
-        OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "monitored_nodes": ()});
+        OpcUaDataProvider prov({"url": runtime.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()});
         assertEq(("MeasurementContainerType", "OPC Binary", "Status", "XmlSchema"),
             runtimeChildNames(prov, "i=85", idx), "each browse path root is materialized once");
 
@@ -3847,7 +3854,7 @@ hash<auto> sub sandboxRuntimeSchema() {
 
         # create subscriber for a well-known node
         # use ns=0;i=2258 (ServerStatus/CurrentTime) which changes continuously
-        OpcUaDataProvider subscriber({"url": opcua_url,
+        OpcUaDataProvider subscriber({"url": opcua_url, "security_policy": "None",
             "monitored_nodes": ("ns=0;i=2258",),
             "publishing_interval": 500,
             "sampling_interval": 250,
@@ -3899,14 +3906,12 @@ hash<auto> sub sandboxRuntimeSchema() {
         # convert opcuatcp:// to opc.tcp:// etc.
         if (opcua_url =~ /^opcuatcp:/) {
             opcua_url =~ s/^opcuatcp:/opc.tcp:/;
-        } else if (opcua_url =~ /^opcuahttps:/) {
-            opcua_url =~ s/^opcuahttps:/opc.https:/;
         } else if (opcua_url =~ /^opcua:/) {
             opcua_url =~ s/^opcua:/opc.tcp:/;
         }
 
         if (!opcua) {
-            opcua = new OpcUaDataProvider({"url": opcua_url});
+            opcua = new OpcUaDataProvider({"url": opcua_url, "security_policy": "None"});
         }
     }
 }

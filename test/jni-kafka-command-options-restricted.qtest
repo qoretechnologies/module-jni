@@ -29,10 +29,15 @@ class JniKafkaCommandOptionsRestrictedTest inherits QUnit::Test {
 
         const Conn = "new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, %s)";
 
+        #! A login, as the option is used only with a protocol that has one (qore#9812)
+        const Login = "\"security.protocol\": \"SASL_PLAINTEXT\", \"sasl.mechanism\": \"PLAIN\", "
+            "\"sasl.jaas.config\": \"org.apache.kafka.common.security.plain.PlainLoginModule required "
+            "username='user' password='test-only';\"";
+
         #! Code of a trusted Program that makes what the test gives to restricted code
         const TrustedCode = sprintf("
 KafkaDataProvider::KafkaConnection sub make_connection(string cmd) {
-    return new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, {%y: cmd});
+    return new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, {%s, %y: cmd});
 }
 
 code sub make_capability(string cmd) {
@@ -59,7 +64,7 @@ string sub make_provider(KafkaDataProvider::KafkaConnection c, string cls) {
         : new KafkaDataProvider::KafkaProducerDataProvider(c);
     return o.className();
 }
-", Opt, Opt);
+", Login, Opt, Opt);
 
         #! Code of the restricted Program that uses what trusted code made
         const UseCode = "
@@ -256,7 +261,7 @@ string sub run_own(string cmd) {
     }
 
     allowedTest() {
-        string opts = sprintf("{%y: %y}", Opt, Other);
+        string opts = sprintf("{%s, %y: %y}", Login, Opt, Other);
         foreach hash<auto> i in ({"po": 0, "label": "unrestricted"},
                 {"po": PO_NO_PROCESS_CONTROL, "label": "PO_NO_PROCESS_CONTROL"}) {
             assertEq("ok", runAs(i.po, sprintf(Conn, opts) + ";"), i.label + ": connection");

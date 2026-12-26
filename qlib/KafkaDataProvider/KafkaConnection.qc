@@ -63,8 +63,8 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                         "- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n"
                         "- `SASL_SSL`: TLS and a login\n\n"
                         "With `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form "
-                        "over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and "
-                        "the `ssl.*` and `sasl.*` options have no effect",
+                        "over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used; "
+                        "`ssl.*` and `sasl.*` options are then refused when the connection is used",
                     "allowed_values": (
                         <AllowedValueInfo>{
                             "value": "PLAINTEXT",
@@ -527,49 +527,71 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
 
     #! Refuses options and servers of a new connection that do not match its security protocol (qore#9812)
     /** Only if the \c security.protocol option is given: a stored connection without it, which can have been created
-        before the option was supported, is created again in the same way as a new one, so it works as
-        before, and the data providers log a warning when they create a client (see logUnusedOptions())
+        before the option was supported, is created again in the same way as a new one, so it can still be loaded; it
+        is refused when a data provider creates a client (see checkUnusedOptions())
     */
     private:internal checkSecurityProtocol() {
         if (!opts."security.protocol".val()) {
             return;
         }
-        if (*list<string> unused = KafkaDataProviderBase::getUnusedSecurityOptions(opts)) {
+        refuseUnusedOptions(name, opts);
+        refuseOtherServerProtocol(name, getKafkaOptions());
+    }
+
+    #! Refuses the client options for TLS or a login if the security protocol does not use them (qore#9812)
+    /** Without the option, the client would connect without TLS and without a login.  The error gives the names of the
+        options, never a value.
+    */
+    private:internal static refuseUnusedOptions(string name, *hash<auto> opts) {
+        *list<string> unused = KafkaDataProviderBase::getUnusedSecurityOptions(opts);
+        if (!unused) {
+            return;
+        }
+        string missing = KafkaDataProviderBase::getMissingSecurity(opts);
+        if (opts."security.protocol".val()) {
             throw "CONNECTION-OPTION-ERROR", sprintf("connection %y uses %s with the given \"security.protocol\" "
                 "option, so the options %y have no effect; remove these options, or use another one of the possible "
-                "values: %s", name, KafkaDataProviderBase::getMissingSecurity(opts), unused,
-                KafkaDataProviderBase::SecurityProtocolDesc);
+                "values: %s", name, missing, unused, KafkaDataProviderBase::SecurityProtocolDesc);
         }
-        # the client would ignore the protocol of the server; the server is not given, as it can have a login
-        if (KafkaDataProviderBase::hasOtherServerProtocol(getKafkaOptions())) {
+        throw "CONNECTION-OPTION-ERROR", sprintf("connection %y has the options %y, but no \"security.protocol\" "
+            "option, without which it uses %s; give this option with one of the possible values, or remove the other "
+            "options: %s", name, unused, missing, KafkaDataProviderBase::SecurityProtocolDesc);
+    }
+
+    #! Refuses a server that is given with another protocol than the one that the client uses (qore#9812)
+    /** The client would ignore the protocol of the server, so it would connect without TLS to a server that is given as
+        <tt>SSL://host:9093</tt>.  The error does not give the server, as it can have a login.
+    */
+    private:internal static refuseOtherServerProtocol(string name, *hash<auto> opts) {
+        if (!KafkaDataProviderBase::hasOtherServerProtocol(opts)) {
+            return;
+        }
+        if (opts."security.protocol".val()) {
             throw "CONNECTION-OPTION-ERROR", sprintf("connection %y has a server that is given with another protocol "
                 "than the given \"security.protocol\" option, which is %y and is used for all servers; give each "
                 "server as host:port, or use another one of the possible values: %s", name,
                 KafkaDataProviderBase::getSecurityProtocol(opts), KafkaDataProviderBase::SecurityProtocolDesc);
         }
+        throw "CONNECTION-OPTION-ERROR", sprintf("connection %y has a server that is given with a protocol, but no "
+            "\"security.protocol\" option, without which it uses %s; give this option with one of the possible values, "
+            "and each server as host:port: %s", name, KafkaDataProviderBase::getMissingSecurity(opts),
+            KafkaDataProviderBase::SecurityProtocolDesc);
     }
 
-    #! Logs a warning for the client options that have no effect with the security protocol of a connection (qore#9812)
-    /** The data providers call it when they create a client.  The warning is logged with the connection's logger, as a
-        data provider has no logger when it is created; it gives the names of the options, never a value.
+    #! Checks the client options against the security protocol of a connection (qore#9812)
+    /** The data providers call it before they create a client.
 
         @param conn the connection
         @param opts the options that the client is created from
 
+        @throw CONNECTION-OPTION-ERROR there are \c ssl.* or \c sasl.* options that the security protocol does not use,
+        or a server is given with another protocol
+
         @since KafkaDataProvider 2.2
     */
-    static logUnusedOptions(KafkaConnection conn, hash<auto> opts) {
-        string missing = KafkaDataProviderBase::getMissingSecurity(opts);
-        if (*list<string> unused = KafkaDataProviderBase::getUnusedSecurityOptions(opts)) {
-            conn.warn("KafkaConnection %y: the connection uses %s: the options %y have no effect with its "
-                "\"security.protocol\" option, which is \"PLAINTEXT\" if it is not given; the possible values are %s",
-                conn.name, missing, unused, KafkaDataProviderBase::SecurityProtocolDesc);
-        }
-        if (KafkaDataProviderBase::hasOtherServerProtocol(opts)) {
-            conn.warn("KafkaConnection %y: a server is given with another security protocol than the one of the "
-                "\"security.protocol\" option, which is used for all servers%s", conn.name,
-                missing ? ": the connection uses " + missing : "");
-        }
+    static checkUnusedOptions(KafkaConnection conn, hash<auto> opts) {
+        refuseUnusedOptions(conn.name, opts);
+        refuseOtherServerProtocol(conn.name, opts);
     }
 
     #! Checks the creator's options that name classes or a command, and records the ones that select code (qore#8326)

@@ -36,8 +36,8 @@
           "message": "Název aplikace OPC UA klienta"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fdXJp.desc": {
-          "source": "The application URI used to identify this client to the OPC UA server",
-          "message": "Identifikátor URI aplikace používaný k identifikaci tohoto klienta na serveru OPC UA"
+          "source": "The application URI used to identify this client to the OPC UA server. If it is not set, the application URI in the certificate of the client is used, or `urn:qore:opcua:client` if there is none. Servers refuse a client whose application URI is not the one in its certificate",
+          "message": "URI aplikace, které identifikuje tohoto klienta na serveru OPC UA. Pokud není nastaveno, použije se URI aplikace v certifikátu klienta, nebo `urn:qore:opcua:client`, pokud žádné není. Servery odmítnou klienta, jehož URI aplikace není to, které je v jeho certifikátu"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fdXJp.display_name": {
           "source": "Application URI",
@@ -144,8 +144,8 @@
           "message": "Zprávy jsou podepsány a zašifrovány"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.desc": {
-          "source": "The message security mode for the OPC UA connection",
-          "message": "Režim zabezpečení zpráv pro připojení OPC UA"
+          "source": "The message security mode for the OPC UA connection. If it is not set, messages are signed and encrypted (`SignAndEncrypt`), unless `security_policy` is `None`.\n\nThe connection fails if the server does not offer this mode with the security policy; no other mode is used instead",
+          "message": "Režim zabezpečení zpráv pro připojení OPC UA. Pokud není nastaven, zprávy se podepisují a šifrují (`SignAndEncrypt`), kromě případu, kdy je `security_policy` `None`.\n\nPřipojení selže, pokud server tento režim s danou bezpečnostní politikou nenabízí; žádný jiný režim se místo něj nepoužije"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.display_name": {
           "source": "Message security mode",
@@ -276,8 +276,8 @@
           "message": "Bezpečnostní politika Basic256Sha256"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.desc": {
-          "source": "The security policy for the OPC UA connection",
-          "message": "Bezpečnostní politika pro připojení OPC UA"
+          "source": "The security policy for the OPC UA connection. If it is not set, the strongest policy that the server offers is used, but never `None`.\n\nEvery policy except `None` needs the certificate and the private key of the client in `ssl.keystore.location`. The connection fails if the server does not offer the policy; no other policy is used instead.\n\n**Note**: with `None`, nothing on the connection is protected, and the password of a login can be sent without encryption",
+          "message": "Bezpečnostní politika pro připojení OPC UA. Pokud není nastavena, použije se nejsilnější politika, kterou server nabízí, ale nikdy `None`.\n\nKaždá politika kromě `None` vyžaduje certifikát a soukromý klíč klienta v `ssl.keystore.location`. Připojení selže, pokud server politiku nenabízí; žádná jiná politika se místo ní nepoužije.\n\n**Poznámka**: s `None` není na připojení nic chráněno a přihlašovací heslo může být odesláno bez šifrování"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.display_name": {
           "source": "Security policy",
@@ -300,8 +300,8 @@
           "message": "Časový limit relace v milisekundách"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.desc": {
-          "source": "Path to the client keystore file containing the client certificate and private key for mutual TLS authentication",
-          "message": "Cesta k souboru keystore klienta obsahujícího certifikát a soukromý klíč pro dvoustrannou autentizaci TLS"
+          "source": "Path to the client keystore file containing the client certificate and private key. It is needed for every `security_policy` except `None`, and for the authentication type `Certificate`",
+          "message": "Cesta k souboru úložiště klíčů klienta s certifikátem klienta a soukromým klíčem. Je potřeba pro každou `security_policy` kromě `None` a pro typ ověření `Certificate`"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
           "source": "SSL keystore location",
@@ -360,8 +360,8 @@
           "message": "Typ klientova keystore"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.desc": {
-          "source": "Path to the truststore file containing trusted CA certificates for verifying the server's certificate",
-          "message": "Cesta k souboru truststore obsahujícímu důvěryhodná certifikáta CA pro ověření certifikátu serveru"
+          "source": "Path to the truststore file with the certificates that the server's certificate is verified against: the root CA certificate, with any intermediate CA certificates, or the server's certificate itself if it is self-signed. If it is set, the server's certificate is verified unless `ssl_verify_cert` is `False`",
+          "message": "Cesta k souboru úložiště důvěryhodných certifikátů, vůči kterým se ověřuje certifikát serveru: certifikát kořenové CA spolu s případnými certifikáty zprostředkujících CA, nebo samotný certifikát serveru, pokud je podepsaný sám sebou. Pokud je nastavena, certifikát serveru se ověřuje, kromě případu, kdy je `ssl_verify_cert` `False`"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
           "source": "SSL truststore location",
@@ -418,6 +418,18 @@
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
           "source": "Type of the truststore",
           "message": "Typ truststore"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.desc": {
+          "source": "If `True`, the connection is made only if the certificate of the server is valid: it must be issued by a CA whose root certificate is in `ssl.truststore.location`, or be self-signed and be there itself, not be expired, and be made for the host in the URL and for the application URI of the server. If `False`, every certificate is accepted. Whether a certificate has been revoked is not checked.\n\nIf it is not set, the certificate is verified if `ssl.truststore.location` is set, and otherwise according to the TLS verification mode of the process, which verifies it by default.\n\nWith the security policy `None`, the certificate is used only to encrypt the password of a login; if this option is `True` or `ssl.truststore.location` is set, the password is never sent without encryption",
+          "message": "Pokud je `True`, připojení se naváže jen tehdy, když je certifikát serveru platný: musí být vydán CA, jejíž kořenový certifikát je v `ssl.truststore.location`, nebo být podepsaný sám sebou a být tam sám, nesmí být prošlý a musí být vystaven pro hostitele v URL a pro URI aplikace serveru. Pokud je `False`, přijme se každý certifikát. Zda byl certifikát odvolán, se nekontroluje.\n\nPokud není nastaveno, certifikát se ověřuje, když je nastaveno `ssl.truststore.location`, a jinak podle režimu ověřování TLS procesu, který jej ve výchozím nastavení ověřuje.\n\nS bezpečnostní politikou `None` se certifikát používá jen k zašifrování přihlašovacího hesla; pokud je tato volba `True` nebo je nastaveno `ssl.truststore.location`, heslo se nikdy neodešle bez šifrování"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.display_name": {
+          "source": "Verify certificate",
+          "message": "Ověřit certifikát"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.short_desc": {
+          "source": "Verify the certificate of the server",
+          "message": "Ověřit certifikát serveru"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cGFzc3dvcmQ.desc": {
           "source": "The password for username/password authentication",

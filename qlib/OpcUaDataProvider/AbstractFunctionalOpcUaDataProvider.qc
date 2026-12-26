@@ -71,8 +71,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "display_name": "Application URI",
                 "short_desc": "The OPC UA client application URI",
                 "type": AbstractDataProviderTypeMap."string",
-                "desc": "The application URI used to identify this client to the OPC UA server",
-                "default_value": "urn:qore:opcua:client",
+                "desc": "The application URI used to identify this client to the OPC UA server. If it is not set, "
+                    "the application URI in the certificate of the client is used, or `urn:qore:opcua:client` if "
+                    "there is none. Servers refuse a client whose application URI is not the one in its certificate",
             },
             "auth_type": <DataProviderOptionInfo>{
                 "display_name": "Authentication type",
@@ -129,8 +130,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "display_name": "Message security mode",
                 "short_desc": "Message security mode for the connection",
                 "type": AbstractDataProviderTypeMap."string",
-                "desc": "The message security mode for the OPC UA connection",
-                "default_value": "None",
+                "desc": "The message security mode for the OPC UA connection. If it is not set, messages are signed "
+                    "and encrypted (`SignAndEncrypt`), unless `security_policy` is `None`.\n\nThe connection fails if "
+                    "the server does not offer this mode with the security policy; no other mode is used instead",
                 "allowed_values": (
                     <AllowedValueInfo>{
                         "display_name": "None",
@@ -204,8 +206,11 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "display_name": "Security policy",
                 "short_desc": "Security policy for the OPC UA connection",
                 "type": AbstractDataProviderTypeMap."string",
-                "desc": "The security policy for the OPC UA connection",
-                "default_value": "None",
+                "desc": "The security policy for the OPC UA connection. If it is not set, the strongest policy that "
+                    "the server offers is used, but never `None`.\n\nEvery policy except `None` needs the certificate "
+                    "and the private key of the client in `ssl.keystore.location`. The connection fails if the server "
+                    "does not offer the policy; no other policy is used instead.\n\n**Note**: with `None`, nothing on "
+                    "the connection is protected, and the password of a login can be sent without encryption",
                 "allowed_values": (
                     <AllowedValueInfo>{
                         "display_name": "None",
@@ -293,8 +298,8 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "display_name": "SSL keystore location",
                 "short_desc": "Path to the client keystore file",
                 "type": AbstractDataProviderTypeMap."string",
-                "desc": "Path to the client keystore file containing the client certificate and private key "
-                    "for mutual TLS authentication",
+                "desc": "Path to the client keystore file containing the client certificate and private key. It is "
+                    "needed for every `security_policy` except `None`, and for the authentication type `Certificate`",
             },
             "ssl.keystore.password": <DataProviderOptionInfo>{
                 "display_name": "SSL keystore password",
@@ -328,8 +333,10 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "display_name": "SSL truststore location",
                 "short_desc": "Path to the truststore file",
                 "type": AbstractDataProviderTypeMap."string",
-                "desc": "Path to the truststore file containing trusted CA certificates for verifying "
-                    "the server's certificate",
+                "desc": "Path to the truststore file with the certificates that the server's certificate is "
+                    "verified against: the root CA certificate, with any intermediate CA certificates, or the server's "
+                    "certificate itself if it is self-signed. If it is set, the server's certificate is verified "
+                    "unless `ssl_verify_cert` is `False`",
             },
             "ssl.truststore.password": <DataProviderOptionInfo>{
                 "display_name": "SSL truststore password",
@@ -358,6 +365,20 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                         "value": "JKS",
                     },
                 ),
+            },
+            "ssl_verify_cert": <DataProviderOptionInfo>{
+                "display_name": "Verify certificate",
+                "short_desc": "Verify the certificate of the server",
+                "type": AbstractDataProviderTypeMap."bool",
+                "desc": "If `True`, the connection is made only if the certificate of the server is valid: it must be "
+                    "issued by a CA whose root certificate is in `ssl.truststore.location`, or be self-signed and be "
+                    "there itself, not be expired, and be made for the host in the URL and for the application URI of "
+                    "the server. If `False`, every certificate is accepted. Whether a certificate has been revoked is "
+                    "not checked.\n\nIf it is not set, the certificate is verified if "
+                    "`ssl.truststore.location` is set, and otherwise according to the TLS verification mode of the "
+                    "process, which verifies it by default.\n\nWith the security policy `None`, the certificate is "
+                    "used only to encrypt the password of a login; if this option is `True` or "
+                    "`ssl.truststore.location` is set, the password is never sent without encryption",
             },
             "url": <DataProviderOptionInfo>{
                 "display_name": "URL",
@@ -671,14 +692,16 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         try {
             connectClient("connect");
             debug("OPC UA: Connected to %y", Priv::ConnectionUrlMasker::maskUrl(url));
+            # the security of the connection is the one of the endpoint that the client selected
+            EndpointDescription endpoint = opcClient().getConfig().getEndpoint();
 
             # notify connected event
             notifyObservers(EVENT_OPCUA_CONNECTED, {
                 "reconnect": False,
                 # the credentials of the URL are masked (qore#9331)
                 "endpoint_url": Priv::ConnectionUrlMasker::maskUrl(url),
-                "security_policy": opcOpts().security_policy ?? "None",
-                "security_mode": opcOpts().message_security_mode ?? "None",
+                "security_policy": SecurityPolicy::fromUri(endpoint.getSecurityPolicyUri()).name(),
+                "security_mode": endpoint.getSecurityMode().name(),
             });
 
             # create subscription if we have monitored nodes
@@ -1015,8 +1038,8 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 return {
                     "reconnect": False,
                     "endpoint_url": "opc.tcp://server.example.com:4840",
-                    "security_policy": "None",
-                    "security_mode": "None",
+                    "security_policy": "Basic256Sha256",
+                    "security_mode": "SignAndEncrypt",
                 };
 
             case EVENT_OPCUA_DISCONNECTED:

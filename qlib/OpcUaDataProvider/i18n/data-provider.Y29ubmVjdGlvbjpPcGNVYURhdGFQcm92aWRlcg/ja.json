@@ -36,8 +36,8 @@
           "message": "OPC UAクライアントアプリケーション名"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fdXJp.desc": {
-          "source": "The application URI used to identify this client to the OPC UA server",
-          "message": "このクライアントをOPC UAサーバーに識別するために使用されるアプリケーションURI"
+          "source": "The application URI used to identify this client to the OPC UA server. If it is not set, the application URI in the certificate of the client is used, or `urn:qore:opcua:client` if there is none. Servers refuse a client whose application URI is not the one in its certificate",
+          "message": "OPC UAサーバーに対してこのクライアントを識別するアプリケーションURI。設定しない場合は、クライアントの証明書にあるアプリケーションURIが使用され、証明書にない場合は`urn:qore:opcua:client`が使用されます。サーバーは、アプリケーションURIが証明書のものと異なるクライアントを拒否します"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fdXJp.display_name": {
           "source": "Application URI",
@@ -144,8 +144,8 @@
           "message": "メッセージは署名および暗号化されています"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.desc": {
-          "source": "The message security mode for the OPC UA connection",
-          "message": "OPC UA接続のメッセージセキュリティモード"
+          "source": "The message security mode for the OPC UA connection. If it is not set, messages are signed and encrypted (`SignAndEncrypt`), unless `security_policy` is `None`.\n\nThe connection fails if the server does not offer this mode with the security policy; no other mode is used instead",
+          "message": "OPC UA接続のメッセージセキュリティモード。設定しない場合、`security_policy`が`None`でない限り、メッセージは署名および暗号化されます(`SignAndEncrypt`)。\n\nサーバーがセキュリティポリシーとともにこのモードを提供しない場合、接続は失敗します。代わりに他のモードが使用されることはありません"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.display_name": {
           "source": "Message security mode",
@@ -276,8 +276,8 @@
           "message": "Basic256Sha256 セキュリティポリシー"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.desc": {
-          "source": "The security policy for the OPC UA connection",
-          "message": "OPC UA 接続のセキュリティポリシー"
+          "source": "The security policy for the OPC UA connection. If it is not set, the strongest policy that the server offers is used, but never `None`.\n\nEvery policy except `None` needs the certificate and the private key of the client in `ssl.keystore.location`. The connection fails if the server does not offer the policy; no other policy is used instead.\n\n**Note**: with `None`, nothing on the connection is protected, and the password of a login can be sent without encryption",
+          "message": "OPC UA接続のセキュリティポリシー。設定しない場合、サーバーが提供する最も強力なポリシーが使用されますが、`None`が使用されることはありません。\n\n`None`以外のすべてのポリシーには、`ssl.keystore.location`にあるクライアントの証明書と秘密鍵が必要です。サーバーがポリシーを提供しない場合、接続は失敗します。代わりに他のポリシーが使用されることはありません。\n\n**注**: `None`では接続上の何も保護されず、ログインのパスワードが暗号化されずに送信される可能性があります"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.display_name": {
           "source": "Security policy",
@@ -300,8 +300,8 @@
           "message": "セッションタイムアウト（ミリ秒）"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.desc": {
-          "source": "Path to the client keystore file containing the client certificate and private key for mutual TLS authentication",
-          "message": "相互TLS認証用のクライアント証明書および秘密鍵を含むクライアントキーストアファイルのパス"
+          "source": "Path to the client keystore file containing the client certificate and private key. It is needed for every `security_policy` except `None`, and for the authentication type `Certificate`",
+          "message": "クライアントの証明書と秘密鍵を含むクライアントのキーストアファイルのパス。`None`以外のすべての`security_policy`と、認証タイプ`Certificate`に必要です"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
           "source": "SSL keystore location",
@@ -360,8 +360,8 @@
           "message": "クライアントキーストアの種類"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.desc": {
-          "source": "Path to the truststore file containing trusted CA certificates for verifying the server's certificate",
-          "message": "サーバー証明書の検証に使用する信頼されたCA証明書を含むトラストストアファイルのパス"
+          "source": "Path to the truststore file with the certificates that the server's certificate is verified against: the root CA certificate, with any intermediate CA certificates, or the server's certificate itself if it is self-signed. If it is set, the server's certificate is verified unless `ssl_verify_cert` is `False`",
+          "message": "サーバーの証明書の検証に使用する証明書を含むトラストストアファイルのパス。ルートCA証明書(中間CAがある場合はその証明書も)、またはサーバーの証明書が自己署名の場合はその証明書自体を含みます。設定した場合、`ssl_verify_cert`が`False`でない限り、サーバーの証明書が検証されます"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
           "source": "SSL truststore location",
@@ -418,6 +418,18 @@
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
           "source": "Type of the truststore",
           "message": "トラストストアの種類"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.desc": {
+          "source": "If `True`, the connection is made only if the certificate of the server is valid: it must be issued by a CA whose root certificate is in `ssl.truststore.location`, or be self-signed and be there itself, not be expired, and be made for the host in the URL and for the application URI of the server. If `False`, every certificate is accepted. Whether a certificate has been revoked is not checked.\n\nIf it is not set, the certificate is verified if `ssl.truststore.location` is set, and otherwise according to the TLS verification mode of the process, which verifies it by default.\n\nWith the security policy `None`, the certificate is used only to encrypt the password of a login; if this option is `True` or `ssl.truststore.location` is set, the password is never sent without encryption",
+          "message": "`True`の場合、サーバーの証明書が有効なときにのみ接続が確立されます。証明書は、`ssl.truststore.location`にルート証明書があるCAによって発行されているか、自己署名でそれ自体がそこに含まれ、有効期限が切れておらず、URLのホストとサーバーのアプリケーションURIに対して発行されている必要があります。`False`の場合、すべての証明書が受け入れられます。証明書が失効しているかどうかは確認されません。\n\n設定しない場合、`ssl.truststore.location`が設定されていれば証明書が検証され、それ以外の場合はプロセスのTLS検証モードに従います。このモードは既定で証明書を検証します。\n\nセキュリティポリシーが`None`の場合、証明書はログインのパスワードの暗号化にのみ使用されます。このオプションが`True`であるか`ssl.truststore.location`が設定されている場合、パスワードが暗号化されずに送信されることはありません"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.display_name": {
+          "source": "Verify certificate",
+          "message": "証明書を検証"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.short_desc": {
+          "source": "Verify the certificate of the server",
+          "message": "サーバーの証明書を検証する"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cGFzc3dvcmQ.desc": {
           "source": "The password for username/password authentication",

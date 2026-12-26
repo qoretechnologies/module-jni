@@ -1111,9 +1111,12 @@ KafkaConnection conn({
     \c PLAINTEXT and \c SASL_PLAINTEXT, with any other name before \c "://" (as \c "tls://"), as it can stand for TLS;
     \c "kafka://" is always accepted.
 
-    Compatibility: without the \c security.protocol option, a connection works as before, without TLS and without a
-    login, and if it has \c ssl.* or \c sasl.* options or a server with another protocol, a warning is logged with the
-    connection's logger each time a client is created.  A connection without a logger gives no warning.
+    Without the \c security.protocol option, a connection has no TLS and no login.  If it has \c ssl.* or \c sasl.*
+    options, or a server with another protocol than \c PLAINTEXT, as <tt>SSL://broker.example.com:9093</tt>, it can be
+    created and loaded, but it is refused with \c CONNECTION-OPTION-ERROR each time a client is created, before anything
+    is sent: give the option, or remove the others.  An option that has its default value counts as not given (as
+    \c sasl.mechanism with \c GSSAPI, or \c ssl.protocol with \c TLSv1.3): with only such options, the client connects
+    without TLS and without a login.
 
     The servers of the \c bootstrap.servers option are used in addition to the server of the URL.  An error that names
     a server by its number counts the server of the URL as the first one.

@@ -54,8 +54,6 @@
 %module-cmd(jni) import org.eclipse.milo.opcua.sdk.client.OpcUaClientConfigBuilder
 %module-cmd(jni) import org.eclipse.milo.opcua.sdk.client.DiscoveryClient
 %module-cmd(jni) import org.eclipse.milo.opcua.sdk.client.identity.AnonymousProvider
-%module-cmd(jni) import org.eclipse.milo.opcua.sdk.client.identity.UsernameProvider
-%module-cmd(jni) import org.eclipse.milo.opcua.sdk.client.identity.X509IdentityProvider
 %module-cmd(jni) import org.eclipse.milo.opcua.sdk.client.subscriptions.OpcUaSubscription
 %module-cmd(jni) import org.eclipse.milo.opcua.sdk.client.subscriptions.OpcUaMonitoredItem
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.AttributeId
@@ -77,6 +75,7 @@
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.BrowseDescription
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.BrowseResult
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.CallMethodRequest
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.EndpointDescription
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.HistoryReadValueId
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.ReadRawModifiedDetails
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.ReadValueId
@@ -88,10 +87,10 @@
 %module-cmd(jni) import org.qore.dataprovider.opcua.NodeSet2Importer
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaEndpointSelector
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaDiscovery
+%module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaSecurity
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaDataChangeListener
 %module-cmd(jni) import org.qore.dataprovider.opcua.SchemaResolver
 %module-cmd(jni) import org.qore.dataprovider.opcua.ValueCodec
-%module-cmd(jni) import java.io.ByteArrayInputStream
 %module-cmd(jni) import java.lang.reflect.Method
 %module-cmd(jni) import java.security.KeyStore
 %module-cmd(jni) import java.util.ArrayList
@@ -106,7 +105,7 @@
 %requires FileLocationHandler
 %requires Util
 module OpcUaDataProvider {
-    version = "1.10.1";
+    version = "1.11.0";
     desc = "user module providing a data provider API for OPC UA servers";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -115,7 +114,6 @@ module OpcUaDataProvider {
         # register connection schemes
         ConnectionSchemeCache::registerScheme("opcua", OpcUaConnection::ConnectionScheme);
         ConnectionSchemeCache::registerScheme("opcuatcp", OpcUaConnection::ConnectionScheme);
-        ConnectionSchemeCache::registerScheme("opcuahttps", OpcUaConnection::ConnectionScheme);
 
         # register the data provider factory
         DataProvider::registerFactory(new OpcUaDataProviderFactory());
@@ -502,44 +500,84 @@ module OpcUaDataProvider {
     makes its own client, with a session of its own, when it connects, so they can be used and destroyed in any order
     without closing the provider's session or its subscription (qore#7978).
 
+    @section opcuadataprovidersecurity Security of the Connection
+
+    By default, a connection is signed and encrypted, and the certificate of the server is verified.  This needs:
+    - \c ssl.keystore.location (with \c ssl.keystore.password): the certificate and the private key of the client, which
+      the server must trust
+    - \c ssl.truststore.location (with \c ssl.truststore.password): the certificate of the root CA of the
+      server's certificate, with those of any intermediate CAs, or the server's certificate itself if it is self-signed
+
+    @code{.py}
+OpcUaDataProvider opcua({
+    "url": "opc.tcp://plc.example.com:4840",
+    "ssl.keystore.location": "/etc/opcua/client.p12",
+    "ssl.keystore.password": keystore_password,
+    "ssl.truststore.location": "/etc/opcua/servers.p12",
+    "ssl.truststore.password": truststore_password,
+});
+    @endcode
+
+    \c security_policy and \c message_security_mode ask for a certain security.  A server that does not offer it is
+    refused, and the error names what the server offers; another policy or mode is never used instead.  If they are not
+    set, the strongest policy that the server offers is used with the mode \c SignAndEncrypt.  \c Aes256_Sha256_RsaPss
+    needs algorithms that Java does not have by itself (a provider such as Bouncy Castle has them); without them, it can
+    be asked for by name, which raises an error, but it is not chosen automatically.
+
+    The certificate of the server must be issued by a CA whose root certificate is in the trust store, or be self-signed
+    and be in the trust store itself, not be expired, and be made for the host in the URL and for the application URI of
+    the server.  A trust store without any self-signed certificate is refused, as nothing can be verified with it.
+    Whether a certificate has been revoked is not checked, nor what its key may be used for.
+
+    \c ssl_verify_cert \c False accepts every certificate, so that the server is not known; without this option and
+    without a trust store, the process-wide TLS verification mode applies (see set_global_tls_verify_mode()).
+
+    @par Connections Without Protection
+    A connection without any protection is made only if \c security_policy is set to \c None.  Everything on it can be
+    read and changed on the way, and the server is not known.  The password of a login is encrypted only if the server
+    asks for it, for a certificate that nobody has verified; with \c ssl.truststore.location or \c ssl_verify_cert
+    \c True, it is sent only with encryption and only for a verified certificate.  If neither is set and the process
+    verifies certificates by default, a warning is logged when a client with a login is created.
+
     @section opcuadataproviderexamples OPC UA Data Provider Examples
 
-    These examples are with \c qdp, the command-line interface to the Data Provider API.
+    These examples are with \c qdp, the command-line interface to the Data Provider API.  They connect to a local test
+    server without any protection (see @ref opcuadataprovidersecurity).
 
     @par API Example: Read a Node Value
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840}' request read-value 'node_id=ns=2;s=Temperature'
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None}' request read-value 'node_id=ns=2;s=Temperature'
     @endverbatim
 
     @par API Example: Read Multiple Node Values
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840}' request read-values 'node_ids=(ns=0;i=2258,ns=0;i=2259)'
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None}' request read-values 'node_ids=(ns=0;i=2258,ns=0;i=2259)'
     @endverbatim
 
     @par API Example: Read Node Attributes
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840}' request read-attributes 'node_id=ns=0;i=2258'
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None}' request read-attributes 'node_id=ns=0;i=2258'
     @endverbatim
 
     @par API Example: Write a Node Value
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840}' send write-value 'node_id=ns=2;s=SetPoint,value=22.5'
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None}' send write-value 'node_id=ns=2;s=SetPoint,value=22.5'
     @endverbatim
 
     @par API Example: Browse the Address Space
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840}' request browse-nodes 'node_id=ns=0;i=84'
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None}' request browse-nodes 'node_id=ns=0;i=84'
     @endverbatim
 
     @par API Example: Read Historical Data
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840}' request read-history 'node_id=ns=2;s=Temperature,start_time=2026-03-01,end_time=2026-03-15'
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None}' request read-history 'node_id=ns=2;s=Temperature,start_time=2026-03-01,end_time=2026-03-15'
     @endverbatim
 
     @par API Example: Discover Server Endpoints
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840}' request discover-endpoints
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None}' request discover-endpoints
     @endverbatim
 
     @par API Example: Get Server Status
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840}' request get-server-status
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None}' request get-server-status
     @endverbatim
 
     @par API Example: Listen for Data Changes
-    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,monitored_nodes=(ns=2;s=Temperature)}' listen
+    @verbatim qdp 'opcua{url=opc.tcp://localhost:4840,security_policy=None,monitored_nodes=(ns=2;s=Temperature)}' listen
     @endverbatim
 
     @par Generic Runtime Security
@@ -559,6 +597,23 @@ module OpcUaDataProvider {
 */
 
 /** @page opcuadataproviderreleasenotes OpcUaDataProvider Release Notes
+
+    @section opcuadataproviderv1110 OpcUaDataProvider Module Version 1.11.0
+    - <b>Behavior change</b>: the certificate of the server is verified by default.  \c ssl.truststore.location was
+      ignored before, and every certificate was accepted.  The new option \c ssl_verify_cert turns the verification on
+      or off; see @ref opcuadataprovidersecurity
+    - <b>Behavior change</b>: a connection without protection is made only if \c security_policy is set to \c None,
+      which was the default before.  Without the option, the strongest policy that the server offers is used, but never
+      \c None
+    - <b>Behavior change</b>: a server that does not offer the security policy is refused; before, another endpoint of
+      the server was used, also one without protection.  \c message_security_mode was ignored before and is applied in the
+      same way; its default is \c SignAndEncrypt
+    - security policies other than \c None work: the client did not use the certificate and the key in
+      \c ssl.keystore.location for the connection
+    - a missing option is reported when the client is created with \c OPCUA-CONFIG-ERROR and the name of the option, as
+      is an unknown \c auth_type, for which the client made an anonymous login before, and a login without a user name
+    - the \c connected event gives the security policy and the mode of the connection, not the ones in the options
+    - removed the connection scheme \c opcuahttps, with which no connection could be made
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
     - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken

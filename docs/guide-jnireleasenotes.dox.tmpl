@@ -13,6 +13,11 @@
       (see @ref jdbc_own_values), also with the \c JdbcDataProvider and \c FlywayDataProvider modules; the new
       @ref jdbc_option_no_process_defaults "no-process-defaults" option makes any connection in this way
 
+    - \c OpcUaDataProvider 1.11: the certificate of an OPC UA server is verified by default, a connection without
+      protection is made only if \c security_policy is set to \c None, and a server that does not offer the security
+      asked for is refused; set \c ssl.keystore.location and \c ssl.truststore.location, or \c security_policy \c None
+      for a server without security
+
     - Fixed: if the system cannot start the native cleanup thread, the jni module reports a load error instead of
       terminating the process (<a href="https://github.com/qoretechnologies/qore/issues/9069">issue 9069</a>)
 
@@ -383,8 +388,10 @@
     - KafkaDataProvider: a Kafka connection accepts the \c security.protocol option, which TLS and a login need (see
       @ref jni_kafka_security)
       (<a href="https://github.com/qoretechnologies/qore/issues/9812">issue 9812</a>):
-      - compatibility: without the option, a connection works as before, without TLS and without a login, and if it
-        has \c ssl.* or \c sasl.* options, a warning is logged when a client is created
+      - <b>Behavior change</b>: a connection without this option that has \c ssl.* or \c sasl.* options, or a server
+        given with another protocol than \c PLAINTEXT (as <tt>SSL://host:9093</tt>), is refused when a client is
+        created; before, the client connected without TLS and without a login.  Give such a connection the option (ex:
+        \c SASL_SSL).  A connection without any of these works as before
       - a new connection with the option is refused if it has options or a server that do not match the protocol
 
     - Fixed: KafkaDataProvider: the \c bootstrap.servers option of a Kafka connection was ignored; the client now uses
