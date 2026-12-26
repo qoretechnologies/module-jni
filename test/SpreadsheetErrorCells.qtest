@@ -1,0 +1,378 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires Util
+%requires jni
+%requires DataProvider
+%requires SpreadsheetDataProvider
+%requires ExcelDataProvider
+%requires OdsDataProvider
+
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-spreadsheet.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-compress-1.28.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-io-2.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-codec-1.19.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-collections4-4.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-lang3-3.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-math3-3.6.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/SparseBitSet-1.3.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/log4j-api-2.25.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.25.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
+
+%module-cmd(jni) import org.apache.poi.ss.usermodel.FormulaError
+%module-cmd(jni) import org.apache.poi.xssf.usermodel.XSSFWorkbook
+%module-cmd(jni) import org.apache.poi.hssf.usermodel.HSSFWorkbook
+%module-cmd(jni) import java.io.ByteArrayOutputStream
+%module-cmd(jni) import java.util.zip.ZipOutputStream
+%module-cmd(jni) import java.util.zip.ZipEntry
+%module-cmd(jni) import java.util.zip.CRC32
+
+%exec-class SpreadsheetErrorCellsTest
+
+public class SpreadsheetErrorCellsTest inherits QUnit::Test {
+    private {
+        const Formats = ("xlsx", "xls", "ods");
+        hash<string, binary> stock_fixtures;
+        hash<string, binary> multi_error_fixtures;
+    }
+
+    constructor() : Test("SpreadsheetErrorCellsTest", "1.0") {
+        stock_fixtures = {
+            "xlsx": buildStockExcel(False),
+            "xls": buildStockExcel(True),
+            "ods": buildStockOds(),
+        };
+        multi_error_fixtures = {
+            "xlsx": buildMultiErrorExcel(False),
+            "xls": buildMultiErrorExcel(True),
+            "ods": buildMultiErrorOds(),
+        };
+
+        addTestCase("profile counts #N/A error cell as non-empty with parity across ods, xlsx, xls",
+            \testStockErrorCellProfile());
+        addTestCase("readWorkbookGrid preserves error marker text for #N/A, #DIV/0!, #REF!, and real blanks",
+            \testMultiErrorGrid());
+        addTestCase("SpreadsheetReadDataProvider error_cells policy: default fail, null, and text",
+            \testReadErrorCellsPolicy());
+        addTestCase("error-cell profiling and reading work in a sandboxed Program",
+            \testSandboxed());
+
+        set_return_value(main());
+    }
+
+    private binary buildStockExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        auto sh = wb.createSheet("Stock");
+        auto r0 = sh.createRow(0);
+        r0.createCell(0).setCellValue("SKU");
+        r0.createCell(1).setCellValue("Qty");
+
+        auto r1 = sh.createRow(1);
+        r1.createCell(0).setCellValue("A-001");
+        r1.createCell(1).setCellValue(5.0);
+
+        auto r2 = sh.createRow(2);
+        r2.createCell(0).setCellValue("A-002");
+        auto c_err = r2.createCell(1);
+        c_err.setCellFormula("NA()");
+        c_err.setCellErrorValue(FormulaError::NA.getCode());
+
+        auto r3 = sh.createRow(3);
+        r3.createCell(0).setCellValue("A-003");
+        r3.createCell(1).setCellValue(7.0);
+
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary buildStockOds() {
+        string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<office:document-content"
+            + " xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+            + " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+            + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
+            + " xmlns:calcext=\"urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0\""
+            + " office:version=\"1.3\">"
+            + "<office:body><office:spreadsheet>"
+            + "<table:table table:name=\"Stock\">"
+            + "<table:table-column table:number-columns-repeated=\"2\"/>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>SKU</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Qty</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>A-001</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"5\"><text:p>5</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>A-002</text:p></table:table-cell>"
+            + "<table:table-cell table:formula=\"of:=NA()\" office:value-type=\"string\" office:string-value=\"\""
+            + " calcext:value-type=\"error\"><text:p>#N/A</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>A-003</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"7\"><text:p>7</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>"
+            + "</office:spreadsheet></office:body></office:document-content>";
+        return buildOdsZip(xml);
+    }
+
+    private binary buildMultiErrorExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        auto sh = wb.createSheet("Errors");
+        auto r0 = sh.createRow(0);
+        r0.createCell(0).setCellValue("Label");
+        r0.createCell(1).setCellValue("Val");
+
+        auto r1 = sh.createRow(1);
+        r1.createCell(0).setCellValue("na");
+        auto c1 = r1.createCell(1);
+        c1.setCellFormula("NA()");
+        c1.setCellErrorValue(FormulaError::NA.getCode());
+
+        auto r2 = sh.createRow(2);
+        r2.createCell(0).setCellValue("div0");
+        auto c2 = r2.createCell(1);
+        c2.setCellFormula("1/0");
+        c2.setCellErrorValue(FormulaError::DIV0.getCode());
+
+        auto r3 = sh.createRow(3);
+        r3.createCell(0).setCellValue("ref");
+        auto c3 = r3.createCell(1);
+        c3.setCellErrorValue(FormulaError::REF.getCode());
+
+        # Real blank cell in Val
+        auto r4 = sh.createRow(4);
+        r4.createCell(0).setCellValue("blank");
+
+        auto r5 = sh.createRow(5);
+        r5.createCell(0).setCellValue("ok");
+        r5.createCell(1).setCellValue(42.0);
+
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary buildMultiErrorOds() {
+        string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<office:document-content"
+            + " xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+            + " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+            + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
+            + " xmlns:calcext=\"urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0\""
+            + " office:version=\"1.3\">"
+            + "<office:body><office:spreadsheet>"
+            + "<table:table table:name=\"Errors\">"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Label</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Val</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>na</text:p></table:table-cell>"
+            + "<table:table-cell table:formula=\"of:=NA()\" office:value-type=\"string\" office:string-value=\"\""
+            + " calcext:value-type=\"error\"><text:p>#N/A</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>div0</text:p></table:table-cell>"
+            + "<table:table-cell table:formula=\"of:=1/0\" office:value-type=\"float\" office:value=\"0\""
+            + " calcext:value-type=\"error\"><text:p>#DIV/0!</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>ref</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\" office:string-value=\"\""
+            + " calcext:value-type=\"error\"><text:p>#REF!</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>blank</text:p></table:table-cell>"
+            + "<table:table-cell/>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>ok</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"42\"><text:p>42</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>"
+            + "</office:spreadsheet></office:body></office:document-content>";
+        return buildOdsZip(xml);
+    }
+
+    private binary buildOdsZip(string content_xml) {
+        ByteArrayOutputStream bos();
+        ZipOutputStream zos(bos);
+        binary mime = binary("application/vnd.oasis.opendocument.spreadsheet");
+        ZipEntry me("mimetype");
+        me.setMethod(ZipEntry::STORED);
+        me.setSize(mime.size());
+        CRC32 crc();
+        crc.update(mime);
+        me.setCrc(crc.getValue());
+        zos.putNextEntry(me);
+        zos.write(mime);
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("content.xml"));
+        zos.write(binary(content_xml));
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("META-INF/manifest.xml"));
+        zos.write(binary(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\">"
+            + "<manifest:file-entry manifest:full-path=\"/\""
+            + " manifest:media-type=\"application/vnd.oasis.opendocument.spreadsheet\"/>"
+            + "<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>"
+            + "</manifest:manifest>"
+        ));
+        zos.closeEntry();
+        zos.close();
+        return bos.toByteArray();
+    }
+
+    testStockErrorCellProfile() {
+        SpreadsheetProfileDataProvider sp();
+        OdsProfileDataProvider op();
+
+        # Default and header_row: 1 across all three formats
+        foreach string fmt in (Formats) {
+            foreach hash<auto> opts in (({}, {"header_row": 1})) {
+                hash<auto> prof = sp.doRequest({"data": stock_fixtures{fmt}} + opts);
+                hash<auto> qty = prof.sheets[0].columns[1];
+                assertEq("Qty", qty.header, fmt + " " + sprintf("%y", opts) + ": Qty header");
+                assertEq("int", qty.type, fmt + " " + sprintf("%y", opts) + ": Qty type");
+                assertEq(3, qty.non_empty, fmt + " " + sprintf("%y", opts) + ": Qty non_empty");
+                assertEq(0, qty.empty, fmt + " " + sprintf("%y", opts) + ": Qty empty");
+                assertTrue(abs(qty.confidence - (2.0 / 3.0)) < 0.001,
+                    fmt + " " + sprintf("%y", opts) + ": Qty confidence ~0.667");
+                assertEq({"#N/A": 1}, qty.empty_markers,
+                    fmt + " " + sprintf("%y", opts) + ": Qty empty_markers");
+            }
+            # header_row: 0 treats header row as data too -> 4 non_empty, 0 empty, string confidence 0.5
+            hash<auto> prof0 = sp.doRequest({"data": stock_fixtures{fmt}, "header_row": 0});
+            hash<auto> qty0 = prof0.sheets[0].columns[1];
+            assertEq(4, qty0.non_empty, fmt + " header_row=0: Qty non_empty");
+            assertEq(0, qty0.empty, fmt + " header_row=0: Qty empty");
+            assertEq("string", qty0.type, fmt + " header_row=0: Qty type");
+            assertEq(0.5, qty0.confidence, fmt + " header_row=0: Qty confidence");
+            assertEq({"#N/A": 1}, qty0.empty_markers, fmt + " header_row=0: Qty empty_markers");
+        }
+
+        # Exact parity with OdsProfileDataProvider on the ODS fixture across {}, header_row=1, header_row=0
+        foreach hash<auto> opts in (({}, {"header_row": 1}, {"header_row": 0})) {
+            hash<auto> ours = sp.doRequest({"data": stock_fixtures.ods} + opts);
+            hash<auto> theirs = op.doRequest({"data": stock_fixtures.ods} + opts);
+            assertEq(theirs.sheets[0].columns, ours.sheets[0].columns,
+                sprintf("ODS profile columns match OdsProfileDataProvider for %y", opts));
+        }
+    }
+
+    testMultiErrorGrid() {
+        foreach string fmt in (Formats) {
+            hash<TabularWorkbookGrid> wb = SpreadsheetProfileDataProvider::readWorkbookGrid(
+                multi_error_fixtures{fmt}, 100);
+            assertEq(1, wb.sheets.size(), fmt + ": 1 sheet");
+            list<list<auto>> rows = wb.sheets[0].rows;
+            assertEq(("Label", "Val"), rows[0], fmt + ": header row");
+            assertEq(("na", "#N/A"), rows[1], fmt + ": #N/A preserved");
+            assertEq(("div0", "#DIV/0!"), rows[2], fmt + ": #DIV/0! preserved");
+            assertEq(("ref", "#REF!"), rows[3], fmt + ": #REF! preserved");
+            # Real blank cell stays blank (trimmed trailing null -> 1-element row)
+            assertEq(("blank",), rows[4], fmt + ": real blank stays blank");
+            assertEq(("ok", 42.0), rows[5], fmt + ": numeric row");
+            assertEq({"B2": "NA()", "B3": "1/0"}, wb.sheets[0].formulas, fmt + ": formulas preserved");
+
+            # Profile on multi-error sheet: 4 non_empty (#N/A, #DIV/0!, #REF!, 42), 1 empty (real blank)
+            SpreadsheetProfileDataProvider sp();
+            hash<auto> prof = sp.doRequest({"data": multi_error_fixtures{fmt}, "header_row": 1});
+            hash<auto> val_col = prof.sheets[0].columns[1];
+            assertEq(4, val_col.non_empty, fmt + ": Val non_empty counts all 3 error cells + 42");
+            assertEq(1, val_col.empty, fmt + ": Val empty counts only the real blank");
+        }
+    }
+
+    testReadErrorCellsPolicy() {
+        foreach string fmt in (Formats) {
+            # Default error_cells="fail" still raises SPREADSHEET-CELL-ERROR
+            assertThrows("SPREADSHEET-CELL-ERROR", sub () {
+                SpreadsheetReadDataProvider dp({"data": stock_fixtures{fmt}, "header_names": True});
+                map $1, dp.searchRecords();
+            }, NOTHING, fmt + ": default error_cells=fail raises SPREADSHEET-CELL-ERROR");
+
+            # error_cells="null" still returns NOTHING for error cells
+            SpreadsheetReadDataProvider dp_null({
+                "data": stock_fixtures{fmt},
+                "header_names": True,
+                "error_cells": "null",
+            });
+            list<hash<auto>> rows_null = map $1, dp_null.searchRecords();
+            assertEq((
+                {"SKU": "A-001", "Qty": 5},
+                {"SKU": "A-002", "Qty": NOTHING},
+                {"SKU": "A-003", "Qty": 7},
+            ), rows_null, fmt + ": error_cells=null");
+
+            # error_cells="text" returns the error marker text while preserving real blanks as NOTHING
+            SpreadsheetReadDataProvider dp_text({
+                "data": multi_error_fixtures{fmt},
+                "header_names": True,
+                "error_cells": "text",
+                "column_types": {"Val": "any"},
+            });
+            list<hash<auto>> rows_text = map $1, dp_text.searchRecords();
+            assertEq((
+                {"Label": "na", "Val": "#N/A"},
+                {"Label": "div0", "Val": "#DIV/0!"},
+                {"Label": "ref", "Val": "#REF!"},
+                {"Label": "blank", "Val": NOTHING},
+                {"Label": "ok", "Val": 42.0},
+            ), rows_text, fmt + ": error_cells=text preserves markers and real blank");
+        }
+    }
+
+    testSandboxed() {
+        SandboxManager sm();
+        Program p(PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL | PO_NO_EXTERNAL_PROCESS
+            | PO_NEW_STYLE | PO_STRICT_ARGS);
+        p.setSandboxManager(sm);
+        p.loadModule("SpreadsheetDataProvider");
+        p.parse("
+%modern
+hash<auto> sub run_check(binary data) {
+    SpreadsheetProfileDataProvider sp();
+    hash<auto> prof = sp.doRequest({\"data\": data, \"header_row\": 1});
+    SpreadsheetReadDataProvider dp({
+        \"data\": data,
+        \"header_names\": True,
+        \"error_cells\": \"text\",
+    });
+    return {
+        \"qty\": prof.sheets[0].columns[1],
+        \"rows\": (map $1, dp.searchRecords()),
+    };
+}
+", "sandboxed-error-cells");
+        foreach string fmt in (Formats) {
+            hash<auto> res = p.callFunction("run_check", stock_fixtures{fmt});
+            assertEq(3, res.qty.non_empty, fmt + " sandboxed: non_empty=3");
+            assertEq(0, res.qty.empty, fmt + " sandboxed: empty=0");
+            assertEq("#N/A", res.rows[1].Qty, fmt + " sandboxed: error_cells=text returns #N/A");
+        }
+    }
+}

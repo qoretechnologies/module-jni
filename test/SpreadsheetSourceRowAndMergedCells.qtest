@@ -1,0 +1,594 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires DataProvider
+%requires jni
+%requires SpreadsheetDataProvider
+%requires SpreadsheetJavaBridge
+
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-spreadsheet.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-compress-1.28.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-io-2.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-codec-1.19.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-collections4-4.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-lang3-3.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-math3-3.6.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/SparseBitSet-1.3.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/log4j-api-2.25.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.25.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
+%module-cmd(jni) import org.apache.poi.xssf.usermodel.XSSFWorkbook
+%module-cmd(jni) import org.apache.poi.hssf.usermodel.HSSFWorkbook
+%module-cmd(jni) import org.apache.poi.ss.util.CellRangeAddress
+%module-cmd(jni) import java.io.ByteArrayOutputStream
+%module-cmd(jni) import java.util.zip.ZipOutputStream
+%module-cmd(jni) import java.util.zip.ZipEntry
+%module-cmd(jni) import java.util.zip.CRC32
+
+%exec-class SpreadsheetSourceRowAndMergedCellsTest
+
+public class SpreadsheetSourceRowAndMergedCellsTest inherits QUnit::Test {
+    private {
+        hash<string, binary> merged_fixtures;
+        hash<string, binary> source_row_fixtures;
+    }
+
+    constructor() : QUnit::Test("SpreadsheetSourceRowAndMergedCellsTest", "1.0", \ARGV) {
+        addTestCase("source_row numbering across xlsx, xls, ods with blanks and multi-sheet", \testSourceRow());
+        addTestCase("source_row collisions with headers, worksheet column, and formula_field", \testSourceRowCollisions());
+        addTestCase("merged_cells first, fill_right, and fill across xlsx, xls, and ods", \testMergedCells());
+        addTestCase("merged_cells 2D multi-row/col range and empty-first-cell range", \testMerged2DAndEmptyFirst());
+        addTestCase("merged_cells header collision, overlapping ranges, and invalid mode errors", \testMergedCellErrors());
+        addTestCase("source_row and merged_cells work in a sandboxed Program", \testSandboxed());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        merged_fixtures = {
+            "xlsx": createMergedExcel(False),
+            "xls": createMergedExcel(True),
+            "ods": createMergedOds(),
+        };
+        source_row_fixtures = {
+            "xlsx": createSourceRowExcel(False),
+            "xls": createSourceRowExcel(True),
+            "ods": createSourceRowOds(),
+        };
+    }
+
+    private binary createMergedExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        auto sh = wb.createSheet("Data");
+        # Row 1 (0): header row (unmerged)
+        auto r0 = sh.createRow(0);
+        r0.createCell(0).setCellValue("Group");
+        r0.createCell(1).setCellValue("Sub");
+        r0.createCell(2).setCellValue("Val");
+        # Row 2 (1): A2:B2 merged horizontally ("North"), C2 = 10
+        auto r1 = sh.createRow(1);
+        r1.createCell(0).setCellValue("North");
+        r1.createCell(2).setCellValue(10.0);
+        sh.addMergedRegion(new CellRangeAddress(1, 1, 0, 1));
+        # Row 3 (2) & Row 4 (3): A3:A4 merged vertically ("South"), B3="S1", C3=20; B4="S2", C4=30
+        auto r2 = sh.createRow(2);
+        r2.createCell(0).setCellValue("South");
+        r2.createCell(1).setCellValue("S1");
+        r2.createCell(2).setCellValue(20.0);
+        auto r3 = sh.createRow(3);
+        r3.createCell(1).setCellValue("S2");
+        r3.createCell(2).setCellValue(30.0);
+        sh.addMergedRegion(new CellRangeAddress(2, 3, 0, 0));
+
+        # Second sheet with merged header A1:B1
+        auto sh2 = wb.createSheet("MergedHeader");
+        auto h0 = sh2.createRow(0);
+        h0.createCell(0).setCellValue("Dup");
+        h0.createCell(2).setCellValue("C");
+        sh2.addMergedRegion(new CellRangeAddress(0, 0, 0, 1));
+        auto d0 = sh2.createRow(1);
+        d0.createCell(0).setCellValue(1.0);
+        d0.createCell(1).setCellValue(2.0);
+        d0.createCell(2).setCellValue(3.0);
+
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary createMergedOds() {
+        string content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<office:document-content"
+            + " xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+            + " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+            + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
+            + " office:version=\"1.2\">"
+            + "<office:body><office:spreadsheet>"
+            + "<table:table table:name=\"Data\">"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Group</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Sub</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Val</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\" table:number-columns-spanned=\"2\"><text:p>North</text:p></table:table-cell>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"10\"><text:p>10</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\" table:number-rows-spanned=\"2\"><text:p>South</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>S1</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"20\"><text:p>20</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>S2</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"30\"><text:p>30</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>"
+            + "<table:table table:name=\"MergedHeader\">"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\" table:number-columns-spanned=\"2\"><text:p>Dup</text:p></table:table-cell>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>C</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"1\"><text:p>1</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"2\"><text:p>2</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"3\"><text:p>3</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>"
+            + "</office:spreadsheet></office:body></office:document-content>";
+        return buildOdsZip(content);
+    }
+
+    private binary createSourceRowExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        # Sheet 1: title on row 1, header on row 2, data on row 3, blank row 4, data on row 5
+        auto sh1 = wb.createSheet("Sheet1");
+        sh1.createRow(0).createCell(0).setCellValue("Title Banner");
+        auto h = sh1.createRow(1);
+        h.createCell(0).setCellValue("Item");
+        h.createCell(1).setCellValue("Qty");
+        auto d1 = sh1.createRow(2);
+        d1.createCell(0).setCellValue("A");
+        d1.createCell(1).setCellValue(1.0);
+        # Row 4 (index 3) left blank
+        auto d2 = sh1.createRow(4);
+        d2.createCell(0).setCellValue("B");
+        d2.createCell(1).setCellValue(2.0);
+
+        # Sheet 2: numbering restarts at 1 (header row 1, data row 2)
+        auto sh2 = wb.createSheet("Sheet2");
+        auto h2 = sh2.createRow(0);
+        h2.createCell(0).setCellValue("Item");
+        auto r2 = sh2.createRow(1);
+        r2.createCell(0).setCellValue("C");
+
+        # Sheet 3: column already named source_row
+        auto sh3 = wb.createSheet("Collision");
+        auto h3 = sh3.createRow(0);
+        h3.createCell(0).setCellValue("source_row");
+        h3.createCell(1).setCellValue("Val");
+        auto r3 = sh3.createRow(1);
+        r3.createCell(0).setCellValue(99.0);
+        r3.createCell(1).setCellValue("x");
+
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary createSourceRowOds() {
+        string content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<office:document-content"
+            + " xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+            + " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+            + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
+            + " office:version=\"1.2\">"
+            + "<office:body><office:spreadsheet>"
+            + "<table:table table:name=\"Sheet1\">"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>Title Banner</text:p></table:table-cell></table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Item</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Qty</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>A</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"1\"><text:p>1</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row/>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>B</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"2\"><text:p>2</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>"
+            + "<table:table table:name=\"Sheet2\">"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>Item</text:p></table:table-cell></table:table-row>"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>C</text:p></table:table-cell></table:table-row>"
+            + "</table:table>"
+            + "<table:table table:name=\"Collision\">"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>source_row</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Val</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"99\"><text:p>99</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>x</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>"
+            + "</office:spreadsheet></office:body></office:document-content>";
+        return buildOdsZip(content);
+    }
+
+    private binary buildOdsZip(string content_xml) {
+        ByteArrayOutputStream out();
+        ZipOutputStream zos(out);
+        binary mime = binary("application/vnd.oasis.opendocument.spreadsheet");
+        ZipEntry me("mimetype");
+        me.setMethod(ZipEntry::STORED);
+        me.setSize(mime.size());
+        CRC32 crc();
+        crc.update(mime);
+        me.setCrc(crc.getValue());
+        zos.putNextEntry(me);
+        zos.write(mime);
+        zos.closeEntry();
+
+        zos.putNextEntry(new ZipEntry("content.xml"));
+        zos.write(binary(content_xml));
+        zos.closeEntry();
+        zos.close();
+        return out.toByteArray();
+    }
+
+    testSourceRow() {
+        foreach string fmt in (Formats) {
+            # Default: no source_row field
+            SpreadsheetReadDataProvider dp0({
+                "data": source_row_fixtures{fmt},
+                "worksheet": "Sheet1",
+                "header_cells": "A2:B2",
+                "ignore_empty": True,
+            });
+            assertFalse(dp0.getRecordType().hasKey("source_row"), fmt + ": default record type has no source_row");
+            list<hash<auto>> rows0 = map $1, dp0.searchRecords();
+            assertEq(2, rows0.size(), fmt + ": 2 rows");
+            assertFalse(rows0[0].hasKey("source_row"), fmt + ": default record has no source_row");
+
+            # source_row: True with ignore_empty: True -> rows 3 and 5
+            SpreadsheetReadDataProvider dp1({
+                "data": source_row_fixtures{fmt},
+                "worksheet": "Sheet1",
+                "header_cells": "A2:B2",
+                "ignore_empty": True,
+                "source_row": True,
+            });
+            assertTrue(dp1.getRecordType().hasKey("source_row"), fmt + ": record type includes source_row");
+            list<hash<auto>> rows1 = map $1, dp1.searchRecords();
+            assertEq(({"Item": "A", "Qty": 1, "source_row": 3}, {"Item": "B", "Qty": 2, "source_row": 5}), rows1,
+                fmt + ": source_row skips blank row 4");
+
+            # source_row: True with preserve_empty_rows: True -> rows 3, 4, 5
+            SpreadsheetReadDataProvider dp2({
+                "data": source_row_fixtures{fmt},
+                "worksheet": "Sheet1",
+                "header_cells": "A2:B2",
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            list<hash<auto>> rows2 = map $1, dp2.searchRecords();
+            assertEq((3, 4, 5), (map $1.source_row, rows2), fmt + ": source_row preserves blank row 4");
+
+            # Sheet2: numbering restarts at 1 -> data on row 2
+            SpreadsheetReadDataProvider dp3({
+                "data": source_row_fixtures{fmt},
+                "worksheet": "Sheet2",
+                "header_names": True,
+                "source_row": True,
+            });
+            list<hash<auto>> rows3 = map $1, dp3.searchRecords();
+            assertEq(({"Item": "C", "source_row": 2},), rows3, fmt + ": Sheet2 numbering restarts at 1");
+        }
+    }
+
+    testSourceRowCollisions() {
+        # Collision with headers option
+        assertThrows("SPREADSHEET-OPTION-ERROR", sub () {
+            new SpreadsheetReadDataProvider({
+                "data": source_row_fixtures.xlsx,
+                "headers": ("source_row", "Qty"),
+                "source_row": True,
+            });
+        });
+
+        # Collision with formula_field option
+        assertThrows("SPREADSHEET-OPTION-ERROR", sub () {
+            new SpreadsheetReadDataProvider({
+                "data": source_row_fixtures.xlsx,
+                "header_names": True,
+                "formula_field": "source_row",
+                "source_row": True,
+            });
+        });
+
+        # Collision with worksheet header column across all formats
+        foreach string fmt in (Formats) {
+            assertThrows("SPREADSHEET-OPTION-ERROR", sub () {
+                new SpreadsheetReadDataProvider({
+                    "data": source_row_fixtures{fmt},
+                    "worksheet": "Collision",
+                    "header_names": True,
+                    "source_row": True,
+                });
+            }, NOTHING, fmt + ": worksheet column source_row collision");
+        }
+    }
+
+    testMergedCells() {
+        foreach string fmt in (Formats) {
+            # Default ("first"): merged cells keep value in first cell only
+            SpreadsheetReadDataProvider dp_first({
+                "data": merged_fixtures{fmt},
+                "worksheet": "Data",
+                "header_names": True,
+            });
+            list<hash<auto>> r_first = map $1, dp_first.searchRecords();
+            assertEq((
+                {"Group": "North", "Sub": NOTHING, "Val": 10},
+                {"Group": "South", "Sub": "S1", "Val": 20},
+                {"Group": NOTHING, "Sub": "S2", "Val": 30},
+            ), r_first, fmt + ": merged_cells=first");
+
+            # "fill_right": horizontal merge fills first row only; vertical merge does not fill down
+            SpreadsheetReadDataProvider dp_right({
+                "data": merged_fixtures{fmt},
+                "worksheet": "Data",
+                "header_names": True,
+                "merged_cells": "fill_right",
+            });
+            list<hash<auto>> r_right = map $1, dp_right.searchRecords();
+            assertEq((
+                {"Group": "North", "Sub": "North", "Val": 10},
+                {"Group": "South", "Sub": "S1", "Val": 20},
+                {"Group": NOTHING, "Sub": "S2", "Val": 30},
+            ), r_right, fmt + ": merged_cells=fill_right");
+
+            # "fill": both horizontal and vertical merges fill all cells in the range
+            SpreadsheetReadDataProvider dp_fill({
+                "data": merged_fixtures{fmt},
+                "worksheet": "Data",
+                "header_names": True,
+                "merged_cells": "fill",
+            });
+            list<hash<auto>> r_fill = map $1, dp_fill.searchRecords();
+            assertEq((
+                {"Group": "North", "Sub": "North", "Val": 10},
+                {"Group": "South", "Sub": "S1", "Val": 20},
+                {"Group": "South", "Sub": "S2", "Val": 30},
+            ), r_fill, fmt + ": merged_cells=fill");
+        }
+    }
+
+    testMergedCellErrors() {
+        # Invalid merged_cells mode rejected by provider option validation
+        assertThrows("OPTION-VALUE-ERROR", sub () {
+            new SpreadsheetReadDataProvider({
+                "data": merged_fixtures.xlsx,
+                "header_names": True,
+                "merged_cells": "bogus",
+            });
+        });
+
+        # Merged header cell colliding across two header columns
+        foreach string fmt in (Formats) {
+            assertThrows("SPREADSHEET-OPTION-ERROR", sub () {
+                new SpreadsheetReadDataProvider({
+                    "data": merged_fixtures{fmt},
+                    "worksheet": "MergedHeader",
+                    "header_names": True,
+                    "merged_cells": "fill_right",
+                });
+            }, NOTHING, fmt + ": merged header collision");
+        }
+
+        # Overlapping merged ranges must be refused with SPREADSHEET-FORMAT-ERROR
+        foreach bool xls in ((False, True)) {
+            string fmt = xls ? "xls" : "xlsx";
+            binary overlap_wb = createOverlappingMergedExcel(xls);
+            foreach string mode in (("fill_right", "fill")) {
+                assertThrows("SPREADSHEET-FORMAT-ERROR", "overlapping merged cell ranges", sub () {
+                    new SpreadsheetReadDataProvider({
+                        "data": overlap_wb,
+                        "header_names": True,
+                        "merged_cells": mode,
+                    });
+                }, NOTHING, fmt + " " + mode + ": overlapping merged ranges refused");
+            }
+        }
+
+        # Repeated failing opens must not leak open readers
+        for (int i = 0; i < 10; ++i) {
+            assertThrows("SPREADSHEET-OPTION-ERROR", sub () {
+                new SpreadsheetReadDataProvider({
+                    "data": merged_fixtures.xlsx,
+                    "worksheet": "MergedHeader",
+                    "header_names": True,
+                    "merged_cells": "fill_right",
+                });
+            });
+        }
+    }
+
+    private binary createOverlappingMergedExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        auto sh = wb.createSheet("Overlap");
+        auto h = sh.createRow(0);
+        h.createCell(0).setCellValue("A");
+        h.createCell(1).setCellValue("B");
+        h.createCell(2).setCellValue("C");
+        h.createCell(3).setCellValue("D");
+        auto r1 = sh.createRow(1);
+        r1.createCell(0).setCellValue("X");
+        auto r2 = sh.createRow(2);
+        r2.createCell(3).setCellValue("Y");
+        sh.addMergedRegionUnsafe(new CellRangeAddress(1, 2, 0, 2));
+        sh.addMergedRegionUnsafe(new CellRangeAddress(1, 2, 1, 3));
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary createMerged2DExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        auto sh = wb.createSheet("Grid2D");
+        auto h = sh.createRow(0);
+        h.createCell(0).setCellValue("A");
+        h.createCell(1).setCellValue("B");
+        h.createCell(2).setCellValue("Val");
+        # 2x2 merged block A2:B3 with value "Block"
+        auto r1 = sh.createRow(1);
+        r1.createCell(0).setCellValue("Block");
+        r1.createCell(2).setCellValue(10.0);
+        auto r2 = sh.createRow(2);
+        r2.createCell(2).setCellValue(20.0);
+        sh.addMergedRegion(new CellRangeAddress(1, 2, 0, 1));
+        # 2x2 merged block A4:B5 with empty top-left cell
+        auto r3 = sh.createRow(3);
+        r3.createCell(2).setCellValue(40.0);
+        auto r4 = sh.createRow(4);
+        r4.createCell(2).setCellValue(50.0);
+        sh.addMergedRegion(new CellRangeAddress(3, 4, 0, 1));
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary createMerged2DOds() {
+        string content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<office:document-content"
+            + " xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+            + " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+            + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
+            + " office:version=\"1.2\">"
+            + "<office:body><office:spreadsheet>"
+            + "<table:table table:name=\"Grid2D\">"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>A</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>B</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Val</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\" table:number-columns-spanned=\"2\" table:number-rows-spanned=\"2\"><text:p>Block</text:p></table:table-cell>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"10\"><text:p>10</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:covered-table-cell/>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"20\"><text:p>20</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell table:number-columns-spanned=\"2\" table:number-rows-spanned=\"2\"/>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"40\"><text:p>40</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:covered-table-cell/>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"50\"><text:p>50</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>"
+            + "</office:spreadsheet></office:body></office:document-content>";
+        return buildOdsZip(content);
+    }
+
+    testMerged2DAndEmptyFirst() {
+        hash<string, binary> fx = {
+            "xlsx": createMerged2DExcel(False),
+            "xls": createMerged2DExcel(True),
+            "ods": createMerged2DOds(),
+        };
+        foreach string fmt in (Formats) {
+            list<hash<auto>> r_first = map $1, (new SpreadsheetReadDataProvider({
+                "data": fx{fmt},
+                "header_names": True,
+                "merged_cells": "first",
+            })).searchRecords();
+            assertEq((
+                {"A": "Block", "B": NOTHING, "Val": 10},
+                {"A": NOTHING, "B": NOTHING, "Val": 20},
+                {"A": NOTHING, "B": NOTHING, "Val": 40},
+                {"A": NOTHING, "B": NOTHING, "Val": 50},
+            ), r_first, fmt + ": 2D merged_cells=first");
+
+            list<hash<auto>> r_right = map $1, (new SpreadsheetReadDataProvider({
+                "data": fx{fmt},
+                "header_names": True,
+                "merged_cells": "fill_right",
+            })).searchRecords();
+            assertEq((
+                {"A": "Block", "B": "Block", "Val": 10},
+                {"A": NOTHING, "B": NOTHING, "Val": 20},
+                {"A": NOTHING, "B": NOTHING, "Val": 40},
+                {"A": NOTHING, "B": NOTHING, "Val": 50},
+            ), r_right, fmt + ": 2D merged_cells=fill_right");
+
+            list<hash<auto>> r_fill = map $1, (new SpreadsheetReadDataProvider({
+                "data": fx{fmt},
+                "header_names": True,
+                "merged_cells": "fill",
+            })).searchRecords();
+            assertEq((
+                {"A": "Block", "B": "Block", "Val": 10},
+                {"A": "Block", "B": "Block", "Val": 20},
+                {"A": NOTHING, "B": NOTHING, "Val": 40},
+                {"A": NOTHING, "B": NOTHING, "Val": 50},
+            ), r_fill, fmt + ": 2D merged_cells=fill (empty first cell stays empty)");
+        }
+    }
+
+    testSandboxed() {
+        SandboxManager sm();
+        Program p(PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL | PO_NO_EXTERNAL_PROCESS
+            | PO_NEW_STYLE | PO_STRICT_ARGS);
+        p.setSandboxManager(sm);
+        p.loadModule("SpreadsheetDataProvider");
+        p.parse("
+list<hash<auto>> sub run(binary data) {
+    SpreadsheetReadDataProvider dp({
+        'data': data,
+        'worksheet': 'Data',
+        'header_names': True,
+        'merged_cells': 'fill',
+        'source_row': True,
+    });
+    return map $1, dp.searchRecords();
+}
+", "sandbox-stage2");
+        foreach string fmt in (Formats) {
+            list<hash<auto>> rows = p.callFunction("run", merged_fixtures{fmt});
+            assertEq(3, rows.size(), fmt + " sandboxed: 3 rows");
+            assertEq("South", rows[2].Group, fmt + " sandboxed: vertical fill");
+            assertEq(4, rows[2].source_row, fmt + " sandboxed: source_row=4");
+        }
+    }
+}

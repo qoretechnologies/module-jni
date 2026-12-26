@@ -35,7 +35,7 @@
 %requires SpreadsheetJavaBridge
 
 module SpreadsheetDataProvider {
-    version = "1.2";
+    version = "1.3";
     desc = "user module providing a sandbox-safe data provider API for reading and writing Excel and OpenDocument "
         "spreadsheets in memory";
     author = "David Nichols <david@qore.org>";
@@ -343,6 +343,13 @@ foreach hash<auto> rec in (dp.searchRecords()) {
       value as stored)
     - \c error_cells: how cells with an error such as \c \#DIV/0! are read: \c fail (the default) raises
       \c SPREADSHEET-CELL-ERROR, \c null reads no value, and \c text reads the error's text
+    - \c merged_cells: how the cells of merged ranges are read: \c first (the default: the range's value is in its
+      first cell only), \c fill_right (each cell of the range's first row gets the value), or \c fill (every cell of
+      the range gets the value); a header row where a merged cell fills more than one header column raises
+      \c SPREADSHEET-OPTION-ERROR
+    - \c source_row: if \c True (default \c False), adds an integer \c source_row field holding the 1-based physical
+      row number in the worksheet to every returned record (and to the record type when the worksheet has columns),
+      raising \c SPREADSHEET-OPTION-ERROR if \c source_row collides with an existing column or \c formula_field
     - \c timezone: the time zone of the dates read (default: the current time zone), as a workbook's dates have
       none
     - \c max_size, \c max_uncompressed_size, \c max_rows: see @ref spreadsheetdataprovider_limits
@@ -458,9 +465,11 @@ binary xlsx = rv.data;
     @ref DataProvider::TabularWorkbookProfileDataType): \c max_rows, \c sample_rows, \c header_row and \c redact
     (samples redacted to their shape by default).  Each worksheet is read as raw cells, with hidden worksheets, merged
     ranges, the formula text of the cells and the named ranges, and profiled with
-    @ref DataProvider::TabularProfiler "TabularProfiler", so an \c .xlsx or \c .xls workbook has the profile that the
-    ExcelDataProvider module gives it.  A cell with an error has no value, as in the ExcelDataProvider module's
-    profile, also in an \c .ods spreadsheet (the OdsDataProvider module's profile reads such a cell's stored value).
+    @ref DataProvider::TabularProfiler "TabularProfiler".  A cell with an error (such as \c #N/A, \c #DIV/0!, or
+    \c #REF!) holds its error marker text across \c .xlsx, \c .xls, and \c .ods so error cells count as non-empty,
+    matching @ref OdsDataProvider::OdsProfileDataProvider "OdsProfileDataProvider" (this differs from
+    @ref ExcelDataProvider::ExcelProfileDataProvider "ExcelProfileDataProvider", which reads no value for error cells).
+    Real blank cells remain empty.
     The \c path option of the request is refused with \c SPREADSHEET-OPTION-ERROR; the cells kept for all worksheets
     are at most 10000000, and more raise \c SPREADSHEET-LIMIT-ERROR.
 
@@ -569,6 +578,17 @@ workbook may expand to when it is read; all parts read together may expand to fo
 */
 
 /** @page spreadsheetdataproviderreleasenotes SpreadsheetDataProvider Release Notes
+
+    @section spreadsheetdataprovider_v1_3 SpreadsheetDataProvider v1.3
+    - added the \c source_row and \c merged_cells (\c first, \c fill_right, \c fill) read options for \c .xlsx,
+      \c .xls, and \c .ods worksheets, matching @ref ExcelDataProvider::ExcelReadDataProvider "ExcelReadDataProvider"
+    - preserved error-cell marker text (such as \c #N/A, \c #DIV/0!, \c #REF!) in
+      @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readWorkbookGrid() and
+      @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider "SpreadsheetProfileDataProvider" across \c .xlsx,
+      \c .xls, and \c .ods so error cells count as non-empty and match
+      @ref OdsDataProvider::OdsProfileDataProvider "OdsProfileDataProvider" (differing from
+      @ref ExcelDataProvider::ExcelProfileDataProvider "ExcelProfileDataProvider", which reads no value for error
+      cells) while keeping real blanks empty and leaving the default \c error_cells="fail" read policy unchanged
 
     @section spreadsheetdataprovider_v1_2 SpreadsheetDataProvider v1.2
     - added @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readWorkbookGrid() to read an \c .xlsx,
