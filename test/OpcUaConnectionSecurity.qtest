@@ -1,0 +1,394 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The security of OPC UA connections: the check of the server's certificate, and that the security that was asked for is
+# used or the connection fails.  All servers listen on the loopback interface; certificates and logins are invented.
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires Util
+%requires FsUtil
+%requires QUnit
+%requires DataProvider
+%requires ConnectionProvider
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires OpcUaDataProvider
+
+# rebuild with test/java/build-test-server.sh
+%module-cmd(jni) add-relative-classpath ./opcua-test-server.jar
+%module-cmd(jni) import org.qore.opcua.test.QoreOpcUaTestPki
+%module-cmd(jni) import org.qore.opcua.test.QoreOpcUaTestServer
+%module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaSecurity
+
+%exec-class OpcUaConnectionSecurityTest
+
+public class OpcUaConnectionSecurityTest inherits QUnit::Test {
+    private {
+        TmpDir dir("opcua-security-");
+
+        #! the password of all stores
+        const StorePassword = "test-only";
+        #! the login, whose password must be in no error
+        const Login = {"auth_type": "UsernamePassword", "username": "reader", "password": "test-pw-71"};
+        const LoginText = "reader/test-pw-71";
+
+        #! the application URI of the test server
+        const ServerUri = "urn:qore:opcua:test-server";
+
+        const Strong = "Basic256Sha256/SignAndEncrypt";
+
+        #! what the error of a certificate that is not accepted says
+        const Refused = "the certificate of the server .127.0.0.1. is not accepted";
+    }
+
+    constructor() : Test("OpcUaConnectionSecurity", "1.0", \ARGV) {
+        addTestCase("the certificate of the server is checked", \certificateTest());
+        addTestCase("a self-signed certificate in the trust store", \selfSignedTest());
+        addTestCase("ssl_verify_cert, the trust store and the mode of the process", \verifyRuleTest());
+        addTestCase("the certificate is checked for the host of the URL", \hostTest());
+        addTestCase("the check applies to every operation of a connection", \connectionTest());
+        addTestCase("the strongest security of the server is used", \strongestTest());
+        addTestCase("no other security than the one asked for is used", \noOtherSecurityTest());
+        addTestCase("a policy that this Java runtime does not support is no silent choice", \unsupportedTest());
+        addTestCase("a login without a protected connection", \unprotectedLoginTest());
+        addTestCase("a login with a certificate", \certificateLoginTest());
+        addTestCase("the application URI of the client", \applicationUriTest());
+        addTestCase("options that contradict each other or are missing", \configErrorTest());
+        addTestCase("the options of the provider", \optionInfoTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        QoreOpcUaTestPki ca("qore-test-ca");
+        QoreOpcUaTestPki other("qore-test-other-ca");
+        ca.writeKeyStore(path("good"), "127.0.0.1", ServerUri, True, False);
+        ca.writeKeyStore(path("expired"), "127.0.0.1", ServerUri, True, True);
+        ca.writeKeyStore(path("other-host"), "127.0.0.2", ServerUri, True, False);
+        ca.writeKeyStore(path("other-uri"), "127.0.0.1", "urn:qore:opcua:another", True, False);
+        ca.writeKeyStore(path("localhost"), "localhost", ServerUri, True, False);
+        ca.writeKeyStore(path("self-signed"), "127.0.0.1", ServerUri, False, False);
+        ca.writeKeyStore(path("client"), "127.0.0.1", "urn:qore:opcua:test-client", True, False);
+        ca.writeTrustStore(path("ca"));
+        other.writeTrustStore(path("other-ca"));
+        ca.writeKeyStore(path("self-expired"), "127.0.0.1", ServerUri, False, True);
+        QoreOpcUaTestPki::writeTrustStoreFor(path("self"), path("self-signed"));
+        QoreOpcUaTestPki::writeTrustStoreFor(path("self-old"), path("self-expired"));
+    }
+
+    private string path(string name) {
+        return dir.path + "/" + name + ".p12";
+    }
+
+    #! Options with the certificate of the client
+    private hash<auto> client(*string truststore) {
+        hash<auto> rv = {
+            "ssl.keystore.location": path("client"),
+            "ssl.keystore.password": StorePassword,
+        };
+        if (truststore) {
+            rv += {
+                "ssl.truststore.location": path(truststore),
+                "ssl.truststore.password": StorePassword,
+            };
+        }
+        return rv;
+    }
+
+    #! Runs code with a server
+    private withServer(string store, string endpoints, *string token_policy, string host, code<nothing(object)> run) {
+        auto server = new QoreOpcUaTestServer(path(store), endpoints, token_policy, host);
+        on_exit server.stop();
+        server.start();
+        run(server);
+    }
+
+    #! Connects, reads a value, and returns the information of the "connected" event
+    private hash<auto> connect(object server, hash<auto> opts) {
+        OpcUaDataProvider prov({"url": server.getEndpointUrl(), "monitored_nodes": ()} + opts);
+        SecurityObserver observer();
+        prov.registerObserver(observer);
+        prov.observersReady();
+        on_exit prov.stopEvents();
+        assertEq(42, prov.doRequest({"action": "read-value", "node_id": "ns=2;s=Int32Var"}).value);
+        assertEq(opts.username ? LoginText : "", server.takeLogins(), "the login of the connection");
+        return observer.connected.get(30s);
+    }
+
+    private accepted(string label, object server, hash<auto> opts, string login = LoginText) {
+        try {
+            OpcUaDataProvider prov({"url": server.getEndpointUrl(), "monitored_nodes": ()} + opts);
+            assertEq(42, prov.doRequest({"action": "read-value", "node_id": "ns=2;s=Int32Var"}).value, label);
+        } catch (hash<ExceptionInfo> ex) {
+            fail(sprintf("%s: %s: %s", label, ex.err, ex.desc));
+        }
+        assertEq(login, server.takeLogins(), label + ": the login");
+    }
+
+    #! The connection fails, and the server gets no login
+    private refused(string label, object server, hash<auto> opts, string text, *string err) {
+        *hash<ExceptionInfo> ex0;
+        try {
+            OpcUaDataProvider prov({"url": server.getEndpointUrl(), "monitored_nodes": ()} + opts);
+            prov.doRequest({"action": "read-value", "node_id": "ns=2;s=Int32Var"});
+        } catch (hash<ExceptionInfo> ex) {
+            ex0 = ex;
+        }
+        assertTrue(exists ex0, label + ": refused");
+        assertRegex(text, ex0.desc ?? "", label);
+        if (err) {
+            assertEq(err, ex0.err, label);
+        }
+        assertEq(-1, get_exception_string(ex0 ?? {}).find(Login.password), label + ": the password is not shown");
+        assertEq("", server.takeLogins(), label + ": no login is sent");
+    }
+
+    certificateTest() {
+        hash<auto> opts = client("ca") + Login;
+        withServer("good", Strong, NOTHING, "127.0.0.1", sub (object server) {
+            accepted("issued by the CA", server, opts);
+            refused("issued by another CA", server, client("other-ca") + Login, Refused);
+        });
+        foreach string store in ("self-signed", "expired", "other-host", "other-uri") {
+            withServer(store, Strong, NOTHING, "127.0.0.1", sub (object server) {
+                refused(store, server, opts, Refused);
+                accepted(store + " without a check", server, opts + {"ssl_verify_cert": False});
+            });
+        }
+    }
+
+    selfSignedTest() {
+        withServer("self-signed", Strong, NOTHING, "127.0.0.1", sub (object server) {
+            accepted("in the trust store", server, client("self") + Login);
+        });
+        # a certificate in the trust store has a date, too
+        withServer("self-expired", Strong, NOTHING, "127.0.0.1", sub (object server) {
+            refused("in the trust store, expired", server, client("self-old") + Login, Refused);
+        });
+    }
+
+    verifyRuleTest() {
+        TlsVerifyMode mode = get_global_tls_verify_mode();
+        on_exit set_global_tls_verify_mode(mode);
+
+        withServer("self-signed", Strong, NOTHING, "127.0.0.1", sub (object server) {
+            string missing = "ssl.truststore.location";
+            set_global_tls_verify_mode(TlsVerifyMode::Strict);
+            refused("strict", server, client() + Login, missing, "OPCUA-CONFIG-ERROR");
+            refused("strict, trust store", server, client("ca") + Login, Refused);
+            accepted("strict, no check", server, client() + Login + {"ssl_verify_cert": False});
+
+            set_global_tls_verify_mode(TlsVerifyMode::Tolerant);
+            accepted("tolerant", server, client() + Login);
+            # code that asks for the check gets it: with the option, or with a trust store
+            refused("tolerant, check", server, client() + Login + {"ssl_verify_cert": True}, missing,
+                "OPCUA-CONFIG-ERROR");
+            refused("tolerant, trust store", server, client("ca") + Login, Refused);
+            refused("tolerant, both", server, client("ca") + Login + {"ssl_verify_cert": True}, Refused);
+            accepted("tolerant, trust store, no check", server, client("ca") + Login + {"ssl_verify_cert": False});
+        });
+    }
+
+    #! a server names its host in its answer to the discovery, which nothing protects
+    hostTest() {
+        hash<auto> opts = client("ca") + Login;
+        withServer("localhost", Strong, NOTHING, "localhost", sub (object server) {
+            refused("the host that the server names is in the certificate", server, opts, Refused);
+            accepted("the host of the URL is in the certificate", server,
+                opts + {"url": replace(server.getEndpointUrl(), "127.0.0.1", "localhost")});
+        });
+        # the host for the check is only the one of the URL
+        foreach hash<auto> i in ({
+            "opc.tcp://server.test:4840/path": "server.test",
+            "opc.tcp://server.test": "server.test",
+            "opc.tcp://server.test?a=other.test": "server.test",
+            "opc.tcp://user:other.test:1@server.test:4840": "server.test",
+            "opc.tcp://server.test/@other.test:1": "server.test",
+            "opc.tcp://[::1]:4840/path": "::1",
+            "opc.tcp://[::1]": "::1",
+            "server.test:4840": "server.test",
+        }.pairIterator()) {
+            assertEq(i.value, OpcUaSecurity::getHost(i.key), i.key);
+        }
+    }
+
+    connectionTest() {
+        hash<auto> opts = client("ca") + Login;
+        foreach string store in ("good", "self-signed") {
+            withServer(store, Strong, NOTHING, "127.0.0.1", sub (object server) {
+                bool ok = store == "good";
+                foreach string scheme in ("opc.tcp", "opcua", "opcuatcp") {
+                    OpcUaConnection conn({
+                        "name": "opcua",
+                        "url": replace(server.getEndpointUrl(), "opc.tcp", scheme),
+                        "opts": opts,
+                    });
+                    hash<PingInfo> ping = conn.ping();
+                    assertEq(ok, ping.ok, sprintf("%s: %s: %s", store, scheme, ping.info ?? ""));
+                    assertEq(ok ? LoginText : "", server.takeLogins(), store + ": " + scheme);
+                }
+            });
+        }
+    }
+
+    strongestTest() {
+        hash<auto> opts = client("ca") + Login;
+        withServer("good", "None/None,Basic256Sha256/Sign," + Strong, NOTHING, "127.0.0.1", sub (object server) {
+            hash<auto> info = connect(server, opts);
+            assertEq(("Basic256Sha256", "SignAndEncrypt"), (info.security_policy, info.security_mode));
+            info = connect(server, opts + {"message_security_mode": "Sign"});
+            assertEq(("Basic256Sha256", "Sign"), (info.security_policy, info.security_mode));
+            # without encryption only if it is asked for by name; code that asks for the check of the certificate
+            # never sends a readable password
+            refused("None, trust store", server, opts + {"security_policy": "None"}, "the login is not sent");
+            info = connect(server, opts + {"security_policy": "None", "ssl_verify_cert": False});
+            assertEq(("None", "None"), (info.security_policy, info.security_mode));
+        });
+        withServer("good", Strong + ",Aes128_Sha256_RsaOaep/SignAndEncrypt", NOTHING, "127.0.0.1",
+            sub (object server) {
+                # the order of the client counts, not the one of the server
+                assertEq("Aes128_Sha256_RsaOaep", connect(server, opts).security_policy);
+                foreach string policy in ("Aes128_Sha256_RsaOaep", "Basic256Sha256") {
+                    assertEq(policy, connect(server, opts + {"security_policy": policy}).security_policy);
+                }
+            });
+    }
+
+    noOtherSecurityTest() {
+        hash<auto> opts = client("ca") + Login;
+        withServer("good", "None/None", NOTHING, "127.0.0.1", sub (object server) {
+            refused("nothing asked for", server, opts, "it offers: None");
+            refused("a policy", server, opts + {"security_policy": "Basic256Sha256"}, "it offers: None");
+            refused("a mode", server, opts + {"message_security_mode": "Sign"}, "it offers: None");
+            refused("without a login", server, client("ca"), "it offers: None");
+        });
+        withServer("good", "Basic256Sha256/Sign", NOTHING, "127.0.0.1", sub (object server) {
+            refused("only signed", server, opts, "SignAndEncrypt.*it offers: Basic256Sha256");
+            refused("another policy", server, opts + {
+                "security_policy": "Aes128_Sha256_RsaOaep",
+                "message_security_mode": "Sign",
+            }, "it offers: Basic256Sha256");
+            refused("no protection", server, opts + {"security_policy": "None"}, "it offers: Basic256Sha256");
+            accepted("signed", server, opts + {"message_security_mode": "Sign"});
+        });
+    }
+
+    unsupportedTest() {
+        # this policy needs algorithms that not every Java runtime has
+        string policy = "Aes256_Sha256_RsaPss";
+        hash<auto> opts = client("ca") + Login;
+        withServer("good", policy + "/SignAndEncrypt," + Strong, NOTHING, "127.0.0.1", sub (object server) {
+            hash<auto> info = connect(server, opts);
+            server.takeLogins();
+            if (info.security_policy == policy) {
+                accepted("supported", server, opts + {"security_policy": policy});
+            } else {
+                assertEq("Basic256Sha256", info.security_policy);
+                refused("asked for", server, opts + {"security_policy": policy}, policy + " needs the algorithm");
+            }
+        });
+    }
+
+    #! security policy None: the server's certificate only encrypts the password
+    unprotectedLoginTest() {
+        TlsVerifyMode mode = get_global_tls_verify_mode();
+        on_exit set_global_tls_verify_mode(mode);
+        hash<auto> none = Login + {"security_policy": "None"};
+        hash<auto> trust = client("ca"){"ssl.truststore.location", "ssl.truststore.password"} + none;
+
+        foreach TlsVerifyMode m in (TlsVerifyMode::Strict, TlsVerifyMode::Tolerant) {
+            set_global_tls_verify_mode(m);
+            withServer("good", "None/None", "Basic256Sha256", "127.0.0.1", sub (object server) {
+                accepted("None asked for", server, none);
+                accepted("a trusted certificate encrypts the password", server, trust);
+                refused("a check without a trust store", server, none + {"ssl_verify_cert": True},
+                    "ssl.truststore.location", "OPCUA-CONFIG-ERROR");
+            });
+            withServer("self-signed", "None/None", "Basic256Sha256", "127.0.0.1", sub (object server) {
+                refused("an unknown certificate", server, trust, Refused);
+                accepted("no check", server, trust + {"ssl_verify_cert": False});
+            });
+            withServer("good", "None/None", NOTHING, "127.0.0.1", sub (object server) {
+                accepted("the password without encryption", server, none);
+                refused("the password without encryption, trust store", server, trust, "the login is not sent");
+                accepted("the password without encryption, no check", server, trust + {"ssl_verify_cert": False});
+                accepted("no login", server, {"security_policy": "None"}, "");
+            });
+        }
+    }
+
+    certificateLoginTest() {
+        withServer("good", Strong, NOTHING, "127.0.0.1", sub (object server) {
+            # the test server takes no login with a certificate: the client does not use another one instead
+            refused("not offered", server, client("ca") + {"auth_type": "Certificate"}, ".");
+            refused("no key store", server, {"auth_type": "Certificate", "security_policy": "None"},
+                "ssl.keystore.location", "OPCUA-CONFIG-ERROR");
+        });
+    }
+
+    #! servers refuse a client whose application URI is not the one in its certificate
+    applicationUriTest() {
+        withServer("good", Strong, NOTHING, "127.0.0.1", sub (object server) {
+            hash<auto> opts = client("ca") + {"url": server.getEndpointUrl()};
+            assertEq("urn:qore:opcua:test-client",
+                AbstractOpcUaDataProvider::getClient(opts).getConfig().getApplicationUri(), "from the certificate");
+            assertEq("urn:qore:opcua:given", AbstractOpcUaDataProvider::getClient(opts + {
+                "application_uri": "urn:qore:opcua:given",
+            }).getConfig().getApplicationUri(), "the option");
+        });
+    }
+
+    configErrorTest() {
+        withServer("good", "None/None," + Strong, NOTHING, "127.0.0.1", sub (object server) {
+            string err = "OPCUA-CONFIG-ERROR";
+            hash<auto> opts = client("ca") + Login;
+            hash<auto> no_key = opts - ("ssl.keystore.location", "ssl.keystore.password");
+            refused("no key store", server, no_key, "ssl.keystore.location", err);
+            refused("a policy without a key store", server, no_key + {"security_policy": "Basic256Sha256"},
+                "Basic256Sha256.*ssl.keystore.location", err);
+            refused("None with a mode", server, opts + {"security_policy": "None", "message_security_mode": "Sign"},
+                "message_security_mode", err);
+            refused("a policy with the mode None", server, opts + {
+                "security_policy": "Basic256Sha256",
+                "message_security_mode": "None",
+            }, "message_security_mode", err);
+            refused("only the mode None", server, opts + {"message_security_mode": "None"}, "message_security_mode",
+                err);
+            refused("a key store instead of a trust store", server, opts + {
+                "ssl.truststore.location": path("client"),
+            }, "the trust store has no trusted certificate");
+            refused("a trust store instead of a key store", server, opts + {
+                "ssl.keystore.location": path("ca"),
+            }, "the key store has no private key");
+            refused("a wrong password of a store", server, opts + {"ssl.truststore.password": "wrong"}, ".");
+        });
+    }
+
+    optionInfoTest() {
+        hash<auto> opts = AbstractFunctionalOpcUaDataProvider::ConstructorOptions;
+        assertNothing(opts.ssl_verify_cert.default_value, "the mode of the process applies");
+        assertNothing(opts.security_policy.default_value);
+        # the schemes of connections take the option
+        foreach string scheme in ("opcua", "opcuatcp") {
+            assertTrue(exists ConnectionSchemeCache::getSchemeEx(scheme).options.ssl_verify_cert, scheme);
+        }
+        # a scheme that no client could connect with is not offered
+        assertNothing(ConnectionSchemeCache::getScheme("opcuahttps"));
+    }
+}
+
+#! Gets the information of the "connected" event
+class SecurityObserver inherits Observer {
+    public {
+        Queue connected();
+    }
+
+    update(string event_id, hash<auto> data) {
+        if (event_id == OpcUaDataProvider::EVENT_OPCUA_CONNECTED) {
+            connected.push(data);
+        }
+    }
+}

@@ -36,8 +36,8 @@
           "message": "Il nome dell'applicazione client OPC UA"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fdXJp.desc": {
-          "source": "The application URI used to identify this client to the OPC UA server",
-          "message": "L'URI dell'applicazione utilizzato per identificare questo client al server OPC UA"
+          "source": "The application URI used to identify this client to the OPC UA server. If it is not set, the application URI in the certificate of the client is used, or `urn:qore:opcua:client` if there is none. Servers refuse a client whose application URI is not the one in its certificate",
+          "message": "L'URI dell'applicazione che identifica questo client presso il server OPC UA. Se non è impostato, viene usato l'URI dell'applicazione nel certificato del client, oppure `urn:qore:opcua:client` se non ce n'è uno. I server rifiutano un client il cui URI dell'applicazione non è quello nel suo certificato"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fdXJp.display_name": {
           "source": "Application URI",
@@ -144,8 +144,8 @@
           "message": "I messaggi sono firmati e crittografati"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.desc": {
-          "source": "The message security mode for the OPC UA connection",
-          "message": "Il modo di sicurezza dei messaggi per la connessione OPC UA"
+          "source": "The message security mode for the OPC UA connection. If it is not set, messages are signed and encrypted (`SignAndEncrypt`), unless `security_policy` is `None`.\n\nThe connection fails if the server does not offer this mode with the security policy; no other mode is used instead",
+          "message": "La modalità di sicurezza dei messaggi per la connessione OPC UA. Se non è impostata, i messaggi vengono firmati e cifrati (`SignAndEncrypt`), a meno che `security_policy` sia `None`.\n\nLa connessione non riesce se il server non offre questa modalità con il criterio di sicurezza; nessun'altra modalità viene usata al suo posto"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.display_name": {
           "source": "Message security mode",
@@ -276,8 +276,8 @@
           "message": "Politica di sicurezza Basic256Sha256"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.desc": {
-          "source": "The security policy for the OPC UA connection",
-          "message": "La politica di sicurezza per la connessione OPC UA"
+          "source": "The security policy for the OPC UA connection. If it is not set, the strongest policy that the server offers is used, but never `None`.\n\nEvery policy except `None` needs the certificate and the private key of the client in `ssl.keystore.location`. The connection fails if the server does not offer the policy; no other policy is used instead.\n\n**Note**: with `None`, nothing on the connection is protected, and the password of a login can be sent without encryption",
+          "message": "Il criterio di sicurezza per la connessione OPC UA. Se non è impostato, viene usato il criterio più forte offerto dal server, ma mai `None`.\n\nOgni criterio tranne `None` richiede il certificato e la chiave privata del client in `ssl.keystore.location`. La connessione non riesce se il server non offre il criterio; nessun altro criterio viene usato al suo posto.\n\n**Nota**: con `None`, nulla sulla connessione è protetto e la password di un accesso può essere inviata senza cifratura"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.display_name": {
           "source": "Security policy",
@@ -300,8 +300,8 @@
           "message": "Timeout della sessione in millisecondi"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.desc": {
-          "source": "Path to the client keystore file containing the client certificate and private key for mutual TLS authentication",
-          "message": "Percorso del file del keystore client contenente il certificato e la chiave privata per l'autenticazione TLS mutua"
+          "source": "Path to the client keystore file containing the client certificate and private key. It is needed for every `security_policy` except `None`, and for the authentication type `Certificate`",
+          "message": "Percorso del file keystore del client con il certificato del client e la chiave privata. È necessario per ogni `security_policy` tranne `None` e per il tipo di autenticazione `Certificate`"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
           "source": "SSL keystore location",
@@ -360,8 +360,8 @@
           "message": "Tipo del keystore client"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.desc": {
-          "source": "Path to the truststore file containing trusted CA certificates for verifying the server's certificate",
-          "message": "Percorso del file truststore contenente i certificati CA fidati per verificare il certificato del server"
+          "source": "Path to the truststore file with the certificates that the server's certificate is verified against: the CA certificates that issued it, or the server's certificate itself. If it is set, the server's certificate is verified unless `ssl_verify_cert` is `False`",
+          "message": "Percorso del file truststore con i certificati rispetto ai quali viene verificato il certificato del server: i certificati CA che lo hanno emesso, o il certificato del server stesso. Se è impostato, il certificato del server viene verificato a meno che `ssl_verify_cert` sia `False`"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
           "source": "SSL truststore location",
@@ -418,6 +418,18 @@
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
           "source": "Type of the truststore",
           "message": "Tipo del truststore"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.desc": {
+          "source": "If `True`, the connection is made only if the certificate of the server is valid: it must be issued by a certificate in `ssl.truststore.location` or be there itself, not be expired, and be made for the host in the URL and for the application URI of the server. If `False`, every certificate is accepted.\n\nIf it is not set, the certificate is verified if `ssl.truststore.location` is set, and otherwise according to the TLS verification mode of the process, which verifies it by default.\n\nWith the security policy `None`, the certificate is used only to encrypt the password of a login; if this option is `True` or `ssl.truststore.location` is set, the password is never sent without encryption",
+          "message": "Se `True`, la connessione viene stabilita solo se il certificato del server è valido: deve essere emesso da un certificato in `ssl.truststore.location` o trovarsi lì esso stesso, non essere scaduto ed essere emesso per l'host nell'URL e per l'URI dell'applicazione del server. Se `False`, viene accettato qualsiasi certificato.\n\nSe non è impostato, il certificato viene verificato se `ssl.truststore.location` è impostato, e altrimenti secondo la modalità di verifica TLS del processo, che per impostazione predefinita lo verifica.\n\nCon il criterio di sicurezza `None`, il certificato viene usato solo per cifrare la password di un accesso; se questa opzione è `True` o `ssl.truststore.location` è impostato, la password non viene mai inviata senza cifratura"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.display_name": {
+          "source": "Verify certificate",
+          "message": "Verifica certificato"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.short_desc": {
+          "source": "Verify the certificate of the server",
+          "message": "Verifica il certificato del server"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cGFzc3dvcmQ.desc": {
           "source": "The password for username/password authentication",

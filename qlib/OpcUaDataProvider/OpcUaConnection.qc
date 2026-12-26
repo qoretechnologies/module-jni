@@ -64,11 +64,9 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
             "schemes": {
                 "opcua": True,
                 "opcuatcp": True,
-                "opcuahttps": True,
             },
             "base_scheme_map": {
                 "opc.tcp": "opcuatcp",
-                "opc.https": "opcuahttps",
             },
         });
     }
@@ -208,8 +206,6 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
             real_url = url;
             if (url =~ /^opcuatcp:/) {
                 real_url =~ s/^opcuatcp:/opc.tcp:/;
-            } else if (url =~ /^opcuahttps:/) {
-                real_url =~ s/^opcuahttps:/opc.https:/;
             } else if (url =~ /^opcua:/) {
                 real_url =~ s/^opcua:/opc.tcp:/;
             }

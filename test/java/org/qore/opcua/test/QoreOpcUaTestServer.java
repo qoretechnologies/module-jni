@@ -11,7 +11,16 @@ package org.qore.opcua.test;
 
 import java.net.InetSocketAddress;
 import java.nio.channels.ServerSocketChannel;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelInitializer;
@@ -20,20 +29,28 @@ import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.util.concurrent.GlobalEventExecutor;
+import org.bouncycastle.asn1.x500.X500Name;
 import org.eclipse.milo.opcua.sdk.server.OpcUaServer;
 import org.eclipse.milo.opcua.sdk.server.OpcUaServerConfig;
 import org.eclipse.milo.opcua.sdk.server.EndpointConfig;
 import org.eclipse.milo.opcua.sdk.server.ManagedNamespaceWithLifecycle;
 import org.eclipse.milo.opcua.sdk.server.Lifecycle;
 import org.eclipse.milo.opcua.sdk.server.identity.AnonymousIdentityValidator;
+import org.eclipse.milo.opcua.sdk.server.identity.CompositeValidator;
+import org.eclipse.milo.opcua.sdk.server.identity.IdentityValidator;
+import org.eclipse.milo.opcua.sdk.server.identity.UsernameIdentityValidator;
 import org.eclipse.milo.opcua.sdk.server.nodes.UaFolderNode;
 import org.eclipse.milo.opcua.sdk.server.nodes.UaVariableNode;
 import org.eclipse.milo.opcua.sdk.server.nodes.UaMethodNode;
 import org.eclipse.milo.opcua.sdk.server.methods.AbstractMethodInvocationHandler;
 import org.eclipse.milo.opcua.stack.core.types.structured.Argument;
 import org.eclipse.milo.opcua.stack.core.NodeIds;
+import org.eclipse.milo.opcua.stack.core.security.CertificateFactory;
+import org.eclipse.milo.opcua.stack.core.security.DefaultApplicationGroup;
 import org.eclipse.milo.opcua.stack.core.security.DefaultCertificateManager;
 import org.eclipse.milo.opcua.stack.core.security.MemoryCertificateQuarantine;
+import org.eclipse.milo.opcua.stack.core.security.MemoryCertificateStore;
+import org.eclipse.milo.opcua.stack.core.security.MemoryTrustListManager;
 import org.eclipse.milo.opcua.stack.core.security.SecurityPolicy;
 import org.eclipse.milo.opcua.stack.core.transport.TransportProfile;
 import org.eclipse.milo.opcua.stack.core.types.builtin.DataValue;
@@ -44,6 +61,8 @@ import org.eclipse.milo.opcua.stack.core.types.builtin.Variant;
 import org.eclipse.milo.opcua.stack.core.types.builtin.unsigned.UShort;
 import org.eclipse.milo.opcua.stack.core.types.builtin.unsigned.UByte;
 import org.eclipse.milo.opcua.stack.core.types.enumerated.MessageSecurityMode;
+import org.eclipse.milo.opcua.stack.core.types.enumerated.UserTokenType;
+import org.eclipse.milo.opcua.stack.core.types.structured.UserTokenPolicy;
 import org.eclipse.milo.opcua.stack.transport.server.OpcServerTransport;
 import org.eclipse.milo.opcua.stack.transport.server.ServerApplicationContext;
 import org.eclipse.milo.opcua.stack.transport.server.tcp.OpcTcpServerTransportConfig;
@@ -75,6 +94,8 @@ public class QoreOpcUaTestServer {
     private final int port;
     private final ServerSocketChannel listener;
     private final TestNamespace namespace;
+    // the logins with a user name that the server got, as "<user>/<password>"
+    private final List<String> logins = new CopyOnWriteArrayList<>();
 
     /** Reserves an OS-assigned port until the server is stopped. */
     public QoreOpcUaTestServer() throws Exception {
@@ -83,11 +104,29 @@ public class QoreOpcUaTestServer {
 
     /** A zero port lets the OS choose a free port; an explicit port must be available. */
     public QoreOpcUaTestServer(int port) throws Exception {
+        this(port, null, "None/None", null, "127.0.0.1");
+    }
+
+    /** A server that takes a user name and a password as well as an anonymous login.
+
+        @param keyStore the path of a key store of {@link QoreOpcUaTestPki} with the certificate of the server
+        @param endpoints the security of the endpoints, as {@code <policy>/<mode>} separated by commas
+        @param tokenPolicy the name of the security policy that encrypts the password; null means the one of the
+        endpoint
+        @param hostname the host that the server names in its endpoints
+    */
+    public QoreOpcUaTestServer(String keyStore, String endpoints, String tokenPolicy, String hostname)
+            throws Exception {
+        this(0, keyStore, endpoints, tokenPolicy, hostname);
+    }
+
+    private QoreOpcUaTestServer(int port, String keyStore, String endpoints, String tokenPolicy, String hostname)
+            throws Exception {
         listener = ServerSocketChannel.open();
         try {
             listener.bind(new InetSocketAddress("127.0.0.1", port));
             this.port = ((InetSocketAddress) listener.getLocalAddress()).getPort();
-            server = createServer();
+            server = createServer(keyStore, endpoints, tokenPolicy, hostname);
             namespace = new TestNamespace(server);
             namespace.startup();
         } catch (Exception | Error e) {
@@ -96,27 +135,69 @@ public class QoreOpcUaTestServer {
         }
     }
 
-    private OpcUaServer createServer() {
+    private OpcUaServer createServer(String keyStore, String endpoints, String tokenPolicy, String hostname)
+            throws Exception {
         MemoryCertificateQuarantine quarantine = new MemoryCertificateQuarantine();
-        DefaultCertificateManager certificateManager = new DefaultCertificateManager(quarantine);
+        DefaultCertificateManager certificateManager;
+        X509Certificate certificate = null;
+        IdentityValidator validator = AnonymousIdentityValidator.INSTANCE;
+        if (keyStore == null) {
+            certificateManager = new DefaultCertificateManager(quarantine);
+        } else {
+            KeyStore store = QoreOpcUaTestPki.read(keyStore);
+            certificate = (X509Certificate) store.getCertificate("key");
+            certificateManager = new DefaultCertificateManager(quarantine, DefaultApplicationGroup.createAndInitialize(
+                new MemoryTrustListManager(), new MemoryCertificateStore(), new StoredCertificate(store),
+                // the tests are about the check that the client makes
+                (chain, uri, hosts) -> { }));
+            validator = new CompositeValidator(validator, new UsernameIdentityValidator(challenge -> {
+                logins.add(challenge.getUsername() + "/" + challenge.getPassword());
+                return true;
+            }));
+        }
 
-        EndpointConfig endpoint = EndpointConfig.newBuilder()
-            .setBindAddress("127.0.0.1")
-            .setBindPort(port)
-            .setHostname("127.0.0.1")
-            .setPath("/qore")
-            .setSecurityPolicy(SecurityPolicy.None)
-            .setSecurityMode(MessageSecurityMode.None)
-            .addTokenPolicy(OpcUaServerConfig.USER_TOKEN_POLICY_ANONYMOUS)
-            .build();
+        Set<EndpointConfig> configs = new LinkedHashSet<>();
+        for (String security : endpoints.split(",")) {
+            String[] names = security.split("/");
+            List<UserTokenPolicy> tokens = new ArrayList<>(List.of(OpcUaServerConfig.USER_TOKEN_POLICY_ANONYMOUS));
+            if (keyStore != null) {
+                // always names the policy: Milo's server decrypts no password if the token policy leaves it out
+                tokens.add(new UserTokenPolicy("username", UserTokenType.UserName, null, null,
+                    SecurityPolicy.valueOf(tokenPolicy == null ? names[0] : tokenPolicy).getUri()));
+            }
+            EndpointConfig.Builder endpoint = EndpointConfig.newBuilder()
+                .setBindAddress("127.0.0.1")
+                .setBindPort(port)
+                .setHostname(hostname)
+                .setPath("/qore")
+                .setSecurityPolicy(SecurityPolicy.valueOf(names[0]))
+                .setSecurityMode(MessageSecurityMode.valueOf(names[1]))
+                .addTokenPolicies(tokens.toArray(new UserTokenPolicy[0]));
+            if (certificate != null) {
+                endpoint.setCertificate(certificate);
+            }
+            configs.add(endpoint.build());
+        }
+        // a server whose endpoints are all secured answers the unsecured request for its endpoints at a path of its own
+        if (configs.stream().noneMatch(c -> c.getSecurityPolicy() == SecurityPolicy.None)) {
+            configs.add(EndpointConfig.newBuilder()
+                .setBindAddress("127.0.0.1")
+                .setBindPort(port)
+                .setHostname(hostname)
+                .setPath("/qore/discovery")
+                .setSecurityPolicy(SecurityPolicy.None)
+                .setSecurityMode(MessageSecurityMode.None)
+                .addTokenPolicies(OpcUaServerConfig.USER_TOKEN_POLICY_ANONYMOUS)
+                .build());
+        }
 
         OpcUaServerConfig config = OpcUaServerConfig.builder()
             .setApplicationName(LocalizedText.english("Qore OPC UA Test Server"))
             .setApplicationUri("urn:qore:opcua:test-server")
             .setProductUri("urn:qore:opcua:test-server")
-            .setEndpoints(Set.of(endpoint))
+            .setEndpoints(configs)
             .setCertificateManager(certificateManager)
-            .setIdentityValidator(AnonymousIdentityValidator.INSTANCE)
+            .setIdentityValidator(validator)
             .build();
 
         // Milo's TCP transport cannot adopt a bound socket. Register our reserved listener with
@@ -162,6 +243,13 @@ public class QoreOpcUaTestServer {
         return "opc.tcp://127.0.0.1:" + port + "/qore";
     }
 
+    /** Returns the logins with a user name since the last call, as {@code <user>/<password>}, or an empty string. */
+    public String takeLogins() {
+        String rv = String.join(",", logins);
+        logins.clear();
+        return rv;
+    }
+
     /** Returns the port held by the test server, including before startup. */
     public int getPort() {
         return port;
@@ -191,6 +279,35 @@ public class QoreOpcUaTestServer {
             } finally {
                 listener.close();
             }
+        }
+    }
+
+    /** Gives Milo the certificate of a key store instead of a new one. */
+    private record StoredCertificate(KeyStore store) implements CertificateFactory {
+        @Override
+        public KeyPair createKeyPair(NodeId certificateTypeId) {
+            try {
+                return new KeyPair(store.getCertificate("key").getPublicKey(),
+                    (PrivateKey) store.getKey("key", QoreOpcUaTestPki.PASSWORD.toCharArray()));
+            } catch (GeneralSecurityException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @Override
+        public X509Certificate[] createCertificateChain(NodeId certificateTypeId, KeyPair keyPair) {
+            try {
+                Certificate[] chain = store.getCertificateChain("key");
+                return Arrays.copyOf(chain, chain.length, X509Certificate[].class);
+            } catch (GeneralSecurityException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @Override
+        public ByteString createSigningRequest(NodeId certificateTypeId, KeyPair keyPair, X500Name subject,
+                String applicationUri, List<String> dnsNames, List<String> ipAddresses) {
+            throw new UnsupportedOperationException();
         }
     }
 

@@ -13,6 +13,11 @@
       (see @ref jdbc_own_values), also with the \c JdbcDataProvider and \c FlywayDataProvider modules; the new
       @ref jdbc_option_no_process_defaults "no-process-defaults" option makes any connection in this way
 
+    - \c OpcUaDataProvider 1.11: the certificate of an OPC UA server is verified by default, a connection without
+      protection is made only if \c security_policy is set to \c None, and a server that does not offer the security
+      asked for is refused; set \c ssl.keystore.location and \c ssl.truststore.location, or \c security_policy \c None
+      for a server without security
+
     - Fixed: if the system cannot start the native cleanup thread, the jni module reports a load error instead of
       terminating the process (<a href="https://github.com/qoretechnologies/qore/issues/9069">issue 9069</a>)
 

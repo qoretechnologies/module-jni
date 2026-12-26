@@ -110,7 +110,7 @@ class ConnectionSensitiveOptionsTest inherits QUnit::Test {
         #! the schemes that the modules of this repository register; all must be found
         const KnownSchemes = (
             "jdbc-dp", "flyway", "jms", "kafka", "mqttssl", "mqtttcp", "blssl", "bltcp", "opcua", "opcuatcp",
-            "opcuahttps", "camel",
+            "camel",
         );
 
         #! the name of the scheme that the case "a new unmarked option fails the check" registers

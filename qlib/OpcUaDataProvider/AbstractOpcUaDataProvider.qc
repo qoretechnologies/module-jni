@@ -287,6 +287,88 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         return max(1, ((deadline - now_us()).durationMicroseconds() + 999) / 1000);
     }
 
+    #! Returns the certificates and the login of a client for the given options
+    /** The certificate of the server is verified by the rule of the TLS clients: \c ssl_verify_cert applies if it is
+        given, a given trust store means that the certificate is verified, and otherwise the process-wide TLS
+        verification mode applies.
+
+        @param copts the options of the client
+
+        @return a hash with the following keys:
+        - \c key_entry: the certificate and the private key of the client, if it has any
+        - \c login: the identity provider
+        - \c validator: the validator for the certificate that the connection is encrypted for
+
+        @throw OPCUA-CONFIG-ERROR an option is missing for the security policy or the authentication type, or options
+        contradict each other
+    */
+    private static hash<auto> getSecurity(hash<auto> copts) {
+        *string policy = copts.security_policy;
+        *string mode = copts.message_security_mode;
+        bool none = policy == "None";
+        if (none ? (mode && mode != "None") : (mode == "None")) {
+            throw "OPCUA-CONFIG-ERROR", sprintf("option `message_security_mode` %y cannot be used %s; the value `None` "
+                "of the options `security_policy` and `message_security_mode` can only be used together", mode,
+                policy ? sprintf("with `security_policy` %y", policy) : "without `security_policy`");
+        }
+
+        *string keystore = copts."ssl.keystore.location";
+        *string truststore = copts."ssl.truststore.location";
+        if (!none && !keystore) {
+            throw "OPCUA-CONFIG-ERROR", sprintf("%s requires `ssl.keystore.location` to be set to a keystore with the "
+                "certificate and the private key of the client; a connection without any protection is made only if "
+                "`security_policy` is set to `None`",
+                policy ? sprintf("`security_policy` %y", policy) : "a protected connection");
+        }
+        # code that asks for the verification, with the option or with a trust store
+        bool verify_given = copts.ssl_verify_cert ?? truststore.val();
+        bool verify = verify_given || (!exists copts.ssl_verify_cert
+            && get_global_tls_verify_mode() == TlsVerifyMode::Strict);
+        if (!truststore && (none ? verify_given : verify)) {
+            throw "OPCUA-CONFIG-ERROR", "the verification of the server's certificate requires "
+                "`ssl.truststore.location` to be set to a truststore with the certificate of the server or of its CA; "
+                "it is turned off only if `ssl_verify_cert` is `False`";
+        }
+
+        hash<auto!> rv = {
+            "validator": verify && truststore
+                ? OpcUaSecurity::checkServer(AbstractOpcUaDataProvider::loadStore(copts, "truststore"), copts.url)
+                : OpcUaSecurity::acceptAll(),
+        };
+        string auth_type = copts.auth_type ?? "Anonymous";
+        if (keystore && (!none || auth_type == "Certificate")) {
+            rv.key_entry = OpcUaSecurity::getKeyEntry(AbstractOpcUaDataProvider::loadStore(copts, "keystore"),
+                copts."ssl.keystore.password" ?? "");
+        }
+        switch (auth_type) {
+            case "UsernamePassword":
+                rv.login = OpcUaSecurity::usernameLogin(copts.username ?? "", copts.password ?? "", rv.validator,
+                    !none || verify_given);
+                break;
+            case "Certificate":
+                if (!rv.key_entry) {
+                    throw "OPCUA-CONFIG-ERROR", "Certificate authentication requires `ssl.keystore.location` to be set";
+                }
+                rv.login = OpcUaSecurity::certificateLogin(rv.key_entry);
+                break;
+            case "Anonymous":
+                rv.login = new AnonymousProvider();
+                break;
+            default:
+                throw "OPCUA-CONFIG-ERROR", sprintf("unknown `auth_type` %y; expecting `Anonymous`, "
+                    "`UsernamePassword` or `Certificate`", auth_type);
+        }
+        return rv;
+    }
+
+    #! Returns the key store or the trust store in the options
+    private static KeyStore loadStore(hash<auto> copts, string name) {
+        string prefix = "ssl." + name;
+        # the file is read with Qore I/O, which respects the sandbox's file system restrictions
+        return OpcUaSecurity::loadStore(ReadOnlyFile::readBinaryFile(copts{prefix + ".location"}),
+            copts{prefix + ".password"} ?? "", copts{prefix + ".type"} ?? "PKCS12");
+    }
+
     #! Returns a configured OPC UA client for the given options
     /** The client discovers the endpoints of the server before it is created; the discovery is bounded by the given
         deadline, or else by the connect timeout of the options
@@ -298,6 +380,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
 
         @return the client, which is not connected
 
+        @throw OPCUA-CONFIG-ERROR an option is missing for the security policy or the authentication type, or options
+        contradict each other
         @throw OPCUA-TIMEOUT-ERROR the discovery of the server's endpoints did not complete by the deadline
     */
     static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger, *date deadline) {
@@ -312,11 +396,11 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             }
         }
 
-        # select security policy
-        string security_policy_str = copts.security_policy ?? "None";
-
-        # create endpoint selector function
-        auto endpoint_selector = OpcUaEndpointSelector::forSecurityPolicy(security_policy_str);
+        # an endpoint with another security than the one asked for is never selected (an error names what the server
+        # offers)
+        hash<auto> security = AbstractOpcUaDataProvider::getSecurity(copts);
+        auto endpoint_selector = OpcUaEndpointSelector::forSecurity(copts.security_policy,
+            copts.message_security_mode);
 
         # create config builder consumer (Milo 1.1.x: a Consumer<OpcUaClientConfigBuilder> that mutates
         # the builder in place; it no longer returns a built config)
@@ -332,40 +416,11 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
                 cfg.setRequestTimeout(UInteger::valueOf(copts.request_timeout ?? 10000));
                 cfg.setSessionTimeout(UInteger::valueOf(copts.session_timeout ?? 120000));
 
-                # set identity provider based on auth_type
-                string auth_type = copts.auth_type ?? "Anonymous";
-                switch (auth_type) {
-                    case "UsernamePassword":
-                        cfg.setIdentityProvider(new UsernameProvider(
-                            copts.username ?? "", copts.password ?? ""));
-                        break;
-                    case "Certificate": {
-                        *string ks_location = copts."ssl.keystore.location";
-                        if (!ks_location) {
-                            throw "OPCUA-CONFIG-ERROR", "Certificate authentication requires "
-                                "`ssl.keystore.location` to be set";
-                        }
-                        string ks_password = copts."ssl.keystore.password" ?? "";
-                        string ks_type = copts."ssl.keystore.type" ?? "PKCS12";
-                        # convert password string to char array (list of ints)
-                        softlist<int> pw_chars = map ord($1), ks_password;
-                        # read keystore file through Qore I/O (respects filesystem sandbox)
-                        binary ks_data = ReadOnlyFile::readBinaryFile(ks_location);
-                        KeyStore ks = KeyStore::getInstance(ks_type);
-                        {
-                            ByteArrayInputStream bais(ks_data);
-                            ks.load(bais, pw_chars);
-                        }
-                        # get the first alias
-                        string alias = ks.aliases().nextElement();
-                        auto private_key = ks.getKey(alias, pw_chars);
-                        auto cert = ks.getCertificate(alias);
-                        cfg.setIdentityProvider(new X509IdentityProvider(cert, private_key));
-                        break;
-                    }
-                    default:
-                        cfg.setIdentityProvider(new AnonymousProvider());
-                        break;
+                cfg.setIdentityProvider(security.login);
+                # checks the certificate that the connection is encrypted for
+                cfg.setCertificateValidator(security.validator);
+                if (security.key_entry) {
+                    OpcUaSecurity::setClientCertificate(cfg, security.key_entry, !copts.application_uri);
                 }
             }),
             load_class("java/util/function/Consumer")

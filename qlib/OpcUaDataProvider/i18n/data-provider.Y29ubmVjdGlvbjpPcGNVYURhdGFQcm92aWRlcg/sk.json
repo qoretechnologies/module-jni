@@ -36,8 +36,8 @@
           "message": "Názov klienta OPC UA aplikácie"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fdXJp.desc": {
-          "source": "The application URI used to identify this client to the OPC UA server",
-          "message": "URI aplikácie použité na identifikáciu tohto klienta serveru OPC UA"
+          "source": "The application URI used to identify this client to the OPC UA server. If it is not set, the application URI in the certificate of the client is used, or `urn:qore:opcua:client` if there is none. Servers refuse a client whose application URI is not the one in its certificate",
+          "message": "URI aplikácie, ktoré identifikuje tohto klienta na serveri OPC UA. Ak nie je nastavené, použije sa URI aplikácie v certifikáte klienta, alebo `urn:qore:opcua:client`, ak žiadne nie je. Servery odmietnu klienta, ktorého URI aplikácie nie je to, ktoré je v jeho certifikáte"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.YXBwbGljYXRpb25fdXJp.display_name": {
           "source": "Application URI",
@@ -144,8 +144,8 @@
           "message": "Správy sú podpísané a šifrované"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.desc": {
-          "source": "The message security mode for the OPC UA connection",
-          "message": "Režim zabezpečenia správ pre spojenie OPC UA"
+          "source": "The message security mode for the OPC UA connection. If it is not set, messages are signed and encrypted (`SignAndEncrypt`), unless `security_policy` is `None`.\n\nThe connection fails if the server does not offer this mode with the security policy; no other mode is used instead",
+          "message": "Režim zabezpečenia správ pre pripojenie OPC UA. Ak nie je nastavený, správy sa podpisujú a šifrujú (`SignAndEncrypt`), okrem prípadu, keď je `security_policy` `None`.\n\nPripojenie zlyhá, ak server tento režim s danou bezpečnostnou politikou neponúka; žiadny iný režim sa namiesto neho nepoužije"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.bWVzc2FnZV9zZWN1cml0eV9tb2Rl.display_name": {
           "source": "Message security mode",
@@ -276,8 +276,8 @@
           "message": "Bezpečnostný politika Basic256Sha256"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.desc": {
-          "source": "The security policy for the OPC UA connection",
-          "message": "Bezpečnostná politika pre spojenie OPC UA"
+          "source": "The security policy for the OPC UA connection. If it is not set, the strongest policy that the server offers is used, but never `None`.\n\nEvery policy except `None` needs the certificate and the private key of the client in `ssl.keystore.location`. The connection fails if the server does not offer the policy; no other policy is used instead.\n\n**Note**: with `None`, nothing on the connection is protected, and the password of a login can be sent without encryption",
+          "message": "Bezpečnostná politika pre pripojenie OPC UA. Ak nie je nastavená, použije sa najsilnejšia politika, ktorú server ponúka, ale nikdy `None`.\n\nKaždá politika okrem `None` vyžaduje certifikát a súkromný kľúč klienta v `ssl.keystore.location`. Pripojenie zlyhá, ak server politiku neponúka; žiadna iná politika sa namiesto nej nepoužije.\n\n**Poznámka**: s `None` nie je na pripojení nič chránené a prihlasovacie heslo môže byť odoslané bez šifrovania"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c2VjdXJpdHlfcG9saWN5.display_name": {
           "source": "Security policy",
@@ -300,8 +300,8 @@
           "message": "Časový limit relácie v milisekundách"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.desc": {
-          "source": "Path to the client keystore file containing the client certificate and private key for mutual TLS authentication",
-          "message": "Cesta k súboru s kľúčovým úložiskom klienta obsahujúcemu certifikát a súkromný kľúč pre vzájomnú autentizáciu TLS"
+          "source": "Path to the client keystore file containing the client certificate and private key. It is needed for every `security_policy` except `None`, and for the authentication type `Certificate`",
+          "message": "Cesta k súboru úložiska kľúčov klienta s certifikátom klienta a súkromným kľúčom. Je potrebná pre každú `security_policy` okrem `None` a pre typ overenia `Certificate`"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLmtleXN0b3JlLmxvY2F0aW9u.display_name": {
           "source": "SSL keystore location",
@@ -360,8 +360,8 @@
           "message": "Typ kľúča klienta"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.desc": {
-          "source": "Path to the truststore file containing trusted CA certificates for verifying the server's certificate",
-          "message": "Cesta k súboru s dôveryhodnými certifikátmi (truststore) pre overenie certifikátu servera"
+          "source": "Path to the truststore file with the certificates that the server's certificate is verified against: the CA certificates that issued it, or the server's certificate itself. If it is set, the server's certificate is verified unless `ssl_verify_cert` is `False`",
+          "message": "Cesta k súboru úložiska dôveryhodných certifikátov, voči ktorým sa overuje certifikát servera: certifikáty CA, ktoré ho vydali, alebo samotný certifikát servera. Ak je nastavená, certifikát servera sa overuje, okrem prípadu, keď je `ssl_verify_cert` `False`"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
           "source": "SSL truststore location",
@@ -418,6 +418,18 @@
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUudHlwZQ.short_desc": {
           "source": "Type of the truststore",
           "message": "Typ truststore"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.desc": {
+          "source": "If `True`, the connection is made only if the certificate of the server is valid: it must be issued by a certificate in `ssl.truststore.location` or be there itself, not be expired, and be made for the host in the URL and for the application URI of the server. If `False`, every certificate is accepted.\n\nIf it is not set, the certificate is verified if `ssl.truststore.location` is set, and otherwise according to the TLS verification mode of the process, which verifies it by default.\n\nWith the security policy `None`, the certificate is used only to encrypt the password of a login; if this option is `True` or `ssl.truststore.location` is set, the password is never sent without encryption",
+          "message": "Ak je `True`, pripojenie sa nadviaže len vtedy, keď je certifikát servera platný: musí byť vydaný certifikátom v `ssl.truststore.location` alebo tam sám byť, nesmie byť po platnosti a musí byť vystavený pre hostiteľa v URL a pre URI aplikácie servera. Ak je `False`, prijme sa každý certifikát.\n\nAk nie je nastavené, certifikát sa overuje, keď je nastavené `ssl.truststore.location`, a inak podľa režimu overovania TLS procesu, ktorý ho predvolene overuje.\n\nS bezpečnostnou politikou `None` sa certifikát používa len na zašifrovanie prihlasovacieho hesla; ak je táto voľba `True` alebo je nastavené `ssl.truststore.location`, heslo sa nikdy neodošle bez šifrovania"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.display_name": {
+          "source": "Verify certificate",
+          "message": "Overiť certifikát"
+        },
+        "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.short_desc": {
+          "source": "Verify the certificate of the server",
+          "message": "Overiť certifikát servera"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.cGFzc3dvcmQ.desc": {
           "source": "The password for username/password authentication",
