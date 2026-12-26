@@ -142,7 +142,7 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
         if (!copts.password) {
             error("FLYWAY-CONSTRUCTOR-ERROR", "the \"password\" option is required");
         }
-        runner = get_flyway_runner(copts);
+        runner = get_flyway_runner(copts, True, Jni::org::qore::jni::jdbc_own_values_required());
         url = copts.url;
     }
 
@@ -153,7 +153,7 @@ public class FlywayDataProvider inherits DataProvider::AbstractDataProvider {
         # the options of the connection's creator for code that was lent the connection (qore#7811); a static
         # method of the connection proves the connection is genuine and confines the options (qore#7944)
         hash<auto> copts = FlywayConnection::getCheckedOptions(conn, options, Priv::Token);
-        runner = get_flyway_runner(copts, False);
+        runner = get_flyway_runner(copts, False, FlywayConnection::hasOwnValues(conn, options));
         url = copts.url;
     }
 

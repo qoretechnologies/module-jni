@@ -878,10 +878,10 @@ int QoreJdbcConnection::connect(Env& env, ExceptionSink* xsink) {
             }
             assert(!driver_classes.empty());
             // a driver takes the name of the system user of the process if there is none
-            if (own_values && !allowed.has_user && ds->getUsernameStr().empty()) {
-                xsink->raiseException("JNI-SANDBOX-ERROR", "the connection has no user name: the name of the system "
-                    "user of the process is not used for a connection that sandboxed code chose or that has the "
-                    "'%s' option; set the user name of the datasource", JDBC_OPT_NO_PROCESS_DEFAULTS);
+            if (own_values && !qore_jdbc_check_own_login(allowed, !ds->getUsernameStr().empty(),
+                !ds->getPasswordStr().empty(), error)) {
+                xsink->raiseException("JNI-SANDBOX-ERROR", "%s for a connection that sandboxed code chose or that has "
+                    "the '%s' option; set it in the datasource", error.c_str(), JDBC_OPT_NO_PROCESS_DEFAULTS);
                 return -1;
             }
         }

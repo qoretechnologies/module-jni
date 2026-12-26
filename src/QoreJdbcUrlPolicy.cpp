@@ -92,12 +92,21 @@ const std::vector<std::pair<std::string, std::string>> pg_own_values_properties 
     {"sslcert", ""},
 };
 
+//! the further properties of a MySQL or MariaDB connection that has only its own values
+const std::vector<std::pair<std::string, std::string>> my_own_values_properties = {
+    // no client certificate from the key store of the JVM (javax.net.ssl.keyStore); a driver without the property
+    // ignores it: Connector/J has it since 8.0.22 (on by default), and the MariaDB driver since 3.4.0 (off by default)
+    {"fallbackToSystemKeyStore", "false"},
+};
+
 //! What a URL says about the user of the connection
 struct UrlUser {
     //! true if the user must have a value, if the URL has the parameter
     bool check;
     //! true if the URL has a user
     bool found = false;
+    //! true if the URL has a password; only set for an Oracle URL
+    bool password = false;
 };
 
 const QoreJdbcDriverPolicy mysql_policy = {
@@ -487,6 +496,7 @@ bool check_oracle_url(const std::string& rest, UrlUser& user, std::string& error
             }
         }
         user.found = at > 5;
+        user.password = slash;
     }
     std::string dest = rest.substr(at + 1);
     if (dest.find('?') != std::string::npos) {
@@ -611,12 +621,20 @@ bool qore_jdbc_check_restricted_url(const std::string& url, bool own_values, Qor
         if (ok) {
             allowed.driver_classes = mysql_policy.driver_classes;
             allowed.properties = mysql_policy.properties;
+            if (own_values) {
+                allowed.properties.insert(allowed.properties.end(), my_own_values_properties.begin(),
+                    my_own_values_properties.end());
+            }
         }
     } else if (subprotocol == "mariadb") {
         ok = check_query_url(mariadb_policy, rest, user, error, true);
         if (ok) {
             allowed.driver_classes = mariadb_policy.driver_classes;
             allowed.properties = mariadb_policy.properties;
+            if (own_values) {
+                allowed.properties.insert(allowed.properties.end(), my_own_values_properties.begin(),
+                    my_own_values_properties.end());
+            }
         }
     } else if (subprotocol == "sqlserver") {
         ok = check_sqlserver_url(rest, user, error);
@@ -634,6 +652,7 @@ bool qore_jdbc_check_restricted_url(const std::string& url, bool own_values, Qor
         ok = check_oracle_url(rest, user, error);
         if (ok) {
             allowed.driver_classes = oracle_driver_classes;
+            allowed.needs_password = own_values && !user.password;
         }
     } else {
         error = "the '" + subprotocol + "' JDBC driver is not on the list of client/server drivers that cannot reach "
@@ -642,6 +661,19 @@ bool qore_jdbc_check_restricted_url(const std::string& url, bool own_values, Qor
     }
     allowed.has_user = user.found;
     return ok;
+}
+
+bool qore_jdbc_check_own_login(const QoreJdbcRestrictedUrl& allowed, bool has_user, bool has_password,
+        std::string& error) {
+    if (!has_user && !allowed.has_user) {
+        error = "the connection has no user name: the name of the system user of the process is not used";
+        return false;
+    }
+    if (!has_password && allowed.needs_password) {
+        error = "the connection has no password: a password of the driver's configuration files is not used";
+        return false;
+    }
+    return true;
 }
 
 }

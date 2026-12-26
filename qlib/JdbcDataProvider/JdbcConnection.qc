@@ -108,6 +108,11 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
             checkCreatorMembers())
         */
         transient *hash<auto> creator_members;
+
+        #! True if the connection has only the values that it was given, as sandboxed code created it
+        /** Taken when the connection is created, also when it is deserialized, as the members above
+        */
+        transient bool creator_own_values = True;
     }
 
     #! Creates the object from the arguments
@@ -121,6 +126,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
         creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
         creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
+        creator_own_values = Jni::org::qore::jni::jdbc_own_values_required();
     }
 
     #! Creates the object from the arguments
@@ -150,6 +156,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         # the creator's classpath, judged by the creator's sandbox policy (qore#7350)
         creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
         creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
+        creator_own_values = Jni::org::qore::jni::jdbc_own_values_required();
     }
 
     #! Takes the creator's classpath after deserialization: the deserializing code creates the connection (qore#7350)
@@ -160,6 +167,7 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         Priv::checkJdbcClassOptions(jdbc_opts);
         creator_classpath = Priv::get_creator_classpath(jdbc_opts.classpath);
         creator_members = JdbcConnection::getCodeMembers(jdbc_opts);
+        creator_own_values = Jni::org::qore::jni::jdbc_own_values_required();
     }
 
     #! Returns the string type name for the connection object
@@ -298,6 +306,19 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         return conn.creator_classpath;
     }
 
+    #! Returns True if a connection made with the values of the object and the given options has only its own values
+    /** The creator of the connection chose its values, and the calling code chooses the options that it gives (see
+        @ref jdbc_own_values in the documentation of the jni module).  A static method, as getCreatorClasspath()
+
+        @param conn the connection
+        @param options the options that the calling code gives, if any
+
+        @return True if the driver is not given any value of the process
+    */
+    static bool hasOwnValues(JdbcConnection conn, *hash<auto> options) {
+        return conn.creator_own_values || (options && Jni::org::qore::jni::jdbc_own_values_required());
+    }
+
     #! Refuses the options if the members that select code are not the ones recorded when the connection was created
     /** The classpath, the \c driver_class option and the URL are fixed when the connection is created (qore#7350)
 
@@ -387,9 +408,10 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742), and
         # the creator's classpath entries are added under the creator's sandbox policy (qore#7350)
         Priv::prepareJdbcDriver(copts, self, creator_classpath);
+        bool own_values = JdbcConnection::hasOwnValues(self, rtopts);
         # the driver's error can name the URL: it is given with its credentials masked (qore#9296)
         return Priv::ConnectionUrlMasker::call(auto sub () {
-            return DriverManager::getConnection(copts.url, copts.user, copts.password);
+            return Priv::get_java_connection(copts, own_values);
         }, copts.url);
     }
 }

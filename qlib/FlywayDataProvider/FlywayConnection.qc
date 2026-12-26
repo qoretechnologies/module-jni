@@ -98,6 +98,11 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
     private:internal {
         #! The code-selecting members (\c url and normalized \c locations) recorded at creation/deserialization (qore#8315)
         transient *hash<auto> creator_code_members;
+
+        #! True if the connection has only the values that it was given, as sandboxed code created it
+        /** Taken when the connection is created, also when it is deserialized, as creator_code_members
+        */
+        transient bool creator_own_values = True;
     }
 
     #! Creates the object from the arguments
@@ -146,6 +151,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
             "url": copts.url,
             "locations": locations,
         };
+        creator_own_values = Jni::org::qore::jni::jdbc_own_values_required();
     }
 
     #! Reads, normalizes once, and checks the connection options and any caller overrides (qore#8315)
@@ -312,6 +318,19 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         return src.getCheckedFlywayOptions(constructor_options);
     }
 
+    #! Returns True if a connection made with the values of the object and the given options has only its own values
+    /** The creator of the connection chose its values, and the calling code chooses the options that it gives (see
+        @ref jdbc_own_values in the documentation of the jni module).  A static method, as getCheckedOptions()
+
+        @param conn the connection
+        @param options the options that the calling code gives, if any
+
+        @return True if the driver is not given any value of the process
+    */
+    static bool hasOwnValues(FlywayConnection conn, *hash<auto> options) {
+        return conn.creator_own_values || (options && Jni::org::qore::jni::jdbc_own_values_required());
+    }
+
     #! Returns options that can be used to create Flyway data providers
     /** The \c url key is the JDBC URL that the driver is given: the \c url option, or, if the connection has no
         \c url option, the URL of the connection itself, which is then a JDBC URL (as \c jdbc:postgresql://host/db).
@@ -364,7 +383,7 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         @return the connection object
     */
     private object getImpl(bool connect = True, *hash<auto> rtopts) {
-        return get_flyway_runner(getCheckedFlywayOptions(rtopts), False);
+        return get_flyway_runner(getCheckedFlywayOptions(rtopts), False, FlywayConnection::hasOwnValues(self, rtopts));
     }
 }
 }

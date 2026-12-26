@@ -633,6 +633,11 @@ foreach hash<auto> column in (result.schemaV2()) {
     - PostgreSQL: the connection also has an empty \c password, unless the datasource or the URL has one, and an empty
       \c sslcert, so that the driver does not look for a password in the \c .pgpass file, or for a client certificate
       and key in the \c .postgresql directory, of the user of the process
+    - MySQL and MariaDB: the connection also has \c fallbackToSystemKeyStore with \c false, so that the driver does not
+      present the client certificate of the JVM's key store; MySQL Connector/J knows the property from version 8.0.22,
+      and MariaDB Connector/J from version 3.4.0
+    - Oracle: the datasource or the URL must have a password too, as the driver can take one from its configuration
+      files
 
     Restricting parse options without a sandbox do not have this effect.  The code of a sandbox that trusts it with
     uncontrolled APIs can read these values itself, so its connections use them, unless the code has \c PO_NO_FILESYSTEM
@@ -641,8 +646,16 @@ foreach hash<auto> column in (result.schemaV2()) {
     its connections use them too; such code sets the \c no-process-defaults option if they must not.
 
     Connections with only their own values still use the root certificates of the user's \c .postgresql directory, which
-    verify the server; the client certificate of the JVM's key store with the MySQL and MariaDB drivers; and the Oracle
-    driver's \c ojdbc.properties file and the wallet of its \c TNS_ADMIN directory.
+    verify the server; the client certificate of the JVM's key store with older versions of the MySQL and MariaDB
+    drivers; and the Oracle driver still reads its \c ojdbc.properties file and the wallet of its \c TNS_ADMIN
+    directory for its other settings.
+
+    The connections and data providers of the \c JdbcDataProvider and \c FlywayDataProvider modules, which connect
+    without a datasource, follow the same rule: sandboxed code that creates one, or that gives options to one that it
+    was lent, chose the connection, and a connection that trusted code created and lent without options uses the values
+    that trusted code uses.  Other modules that connect with a JDBC driver themselves can use
+    @ref Jni::org::qore::jni::jdbc_own_values_required() "jdbc_own_values_required()" and
+    @ref Jni::org::qore::jni::jdbc_get_own_values() "jdbc_get_own_values()".
 
     @subsection jdbc_option_no_process_defaults jdbc no-process-defaults Option
 

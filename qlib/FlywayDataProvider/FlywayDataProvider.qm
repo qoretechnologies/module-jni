@@ -421,10 +421,14 @@ sub checkFlywayClassOptionsNormalized(*string url, *list<string> locations, *Fly
     @param check_options if @ref True, check \c url and \c locations against the calling code's restrictions; pass
     @ref False only when \c copts was produced by FlywayConnection::getCheckedOptions(), which already read, normalized
     and validated \c url and \c locations once (qore#8315)
+    @param own_values if True, the database driver gets no value of the process: the connections are made as the
+    \c jdbc driver makes one that sandboxed code chose, only with an allow-listed driver and URL
+
+    @throw JNI-SANDBOX-ERROR \a own_values is True, and the driver or the URL is not allowed for such a connection
 
     @return a Flyway runner configured with all options
 */
-QoreFlywayRunner sub get_flyway_runner(hash<auto> copts, bool check_options = True) {
+QoreFlywayRunner sub get_flyway_runner(hash<auto> copts, bool check_options, bool own_values) {
     # prefix locations with "filesystem:" if no prefix is present (when check_options is False, copts.locations is
     # already a list<string> of plain normalized strings from getCheckedOptions(), so no caller toString() runs)
     list<string> locations = check_options ? get_flyway_locations(copts.locations) : copts.locations;
@@ -433,8 +437,15 @@ QoreFlywayRunner sub get_flyway_runner(hash<auto> copts, bool check_options = Tr
         checkFlywayClassOptionsNormalized(copts.url, locations);
     }
     list<string> schemas = map $1.toString(), copts.schemas ?? ();
+    *hash<auto> own = own_values
+        ? Jni::org::qore::jni::jdbc_get_own_values(copts.url, copts.user, copts.password)
+        : NOTHING;
     # Flyway's error can name the URL: it is given with its credentials masked (qore#9296)
     return Priv::ConnectionUrlMasker::call(auto sub () {
+        if (own) {
+            return new QoreFlywayRunner(copts.url, copts.user, copts.password, locations, schemas, copts.table,
+                own.driver_classes, keys own.properties, map $1, own.properties.iterator());
+        }
         return copts.table
             ? new QoreFlywayRunner(copts.url, copts.user, copts.password, locations, schemas, copts.table)
             : new QoreFlywayRunner(copts.url, copts.user, copts.password, locations, schemas);

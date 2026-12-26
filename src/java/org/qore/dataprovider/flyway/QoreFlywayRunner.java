@@ -35,6 +35,7 @@ import org.flywaydb.core.api.output.ValidateResult;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Properties;
 
 import org.qore.jni.Hash;
 
@@ -75,9 +76,40 @@ public class QoreFlywayRunner implements Closeable {
      */
     public QoreFlywayRunner(String jdbcUrl, String user, String password, String[] locations, String[] schemas,
             String table) {
-        FluentConfiguration config = Flyway.configure()
-            .dataSource(jdbcUrl, user, password)
-            .locations(locations)
+        FluentConfiguration config = Flyway.configure();
+        config.dataSource(jdbcUrl, user, password);
+        load(config, locations, schemas, table);
+    }
+
+    /**
+     * Creates a new QoreFlywayRunner whose connections have only the given values: neither Flyway nor the database
+     * driver completes them with values of the process.
+     *
+     * @param jdbcUrl        The JDBC connection URL
+     * @param user           The database username
+     * @param password       The database password
+     * @param locations      The migration script locations (e.g., "filesystem:/path/to/sql")
+     * @param schemas        The schemas managed by Flyway; see the other constructors
+     * @param table          The name of the schema history table; if {@code null}, Flyway's default is used
+     * @param driverClasses  The database drivers that can be used; see OwnValuesDataSource
+     * @param propertyNames  The names of the driver properties of the connections
+     * @param propertyValues The values of the driver properties, in the order of their names
+     */
+    public QoreFlywayRunner(String jdbcUrl, String user, String password, String[] locations, String[] schemas,
+            String table, String[] driverClasses, String[] propertyNames, String[] propertyValues) {
+        Properties properties = new Properties();
+        for (int i = 0; i < propertyNames.length; ++i) {
+            properties.setProperty(propertyNames[i], propertyValues[i]);
+        }
+        properties.setProperty("user", user);
+        properties.setProperty("password", password);
+        FluentConfiguration config = Flyway.configure();
+        config.dataSource(new OwnValuesDataSource(config.getClassLoader(), jdbcUrl, properties, driverClasses));
+        load(config, locations, schemas, table);
+    }
+
+    private void load(FluentConfiguration config, String[] locations, String[] schemas, String table) {
+        config.locations(locations)
             .cleanDisabled(false);
         if (schemas != null && schemas.length > 0) {
             config.schemas(schemas);

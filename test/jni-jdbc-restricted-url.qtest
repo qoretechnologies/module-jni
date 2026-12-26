@@ -17,6 +17,9 @@
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
 %requires QUnit
 %requires FsUtil
@@ -355,6 +358,8 @@ nothing sub set_url_for_caller(Datasource ds, string url) {
         addTestCase("the user of a connection with only its own values", \ownUserTest());
         addTestCase("the option for a connection without values of the process", \optionTest());
         addTestCase("the values of the option", \optionValuesTest());
+        # the last one: it adds the echo drivers to the global classpath
+        addTestCase("modules that connect themselves: the version of the driver", \providerVersionTest());
         set_return_value(main());
     }
 
@@ -670,7 +675,13 @@ nothing sub set_url_for_caller(Datasource ds, string url) {
     #! the properties that a connection with only its own values has for the driver
     private:internal static string ownProps(string driver) {
         string rv = EchoDrivers{driver}.props;
-        return driver == "postgresql" ? rv + " password= sslcert=" : rv;
+        switch (driver) {
+            case "postgresql": return rv + " password= sslcert=";
+            case "mysql": return rv + " fallbackToSystemKeyStore=false";
+            # the echo driver sorts them
+            case "mariadb": return replace(rv, " restrictedAuth=", " fallbackToSystemKeyStore=false restrictedAuth=");
+        }
+        return rv;
     }
 
     ownValuesTest() {
@@ -696,6 +707,14 @@ nothing sub set_url_for_caller(Datasource ds, string url) {
             p.callFunction("set_url", ds, echoUrl("postgresql"));
             assertEq(replace(ownProps("postgresql"), "password=", "password=****") + " user=u7867", props(ds),
                 label + ": password");
+        }
+
+        # the code's own restrictions count also where those of its callers do not, as in a trusted build
+        foreach int opts in (PO_NO_EXTERNAL_INFO, PO_NO_FILESYSTEM) {
+            Datasource ds(conf);
+            SandboxManager::createTrustedBuildCall(sandboxed(opts).getCallReference("set_url"))(ds,
+                echoUrl("postgresql"));
+            assertEq(ownProps("postgresql") + " user=u7867", props(ds), sprintf("trusted build: 0x%x", opts));
         }
 
         # code that its sandbox trusts with uncontrolled APIs and that can read the environment and files: the drivers
@@ -766,10 +785,25 @@ nothing sub set_url_for_caller(Datasource ds, string url) {
             assertRefused(p.callFunction("new_ds", url), "connection has no user name", url);
         }
         # the user in the URL is enough
-        foreach string url in ("oracle:thin:scott@h:1521:ORCL", "db2://h:50000/SAMPLE:user=x;",
+        foreach string url in ("oracle:thin:scott/tiger@h:1521:ORCL", "db2://h:50000/SAMPLE:user=x;",
                 "sqlserver://h;databaseName=x; UserName = y", "mysql://h/db?useSSL=true&user=x",
                 "mariadb://h/db?user=x", "postgresql://h/db?user=x&connectTimeout=5")  {
             assertAttempted(p.callFunction("new_ds", url), url);
+        }
+        # the Oracle driver can take a password from its configuration files
+        {
+            const string Url = "oracle:thin:@h:1521:ORCL";
+            hash<auto> conf = {"type": "jdbc", "db": "ignored", "user": "u"};
+            assertRefused(p.callFunction("new_ds", "oracle:thin:scott@h:1521:ORCL"), "connection has no password",
+                "Oracle, no password");
+            Datasource ds(conf);
+            p.callFunction("set_url", ds, Url);
+            assertRefused(ds, "connection has no password", "Oracle, no password in the datasource");
+            ds = new Datasource(conf + {"pass": "invented"});
+            p.callFunction("set_url", ds, Url);
+            assertAttempted(ds, "Oracle, the password of the datasource");
+            assertAttempted(chooser(PO_NO_FILESYSTEM).callFunction("new_ds", "oracle:thin:scott@h:1521:ORCL"),
+                "Oracle, no password, without a sandbox");
         }
         # an empty user in the URL, which would replace the user of the datasource
         Program plain = chooser(PO_NO_FILESYSTEM);
@@ -888,6 +922,51 @@ Datasource sub get(string str) {
         foreach hash<auto> more in ({Option: True, Option.upr(): False}, {Option: False, Option.upr(): True}) {
             Datasource ds({"type": "jdbc", "db": "ignored", "user": "u7867", "options": opts + more});
             assertEq(own, props(ds), sprintf("%y", more));
+        }
+    }
+
+    #! the JdbcDataProvider and FlywayDataProvider modules check the driver as the jdbc driver does
+    providerVersionTest() {
+        # the class loader of Flyway must see the driver
+        Program loader();
+        loader.loadModule("jni");
+        loader.issueModuleCmd("jni", "global-add-classpath " + tmp.path);
+
+        SandboxManager sm();
+        sm.setNetworkDefaultPolicy(True);
+        sm.setNetworkBindDefaultPolicy(True);
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setUncontrolledApiPolicy(True);
+        Program p(PO_NO_EXTERNAL_INFO);
+        map p.loadModule($1), ("jni", "JdbcDataProvider", "FlywayDataProvider");
+        p.setSandboxManager(sm);
+        p.parse("%modern
+nothing sub jdbc(hash<auto> opts) {
+    JdbcDataProvider dp(opts);
+}
+
+nothing sub flyway(hash<auto> opts) {
+    FlywayDataProvider dp(opts);
+    dp.getChildProviderEx(\"info\").searchRecords().next();
+}
+", "providers");
+        hash<auto> opts = {"url": sprintf("jdbc:postgresql://%s/db", EchoHost), "user": "u7867", "password": "x"};
+        string prop = "qore.echo7867.org.postgresql.Driver.minor";
+        on_exit System::clearProperty(prop);
+        foreach string mod in ("jdbc", "flyway") {
+            foreach hash<auto> i in ({
+                "2": "has version 42\\.2, which is older than version 42\\.3",
+                "3": "qore-echo-props: \\[gssEncMode=disable",
+            }.pairIterator()) {
+                System::setProperty(prop, i.key);
+                *hash<ExceptionInfo> ex;
+                try {
+                    p.callFunction(mod, opts + (mod == "jdbc" ? {"driver_class": "org.postgresql.Driver"} : NOTHING));
+                } catch (hash<ExceptionInfo> ex0) {
+                    ex = ex0;
+                }
+                assertRegex(i.value, ex.desc ?? "", mod + ": 42." + i.key);
+            }
         }
     }
 }

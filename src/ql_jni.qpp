@@ -29,6 +29,7 @@
 */
 
 #include "Functions.h"
+#include "QoreJdbcUrlPolicy.h"
 #include "Method.h"
 #include "QoreJniClassMap.h"
 #include "JavaToQore.h"
@@ -732,6 +733,96 @@ nothing check_class_option(string provider, string option, *string what, bool cr
     }
 #endif
     return QoreValue();
+}
+
+//! Returns @ref True if a JDBC connection that the calling code chooses must have only its own values
+/** For a library module that connects with a JDBC driver itself, for the rule that the \c jdbc driver has for its
+    connections (see @ref jdbc_own_values): the calling code is sandboxed, and its sandbox does not trust it with
+    uncontrolled APIs, or it is restricted from the \c FILESYSTEM or \c EXTERNAL_INFO functional domain.  The module
+    calls it when the calling code gives the values of the connection, and then makes the connection with the driver
+    classes and properties that jdbc_get_own_values() returns.
+
+    @return @ref True if the connection must have only its own values
+
+    @par Example:
+    @code{.py}
+bool own_values = Jni::org::qore::jni::jdbc_own_values_required();
+    @endcode
+
+    @since jni 3.0
+ */
+bool jdbc_own_values_required() {
+#ifdef _QORE_HAS_SANDBOX_RESTRICTS_API
+    if (jni_sandbox_refuses_uncontrolled_code(QoreSandboxManagerHelper::Policy)) {
+        return true;
+    }
+#endif
+    QoreSandboxManagerHelper governing(QoreSandboxManagerHelper::Policy);
+    if (!governing) {
+        return false;
+    }
+#if defined(_QORE_HAS_SANDBOX_RESTRICTS_API) && defined(QORE_HAVE_CALLER_AMBIENT_PREDICATES)
+    return qore_caller_lent_to_restricts_domain(QDOM_FILESYSTEM | QDOM_EXTERNAL_INFO);
+#else
+    // it is not known if the sandbox trusts the code
+    return true;
+#endif
+}
+
+//! Checks the values of a JDBC connection that must have only its own values, and returns how to make it
+/** The rule of the \c jdbc driver for such a connection (see @ref jdbc_own_values), for a library module that connects
+    with a JDBC driver itself.
+
+    @param url the JDBC URL
+    @param user the user name of the connection, if any
+    @param password the password of the connection, if any
+
+    @return a hash with the following keys:
+    - \c driver_classes: (list of strings) the classes of the drivers that can make the connection, each as
+      <tt>class\@major.minor</tt> with the minimum version of the driver, as
+      \c org.qore.jni.QoreJavaApi.checkRestrictedJdbcDriver() takes them
+    - \c properties: (hash of strings) the driver properties that the connection must have; the user name and the
+      password of the connection replace those given here
+
+    @throw JNI-SANDBOX-ERROR the driver or the URL is not on the list, or the connection has no login of its own
+
+    @par Example:
+    @code{.py}
+hash<auto> own = Jni::org::qore::jni::jdbc_get_own_values(url, user, password);
+    @endcode
+
+    @since jni 3.0
+ */
+hash<auto> jdbc_get_own_values(string url, *string user, *string password) [flags=NAMED_ARGS] {
+    try {
+        TempEncodingHelper str(url, QCS_UTF8, xsink);
+        if (*xsink) {
+            return QoreValue();
+        }
+        QoreJdbcRestrictedUrl allowed;
+        std::string error;
+        if (!qore_jdbc_check_restricted_url(std::string(str->c_str(), str->size()), true, allowed, error)
+            || !qore_jdbc_check_own_login(allowed, user && !user->empty(), password && !password->empty(), error)) {
+            xsink->raiseException("JNI-SANDBOX-ERROR", "a JDBC connection that sandboxed code chose is made only with "
+                "an allow-listed client/server driver and URL and with a login of its own: %s", error.c_str());
+            return QoreValue();
+        }
+        ReferenceHolder<QoreListNode> classes(new QoreListNode(stringTypeInfo), xsink);
+        for (const std::string& name : allowed.driver_classes) {
+            classes->push(new QoreStringNode(name, QCS_UTF8), xsink);
+        }
+        ReferenceHolder<QoreHashNode> properties(new QoreHashNode(stringTypeInfo), xsink);
+        for (const auto& i : allowed.properties) {
+            properties->setKeyValue(i.first.c_str(), new QoreStringNode(i.second, QCS_UTF8), xsink);
+        }
+        ReferenceHolder<QoreHashNode> rv(new QoreHashNode(autoTypeInfo), xsink);
+        rv->setKeyValue("driver_classes", classes.release(), xsink);
+        rv->setKeyValue("properties", properties.release(), xsink);
+        return *xsink ? QoreValue() : QoreValue(rv.release());
+    } catch (const std::exception& e) {
+        xsink->raiseException("JNI-ERROR", "error checking the JDBC URL: %s", e.what());
+        return QoreValue();
+    }
 }
 
 //! Returns @ref True if the strict provider allowlist is enabled (qore#5742)

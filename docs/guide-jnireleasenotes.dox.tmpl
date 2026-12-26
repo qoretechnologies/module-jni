@@ -8,7 +8,7 @@
 
     - a @ref jnijdbc_driverguide "jdbc" connection that sandboxed code chose is made only with an allow-listed
       driver and URL, and with a user name, a password and a client certificate that the datasource or the URL gives
-      (see @ref jdbc_own_values); the new
+      (see @ref jdbc_own_values), also with the \c JdbcDataProvider and \c FlywayDataProvider modules; the new
       @ref jdbc_option_no_process_defaults "no-process-defaults" option makes any connection in this way
 
     - Fixed: if the system cannot start the native cleanup thread, the jni module reports a load error instead of

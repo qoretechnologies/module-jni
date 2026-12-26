@@ -149,9 +149,10 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
             error("JDBC-CONSTRUCTOR-ERROR", "the \"password\" option is required");
         }
         Priv::prepareJdbcDriver(copts);
+        bool own_values = Jni::org::qore::jni::jdbc_own_values_required();
         # the driver's error can name the URL: it is given with its credentials masked (qore#9296)
         connection = Priv::ConnectionUrlMasker::call(auto sub () {
-            return DriverManager::getConnection(copts.url, copts.user, copts.password);
+            return Priv::get_java_connection(copts, own_values);
         }, copts.url);
         introspector = new JdbcSchemaIntrospector(connection);
         executor = new JdbcQueryExecutor(connection);
@@ -176,9 +177,10 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
         }
         # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742)
         Priv::prepareJdbcDriver(copts, src, creator_classpath);
+        bool own_values = JdbcConnection::hasOwnValues(conn, options);
         # the driver's error can name the URL: it is given with its credentials masked (qore#9296)
         connection = Priv::ConnectionUrlMasker::call(auto sub () {
-            return DriverManager::getConnection(copts.url, copts.user, copts.password);
+            return Priv::get_java_connection(copts, own_values);
         }, copts.url);
         introspector = new JdbcSchemaIntrospector(connection);
         executor = new JdbcQueryExecutor(connection);

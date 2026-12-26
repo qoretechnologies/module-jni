@@ -707,6 +707,48 @@ public class QoreJavaApi {
         return stack.length > 0 ? Arrays.copyOfRange(stack, 1, stack.length) : null;
     }
 
+    /** Checks that a JDBC driver is one of those that a connection with an allow-listed driver can use.
+     *
+     * It takes the values of the driver and not the driver, because this class is bootstrap-loaded.
+     * @param name the class name of the driver
+     * @param major the driver's Driver.getMajorVersion()
+     * @param minor the driver's Driver.getMinorVersion()
+     * @param driverClasses the classes, each given as "&lt;class&gt;@&lt;major&gt;.&lt;minor&gt;" with the minimum
+     * version of the driver
+     * @throws SecurityException if the driver is not of one of the given classes, or is older than its minimum version
+     */
+    public static void checkRestrictedJdbcDriver(String name, int major, int minor, String[] driverClasses) {
+        StringBuilder names = new StringBuilder();
+        for (String driverClass : driverClasses) {
+            int at = driverClass.indexOf('@');
+            String cls = driverClass.substring(0, at);
+            int dot = driverClass.indexOf('.', at);
+            int minMajor = Integer.parseInt(driverClass.substring(at + 1, dot));
+            int minMinor = Integer.parseInt(driverClass.substring(dot + 1));
+            if (names.length() > 0) {
+                names.append(", ");
+            }
+            names.append(cls);
+            if (minMajor > 0 || minMinor > 0) {
+                names.append(" ").append(minMajor).append(".").append(minMinor).append(" or later");
+            }
+            if (!cls.equals(name)) {
+                continue;
+            }
+            if (major < minMajor || (major == minMajor && minor < minMinor)) {
+                throw new SecurityException("the JDBC driver of class '" + name + "' that accepts the URL has "
+                    + "version " + major + "." + minor + ", which is older than version "
+                    + minMajor + "." + minMinor + ", the first that has the properties that turn off the features "
+                    + "that reach local files or the credentials of the host for code restricted from the "
+                    + "filesystem, the network, external processes, uncontrolled APIs or embedded logic");
+            }
+            return;
+        }
+        throw new SecurityException("the JDBC driver of class '" + name + "' that accepts the URL is not "
+            + "one of the allow-listed drivers for code restricted from the filesystem, the network, "
+            + "external processes, uncontrolled APIs or embedded logic: " + names);
+    }
+
     /** Runs a JDBC connection attempt with cooperative Qore cancellation.
      *
      * The virtual thread makes Java socket connects and reads interruptible. The worker is always

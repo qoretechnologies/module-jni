@@ -6,12 +6,19 @@
 # process; a connection that sandboxed code chose, or that has the no-process-defaults option, has only the values of
 # its datasource.  The driver connects to a listener of this test, which records the login that arrives: no server and
 # no login of the environment is used.  The needed driver is the jar in PGJDBC_JAR; the test skips without it.
+# The data providers and connections of the JdbcDataProvider and FlywayDataProvider modules connect without a Datasource
+# and follow the same rule: the values that sandboxed code chose, as the creator or with options, are the only ones.
 # The properties that the module gives to each driver are tested in jni-jdbc-restricted-url.qtest.
 
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
+%requires JdbcDataProvider
+%requires FlywayDataProvider
 %requires QUnit
 %requires FsUtil
 %requires Util
@@ -175,6 +182,47 @@ nothing sub set_url(Datasource ds, string url) {
 }
 ";
 
+        #! the code that uses the modules that connect themselves; each function connects once
+        const ProviderSource = "%modern
+AbstractConnection sub jdbc_conn(hash<auto> opts) {
+    return new JdbcConnection(\"c\", \"c\", \"jdbc-dp://name\", {}, opts);
+}
+
+AbstractConnection sub flyway_conn(hash<auto> opts) {
+    return new FlywayConnection(\"c\", \"c\", \"flyway://name\", {}, opts - \"driver_class\");
+}
+
+AbstractConnection sub remake(AbstractConnection conn) {
+    return cast<AbstractConnection>(Serializable::deserialize(conn.serialize()));
+}
+
+nothing sub jdbc_get(AbstractConnection conn, *hash<auto> opts) {
+    conn.get(True, opts).close();
+}
+
+nothing sub jdbc_dp(AbstractConnection conn, *hash<auto> opts) {
+    JdbcDataProvider dp(cast<JdbcConnection>(conn), opts);
+}
+
+nothing sub jdbc_options(hash<auto> opts) {
+    JdbcDataProvider dp(opts);
+}
+
+nothing sub flyway_get(AbstractConnection conn, *hash<auto> opts) {
+    conn.get(True, opts).info();
+}
+
+nothing sub flyway_dp(AbstractConnection conn, *hash<auto> opts) {
+    FlywayDataProvider dp(cast<FlywayConnection>(conn), opts);
+    dp.getChildProviderEx(\"info\").searchRecords().next();
+}
+
+nothing sub flyway_options(hash<auto> opts) {
+    FlywayDataProvider dp(opts - \"driver_class\");
+    dp.getChildProviderEx(\"info\").searchRecords().next();
+}
+";
+
         *string jar = ENV.PGJDBC_JAR;
         TmpDir tmp("jni-jdbc-process-defaults-");
     }
@@ -183,6 +231,8 @@ nothing sub set_url(Datasource ds, string url) {
         addTestCase("the password file", \passwordTest());
         addTestCase("the client certificate", \certificateTest());
         addTestCase("the user name", \userTest());
+        addTestCase("the client certificate: modules that connect themselves", \providerTest());
+        addTestCase("modules that connect themselves: other drivers", \providerDriverTest());
         set_return_value(main());
     }
 
@@ -334,6 +384,128 @@ nothing sub set_url(Datasource ds, string url) {
                 assertEq("JNI-SANDBOX-ERROR", r.ex.err, i.key);
                 assertRegex("connection has no user name", r.ex.desc ?? "", i.key);
                 assertEq((), r.logins, i.key + ": no connection is made");
+            }
+        }
+    }
+
+    #! returns a Program that uses the modules that connect themselves
+    private Program getProviderProgram(int opts, bool sandbox) {
+        Program p(opts);
+        map p.loadModule($1), ("jni", "JdbcDataProvider", "FlywayDataProvider");
+        if (sandbox) {
+            SandboxManager sm();
+            # the modules connect only for code with this trust, in a sandbox that restricts neither files nor the
+            # network, also not the ports that code listens on
+            sm.setNetworkDefaultPolicy(True);
+            sm.setNetworkBindDefaultPolicy(True);
+            sm.setFilesystemDefaultPolicy(True);
+            sm.setUncontrolledApiPolicy(True);
+            p.setSandboxManager(sm);
+        }
+        p.parse(ProviderSource, "providers");
+        return p;
+    }
+
+    #! calls the code with the options of a connection to a listener that asks for a client certificate
+    private hash<auto> connectProvider(code c) {
+        hash<auto> rv;
+        # nothing after this may raise an exception outside of the block that ends the listener
+        LoginListener listener(True);
+        {
+            on_exit rv.logins = listener.stop();
+            try {
+                c({
+                    "url": sprintf("jdbc:postgresql://127.0.0.1:%d/db?sslmode=require", listener.port),
+                    "user": User,
+                    "password": Password,
+                    "driver_class": "org.postgresql.Driver",
+                });
+            } catch (hash<ExceptionInfo> ex) {
+                rv.ex = ex;
+            }
+        }
+        return rv;
+    }
+
+    providerTest() {
+        # the class loader of Flyway must see the driver, and code that is restricted cannot give a classpath
+        Program loader();
+        loader.loadModule("jni");
+        loader.issueModuleCmd("jni", "global-add-classpath " + jar);
+        code restore = setProperty("user.home", tmp.path);
+        on_exit restore();
+
+        Program host = getProviderProgram(PO_DEFAULT, False);
+        Program sandboxed = getProviderProgram(PO_NO_EXTERNAL_INFO, True);
+        Program trusted = getProviderProgram(PO_DEFAULT, True);
+        Program restricted = getProviderProgram(PO_NO_EXTERNAL_INFO, False);
+
+        foreach string mod in ("jdbc", "flyway") {
+            code check = sub (string label, bool process, code c) {
+                hash<auto> r = connectProvider(c);
+                label = mod + ": " + label;
+                assertGt(0, r.logins.size(), sprintf("%s: %s: %s", label, r.ex.err, r.ex.desc));
+                foreach hash<auto> login in (r.logins) {
+                    assertEq({"cert": process ? CertName : NOTHING, "user": User, "password": Password}, login, label);
+                }
+                assertFalse((r.ex.desc ?? "").find(Password) >= 0, label + ": the error does not show the password");
+            };
+            foreach hash<auto> i in ((
+                {"name": "host", "p": host, "process": True},
+                {"name": "sandboxed", "p": sandboxed, "process": False},
+                {"name": "sandboxed, trusted with everything", "p": trusted, "process": True},
+                {"name": "restricted", "p": restricted, "process": True},
+            )) {
+                Program p = i.p;
+                check(i.name + ": data provider with options", i.process, sub (hash<auto> opts) {
+                    p.callFunction(mod + "_options", opts);
+                });
+                foreach string how in ("get", "dp") {
+                    check(i.name + ": own connection: " + how, i.process, sub (hash<auto> opts) {
+                        p.callFunction(mod + "_" + how, p.callFunction(mod + "_conn", opts));
+                    });
+                    # the creator chose the values, whoever connects
+                    check(i.name + ": connection used by the host: " + how, i.process, sub (hash<auto> opts) {
+                        host.callFunction(mod + "_" + how, p.callFunction(mod + "_conn", opts));
+                    });
+                    check(i.name + ": connection of the host: " + how, True, sub (hash<auto> opts) {
+                        p.callFunction(mod + "_" + how, host.callFunction(mod + "_conn", opts));
+                    });
+                    # the user of the connection chooses the options that it gives
+                    check(i.name + ": connection of the host with options: " + how, i.process, sub (hash<auto> opts) {
+                        p.callFunction(mod + "_" + how, host.callFunction(mod + "_conn", opts), {"user": User});
+                    });
+                    # a copy that is made from data has the creator that makes it
+                    check(i.name + ": deserialized connection: " + how, i.process, sub (hash<auto> opts) {
+                        AbstractConnection conn = p.callFunction(mod + "_conn", opts);
+                        host.callFunction(mod + "_" + how, p.callFunction("remake", conn));
+                    });
+                }
+            }
+        }
+    }
+
+    providerDriverTest() {
+        Program sandboxed = getProviderProgram(PO_NO_EXTERNAL_INFO, True);
+        foreach string mod in ("jdbc", "flyway") {
+            foreach string how in ("get", "dp", "options") {
+                foreach hash<auto> i in ({
+                    "jdbc:h2:mem:x": "'h2' JDBC driver is not on the list",
+                    "jdbc:postgresql://127.0.0.1:1/db?sslcert=x": "parameter 'sslcert'",
+                }.pairIterator()) {
+                    hash<auto> opts = {"url": i.key, "user": User, "password": Password};
+                    *hash<ExceptionInfo> ex;
+                    try {
+                        sandboxed.callFunction(mod + "_" + how, how == "options"
+                            ? opts
+                            : sandboxed.callFunction(mod + "_conn", opts));
+                    } catch (hash<ExceptionInfo> ex0) {
+                        ex = ex0;
+                    }
+                    string label = sprintf("%s %s %s", mod, how, i.key);
+                    assertEq("JNI-SANDBOX-ERROR", ex.err, label + ": " + ex.desc);
+                    assertRegex(i.value, ex.desc ?? "", label);
+                }
             }
         }
     }
