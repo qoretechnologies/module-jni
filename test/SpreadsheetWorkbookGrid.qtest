@@ -94,12 +94,13 @@ public class SpreadsheetWorkbookGridTest inherits QUnit::Test {
             }
 
             # Compare all non-Errors sheets identically with ExcelProfileDataProvider / OdsProfileDataProvider
-            # (on the Errors sheet, SpreadsheetDataProvider drops trailing null error cells while keeping the formula)
+            # (on the Errors sheet, SpreadsheetDataProvider preserves error marker text across all three formats)
             list<hash<TabularSheetGrid>> our_non_err = select ours.sheets, $1.name != "Errors";
             list<hash<TabularSheetGrid>> their_non_err = select theirs.sheets, $1.name != "Errors";
             assertEq(their_non_err, our_non_err, format + ": non-error sheets match reference provider");
             assertEq(theirs.named_ranges, ours.named_ranges, format + ": named_ranges match");
             hash<TabularSheetGrid> err_sh = (select ours.sheets, $1.name == "Errors")[0];
+            assertEq((("A", "B"), (1.0, "#DIV/0!")), err_sh.rows, format + ": Errors sheet error text preserved");
             assertEq({"B2": "1/0"}, err_sh.formulas, format + ": Errors sheet formula preserved");
         }
     }

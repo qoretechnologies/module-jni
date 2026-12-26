@@ -580,6 +580,13 @@ workbook may expand to when it is read; all parts read together may expand to fo
     @section spreadsheetdataprovider_v1_3 SpreadsheetDataProvider v1.3
     - added the \c source_row and \c merged_cells (\c first, \c fill_right, \c fill) read options for \c .xlsx,
       \c .xls, and \c .ods worksheets, matching @ref ExcelDataProvider::ExcelReadDataProvider "ExcelReadDataProvider"
+    - preserved error-cell marker text (such as \c #N/A, \c #DIV/0!, \c #REF!) in
+      @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readWorkbookGrid() and
+      @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider "SpreadsheetProfileDataProvider" across \c .xlsx,
+      \c .xls, and \c .ods so error cells count as non-empty and match
+      @ref OdsDataProvider::OdsProfileDataProvider "OdsProfileDataProvider" and
+      @ref ExcelDataProvider::ExcelProfileDataProvider "ExcelProfileDataProvider" while keeping real blanks empty and
+      leaving the default \c error_cells="fail" read policy unchanged
 
     @section spreadsheetdataprovider_v1_2 SpreadsheetDataProvider v1.2
     - added @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readWorkbookGrid() to read an \c .xlsx,

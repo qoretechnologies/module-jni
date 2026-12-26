@@ -1088,7 +1088,7 @@ public class SpreadsheetReader implements Closeable {
     // returns the value of a cell of a grid
     private Object gridValue(Object v) {
         if (v instanceof SheetSource.CellError) {
-            return null;
+            return v.toString();
         }
         if (v instanceof LocalDateTime) {
             return ZonedDateTime.of((LocalDateTime)v, zone);
