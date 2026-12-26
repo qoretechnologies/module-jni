@@ -54,6 +54,32 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             "desc": "A connection to a KAFKA server",
             "cls": Class::forName("KafkaConnection"),
             "options": {
+                # no default value: a connection without the option is told apart from one with "PLAINTEXT"
+                "security.protocol": <ConnectionOptionInfo>{
+                    "display_name": "Security protocol",
+                    "short_desc": "The protocol used to connect to the brokers",
+                    "type": "string",
+                    "desc": "The protocol used to connect to the brokers:\n- `PLAINTEXT`: no TLS and no login\n"
+                        "- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n"
+                        "- `SASL_SSL`: TLS and a login\n\n"
+                        "With `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form "
+                        "over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and "
+                        "the `ssl.*` and `sasl.*` options have no effect",
+                    "allowed_values": (
+                        <AllowedValueInfo>{
+                            "value": "PLAINTEXT",
+                        },
+                        <AllowedValueInfo>{
+                            "value": "SSL",
+                        },
+                        <AllowedValueInfo>{
+                            "value": "SASL_PLAINTEXT",
+                        },
+                        <AllowedValueInfo>{
+                            "value": "SASL_SSL",
+                        },
+                    ),
+                },
                 "bootstrap.servers": <ConnectionOptionInfo>{
                     "display_name": "Additional servers",
                     "short_desc": "One or more additional servers to use to connect to the Kafka cluster",
@@ -409,14 +435,19 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
         @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the
         default, and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
+        @throw CONNECTION-OPTION-ERROR the \c security.protocol option is given, and the protocol does not use a login
+        or TLS option that is given as well, or a server is given with another protocol
     */
     constructor(string name, string desc, string url, hash<auto> attr = {}, hash<auto> options = {},
-            *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr, options, logger) {
+            *LoggerInterface logger) : AbstractConnectionWithInfo(name, desc, url, attr,
+                KafkaConnection::getSupportedOptions(options), logger) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         setRealUrl(url);
         # the creator's options that name classes or a command are checked for it, and recorded (qore#8326)
         recordCreatorMembers();
+        checkSecurityProtocol();
     }
 
     #! Creates the object from the arguments
@@ -435,17 +466,22 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         - debug_data (optional bool): debug data? Default: False
         - tags (optional hash): tags for the connection; no default value
 
-        @throw CONNECTION-OPTION-ERROR missing or invalid connection option or attribute
+        @throw CONNECTION-OPTION-ERROR missing or invalid connection option or attribute, or the
+        \c security.protocol option is given, and the protocol does not use a login or TLS option that is given as well,
+        or a server is given with another protocol
         @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
         @throw JNI-SANDBOX-ERROR, PERMISSION-DENIED \c sasl.kerberos.kinit.cmd names a command other than the default,
         and the calling code may not run one (see KafkaDataProviderBase::checkCommandOptions())
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
     */
-    constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(config, attr) {
+    constructor(hash<auto> config, *hash<auto> attr) : AbstractConnectionWithInfo(
+            KafkaConnection::getSupportedConfig(config), attr) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(KafkaDataProvider::AppName);
         # the creator's options that name classes or a command are checked for it, and recorded (qore#8326)
         recordCreatorMembers();
+        checkSecurityProtocol();
     }
 
     #! Checks and records the options of the deserialized connection: the deserializing code creates it (qore#8326)
@@ -460,6 +496,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         here.
 
         @throw DESERIALIZATION-ERROR the data has members for this class
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
     */
     private:internal deserializeMembers(*hash<auto> members) {
         if (members) {
@@ -467,6 +504,72 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
                 "class KafkaConnection, which declares no serialized member: %y", self.className(), keys members);
         }
         recordCreatorMembers();
+    }
+
+    #! Returns the options of a new connection after a check that they are supported
+    /** Called before the base class checks the options against the connection's scheme, so that the error says that
+        the option is not supported
+    */
+    private static hash<auto> getSupportedOptions(hash<auto> options) {
+        KafkaDataProviderBase::checkSupportedOptions(options);
+        return options;
+    }
+
+    #! Returns the configuration of a new connection after a check that its options are supported
+    /** The base class refuses options that are not a hash
+    */
+    private static hash<auto> getSupportedConfig(hash<auto> config) {
+        if (config.opts.typeCode() == NT_HASH) {
+            KafkaDataProviderBase::checkSupportedOptions(config.opts);
+        }
+        return config;
+    }
+
+    #! Refuses options and servers of a new connection that do not match its security protocol (qore#9812)
+    /** Only if the \c security.protocol option is given: a stored connection without it, which can have been created
+        before the option was supported, is created again in the same way as a new one, so it works as
+        before, and the data providers log a warning when they create a client (see logUnusedOptions())
+    */
+    private:internal checkSecurityProtocol() {
+        if (!opts."security.protocol".val()) {
+            return;
+        }
+        if (*list<string> unused = KafkaDataProviderBase::getUnusedSecurityOptions(opts)) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y uses %s with the given \"security.protocol\" "
+                "option, so the options %y have no effect; remove these options, or use another one of the possible "
+                "values: %s", name, KafkaDataProviderBase::getMissingSecurity(opts), unused,
+                KafkaDataProviderBase::SecurityProtocolDesc);
+        }
+        # the client would ignore the protocol of the server; the server is not given, as it can have a login
+        if (KafkaDataProviderBase::hasOtherServerProtocol(getKafkaOptions())) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y has a server that is given with another protocol "
+                "than the given \"security.protocol\" option, which is %y and is used for all servers; give each "
+                "server as host:port, or use another one of the possible values: %s", name,
+                KafkaDataProviderBase::getSecurityProtocol(opts), KafkaDataProviderBase::SecurityProtocolDesc);
+        }
+    }
+
+    #! Logs a warning for the client options that have no effect with the security protocol of a connection (qore#9812)
+    /** The data providers call it when they create a client.  The warning is logged with the connection's logger, as a
+        data provider has no logger when it is created; it gives the names of the options, never a value.
+
+        @param conn the connection
+        @param opts the options that the client is created from
+
+        @since KafkaDataProvider 2.2
+    */
+    static logUnusedOptions(KafkaConnection conn, hash<auto> opts) {
+        string missing = KafkaDataProviderBase::getMissingSecurity(opts);
+        if (*list<string> unused = KafkaDataProviderBase::getUnusedSecurityOptions(opts)) {
+            conn.warn("KafkaConnection %y: the connection uses %s: the options %y have no effect with its "
+                "\"security.protocol\" option, which is \"PLAINTEXT\" if it is not given; the possible values are %s",
+                conn.name, missing, unused, KafkaDataProviderBase::SecurityProtocolDesc);
+        }
+        if (KafkaDataProviderBase::hasOtherServerProtocol(opts)) {
+            conn.warn("KafkaConnection %y: a server is given with another security protocol than the one of the "
+                "\"security.protocol\" option, which is used for all servers%s", conn.name,
+                missing ? ": the connection uses " + missing : "");
+        }
     }
 
     #! Checks the creator's options that name classes or a command, and records the ones that select code (qore#8326)
@@ -590,6 +693,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
 
         @return the client options of the connection, as getKafkaOptions() returns them
 
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
         @throw CONNECTION-OPTION-ERROR a member that selects code differs from the one recorded when the connection
         was created, or an option that selects code was added
 
@@ -597,6 +701,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     */
     static hash<auto> getCheckedKafkaOptions(KafkaConnection conn) {
         hash<auto> kopts = conn.getKafkaOptions();
+        KafkaDataProviderBase::checkSupportedOptions(kopts);
         Priv::check_creator_members(conn.name, conn.creator_members, KafkaConnection::getCodeMembers(kopts));
         return kopts;
     }
@@ -621,28 +726,125 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         return rv;
     }
 
-    #! Returns Kafka servers for a debug message with their credentials masked
+    #! Returns Kafka servers for display with their credentials masked
     /** @param servers a comma-separated list of servers (\c host:port), as in the \c bootstrap.servers option
 
         @return \a servers with the credentials of each server masked (qore#9331); a server without a scheme is
-        masked as the user information and host of a URL; the white space around each server is kept
+        masked as the user information and host of a URL; the white space around each server is kept, and the values of
+        URL parameters with a sensitive name are masked.  A server that Kafka accepts has no \c "@", so if there is a
+        \c "," before the last \c "@", all of the text before that \c "@" is masked as one value, with any valid
+        servers in it; the servers after it are shown, unless a part of them is masked as well.  The same is done if the
+        last \c "@" is percent-encoded, or a \c ":" before it is encoded more than once.  An entry that is not a server
+        that Kafka accepts (see KafkaDataProviderBase::isValidServer()) is masked whole.  Servers in an encoding such as
+        UTF-16 are given in UTF-8
     */
     static string maskServers(string servers) {
-        return (map KafkaConnection::maskServer($1), servers.split(",")).join(",");
-    }
-
-    #! Returns a Kafka server for a debug message with its credentials masked
-    private static string maskServer(string server) {
-        *list<*string> m = server =~ x/^(\s*)(.*?)(\s*)$/s;
-        string body = m[1] ?? "";
-        if (!body.val()) {
-            return server;
-        }
+        servers = getServerText(servers);
+        # masked as bytes, as the masker does, as the encoding can be invalid
+        string b = getServerBytes(servers);
         # a server can have a security protocol as its scheme (as "SASL_SSL://"); a server without one can have
         # "://" in its password, or a password that starts with "//", which makes its user look like a scheme (as
         # u://pw\@host:9092) (qore#9331)
-        string masked = Priv::ConnectionUrlMasker::maskServerUri(body, KafkaServerSchemes);
-        return (m[0] ?? "") + masked + (m[2] ?? "");
+        string masked = Priv::ConnectionUrlMasker::maskServerUri(b, KafkaServerSchemes);
+        int at = findLastAt(b);
+        if (at >= 0 && (b[at] != "@" || b.substr(0, at) =~ /,|%(?:25)+3a/i)) {
+            # the rest is given only if nothing in it is masked, as in the value of a URL parameter
+            string rest = b.substr(at);
+            # both parts have one character for each byte, so that nothing is converted when they are joined
+            masked = getServerBytes(Priv::ConnectionUrlMasker::Mask) + (masked.length() >= rest.length()
+                && masked.substr(masked.length() - rest.length()) == rest ? rest : "");
+        }
+        # joined as bytes as well; split() does not give an empty string after the last ","
+        masked = foldl $1 + "," + $2, (map maskInvalidServer($1), (masked + ",").split(","));
+        return force_encoding(masked, servers.encoding());
+    }
+
+    #! Returns an entry of masked Kafka servers, or the mask if it is not a server; both are as getServerBytes() gives them
+    private static string maskInvalidServer(string server) {
+        string entry = trim(server);
+        if (entry == "" || KafkaDataProviderBase::isValidServer(entry)) {
+            return server;
+        }
+        if (entry.find(Priv::ConnectionUrlMasker::Mask) >= 0) {
+            # the user information and the values of URL parameters are masked: the server is the text between them;
+            # user information without a mask is not a part of a server
+            *string rest = (entry =~ x/^(?:.*<masked>@)?(.*?)(?:\/?[?&;][^=?&;]*=<masked>)*\z/s)[0];
+            if (exists rest && KafkaDataProviderBase::isValidServer(rest)) {
+                return server;
+            }
+        }
+        return getServerBytes(Priv::ConnectionUrlMasker::Mask);
+    }
+
+    #! Returns the URL of a connection, which is a list of servers after \c "kafka://", with its credentials masked
+    private static string maskServerUrl(string url) {
+        string scheme = (url =~ x/^(kafka:\/\/)/i)[0] ?? "";
+        return scheme + KafkaConnection::maskServers(url.substr(scheme.length()));
+    }
+
+    #! Returns the position of the last \c "@" in Kafka servers, also a percent-encoded one, or -1
+    private static int findLastAt(string b) {
+        *list<*string> m = (b =~ x/^(.*)(?:@|%(?:25)*40)/is);
+        return m ? m[0].length() : -1;
+    }
+
+    #! Returns Kafka servers in an encoding that has the ASCII characters as single bytes, which the masker needs
+    /** @param servers the servers
+
+        @return \a servers as they are, also with an invalid encoding, or converted to UTF-8 from an encoding such as
+        UTF-16; the mask with an \c "@" if they cannot be converted, so that they are masked as servers with a login
+    */
+    private static string getServerText(string servers) {
+        string enc = servers.encoding();
+        if (enc == "UTF-8") {
+            return servers;
+        }
+        try {
+            return getServerBytes(convert_encoding("@", enc)) == "@" ? servers : convert_encoding(servers, "UTF-8");
+        } catch (hash<ExceptionInfo> ex) {
+            return Priv::ConnectionUrlMasker::Mask + "@";
+        }
+    }
+
+    #! Returns Kafka servers as text with one character for each byte, as they can have an invalid encoding
+    private static string getServerBytes(string servers) {
+        return force_encoding(servers, "ISO-8859-1");
+    }
+
+    #! Returns a list of Kafka servers with the credentials of the servers masked
+    /** @param servers the original values
+
+        @return a list with the same number of elements, masked as maskServers() masks the servers in one string: if
+        an element after the first one has an \c "@", the elements before the last one with an \c "@" are masked
+        whole, also if they are valid servers; an element that is not a string, which Kafka refuses, is masked whole,
+        as are the elements before it
+    */
+    private static list<auto> maskServerList(list<auto> servers) {
+        # the last element with an "@", or of another type
+        int last = -1;
+        for (int i = 0; i < servers.size(); ++i) {
+            if (servers[i].typeCode() == NT_STRING) {
+                servers[i] = getServerText(servers[i]);
+            }
+            if (exists servers[i] && (servers[i].typeCode() != NT_STRING
+                    || findLastAt(getServerBytes(servers[i])) >= 0)) {
+                last = i;
+            }
+        }
+        list<auto> rv = ();
+        for (int i = 0; i < servers.size(); ++i) {
+            if (!exists servers[i]) {
+                push rv, NOTHING;
+            } else if (i < last || servers[i].typeCode() != NT_STRING) {
+                rv += Priv::ConnectionUrlMasker::Mask;
+            } else if (i && i == last) {
+                # the text can be the end of a password with a comma, which starts in the elements before
+                rv += KafkaConnection::maskServers("," + servers[i]);
+            } else {
+                rv += KafkaConnection::maskServers(servers[i]);
+            }
+        }
+        return rv;
     }
 
     #! Returns options for a debug message with the values of sensitive options and the credentials of URLs and servers
@@ -660,14 +862,11 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             if (v.typeCode() == NT_STRING) {
                 rv{key} = KafkaConnection::maskServers(v);
             } else if (v.typeCode() == NT_LIST && rv{key}.typeCode() == NT_LIST) {
-                # other values are kept as maskOptions() gave them (as is a list that it masked whole)
-                list<auto> masked = rv{key};
-                for (int i = 0; i < v.size(); ++i) {
-                    if (v[i].typeCode() == NT_STRING) {
-                        masked[i] = KafkaConnection::maskServers(v[i]);
-                    }
-                }
-                rv{key} = masked;
+                # a list that maskOptions() masked whole is kept
+                rv{key} = KafkaConnection::maskServerList(v);
+            } else if (exists v) {
+                # the text of a value of another type can hold credentials in any form
+                rv{key} = Priv::ConnectionUrlMasker::Mask;
             }
         }
         return rv;
@@ -696,20 +895,36 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     }
 
     #! Returns options that can be used to create Kafka data providers
-    /** @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
+    /** The \c bootstrap.servers option returned is a comma-separated string with the server of the URL and the servers
+        of the connection's \c bootstrap.servers option (qore#9813), and those of a \c bootstrap_servers option, which
+        only code that changes the options of a connection can set; no client can be created with that option
+
+        @note since qore#7944 this method is \c final, so that the data providers can call it on a genuine source
         connection without a subclass overriding it
     */
     final hash<auto> getKafkaOptions() {
-        hash<auto> opts = self.opts + {
-            "bootstrap.servers": real_url,
-        };
-        if (self.opts.bootstrap_servers) {
-            opts."bootstrap.servers" += "," + self.opts.bootstrap_servers.join(",");
+        list<string> servers = (real_url,);
+        bool valid_types = True;
+        foreach string opt in ("bootstrap.servers", "bootstrap_servers") {
+            softlist<auto> additional = self.opts{opt};
+            # the client refuses a value of another type, which is not given in its error
+            foreach auto server in (additional) {
+                if (!server.val()) {
+                    continue;
+                }
+                bool valid = server.typeCode() == NT_STRING;
+                servers += valid ? server : "<" + server.type() + ">";
+                valid_types = valid_types && valid;
+            }
         }
+        hash<auto> opts = self.opts + {
+            "bootstrap.servers": servers.join(","),
+        };
         @debug {
-            # the credentials of the URLs are masked (qore#9331)
+            # the credentials of the URLs are masked (qore#9331), or all servers if there is a value of another type, as
+            # a password with a comma can end in it
             LoggerWrapper::debug("KafkaConnection::getKafkaOptions() bootstrap.servers: %y",
-                KafkaConnection::maskServers(opts."bootstrap.servers"));
+                valid_types ? KafkaConnection::maskServers(opts."bootstrap.servers") : Priv::ConnectionUrlMasker::Mask);
         }
         return opts;
     }
@@ -721,16 +936,16 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
     */
     private hash<auto> parseUrl(string url) {
         AbstractConnectionWithInfo::parseUrl(url);
-        return Priv::ConnectionUrlMasker::parseUrl(url);
+        return Priv::ConnectionUrlMasker::parseUrl(KafkaConnection::maskServerUrl(url));
     }
 
     #! Returns the URL of the connection with its credentials masked (qore#9331)
     /** The safe URL, which the connection gives in its information, its ping results and getSafeUrl(), has the
-        password of any user information and the values of the URL parameters with a sensitive name masked (see
-        \c Priv::ConnectionUrlMasker)
+        password of any user information and the values of the URL parameters with a sensitive name masked, also
+        without a scheme and in a list of servers (see maskServers())
     */
     private string getSafeUrl(hash<auto> urlh) {
-        return Priv::ConnectionUrlMasker::maskUrl(url);
+        return KafkaConnection::maskServerUrl(url);
     }
 
     #! Returns the ConnectionSchemeInfo hash for this object

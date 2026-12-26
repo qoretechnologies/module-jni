@@ -327,6 +327,54 @@
           "source": "Read the text of the error",
           "message": "Odczytaj tekst błędu"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.display_name": {
+          "source": "Merged Cells",
+          "message": "Scalone komórki"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
+          "source": "How the cells of merged ranges are read",
+          "message": "Sposób odczytu komórek scalonych zakresów"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.desc": {
+          "source": "How the cells of a merged range are read, in the header row and in the data:\n\n- `first` (the default): a merged range's value is in its first cell only, as the file stores it, and its other cells are empty\n- `fill_right`: each cell of the range's first row has the range's value, so that a group name merged over several columns names each of them; the rows of the range below its first are empty\n- `fill`: each cell of the range has the range's value\n\nOnly the rows that the worksheet holds are read: an empty row under a merged range is not added.  Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
+          "message": "Sposób odczytu komórek scalonego zakresu w wierszu nagłówka i w danych:\n\n- `first` (domyślnie): wartość scalonego zakresu znajduje się tylko w jego pierwszej komórce, tak jak zapisano w pliku, a pozostałe komórki są puste\n- `fill_right`: każda komórka pierwszego wiersza zakresu otrzymuje jego wartość, dzięki czemu nazwa grupy scalona w wielu kolumnach nazywa każdą z nich; wiersze poniżej pozostają puste\n- `fill`: każda komórka zakresu otrzymuje jego wartość\n\nOdczytywane są tylko wiersze obecne w arkuszu: pusty wiersz pod scalonym zakresem nie jest dodawany.  Nakładające się scalone zakresy są odrzucane błędem `SPREADSHEET-FORMAT-ERROR`.  W skoroszytach `.xlsx` i `.ods` tryby `fill_right` i `fill` wykonują dodatkowy przebieg po arkuszu w celu zebrania scalonych zakresów, co wlicza się do budżetu nieskompresowanych bajtów czytnika `4 * max_uncompressed_size`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.display_name": {
+          "source": "First Cell Only",
+          "message": "Tylko pierwsza komórka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.short_desc": {
+          "source": "Value in the first cell of the range only",
+          "message": "Wartość tylko w pierwszej komórce zakresu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.display_name": {
+          "source": "Fill Right (First Row)",
+          "message": "Wypełnij w prawo (pierwszy wiersz)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.short_desc": {
+          "source": "Repeat the value across the first row of the merged range",
+          "message": "Powtórz wartość w całym pierwszym wierszu scalonego zakresu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.display_name": {
+          "source": "Fill All Cells",
+          "message": "Wypełnij wszystkie komórki"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.short_desc": {
+          "source": "Repeat the value across every cell of the merged range",
+          "message": "Powtórz wartość w każdej komórce scalonego zakresu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Dołącz wiersz źródłowy"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Dołącz fizyczny numer wiersza arkusza (od 1) do każdego rekordu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has columns) containing the physical 1-based row number in the worksheet, counting title rows, header rows, and blank rows (skipped or preserved).\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the worksheet already has a column named `source_row`, or if `headers` or `formula_field` uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+          "message": "Jeśli `True`, dodaje do każdego zwracanego rekordu (oraz do typu rekordu dostawcy, gdy arkusz ma kolumny) pole całkowite `source_row` z fizycznym numerem wiersza w arkuszu liczonym od 1, z uwzględnieniem wierszy tytułu, nagłówka i pustych wierszy (pominiętych lub zachowanych).\n\nJeśli `False` (domyślnie), rekordy i typ rekordu pozostają bez zmian.\n\nJeśli arkusz ma już kolumnę o nazwie `source_row` lub gdy `headers` albo `formula_field` używa nazwy `source_row`, dostawca zgłasza `SPREADSHEET-OPTION-ERROR`."
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "Region strefy czasowej"

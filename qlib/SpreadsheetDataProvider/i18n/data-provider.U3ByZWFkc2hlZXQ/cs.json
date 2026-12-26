@@ -327,6 +327,54 @@
           "source": "Read the text of the error",
           "message": "Číst text chyby"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.display_name": {
+          "source": "Merged Cells",
+          "message": "Sloučené buňky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
+          "source": "How the cells of merged ranges are read",
+          "message": "Jak se čtou buňky sloučených oblastí"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.desc": {
+          "source": "How the cells of a merged range are read, in the header row and in the data:\n\n- `first` (the default): a merged range's value is in its first cell only, as the file stores it, and its other cells are empty\n- `fill_right`: each cell of the range's first row has the range's value, so that a group name merged over several columns names each of them; the rows of the range below its first are empty\n- `fill`: each cell of the range has the range's value\n\nOnly the rows that the worksheet holds are read: an empty row under a merged range is not added.  Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
+          "message": "Jak se čtou buňky sloučené oblasti v řádku záhlaví a v datech:\n\n- `first` (výchozí): hodnota sloučené oblasti je pouze v její první buňce, tak jak ji ukládá soubor, a ostatní buňky jsou prázdné\n- `fill_right`: každá buňka prvního řádku oblasti má hodnotu oblasti, takže název skupiny sloučený přes více sloupců pojmenuje každý z nich; řádky oblasti pod prvním jsou prázdné\n- `fill`: každá buňka oblasti má hodnotu oblasti\n\nČtou se pouze řádky obsažené v listu: prázdný řádek pod sloučenou oblastí se nepřidává.  Překrývající se sloučené oblasti jsou odmítnuty chybou `SPREADSHEET-FORMAT-ERROR`.  U sešitů `.xlsx` a `.ods` čtou režimy `fill_right` a `fill` list v dodatečném průchodu pro shromáždění sloučených oblastí, který se započítává do rozpočtu nekomprimovaných bajtů čtečky `4 * max_uncompressed_size`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.display_name": {
+          "source": "First Cell Only",
+          "message": "Pouze první buňka"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.short_desc": {
+          "source": "Value in the first cell of the range only",
+          "message": "Hodnota pouze v první buňce oblasti"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.display_name": {
+          "source": "Fill Right (First Row)",
+          "message": "Vyplnit doprava (první řádek)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.short_desc": {
+          "source": "Repeat the value across the first row of the merged range",
+          "message": "Opakovat hodnotu v celém prvním řádku sloučené oblasti"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.display_name": {
+          "source": "Fill All Cells",
+          "message": "Vyplnit všechny buňky"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.short_desc": {
+          "source": "Repeat the value across every cell of the merged range",
+          "message": "Opakovat hodnotu v každé buňce sloučené oblasti"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Zahrnout zdrojový řádek"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Zahrnout fyzické číslo řádku listu (od 1) do každého záznamu"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has columns) containing the physical 1-based row number in the worksheet, counting title rows, header rows, and blank rows (skipped or preserved).\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the worksheet already has a column named `source_row`, or if `headers` or `formula_field` uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+          "message": "Pokud je `True`, přidá do každého vráceného záznamu (a do typu záznamu poskytovatele, pokud má list sloupce) celočíselné pole `source_row` obsahující fyzické číslo řádku v listu číslované od 1, včetně řádků nadpisů, řádků záhlaví a prázdných řádků (přeskočených i zachovaných).\n\nPokud je `False` (výchozí), záznamy ani typ záznamu se nemění.\n\nPokud list již má sloupec s názvem `source_row`, nebo pokud `headers` či `formula_field` používá název `source_row`, poskytovatel vyvolá chybu `SPREADSHEET-OPTION-ERROR`."
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "Oblast časového pásma"

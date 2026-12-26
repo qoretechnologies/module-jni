@@ -573,35 +573,40 @@ bool QoreJdbcStatement::execIntern(Env& env, const QoreString& qstr, ExceptionSi
         try {
             return executeOnce(env, xsink);
         } catch (JavaException& e) {
-            LocalReference<jthrowable> throwable = e.save();
-            assert(throwable);
-            ExceptionSink check_xsink;
-            if (conn->isConnectionLost(env, throwable, &check_xsink) && !reconnectLostConnection(env, xsink)
-                && replay_safe) {
-                assert(!*xsink);
-                // execute the statement again on the new connection
-                if (raw) {
-                    createStatement(env);
-                } else {
-                    prepareAndBindStatement(env, xsink, qstr);
-                }
-                if (*xsink) {
-                    return false;
-                }
-                replayed = true;
-                continue;
-            }
-            if (check_xsink) {
-                // the validity check failed: the original error, then the error of the check
-                e.restore(throwable);
-                e.convert(xsink);
-                xsink->assimilate(check_xsink);
+            if (!retryAfterLoss(env, e, replay_safe, xsink)) {
                 return false;
             }
-            e.restore(throwable);
-            throw;
+            if (raw) {
+                createStatement(env);
+            } else {
+                prepareAndBindStatement(env, xsink, qstr);
+            }
+            if (*xsink) {
+                return false;
+            }
+            replayed = true;
         }
     }
+}
+
+// Called from a JavaException handler. Only a successful recovery with a safe replay consumes the error.
+bool QoreJdbcStatement::retryAfterLoss(Env& env, JavaException& e, bool replay_safe, ExceptionSink* xsink) {
+    LocalReference<jthrowable> throwable = e.save();
+    assert(throwable);
+    ExceptionSink check_xsink;
+    if (conn->isConnectionLost(env, throwable, &check_xsink) && !reconnectLostConnection(env, xsink)
+            && replay_safe) {
+        assert(!*xsink);
+        return true;
+    }
+    e.restore(throwable);
+    if (check_xsink) {
+        // the validity check failed: the original error, then the error of the check
+        e.convert(xsink);
+        xsink->assimilate(check_xsink);
+        return false;
+    }
+    throw;
 }
 
 void QoreJdbcStatement::close(Env& env, ExceptionSink* xsink) {
@@ -703,6 +708,10 @@ int QoreJdbcStatement::describeResultSet(Env& env, ExceptionSink* xsink) {
     LocalReference<jobject> info = env.callObjectMethod(rs, Globals::methodResultSetGetMetaData,
         nullptr);
     assert(info);
+    return describeColumns(env, info, xsink);
+}
+
+int QoreJdbcStatement::describeColumns(Env& env, jobject info, ExceptionSink* xsink) {
     jint count = env.callIntMethod(info, Globals::methodResultSetMetaDataGetColumnCount, nullptr);
     //printd(5, "QoreJdbcStatement::describeResultSet() column count: %d\n", count);
     if (!count) {

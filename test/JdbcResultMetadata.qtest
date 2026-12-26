@@ -20,8 +20,9 @@ class JdbcResultMetadataTest inherits QUnit::Test {
             \describedTypesMatchValues());
         addTestCase("after the last row, the last result set is described", \describeAfterLastRow());
         addTestCase("a statement without a result set has no columns", \describeWithoutResultSet());
-        addTestCase("describe() executes a statement that has not been executed", \describeBeforeExec());
+        addTestCase("describe() reads prepared metadata without execution", \describeBeforeExec());
         addTestCase("duplicate column names are described with their unique keys", \describeDuplicateNames());
+        addTestCase("metadata reconnects once outside an active transaction", \metadataLoss());
         addTestCase("java.time column values are dates", \javaTimeValues());
         set_return_value(main());
     }
@@ -149,9 +150,78 @@ class JdbcResultMetadataTest inherits QUnit::Test {
         on_exit stmt.close();
         stmt.prepare("multi:typed=duplicates");
         assertEq(("id", "id_1", "id_2"), keys stmt.describe());
-        # the rows of that execution are then fetched, without executing the statement again
+        assertEq(0, JdbcTransactionDriver::count("execute:multi:typed=duplicates"));
+        # fetching still executes the statement once
         assertEq(({"id": 1, "id_1": 2, "id_2": 3},), stmt.fetchRows());
         assertEq(1, JdbcTransactionDriver::count("execute:multi:typed=duplicates"));
+
+        stmt.prepare("write");
+        assertEq({}, stmt.describe());
+        assertEq({}, stmt.describe());
+        assertEq(0, JdbcTransactionDriver::count("execute:write:false"));
+        assertEq(0, JdbcTransactionDriver::count("execute:write:true"));
+        stmt.exec();
+        stmt.commit();
+        assertEq(1, JdbcTransactionDriver::durable());
+
+        stmt.prepare("multi:typed=all");
+        assertEq(expectedAll(), stmt.describe());
+        assertEq(expectedAll(), stmt.describe());
+        assertEq(0, JdbcTransactionDriver::count("execute:multi:typed=all"));
+        stmt.exec();
+        assertEq(expectedAll(), stmt.describe());
+
+        stmt.prepare("update t set id = %v");
+        assertEq({}, stmt.describe());
+        assertEq(0, JdbcTransactionDriver::count("execute:update t set id = ?:false"));
+        stmt.bind(42);
+        stmt.exec();
+        assertEq(1, JdbcTransactionDriver::count("execute:update t set id = ?:false"));
+
+        stmt.prepare("multi:typed=unknown");
+        assertThrows("JNI-ERROR", sub () { stmt.describe(); });
+        assertThrows("JNI-ERROR", sub () { stmt.describe(); });
+        assertEq(0, JdbcTransactionDriver::count("execute:multi:typed=unknown"));
+        stmt.prepare("multi:typed=duplicates");
+        assertEq(("id", "id_1", "id_2"), keys stmt.describe());
+    }
+
+    private metadataLoss() {
+        Datasource ds = datasource();
+        on_exit ds.rollback();
+        ds.setAutoCommit(True);
+        SQLStatement stmt(ds);
+        on_exit stmt.close();
+        stmt.prepare("write");
+        JdbcTransactionDriver::loseConnectionAt("metadata:write", False);
+        assertEq({}, stmt.describe());
+        assertEq(2, JdbcTransactionDriver::count("metadata:write"));
+        assertEq(0, JdbcTransactionDriver::count("execute:write:true"));
+        stmt.exec();
+        assertEq(1, JdbcTransactionDriver::durable());
+        stmt.close();
+
+        stmt.prepare("read");
+        JdbcTransactionDriver::loseConnectionAt("metadata:read", False);
+        JdbcTransactionDriver::loseConnectionAt("metadata:read", False);
+        assertThrows("JNI-ERROR", sub () { stmt.describe(); });
+        assertEq(2, JdbcTransactionDriver::count("metadata:read"));
+        assertEq(0, JdbcTransactionDriver::count("execute:read:true"));
+        stmt.close();
+
+        ds.setAutoCommit(False);
+        stmt.prepare("first");
+        JdbcTransactionDriver::loseConnectionAt("metadata:first", False);
+        assertEq({}, stmt.describe());
+        assertEq(2, JdbcTransactionDriver::count("metadata:first"));
+        stmt.close();
+
+        ds.exec("write");
+        stmt.prepare("write");
+        JdbcTransactionDriver::loseConnectionAt("metadata:write", False);
+        assertThrows("JDBC-TRANSACTION-ERROR", sub () { stmt.describe(); });
+        assertEq(3, JdbcTransactionDriver::count("metadata:write"));
+        assertEq(1, JdbcTransactionDriver::durable());
     }
 
     private describeDuplicateNames() {

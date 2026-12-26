@@ -327,6 +327,54 @@
           "source": "Read the text of the error",
           "message": "오류의 텍스트 읽기"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.display_name": {
+          "source": "Merged Cells",
+          "message": "병합된 셀"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
+          "source": "How the cells of merged ranges are read",
+          "message": "병합된 범위의 셀을 읽는 방법"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.desc": {
+          "source": "How the cells of a merged range are read, in the header row and in the data:\n\n- `first` (the default): a merged range's value is in its first cell only, as the file stores it, and its other cells are empty\n- `fill_right`: each cell of the range's first row has the range's value, so that a group name merged over several columns names each of them; the rows of the range below its first are empty\n- `fill`: each cell of the range has the range's value\n\nOnly the rows that the worksheet holds are read: an empty row under a merged range is not added.  Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
+          "message": "헤더 행 및 데이터에서 병합된 범위의 셀을 읽는 방법:\n\n- `first` (기본값): 병합된 범위의 값은 파일에 저장된 대로 첫 번째 셀에만 있으며 나머지 셀은 비어 있습니다\n- `fill_right`: 범위의 첫 번째 행에 있는 각 셀이 해당 값을 가지므로 여러 열에 걸쳐 병합된 그룹 이름이 각 열에 적용됩니다. 첫 번째 행 아래의 행은 비어 있습니다\n- `fill`: 범위의 모든 셀이 해당 값을 가집니다\n\n워크시트에 존재하는 행만 읽습니다. 병합된 범위 아래에 빈 행이 추가되지 않습니다. 겹치는 병합 범위는 `SPREADSHEET-FORMAT-ERROR`로 거부됩니다. `.xlsx` 및 `.ods` 통합 문서에서는 `fill_right`와 `fill`이 병합 범위를 수집하기 위해 워크시트를 한 번 더 읽으며, 이는 리더의 `4 * max_uncompressed_size` 압축 해제 바이트 한도에 포함됩니다."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.display_name": {
+          "source": "First Cell Only",
+          "message": "첫 번째 셀만"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.short_desc": {
+          "source": "Value in the first cell of the range only",
+          "message": "범위의 첫 번째 셀에만 값 표시"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.display_name": {
+          "source": "Fill Right (First Row)",
+          "message": "오른쪽으로 채우기 (첫 번째 행)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.short_desc": {
+          "source": "Repeat the value across the first row of the merged range",
+          "message": "병합된 범위의 첫 번째 행 전체에 값 반복"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.display_name": {
+          "source": "Fill All Cells",
+          "message": "모든 셀 채우기"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.short_desc": {
+          "source": "Repeat the value across every cell of the merged range",
+          "message": "병합된 범위의 모든 셀에 값 반복"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "원본 행 포함"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "각 레코드에 워크시트의 물리적 1 기반 행 번호 포함"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has columns) containing the physical 1-based row number in the worksheet, counting title rows, header rows, and blank rows (skipped or preserved).\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the worksheet already has a column named `source_row`, or if `headers` or `formula_field` uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+          "message": "`True`이면 반환되는 모든 레코드(및 워크시트에 열이 있는 경우 공급자의 레코드 유형)에 제목 행, 헤더 행, 빈 행(건너뛰거나 유지됨)을 포함한 워크시트의 물리적 1 기반 행 번호를 담는 정수 필드 `source_row`를 추가합니다.\n\n`False` (기본값)이면 레코드와 레코드 유형은 변경되지 않습니다.\n\n워크시트에 이미 `source_row` 열이 있거나 `headers` 또는 `formula_field`에 `source_row` 이름이 사용된 경우 공급자는 `SPREADSHEET-OPTION-ERROR`를 발생시킵니다."
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "시간대 지역"

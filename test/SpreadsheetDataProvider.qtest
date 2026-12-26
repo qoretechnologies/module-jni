@@ -1539,16 +1539,20 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         SpreadsheetProfileDataProvider p();
         foreach string format in (Formats) {
             hash<auto> ours = p.doRequest({"data": fixtures{format}, "max_rows": 50});
-            # the profile of the Excel or ODS data provider, which reads the same grid; an .ods error cell, which
-            # the ODS data provider's profile reads as its stored value, has no value, as in the Excel profile
+            # the profile of the Excel or ODS data provider, which reads the same grid; on the Errors sheet,
+            # SpreadsheetProfileDataProvider preserves error-cell marker text (e.g. "#DIV/0!") across all three
+            # formats so error cells count as non-empty
             hash<auto> theirs = (format == "ods" ? new OdsProfileDataProvider() : new ExcelProfileDataProvider())
                 .doRequest({"data": fixtures{format}, "max_rows": 50});
             assertEq(("Data", "Empty", "Single", "Hidden", "Errors", "Gaps"), map $1.name, ours.sheets, format);
             assertTrue(ours.sheets[3].hidden, format);
-            if (format == "ods") {
-                ours.sheets = select ours.sheets, $1.name != "Errors";
-                theirs.sheets = select theirs.sheets, $1.name != "Errors";
-            }
+            hash<auto> err_sheet = (select ours.sheets, $1.name == "Errors")[0];
+            assertEq(1, err_sheet.columns[1].non_empty, format + ": Errors col B non_empty");
+            assertEq(0, err_sheet.columns[1].empty, format + ": Errors col B empty");
+            assertEq("string", err_sheet.columns[1].type, format + ": Errors col B type");
+            assertEq("#XXX/9!", err_sheet.samples[0][1], format + ": Errors col B redacted #DIV/0!");
+            ours.sheets = select ours.sheets, $1.name != "Errors";
+            theirs.sheets = select theirs.sheets, $1.name != "Errors";
             assertEq(theirs, ours, format);
             # the samples are redacted by default
             assertEq("xxxx-9", ours.sheets[0].samples[0][1], format);
