@@ -334,8 +334,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "short_desc": "Path to the truststore file",
                 "type": AbstractDataProviderTypeMap."string",
                 "desc": "Path to the truststore file with the certificates that the server's certificate is "
-                    "verified against: the CA certificates that issued it, or the server's certificate itself. If it "
-                    "is set, the server's certificate is verified unless `ssl_verify_cert` is `False`",
+                    "verified against: the root CA certificate, with any intermediate CA certificates, or the server's "
+                    "certificate itself if it is self-signed. If it is set, the server's certificate is verified "
+                    "unless `ssl_verify_cert` is `False`",
             },
             "ssl.truststore.password": <DataProviderOptionInfo>{
                 "display_name": "SSL truststore password",
@@ -370,9 +371,10 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                 "short_desc": "Verify the certificate of the server",
                 "type": AbstractDataProviderTypeMap."bool",
                 "desc": "If `True`, the connection is made only if the certificate of the server is valid: it must be "
-                    "issued by a certificate in `ssl.truststore.location` or be there itself, not be expired, and be "
-                    "made for the host in the URL and for the application URI of the server. If `False`, every "
-                    "certificate is accepted.\n\nIf it is not set, the certificate is verified if "
+                    "issued by a CA whose root certificate is in `ssl.truststore.location`, or be self-signed and be "
+                    "there itself, not be expired, and be made for the host in the URL and for the application URI of "
+                    "the server. If `False`, every certificate is accepted. Whether a certificate has been revoked is "
+                    "not checked.\n\nIf it is not set, the certificate is verified if "
                     "`ssl.truststore.location` is set, and otherwise according to the TLS verification mode of the "
                     "process, which verifies it by default.\n\nWith the security policy `None`, the certificate is "
                     "used only to encrypt the password of a login; if this option is `True` or "

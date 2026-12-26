@@ -326,7 +326,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             && get_global_tls_verify_mode() == TlsVerifyMode::Strict);
         if (!truststore && (none ? verify_given : verify)) {
             throw "OPCUA-CONFIG-ERROR", "the verification of the server's certificate requires "
-                "`ssl.truststore.location` to be set to a truststore with the certificate of the server or of its CA; "
+                "`ssl.truststore.location` to be set to a truststore with the certificate of the root CA of the "
+                "server's certificate, or with the server's certificate if it is self-signed; "
                 "it is turned off only if `ssl_verify_cert` is `False`";
         }
 
@@ -342,6 +343,9 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         }
         switch (auth_type) {
             case "UsernamePassword":
+                if (!copts.username.val()) {
+                    throw "OPCUA-CONFIG-ERROR", "`UsernamePassword` authentication requires `username` to be set";
+                }
                 rv.login = OpcUaSecurity::usernameLogin(copts.username ?? "", copts.password ?? "", rv.validator,
                     !none || verify_given);
                 break;
@@ -401,6 +405,15 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         hash<auto> security = AbstractOpcUaDataProvider::getSecurity(copts);
         auto endpoint_selector = OpcUaEndpointSelector::forSecurity(copts.security_policy,
             copts.message_security_mode);
+        # the mode of the process asks for the check, but the policy None works without it
+        if (logger && copts.security_policy == "None" && copts.auth_type == "UsernamePassword"
+            && !copts."ssl.truststore.location" && !exists copts.ssl_verify_cert
+            && get_global_tls_verify_mode() == TlsVerifyMode::Strict) {
+            logger.warn("OPC UA client for %y: the login is sent with `security_policy` `None` to a server whose "
+                "certificate is not verified, so its password is not protected; set `ssl.truststore.location` to "
+                "verify the certificate, or `ssl_verify_cert` to `False` to accept every one",
+                exists copts.url ? Priv::ConnectionUrlMasker::maskUrl(copts.url) : NOTHING);
+        }
 
         # create config builder consumer (Milo 1.1.x: a Consumer<OpcUaClientConfigBuilder> that mutates
         # the builder in place; it no longer returns a built config)

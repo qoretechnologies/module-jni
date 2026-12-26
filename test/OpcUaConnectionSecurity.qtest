@@ -11,6 +11,7 @@
 %requires Util
 %requires FsUtil
 %requires QUnit
+%requires Logger
 %requires DataProvider
 %requires ConnectionProvider
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
@@ -55,6 +56,7 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
         addTestCase("no other security than the one asked for is used", \noOtherSecurityTest());
         addTestCase("a policy that this Java runtime does not support is no silent choice", \unsupportedTest());
         addTestCase("a login without a protected connection", \unprotectedLoginTest());
+        addTestCase("a warning for a login without a protected connection", \loginWarningTest());
         addTestCase("a login with a certificate", \certificateLoginTest());
         addTestCase("the application URI of the client", \applicationUriTest());
         addTestCase("options that contradict each other or are missing", \configErrorTest());
@@ -76,6 +78,7 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
         other.writeTrustStore(path("other-ca"));
         ca.writeKeyStore(path("self-expired"), "127.0.0.1", ServerUri, False, True);
         QoreOpcUaTestPki::writeTrustStoreFor(path("self"), path("self-signed"));
+        QoreOpcUaTestPki::writeTrustStoreFor(path("leaf"), path("good"));
         QoreOpcUaTestPki::writeTrustStoreFor(path("self-old"), path("self-expired"));
     }
 
@@ -320,6 +323,50 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
         }
     }
 
+    #! the mode of the process asks for a check that the policy None does not make
+    loginWarningTest() {
+        TlsVerifyMode mode = get_global_tls_verify_mode();
+        on_exit set_global_tls_verify_mode(mode);
+        hash<auto> none = Login + {"security_policy": "None"};
+        hash<auto> store = client("ca"){"ssl.truststore.location", "ssl.truststore.password"};
+
+        withServer("good", "None/None," + Strong, "Basic256Sha256", "127.0.0.1", sub (object server) {
+            foreach hash<auto> i in (
+                {"label": "strict", "opts": none, "warnings": 1},
+                {"label": "tolerant", "mode": TlsVerifyMode::Tolerant, "opts": none, "warnings": 0},
+                {"label": "a trust store", "opts": none + store, "warnings": 0},
+                {"label": "no check", "opts": none + {"ssl_verify_cert": False}, "warnings": 0},
+                {"label": "no login", "opts": {"security_policy": "None"}, "warnings": 0},
+                {"label": "a protected connection", "opts": client("ca") + Login, "warnings": 0},
+            ) {
+                set_global_tls_verify_mode(i.mode ?? TlsVerifyMode::Strict);
+                WarningAppender appender();
+                Logger logger("opcua-security", LoggerLevel::getLevelWarn());
+                logger.addAppender(appender);
+                hash<auto> url = {"url": server.getEndpointUrl()};
+                AbstractOpcUaDataProvider::getClient(url + i.opts, logger);
+                list<string> messages = appender.getMessages();
+                assertEq(i.warnings, messages.size(), i.label);
+                if (i.warnings) {
+                    assertRegex("WARN: OPC UA client for .*the login is sent with `security_policy` `None`",
+                        messages[0], i.label);
+                    assertNRegex(Login.password, messages[0], i.label + ": no password");
+                }
+            }
+
+            # the client cannot use a URL with a login, but the warning comes first
+            set_global_tls_verify_mode(TlsVerifyMode::Strict);
+            WarningAppender appender();
+            Logger logger("opcua-security", LoggerLevel::getLevelWarn());
+            logger.addAppender(appender);
+            string url = replace(server.getEndpointUrl(), "opc.tcp://", "opc.tcp://url-user:url-pw-72@");
+            assertThrows("JNI-ERROR", \AbstractOpcUaDataProvider::getClient(), (none + {"url": url}, logger));
+            list<string> messages = appender.getMessages();
+            assertEq(1, messages.size(), "a URL with a login");
+            assertNRegex("url-pw-72|" + Login.password, messages[0] ?? "", "a URL with a login: no password");
+        });
+    }
+
     certificateLoginTest() {
         withServer("good", Strong, NOTHING, "127.0.0.1", sub (object server) {
             # the test server takes no login with a certificate: the client does not use another one instead
@@ -360,6 +407,14 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
             refused("a key store instead of a trust store", server, opts + {
                 "ssl.truststore.location": path("client"),
             }, "the trust store has no trusted certificate");
+            # a certificate that another one has issued can't be verified without the root
+            refused("only the issued certificate of the server", server, opts + {
+                "ssl.truststore.location": path("leaf"),
+            }, "no self-signed certificate.*root certificate authority");
+            foreach *string name in (NOTHING, "") {
+                refused(sprintf("a login with the user name %y", name), server, opts + {"username": name}, "`username`",
+                    err);
+            }
             refused("a trust store instead of a key store", server, opts + {
                 "ssl.keystore.location": path("ca"),
             }, "the key store has no private key");
@@ -377,6 +432,27 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
         }
         # a scheme that no client could connect with is not offered
         assertNothing(ConnectionSchemeCache::getScheme("opcuahttps"));
+    }
+}
+
+#! Keeps the messages of a logger
+class WarningAppender inherits LoggerAppenderWithLayout {
+    private {
+        Queue<string> queue();
+    }
+
+    constructor() : LoggerAppenderWithLayout("warnings", new LoggerLayoutPattern("%p: %m")) {
+        open();
+    }
+
+    processEventImpl(int type, auto params) {
+        if (type == EVENT_LOG) {
+            queue.push(params);
+        }
+    }
+
+    list<string> getMessages() {
+        return map queue.get(), xrange(queue.size());
     }
 }
 

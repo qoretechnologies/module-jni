@@ -77,7 +77,8 @@ public final class OpcUaSecurity {
         @param trustStore the trust store
         @param url the URL of the server in the configuration of the client
         @return the validator
-        @throws UaException the trust store has no certificate
+        @throws UaException the trust store has no certificate, or none that is self-signed: only such a certificate, of
+        a root authority or of the server itself, can end the chain of a certificate that is checked
     */
     public static CertificateValidator checkServer(KeyStore trustStore, String url)
             throws GeneralSecurityException, UaException {
@@ -92,6 +93,12 @@ public final class OpcUaSecurity {
         if (trusted.getTrustedCertificates().isEmpty()) {
             throw new UaException(StatusCodes.Bad_ConfigurationError, "the trust store has no trusted certificate");
         }
+        if (trusted.getTrustedCertificates().stream().noneMatch(OpcUaSecurity::isSelfSigned)) {
+            throw new UaException(StatusCodes.Bad_ConfigurationError, "the trust store has no self-signed certificate, "
+                + "so no certificate of a server can be verified; it must have the certificate of the root certificate "
+                + "authority, also if it has the one of an intermediate authority or of the server, or the certificate "
+                + "of the server if that is self-signed");
+        }
         CertificateValidator validator = new DefaultClientCertificateValidator(trusted,
             Set.of(ValidationCheck.HOSTNAME, ValidationCheck.VALIDITY, ValidationCheck.APPLICATION_URI),
             new MemoryCertificateQuarantine());
@@ -104,6 +111,11 @@ public final class OpcUaSecurity {
                     + "\" is not accepted: " + e.getMessage(), e);
             }
         };
+    }
+
+    // the names are enough to tell what is missing; the validator checks the signatures
+    private static boolean isSelfSigned(X509Certificate cert) {
+        return cert.getSubjectX500Principal().equals(cert.getIssuerX500Principal());
     }
 
     /** Gives the client its application certificate and private key.

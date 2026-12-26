@@ -505,8 +505,8 @@ module OpcUaDataProvider {
     By default, a connection is signed and encrypted, and the certificate of the server is verified.  This needs:
     - \c ssl.keystore.location (with \c ssl.keystore.password): the certificate and the private key of the client, which
       the server must trust
-    - \c ssl.truststore.location (with \c ssl.truststore.password): the certificate of the server or of the CA that
-      issued it
+    - \c ssl.truststore.location (with \c ssl.truststore.password): the certificate of the root CA of the
+      server's certificate, with those of any intermediate CAs, or the server's certificate itself if it is self-signed
 
     @code{.py}
 OpcUaDataProvider opcua({
@@ -524,16 +524,20 @@ OpcUaDataProvider opcua({
     needs algorithms that Java does not have by itself (a provider such as Bouncy Castle has them); without them, it can
     be asked for by name, which raises an error, but it is not chosen automatically.
 
-    The certificate of the server must be in the trust store or be issued by a certificate in it, not be expired, and be
-    made for the host in the URL and for the application URI of the server.  \c ssl_verify_cert \c False accepts every
-    certificate, so that the server is not known; without this option and without a trust store, the process-wide TLS
-    verification mode applies (see set_global_tls_verify_mode()).
+    The certificate of the server must be issued by a CA whose root certificate is in the trust store, or be self-signed
+    and be in the trust store itself, not be expired, and be made for the host in the URL and for the application URI of
+    the server.  A trust store without any self-signed certificate is refused, as nothing can be verified with it.
+    Whether a certificate has been revoked is not checked, nor what its key may be used for.
+
+    \c ssl_verify_cert \c False accepts every certificate, so that the server is not known; without this option and
+    without a trust store, the process-wide TLS verification mode applies (see set_global_tls_verify_mode()).
 
     @par Connections Without Protection
     A connection without any protection is made only if \c security_policy is set to \c None.  Everything on it can be
     read and changed on the way, and the server is not known.  The password of a login is encrypted only if the server
     asks for it, for a certificate that nobody has verified; with \c ssl.truststore.location or \c ssl_verify_cert
-    \c True, it is sent only with encryption and only for a verified certificate.
+    \c True, it is sent only with encryption and only for a verified certificate.  If neither is set and the process
+    verifies certificates by default, a warning is logged when a client with a login is created.
 
     @section opcuadataproviderexamples OPC UA Data Provider Examples
 
@@ -607,7 +611,7 @@ OpcUaDataProvider opcua({
     - security policies other than \c None work: the client did not use the certificate and the key in
       \c ssl.keystore.location for the connection
     - a missing option is reported when the client is created with \c OPCUA-CONFIG-ERROR and the name of the option, as
-      is an unknown \c auth_type, for which the client made an anonymous login before
+      is an unknown \c auth_type, for which the client made an anonymous login before, and a login without a user name
     - the \c connected event gives the security policy and the mode of the connection, not the ones in the options
     - removed the connection scheme \c opcuahttps, with which no connection could be made
 

@@ -360,8 +360,8 @@
           "message": "客戶端金鑰庫的類型"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.desc": {
-          "source": "Path to the truststore file with the certificates that the server's certificate is verified against: the CA certificates that issued it, or the server's certificate itself. If it is set, the server's certificate is verified unless `ssl_verify_cert` is `False`",
-          "message": "信任庫檔案路徑，其中包含用於驗證伺服器憑證的憑證：簽發該憑證的 CA 憑證，或伺服器憑證本身。若已設定，除非 `ssl_verify_cert` 為 `False`，否則會驗證伺服器憑證"
+          "source": "Path to the truststore file with the certificates that the server's certificate is verified against: the root CA certificate, with any intermediate CA certificates, or the server's certificate itself if it is self-signed. If it is set, the server's certificate is verified unless `ssl_verify_cert` is `False`",
+          "message": "信任庫檔案路徑，其中包含用於驗證伺服器憑證的憑證：根 CA 憑證（以及任何中繼 CA 憑證），或伺服器憑證本身（若為自簽憑證）。若已設定，除非 `ssl_verify_cert` 為 `False`，否則會驗證伺服器憑證"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsLnRydXN0c3RvcmUubG9jYXRpb24.display_name": {
           "source": "SSL truststore location",
@@ -420,8 +420,8 @@
           "message": "信任存儲的類型"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.desc": {
-          "source": "If `True`, the connection is made only if the certificate of the server is valid: it must be issued by a certificate in `ssl.truststore.location` or be there itself, not be expired, and be made for the host in the URL and for the application URI of the server. If `False`, every certificate is accepted.\n\nIf it is not set, the certificate is verified if `ssl.truststore.location` is set, and otherwise according to the TLS verification mode of the process, which verifies it by default.\n\nWith the security policy `None`, the certificate is used only to encrypt the password of a login; if this option is `True` or `ssl.truststore.location` is set, the password is never sent without encryption",
-          "message": "若為 `True`，只有在伺服器憑證有效時才會建立連線：憑證必須由 `ssl.truststore.location` 中的憑證簽發或本身即在其中、未過期，且是為 URL 中的主機及伺服器的應用程式 URI 所簽發。若為 `False`，則接受任何憑證。\n\n若未設定，則在設定了 `ssl.truststore.location` 時驗證憑證，否則依照處理程序的 TLS 驗證模式，該模式預設會驗證憑證。\n\n使用安全性原則 `None` 時，憑證僅用於加密登入密碼；若此選項為 `True` 或已設定 `ssl.truststore.location`，則密碼絕不會以未加密的方式傳送"
+          "source": "If `True`, the connection is made only if the certificate of the server is valid: it must be issued by a CA whose root certificate is in `ssl.truststore.location`, or be self-signed and be there itself, not be expired, and be made for the host in the URL and for the application URI of the server. If `False`, every certificate is accepted. Whether a certificate has been revoked is not checked.\n\nIf it is not set, the certificate is verified if `ssl.truststore.location` is set, and otherwise according to the TLS verification mode of the process, which verifies it by default.\n\nWith the security policy `None`, the certificate is used only to encrypt the password of a login; if this option is `True` or `ssl.truststore.location` is set, the password is never sent without encryption",
+          "message": "若為 `True`，只有在伺服器憑證有效時才會建立連線：憑證必須由根憑證位於 `ssl.truststore.location` 中的 CA 簽發，或為自簽憑證且本身即在其中、未過期，且是為 URL 中的主機及伺服器的應用程式 URI 所簽發。若為 `False`，則接受任何憑證。不會檢查憑證是否已被撤銷。\n\n若未設定，則在設定了 `ssl.truststore.location` 時驗證憑證，否則依照處理程序的 TLS 驗證模式，該模式預設會驗證憑證。\n\n使用安全性原則 `None` 時，憑證僅用於加密登入密碼；若此選項為 `True` 或已設定 `ssl.truststore.location`，則密碼絕不會以未加密的方式傳送"
         },
         "connection.T3BjVWFEYXRhUHJvdmlkZXI.scheme.T3BjVWFDb25uZWN0aW9u.option.c3NsX3ZlcmlmeV9jZXJ0.display_name": {
           "source": "Verify certificate",
