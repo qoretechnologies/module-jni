@@ -240,7 +240,7 @@ final class XlsxSource extends SheetSource {
             if ("mergeCell".equals(xr.getLocalName())) {
                 int[] range = parseRange(Xml.attr(xr, "ref"));
                 if (range != null) {
-                    merged.add(range);
+                    addMerged(range);
                 }
             } else if (!"mergeCells".equals(xr.getLocalName())) {
                 Xml.skipElement(xr);

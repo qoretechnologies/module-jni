@@ -145,6 +145,7 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
 
         @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
     */
     constructor(*hash<auto> opts) : KafkaDataProviderBase(
             new KafkaConnection(KafkaDataProvider::makeConnectionConfig(opts))) {
@@ -167,6 +168,7 @@ public class KafkaDataProvider inherits KafkaDataProviderBase {
 
         @throw JNI-SANDBOX-ERROR an option names a class that is not one of Kafka's own, and the calling code may not
         load arbitrary classes (see KafkaDataProviderBase::checkClassOptions())
+        @throw KAFKA-OPTION-ERROR an option is not supported (see KafkaDataProviderBase::checkSupportedOptions())
     */
     constructor(KafkaConnection conn, *hash<auto> opts)
             # a static method of the connection proves the connection is genuine and confines it (qore#7944)

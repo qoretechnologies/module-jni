@@ -227,6 +227,18 @@
           "source": "SASL mechanism used for client connections",
           "message": "用於客戶端連接的 SASL 機制"
         },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.desc": {
+          "source": "The protocol used to connect to the brokers:\n- `PLAINTEXT`: no TLS and no login\n- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n- `SASL_SSL`: TLS and a login\n\nWith `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and the `ssl.*` and `sasl.*` options have no effect",
+          "message": "用於連接代理伺服器的通訊協定：\n- `PLAINTEXT`：不使用 TLS，也不登入\n- `SSL`：使用 TLS，不登入\n- `SASL_PLAINTEXT`：登入，不使用 TLS\n- `SASL_SSL`：使用 TLS 並登入\n\n使用 `SASL_PLAINTEXT` 搭配 `PLAIN` 機制時，密碼會以可讀形式透過網路傳送：請使用 `SASL_SSL`\n\n若未指定值，則使用 `PLAINTEXT`，而 `ssl.*` 和 `sasl.*` 選項不會生效"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.display_name": {
+          "source": "Security protocol",
+          "message": "安全通訊協定"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.short_desc": {
+          "source": "The protocol used to connect to the brokers",
+          "message": "用於連接代理伺服器的通訊協定"
+        },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmNpcGhlci5zdWl0ZXM.desc": {
           "source": "A comma-separated list of cipher suites. This is a named combination of authentication, encryption, MAC and key exchange algorithm used to negotiate the security settings for a network connection using TLS or SSL network protocol.\n\nBy default all the available cipher suites are supported",
           "message": "以逗號分隔的密碼套件清單。這是用於透過 TLS 或 SSL 網路協定交涉網路連接安全設定的驗證、加密、MAC 和金鑰交換演算法的命名組合。\n\n預設情況下支援所有可用的密碼套件"

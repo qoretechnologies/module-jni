@@ -227,6 +227,18 @@
           "source": "SASL mechanism used for client connections",
           "message": "SASL mechanizmus používaný pre pripojenia klienta"
         },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.desc": {
+          "source": "The protocol used to connect to the brokers:\n- `PLAINTEXT`: no TLS and no login\n- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n- `SASL_SSL`: TLS and a login\n\nWith `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and the `ssl.*` and `sasl.*` options have no effect",
+          "message": "Protokol používaný na pripojenie k brokerom:\n- `PLAINTEXT`: bez TLS a bez prihlásenia\n- `SSL`: TLS bez prihlásenia\n- `SASL_PLAINTEXT`: prihlásenie bez TLS\n- `SASL_SSL`: TLS a prihlásenie\n\nS protokolom `SASL_PLAINTEXT` a mechanizmom `PLAIN` sa heslo odosiela po sieti v čitateľnej podobe: použite `SASL_SSL`\n\nAk nie je zadaná žiadna hodnota, použije sa `PLAINTEXT` a voľby `ssl.*` a `sasl.*` nemajú žiadny účinok"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.display_name": {
+          "source": "Security protocol",
+          "message": "Bezpečnostný protokol"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.short_desc": {
+          "source": "The protocol used to connect to the brokers",
+          "message": "Protokol používaný na pripojenie k brokerom"
+        },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmNpcGhlci5zdWl0ZXM.desc": {
           "source": "A comma-separated list of cipher suites. This is a named combination of authentication, encryption, MAC and key exchange algorithm used to negotiate the security settings for a network connection using TLS or SSL network protocol.\n\nBy default all the available cipher suites are supported",
           "message": "Zoznam šifrovacích súprav oddelený čiarkami. Ide o menovanú kombináciu algoritmov pre overenie, šifrovanie, MAC a výmenu kľúčov používanú na dohodnutie nastavení zabezpečenia pre sieťové pripojenie pomocou TLS alebo SSL sieťového protokolu.\n\nPredvolene sú podporované všetky dostupné šifrovacie súpravy"

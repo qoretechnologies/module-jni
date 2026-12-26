@@ -48,7 +48,7 @@
 %module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetWriter
 
 module SpreadsheetJavaBridge {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing the fixed Java operations of the SpreadsheetDataProvider module";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -174,8 +174,8 @@ public final class SpreadsheetJavaBridge {
     #! Opens a worksheet of a reader and returns its name (\c worksheet) and its \c columns
     /** @param handle the reader
         @param opts \c worksheet_index, \c header_names, \c headers, \c header_cells, \c data_cells,
-        \c ignore_empty, \c preserve_empty_rows, \c formula_field, \c error_cells, \c column_types,
-        \c type_sample_rows and \c timezone
+        \c ignore_empty, \c preserve_empty_rows, \c formula_field, \c error_cells, \c merged_cells, \c source_row,
+        \c column_types, \c type_sample_rows and \c timezone
     */
     static hash<auto> openWorksheet(string handle, hash<auto> opts) {
         SpreadsheetJavaBridge::checkData(opts);
@@ -391,6 +391,12 @@ public final class SpreadsheetJavaBridge {
             }
             if (exists opts.error_cells) {
                 r.setErrorCells(opts.error_cells);
+            }
+            if (exists opts.source_row) {
+                r.setSourceRow(opts.source_row);
+            }
+            if (exists opts.merged_cells) {
+                r.setMergedCells(opts.merged_cells);
             }
             if (opts.column_types) {
                 r.setColumnTypes(opts.column_types);

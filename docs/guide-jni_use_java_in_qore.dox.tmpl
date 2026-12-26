@@ -1044,6 +1044,102 @@ KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.exam
     options of a JAAS login module (ex: a key tab file) are not checked: allow only login modules whose options a
     less trusted source may set.
 
+    @subsubsection jni_kafka_security Kafka Connections with TLS and a Login
+
+    The \c security.protocol option of a Kafka connection sets if the client uses TLS and if it logs in (qore#9812):
+    |!Protocol|!TLS|!Login
+    |\c PLAINTEXT (used if the option is not given)|no|no
+    |\c SSL|yes|no; the broker can ask for a client certificate
+    |\c SASL_PLAINTEXT|no|yes
+    |\c SASL_SSL|yes|yes
+
+    A connection with TLS and with a user name and a password; \c ssl.truststore.location is a file with the
+    certificate of the authority that signed the broker's certificate, in PEM format (the default of
+    \c ssl.truststore.type and \c ssl.keystore.type).  Without \c ssl.truststore.location, the client trusts the
+    certificate authorities of the Java installation:
+    @code{.py}
+KafkaConnection conn({
+    "name": "orders",
+    "url": "kafka://broker.example.com:9093",
+    "opts": {
+        "security.protocol": "SASL_SSL",
+        "ssl.truststore.location": "/etc/kafka/ca.pem",
+        "sasl.mechanism": "SCRAM-SHA-512",
+        "sasl.jaas.config": "org.apache.kafka.common.security.scram.ScramLoginModule required "
+            "username=\"user\" password=\"password\";",
+    },
+});
+    @endcode
+
+    The supported login methods; each works with \c SASL_SSL and \c SASL_PLAINTEXT, except the client certificate,
+    which is a part of TLS:
+    - \c SCRAM-SHA-256 and \c SCRAM-SHA-512: as above, with the name in \c sasl.mechanism
+    - \c PLAIN: with Kafka's login module for it; use it with \c SASL_SSL: with \c SASL_PLAINTEXT, the password is sent
+      in readable form over the network
+    @code{.py}
+        "security.protocol": "SASL_SSL",
+        "ssl.truststore.location": "/etc/kafka/ca.pem",
+        "sasl.mechanism": "PLAIN",
+        "sasl.jaas.config": "org.apache.kafka.common.security.plain.PlainLoginModule required "
+            "username=\"user\" password=\"password\";",
+    @endcode
+    - a client certificate: the PEM file has the private key and the certificate; \c ssl.key.password is needed if the
+      key is encrypted
+    @code{.py}
+        "security.protocol": "SSL",
+        "ssl.truststore.location": "/etc/kafka/ca.pem",
+        "ssl.keystore.location": "/etc/kafka/client.pem",
+    @endcode
+    - \c OAUTHBEARER with a login callback handler of your own that gets the token, a class that an administrator
+      allows (see @ref jni_kafka_classes)
+    @code{.py}
+        "security.protocol": "SASL_SSL",
+        "ssl.truststore.location": "/etc/kafka/ca.pem",
+        "sasl.mechanism": "OAUTHBEARER",
+        "sasl.jaas.config": "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required;",
+        "sasl.login.callback.handler.class": "com.example.LoginHandler",
+    @endcode
+
+    The \c security.protocol option is used for all servers; what is before the host of a server, as in
+    <tt>SSL://broker.example.com:9093</tt> or <tt>tls://broker.example.com:9093</tt>, does not set the protocol.  Give
+    each server as <tt>host:port</tt>.
+
+    The client uses the \c ssl.* options only with TLS and the \c sasl.* options only with a login.  A connection with
+    a given \c security.protocol that does not use one of its \c ssl.* or \c sasl.* options is refused with
+    \c CONNECTION-OPTION-ERROR; an option that has its default value (as \c sasl.mechanism with \c GSSAPI) is not
+    taken into account.  It is refused as well if a server is given with another one of the four protocols, or, with
+    \c PLAINTEXT and \c SASL_PLAINTEXT, with any other name before \c "://" (as \c "tls://"), as it can stand for TLS;
+    \c "kafka://" is always accepted.
+
+    Compatibility: without the \c security.protocol option, a connection works as before, without TLS and without a
+    login, and if it has \c ssl.* or \c sasl.* options or a server with another protocol, a warning is logged with the
+    connection's logger each time a client is created.  A connection without a logger gives no warning.
+
+    The servers of the \c bootstrap.servers option are used in addition to the server of the URL.  An error that names
+    a server by its number counts the server of the URL as the first one.
+
+    Every entry of the server list must be a valid host and port, otherwise the client is not created, also if other
+    entries are right.  The host is a name of ASCII letters, digits, \c "-", \c "_" and \c ".", or an IP address; an IPv6
+    address can be in brackets and have a zone.  An empty host, as in <tt>:9092</tt>, stands for the local host.
+    The port is a number from 0 to 65535.  An entry that is not valid is shown as <tt>&lt;masked&gt;</tt> in the
+    information of the connection.
+
+    @subsubsection jni_kafka_login Kafka Login Options That Are Not Supported
+
+    Login through an OAuth token service is not supported: the Kafka client options
+    \c sasl.oauthbearer.token.endpoint.url and \c sasl.oauthbearer.jwks.endpoint.url, also with a prefix such as
+    \c "oauthbearer.", give a \c KAFKA-OPTION-ERROR.  Use one of the methods of @ref jni_kafka_security instead, for
+    a token the login callback handler of your own.
+
+    @subsubsection jni_kafka_records Memory for Kafka Records
+
+    Records are read into memory completely: plan the size of the Java heap (\c QORE_JNI_MAX_HEAP_SIZE) and the limits
+    of the topic (ex: \c max.message.bytes) accordingly.  A consumer that cannot read a record stops with an error that
+    gives the topic, the partition and the offset; if the partition of the record is not known, it gives those of the
+    partitions of the consumer, at most 10 of them, and the number of the others.  After a lack of memory, the offset
+    can be after records that were read but not delivered: to step over a record, start from the committed offset of the
+    consumer's group.
+
     @subsubsection jni_provider_allowlist Strict Provider Allowlist for JDBC and Jakarta JMS
 
     A JDBC driver class and a JMS connection factory class, with the classpath that provides them, are needed by most

@@ -327,6 +327,54 @@
           "source": "Read the text of the error",
           "message": "Leggi il testo dell'errore"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.display_name": {
+          "source": "Merged Cells",
+          "message": "Celle unite"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
+          "source": "How the cells of merged ranges are read",
+          "message": "Come leggere le celle degli intervalli uniti"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.desc": {
+          "source": "How the cells of a merged range are read, in the header row and in the data:\n\n- `first` (the default): a merged range's value is in its first cell only, as the file stores it, and its other cells are empty\n- `fill_right`: each cell of the range's first row has the range's value, so that a group name merged over several columns names each of them; the rows of the range below its first are empty\n- `fill`: each cell of the range has the range's value\n\nOnly the rows that the worksheet holds are read: an empty row under a merged range is not added.  Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
+          "message": "Come vengono lette le celle di un intervallo unito nella riga di intestazione e nei dati:\n\n- `first` (predefinito): il valore di un intervallo unito è presente solo nella prima cella, come memorizzato nel file, e le altre celle sono vuote\n- `fill_right`: ogni cella della prima riga dell'intervallo riceve il valore dell'intervallo, così un nome di gruppo unito su più colonne le nomina tutte; le righe sottostanti restano vuote\n- `fill`: ogni cella dell'intervallo riceve il valore dell'intervallo\n\nVengono lette solo le righe contenute nel foglio: non viene aggiunta alcuna riga vuota sotto un intervallo unito.  Gli intervalli uniti sovrapposti vengono rifiutati con `SPREADSHEET-FORMAT-ERROR`.  Per le cartelle `.xlsx` e `.ods`, `fill_right` e `fill` leggono il foglio in un passaggio aggiuntivo per raccogliere gli intervalli uniti, che conta nel budget di `4 * max_uncompressed_size` byte non compressi del lettore."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.display_name": {
+          "source": "First Cell Only",
+          "message": "Solo prima cella"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.short_desc": {
+          "source": "Value in the first cell of the range only",
+          "message": "Valore solo nella prima cella dell'intervallo"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.display_name": {
+          "source": "Fill Right (First Row)",
+          "message": "Riempi a destra (prima riga)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.short_desc": {
+          "source": "Repeat the value across the first row of the merged range",
+          "message": "Ripeti il valore lungo la prima riga dell'intervallo unito"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.display_name": {
+          "source": "Fill All Cells",
+          "message": "Riempi tutte le celle"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.short_desc": {
+          "source": "Repeat the value across every cell of the merged range",
+          "message": "Ripeti il valore in ogni cella dell'intervallo unito"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Includi riga sorgente"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Includi il numero fisico di riga (in base 1) del foglio in ogni record"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has columns) containing the physical 1-based row number in the worksheet, counting title rows, header rows, and blank rows (skipped or preserved).\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the worksheet already has a column named `source_row`, or if `headers` or `formula_field` uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+          "message": "Se `True`, aggiunge un campo intero `source_row` a ogni record restituito (e al tipo di record del provider quando il foglio ha colonne) contenente il numero fisico di riga in base 1 nel foglio, contando righe di titolo, intestazione e righe vuote (saltate o mantenute).\n\nSe `False` (predefinito), i record e il tipo di record restano invariati.\n\nSe il foglio ha già una colonna chiamata `source_row`, o se `headers` o `formula_field` usa il nome `source_row`, il provider solleva `SPREADSHEET-OPTION-ERROR`."
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "Regione fuso orario"

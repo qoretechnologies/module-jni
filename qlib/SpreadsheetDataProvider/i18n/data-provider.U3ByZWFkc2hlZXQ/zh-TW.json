@@ -327,6 +327,54 @@
           "source": "Read the text of the error",
           "message": "讀取錯誤的文字"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.display_name": {
+          "source": "Merged Cells",
+          "message": "合併儲存格"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
+          "source": "How the cells of merged ranges are read",
+          "message": "如何讀取合併範圍的儲存格"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.desc": {
+          "source": "How the cells of a merged range are read, in the header row and in the data:\n\n- `first` (the default): a merged range's value is in its first cell only, as the file stores it, and its other cells are empty\n- `fill_right`: each cell of the range's first row has the range's value, so that a group name merged over several columns names each of them; the rows of the range below its first are empty\n- `fill`: each cell of the range has the range's value\n\nOnly the rows that the worksheet holds are read: an empty row under a merged range is not added.  Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
+          "message": "在標題列與資料中讀取合併範圍儲存格的方式：\n\n- `first`（預設）：合併範圍的值僅出現在第一個儲存格（如檔案所儲存），其餘儲存格為空\n- `fill_right`：範圍第一列的每個儲存格都具有該範圍的值，使跨多欄合併的群組名稱套用於每一欄；第一列以下的列保持空白\n- `fill`：範圍內的每個儲存格都具有該範圍的值\n\n僅讀取工作表實際包含的列：不會在合併範圍下方新增空白列。重疊的合併範圍將以 `SPREADSHEET-FORMAT-ERROR` 拒絕。對於 `.xlsx` 與 `.ods` 活頁簿，`fill_right` 與 `fill` 會多讀取一次工作表以收集合併範圍，並計入讀取器的 `4 * max_uncompressed_size` 未壓縮位元組上限。"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.display_name": {
+          "source": "First Cell Only",
+          "message": "僅第一個儲存格"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.short_desc": {
+          "source": "Value in the first cell of the range only",
+          "message": "僅在範圍的第一個儲存格中保留值"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.display_name": {
+          "source": "Fill Right (First Row)",
+          "message": "向右填滿（第一列）"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.short_desc": {
+          "source": "Repeat the value across the first row of the merged range",
+          "message": "在合併範圍的第一列中重複該值"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.display_name": {
+          "source": "Fill All Cells",
+          "message": "填滿所有儲存格"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.short_desc": {
+          "source": "Repeat the value across every cell of the merged range",
+          "message": "在合併範圍的每個儲存格中重複該值"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "包含來源列號"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "在每筆記錄中包含工作表的實體列號（從 1 開始）"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has columns) containing the physical 1-based row number in the worksheet, counting title rows, header rows, and blank rows (skipped or preserved).\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the worksheet already has a column named `source_row`, or if `headers` or `formula_field` uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+          "message": "若為 `True`，會在每筆回傳的記錄（以及工作表有欄位時的提供者記錄類型）中新增整數欄位 `source_row`，包含工作表中從 1 開始的實體列號，並計入標題列、標頭列與空白列（無論略過或保留）。\n\n若為 `False`（預設），記錄與記錄類型保持不變。\n\n若工作表已有名為 `source_row` 的欄位，或 `headers` 或 `formula_field` 使用 `source_row` 名稱，提供者將擲出 `SPREADSHEET-OPTION-ERROR`。"
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "時區區域"

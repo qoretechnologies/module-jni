@@ -393,6 +393,7 @@ protected:
     */
     DLLLOCAL int parse(QoreString* str, const QoreListNode* args, ExceptionSink* xsink);
 
+    DLLLOCAL bool retryAfterLoss(Env& env, JavaException& e, bool replay_safe, ExceptionSink* xsink);
     DLLLOCAL int reconnectLostConnection(Env& env, ExceptionSink* xsink);
 
     DLLLOCAL int bindQueryArguments(Env& env, ExceptionSink* xsink);
@@ -473,6 +474,8 @@ protected:
     DLLLOCAL int bindInternArray(Env& env, const QoreListNode* args, ExceptionSink* xsink);
 
     int bindInternArrayBatch(Env& env, const QoreListNode* args, ExceptionSink* xsink);
+
+    DLLLOCAL int describeColumns(Env& env, jobject info, ExceptionSink* xsink);
 
     //! Describe result set
     DLLLOCAL int describeResultSet(Env& env, ExceptionSink* xsink);

@@ -138,7 +138,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             \c "client.id"); a client option that is in neither set is checked as an option that names classes.
             Options whose values name classes (ex: \c "interceptor.classes", \c "metric.reporters",
             \c "partition.assignment.strategy", \c "partitioner.class", \c "security.providers",
-            \c "config.providers") are not included.
+            \c "config.providers") and the options that are not supported (@ref UnsupportedClientOptions) are not
+            included.
 
             @since KafkaDataProvider 2.1
         */
@@ -166,8 +167,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "sasl.oauthbearer.expected.audience", "sasl.oauthbearer.expected.issuer",
             "sasl.oauthbearer.header.urlencode", "sasl.oauthbearer.jwks.endpoint.refresh.ms",
             "sasl.oauthbearer.jwks.endpoint.retry.backoff.max.ms", "sasl.oauthbearer.jwks.endpoint.retry.backoff.ms",
-            "sasl.oauthbearer.jwks.endpoint.url", "sasl.oauthbearer.scope.claim.name",
-            "sasl.oauthbearer.sub.claim.name", "sasl.oauthbearer.token.endpoint.url", "security.protocol",
+            "sasl.oauthbearer.scope.claim.name", "sasl.oauthbearer.sub.claim.name", "security.protocol",
             "send.buffer.bytes", "session.timeout.ms", "socket.connection.setup.timeout.max.ms",
             "socket.connection.setup.timeout.ms", "ssl.cipher.suites", "ssl.enabled.protocols",
             "ssl.endpoint.identification.algorithm", "ssl.key.password", "ssl.keymanager.algorithm",
@@ -176,6 +176,26 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "ssl.trustmanager.algorithm", "ssl.truststore.certificates", "ssl.truststore.location",
             "ssl.truststore.password", "ssl.truststore.type", "transaction.timeout.ms", "transactional.id"
         );
+
+        #! The Kafka client options that this module does not support, as a set; see checkSupportedOptions()
+        /** Login through an OAuth token service is not supported
+
+            @since KafkaDataProvider 2.2
+        */
+        const UnsupportedClientOptions = {
+            "sasl.oauthbearer.jwks.endpoint.url": True,
+            "sasl.oauthbearer.token.endpoint.url": True,
+        };
+
+        #! The values of the \c security.protocol option with TLS
+        const TlsProtocols = ("SSL", "SASL_SSL");
+
+        #! The values of the \c security.protocol option with a login
+        const LoginProtocols = ("SASL_PLAINTEXT", "SASL_SSL");
+
+        #! The possible values of the \c security.protocol option for messages
+        const SecurityProtocolDesc = "\"PLAINTEXT\" (no TLS and no login), \"SSL\" (TLS), \"SASL_PLAINTEXT\" (login) "
+            "and \"SASL_SSL\" (TLS and login)";
 
         #! Kafka's own serializers and deserializers, which every caller may use
         const BuiltinSerdeClasses = map {"org.apache.kafka.common.serialization." + $1: True}, (
@@ -381,17 +401,48 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         }
     }
 
+    #! Returns @ref True if the text is a server that the Kafka client accepts
+    /** It is the rule that the Java part of the module uses when it creates a client (\c QoreJavaConfig.isServer()),
+        so both must be changed together; test/KafkaDataProvider.qtest has one table of forms for both.  No name is
+        resolved.
+
+        @param server the server without white space around it
+
+        @return @ref True for <tt>host:port</tt> and <tt>protocol://host:port</tt>, where the host is a name of
+        ASCII letters, digits, \c "-", \c "_" and \c ".", which can be empty, an IPv4 address or an
+        IPv6 address, which can have a zone; it can be in brackets; the port is a number from 0 to 65535, also with
+        zeros before it
+
+        @since KafkaDataProvider 2.2
+    */
+    static bool isValidServer(string server) {
+        *list<*string> m = (server =~ x/^(?:[0-9a-zA-Z\-._]*:\/\/)?\[?(?:([0-9a-zA-Z\-._]*)|([0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?:%[0-9a-zA-Z\-%._:]*)?)\]?:0*(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])\z/);
+        return exists m && (!m[1].val() || KafkaDataProviderBase::isIpv6Address(m[1]));
+    }
+
+    #! Returns @ref True if the text is an IPv6 address without a zone
+    private:internal static bool isIpv6Address(string host) {
+        # an IPv4 address at the end stands for two groups
+        host =~ s/:(?:(?:25[0-5]|2[0-4][0-9]|[01][0-9][0-9]|[0-9]{1,2})(?:\.(?!\z)|\z)){4}\z/:0:0/;
+        if (host !~ /^(?:0*[0-9a-f]{1,4}(?::0*[0-9a-f]{1,4})*)?(?:::(?:0*[0-9a-f]{1,4}(?::0*[0-9a-f]{1,4})*)?)?\z/i) {
+            return False;
+        }
+        # "::" stands for one or more groups of zeros
+        int groups = (map $1, host.split(":"), $1 != "").size();
+        return host.find("::") >= 0 ? groups < 8 : groups == 8;
+    }
+
     #! Returns the bootstrap servers for the masker of the client's errors (qore#9331)
     /** @param servers the \c bootstrap.servers option: a comma-separated string or a list of servers
 
         @return each server that is a string, which the masker masks as a server URI (see
-        ConnectionUrlMasker::callServer())
+        ConnectionUrlMasker::callServer()); an empty list if there are none
     */
     static list<string> getBootstrapServers(auto servers) {
         if (servers.typeCode() == NT_STRING) {
             servers = map trim($1), servers.split(",");
         }
-        return map $1, servers, $1.typeCode() == NT_STRING;
+        return (map $1, servers, $1.typeCode() == NT_STRING) ?? ();
     }
 
     #! Removes AsyncAPI-only options before passing hashes to Java Kafka clients
@@ -399,6 +450,134 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     */
     static removeAsyncApiOptions(reference<hash<auto>> opts) {
         remove opts{"asyncapi", "asyncapi_channel", "validator"};
+    }
+
+    #! Returns the security protocol that the Kafka client uses with the given options (qore#9812)
+    /** @param opts the client options
+
+        @return the value of the \c security.protocol option in upper case, as the client ignores the case, or
+        \c "PLAINTEXT", the client's default, if it is not given
+
+        @since KafkaDataProvider 2.2
+    */
+    static string getSecurityProtocol(*hash<auto> opts) {
+        auto protocol = opts."security.protocol";
+        return protocol.typeCode() == NT_STRING && protocol.val() ? trim(protocol).upr() : "PLAINTEXT";
+    }
+
+    #! Returns the given options that have no effect with the security protocol that the client uses (qore#9812)
+    /** The client uses the options whose names start with \c "ssl." only with TLS, and those whose names start with
+        \c "sasl." only with a login.
+
+        An option with its default value in @ref KafkaConnection::ConnectionScheme is not returned: the options of a
+        connection, also as they are stored, include the default values, so it is not known if it was given.  An empty
+        string is not returned either.
+
+        @param opts the client options
+
+        @return the sorted names of the options, or @ref nothing if there are none
+
+        @since KafkaDataProvider 2.2
+    */
+    static *list<string> getUnusedSecurityOptions(*hash<auto> opts) {
+        string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
+        list<string> prefixes = ();
+        if (!inlist(protocol, LoginProtocols)) {
+            prefixes += "sasl.";
+        }
+        if (!inlist(protocol, TlsProtocols)) {
+            prefixes += "ssl.";
+        }
+        list<string> rv = ();
+        foreach string prefix in (prefixes) {
+            rv += map $1.key, opts.pairIterator(), $1.key.equalPartial(prefix)
+                && KafkaDataProviderBase::isGivenOption($1.key, $1.value);
+        }
+        return rv ? sort(rv) : NOTHING;
+    }
+
+    #! Returns @ref True if the option has a value that is neither empty nor its default value
+    private:internal static bool isGivenOption(string opt, auto value) {
+        if (!exists value || value === "") {
+            return False;
+        }
+        auto default_value = KafkaConnection::ConnectionScheme.options{opt}.default_value;
+        return value.typeCode() != default_value.typeCode() || value != default_value;
+    }
+
+    #! Returns what the security protocol of the client does not have, for messages (qore#9812)
+    /** @param opts the client options
+
+        @return \c "no TLS and no login", \c "no TLS", \c "no login", or an empty string
+
+        @since KafkaDataProvider 2.2
+    */
+    static string getMissingSecurity(*hash<auto> opts) {
+        string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
+        list<string> rv = ();
+        if (!inlist(protocol, TlsProtocols)) {
+            rv += "no TLS";
+        }
+        if (!inlist(protocol, LoginProtocols)) {
+            rv += "no login";
+        }
+        return rv.join(" and ");
+    }
+
+    #! Returns @ref True if a server is given with another security protocol than the one that the client uses
+    /** The client ignores what is before the host of a server, as in <tt>SASL_SSL://host:9093</tt> (qore#9812).  One of
+        its security protocols must be the one that the client uses.  Another name, as in <tt>tls://host:9093</tt>, can
+        stand for TLS, so it is only accepted if the client uses TLS; \c kafka stands for no protocol.
+
+        @param opts the client options
+
+        @since KafkaDataProvider 2.2
+    */
+    static bool hasOtherServerProtocol(*hash<auto> opts) {
+        string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
+        foreach string server in (KafkaDataProviderBase::getBootstrapServers(opts."bootstrap.servers")) {
+            if (KafkaDataProviderBase::isOtherServerProtocol(server, protocol)) {
+                return True;
+            }
+        }
+        return False;
+    }
+
+    #! Returns @ref True if a server starts with another security protocol than the given one
+    private:internal static bool isOtherServerProtocol(string server, string protocol) {
+        string rest = server;
+        while (*string scheme = (rest =~ x/^\s*([^\s:\/@]+):\/\//)[0]) {
+            scheme = scheme.upr();
+            if (scheme != "KAFKA" && scheme != protocol) {
+                return !inlist(protocol, TlsProtocols) || inlist(scheme, KafkaServerSchemes);
+            }
+            # another one can follow, as in kafka://SSL://host:9093
+            rest = rest.substr(rest.find("://") + 3);
+        }
+        return False;
+    }
+
+    #! Checks that the module supports the client options (see @ref UnsupportedClientOptions)
+    /** An option with a prefix that ends with \c "." is the same option, as the Kafka client also reads an option with
+        the name of a SASL mechanism as its prefix.
+
+        Called for the options of a connection when it is created, deserialized and used, for the options of the data
+        providers, and by checkClientOptions() for the final options that a Kafka client is created from.
+
+        @param opts the client options
+
+        @throw KAFKA-OPTION-ERROR an option is not supported
+
+        @since KafkaDataProvider 2.2
+    */
+    static checkSupportedOptions(*hash<auto> opts) {
+        foreach string opt in (keys opts) {
+            if (KafkaDataProviderBase::isUnsupportedOption(opt)) {
+                throw "KAFKA-OPTION-ERROR", sprintf("the kafka option %y is not supported; use another login "
+                    "method (the SASL mechanism \"PLAIN\", \"SCRAM-SHA-256\" or \"SCRAM-SHA-512\", or a client "
+                    "certificate) or a login callback handler of your own that an administrator allows", opt);
+            }
+        }
     }
 
     #! Refuses the client options that make the Kafka client load a class to calling code that may not load classes
@@ -412,6 +591,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         KafkaDataProvider constructors; the allowlist and command checks run in checkClientOptions() when a client is
         created; qore#8326).  When @ref False (default), delegates to checkClientOptions(opts).
 
+        @throw KAFKA-OPTION-ERROR an option is not supported (see checkSupportedOptions())
         @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or (when
         @p caller_only is @ref False) a command (see checkCommandOptions())
         @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and an
@@ -420,6 +600,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     */
     static checkClassOptions(hash<auto> opts, bool caller_only = False) {
         if (caller_only) {
+            KafkaDataProviderBase::checkSupportedOptions(opts);
             foreach hash<auto> i in (opts.pairIterator()) {
                 *string what;
                 if (!KafkaDataProviderBase::namesClass(i.key, i.value, \what)) {
@@ -471,6 +652,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         those of a parent's creator
         @param creator_may_load_classes if the creator of the parent KafkaDataProvider may load classes
 
+        @throw KAFKA-OPTION-ERROR an option is not supported (see checkSupportedOptions())
         @throw JNI-SANDBOX-ERROR the caller is sandboxed, and an option names a class that is not built in, or a
         command (see checkCommandOptions())
         @throw PERMISSION-DENIED the calling code is restricted from the \c UNCONTROLLED_API functional domain, and an
@@ -482,6 +664,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     */
     static checkClientOptions(hash<auto> opts, *KafkaConnection src, *hash<auto> creator_opts,
             bool creator_may_load_classes = False) {
+        KafkaDataProviderBase::checkSupportedOptions(opts);
         foreach hash<auto> i in (opts.pairIterator()) {
             *string what;
             if (!KafkaDataProviderBase::namesClass(i.key, i.value, \what)) {
@@ -518,11 +701,13 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         @param opts the client options
 
+        @throw KAFKA-OPTION-ERROR an option is not supported (see checkSupportedOptions())
         @throw PERMISSION-DENIED an option names a class that is neither built in nor allowed by an administrator
 
         @since KafkaDataProvider 2.1
     */
     static checkAllowedClasses(*hash<auto> opts) {
+        KafkaDataProviderBase::checkSupportedOptions(opts);
         foreach hash<auto> i in (opts.pairIterator()) {
             *string what;
             if (KafkaDataProviderBase::namesClass(i.key, i.value, \what)) {
@@ -551,8 +736,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         @throw PERMISSION-DENIED the calling code is sandboxed, or is restricted from the \c EXTERNAL_PROCESS,
         \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain
-        @throw KAFKA-OPTION-ERROR \a opt is not an option that names classes, or \a class_name is not a valid class
-        name
+        @throw KAFKA-OPTION-ERROR \a opt is not an option that names classes or is not supported (see
+        checkSupportedOptions()), or \a class_name is not a valid class name
 
         @par Example:
         @code{.py}
@@ -605,11 +790,25 @@ KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.exam
         return True;
     }
 
+    #! Returns @ref True if the option is one of @ref UnsupportedClientOptions, also with a prefix before a \c "."
+    private:internal static bool isUnsupportedOption(string key) {
+        if (UnsupportedClientOptions{key}) {
+            return True;
+        }
+        foreach string opt in (keys UnsupportedClientOptions) {
+            string suffix = "." + opt;
+            if (key.length() >= suffix.length() && key.substr(-suffix.length()) == suffix) {
+                return True;
+            }
+        }
+        return False;
+    }
+
     #! Returns @ref True if the option can name classes: a class, serializer or JAAS option, or an unknown option
     private:internal static bool isClassOption(string key) {
         return ClassOptions.hasKey(key) || SerdeOptionSet{key} || key == "sasl.jaas.config"
             || (!KnownClientOptions{key} && !PlainClientOptions{key} && !CommandOptions.hasKey(key)
-                && regex(key, OptionNameRegex));
+                && !KafkaDataProviderBase::isUnsupportedOption(key) && regex(key, OptionNameRegex));
     }
 
     #! Returns the classes that the value of the option names, or @ref nothing if it cannot be checked

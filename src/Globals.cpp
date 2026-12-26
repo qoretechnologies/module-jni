@@ -473,6 +473,7 @@ jmethodID Globals::methodStatementGetUpdateCount;
 GlobalReference<jclass> Globals::classPreparedStatement;
 jmethodID Globals::methodPreparedStatementAddBatch;
 jmethodID Globals::methodPreparedStatementClearBatch;
+jmethodID Globals::methodPreparedStatementGetMetaData;
 jmethodID Globals::methodPreparedStatementExecute;
 jmethodID Globals::methodPreparedStatementExecuteBatch;
 jmethodID Globals::methodPreparedStatementSetArray;
@@ -5385,6 +5386,8 @@ bool Globals::init() {
     classPreparedStatement = env.findClass("java/sql/PreparedStatement").makeGlobal();
     methodPreparedStatementAddBatch = env.getMethod(classPreparedStatement, "addBatch", "()V");
     methodPreparedStatementClearBatch = env.getMethod(classPreparedStatement, "clearBatch", "()V");
+    methodPreparedStatementGetMetaData = env.getMethod(classPreparedStatement, "getMetaData",
+        "()Ljava/sql/ResultSetMetaData;");
     methodPreparedStatementExecute = env.getMethod(classPreparedStatement, "execute", "()Z");
     methodPreparedStatementExecuteBatch = env.getMethod(classPreparedStatement, "executeBatch", "()[I");
     methodPreparedStatementSetArray = env.getMethod(classPreparedStatement, "setArray", "(ILjava/sql/Array;)V");

@@ -209,6 +209,9 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
     private:internal init(*hash<auto> options, bool creator_options) {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         # (qore#7811)
+        # before the options are checked against the provider's own, so that the error says that the option is not
+        # supported
+        KafkaDataProviderBase::checkSupportedOptions(options);
         # the AsyncAPI locations of the code that the provider may have been lent to, also those of the data context
         # of the thread, which any code can set (qore#7811)
         *hash<auto> ctx = DataProviderDataContextHelper::getHash(){keys ConstructorOptions};
@@ -235,11 +238,13 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         # add default values automatically
         map copts{$1.key} = $1.value.default_value, ConstructorOptions.pairIterator(),
             exists $1.value.default_value && !copts.hasKey($1.key);
+        # options that have no effect are not an error here, as existing connections can have them (qore#9812)
+        KafkaConnection::logUnusedOptions(src, copts ?? {});
         # the client's errors can give the servers with their credentials, also in the Java exception; the masker
         # masks them as server URIs (qore#9331)
-        prod = Priv::ConnectionUrlMasker::callServer(QoreKafkaProducer sub () {
+        prod = Priv::create_client(src, QoreKafkaProducer sub () {
             return new QoreKafkaProducer(copts ?? {});
-        }, KafkaDataProviderBase::getBootstrapServers(copts."bootstrap.servers"), KafkaServerSchemes);
+        }, copts."bootstrap.servers");
     }
 
     string getName() {

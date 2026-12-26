@@ -327,6 +327,54 @@
           "source": "Read the text of the error",
           "message": "エラーのテキストを読み取る"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.display_name": {
+          "source": "Merged Cells",
+          "message": "結合セル"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
+          "source": "How the cells of merged ranges are read",
+          "message": "結合範囲のセルの読み取り方法"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.desc": {
+          "source": "How the cells of a merged range are read, in the header row and in the data:\n\n- `first` (the default): a merged range's value is in its first cell only, as the file stores it, and its other cells are empty\n- `fill_right`: each cell of the range's first row has the range's value, so that a group name merged over several columns names each of them; the rows of the range below its first are empty\n- `fill`: each cell of the range has the range's value\n\nOnly the rows that the worksheet holds are read: an empty row under a merged range is not added.  Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
+          "message": "ヘッダー行およびデータ内の結合範囲のセルの読み取り方法:\n\n- `first` (デフォルト): 結合範囲の値はファイルに保存されている通り先頭セルのみに入り、他のセルは空になります\n- `fill_right`: 結合範囲の先頭行の各セルにその値が設定され、複数列にまたがるグループ名が各列に適用されます。2行目以降は空になります\n- `fill`: 結合範囲のすべてのセルにその値が設定されます\n\nワークシートに存在する行のみが読み取られます。結合範囲の下に空行が追加されることはありません。重複する結合範囲は `SPREADSHEET-FORMAT-ERROR` で拒否されます。`.xlsx` および `.ods` ブックでは、`fill_right` と `fill` は結合範囲を収集するためワークシートを追加パスで読み取り、リーダーの非圧縮バイト予算 `4 * max_uncompressed_size` に計上されます。"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.display_name": {
+          "source": "First Cell Only",
+          "message": "先頭セルのみ"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.short_desc": {
+          "source": "Value in the first cell of the range only",
+          "message": "範囲の先頭セルにのみ値を設定"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.display_name": {
+          "source": "Fill Right (First Row)",
+          "message": "右方向へ入力 (先頭行)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.short_desc": {
+          "source": "Repeat the value across the first row of the merged range",
+          "message": "結合範囲の先頭行全体に値を繰り返す"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.display_name": {
+          "source": "Fill All Cells",
+          "message": "すべてのセルに入力"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.short_desc": {
+          "source": "Repeat the value across every cell of the merged range",
+          "message": "結合範囲のすべてのセルに値を繰り返す"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "ソース行を含める"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "各レコードにワークシートの物理行番号 (1始まり) を含める"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has columns) containing the physical 1-based row number in the worksheet, counting title rows, header rows, and blank rows (skipped or preserved).\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the worksheet already has a column named `source_row`, or if `headers` or `formula_field` uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+          "message": "`True` の場合、返されるすべてのレコード (およびワークシートに列がある場合はプロバイダーのレコード型) に、タイトル行・ヘッダー行・空行 (スキップまたは保持) を含むワークシート上の物理的な 1 始まりの行番号を格納する整数フィールド `source_row` を追加します。\n\n`False` (デフォルト) の場合、レコードおよびレコード型は変更されません。\n\nワークシートに既に `source_row` という列がある場合、または `headers` や `formula_field` に `source_row` が指定されている場合、プロバイダーは `SPREADSHEET-OPTION-ERROR` を送出します。"
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "タイムゾーン地域"

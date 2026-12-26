@@ -227,6 +227,18 @@
           "source": "SASL mechanism used for client connections",
           "message": "クライアント接続に使用されるSASLメカニズム"
         },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.desc": {
+          "source": "The protocol used to connect to the brokers:\n- `PLAINTEXT`: no TLS and no login\n- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n- `SASL_SSL`: TLS and a login\n\nWith `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and the `ssl.*` and `sasl.*` options have no effect",
+          "message": "ブローカーへの接続に使用するプロトコル:\n- `PLAINTEXT`: TLS なし、ログインなし\n- `SSL`: TLS あり、ログインなし\n- `SASL_PLAINTEXT`: ログインあり、TLS なし\n- `SASL_SSL`: TLS あり、ログインあり\n\n`SASL_PLAINTEXT` と `PLAIN` メカニズムを使用すると、パスワードは読み取り可能な形でネットワークに送信されます。`SASL_SSL` を使用してください\n\n値を指定しない場合は `PLAINTEXT` が使用され、`ssl.*` および `sasl.*` オプションは効果がありません"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.display_name": {
+          "source": "Security protocol",
+          "message": "セキュリティプロトコル"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.short_desc": {
+          "source": "The protocol used to connect to the brokers",
+          "message": "ブローカーへの接続に使用するプロトコル"
+        },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmNpcGhlci5zdWl0ZXM.desc": {
           "source": "A comma-separated list of cipher suites. This is a named combination of authentication, encryption, MAC and key exchange algorithm used to negotiate the security settings for a network connection using TLS or SSL network protocol.\n\nBy default all the available cipher suites are supported",
           "message": "コンマ区切りの暗号スイートのリスト。これは、TLSまたはSSLネットワークプロトコルを使用してネットワーク接続のセキュリティ設定を交渉するために使用される認証、暗号化、MAC、鍵交換アルゴリズムの名前付き組み合わせです。\n\nデフォルトでは、利用可能なすべての暗号スイートがサポートされます"

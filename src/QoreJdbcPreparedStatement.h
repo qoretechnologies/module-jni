@@ -57,6 +57,9 @@ public:
     */
     DLLLOCAL int prepare(const QoreString& qstr, const QoreListNode* args, ExceptionSink* xsink);
 
+    //! Read result metadata without executing the prepared statement
+    DLLLOCAL int execDescribe(ExceptionSink* xsink);
+
     //! Execute the prepared statement
     /** @param xsink exception sink
 

@@ -52,7 +52,7 @@
 %endtry
 
 module KafkaDataProvider {
-    version = "2.1";
+    version = "2.2";
     desc = "user module providing a data provider API for Kafka messaging";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -172,6 +172,26 @@ module KafkaDataProvider {
 */
 
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
+
+    @section kafkadataprovider_v2_2 KafkaDataProvider v2.2
+    - <b>Behavior change</b>: login through an OAuth token service is not supported: the client options
+      \c sasl.oauthbearer.token.endpoint.url and \c sasl.oauthbearer.jwks.endpoint.url give a
+      \c KAFKA-OPTION-ERROR; see KafkaDataProviderBase::checkSupportedOptions()
+      (<a href="https://github.com/qoretechnologies/qore/issues/9809">issue 9809</a>)
+    - added the \c security.protocol option of the connection, which TLS and a login need; a connection whose given
+      protocol does not use its \c ssl.* or \c sasl.* options, or that has a server given with another protocol, is
+      refused (\c CONNECTION-OPTION-ERROR); without the
+      option, a connection works as before, without TLS and without a login, and a warning is logged if it has such
+      options
+      (<a href="https://github.com/qoretechnologies/qore/issues/9812">issue 9812</a>)
+    - fixed the \c bootstrap.servers option of the connection, which was ignored: its servers are used in addition to
+      the server of the URL, and are checked and masked as it is; the servers in the information and debug messages of
+      a connection are masked as a whole up to the last login in the list
+      (<a href="https://github.com/qoretechnologies/qore/issues/9813">issue 9813</a>)
+    - every entry of the server list must be a valid host and port, otherwise the client is not created, also if other
+      entries are right; the error gives the name of the connection
+    - when a consumer stops because a record cannot be read or because there is not enough memory, the error gives the
+      topic, the partition and the offset (see @ref kafkaconsumerdataprovider_delivery)
 
     @section kafkadataprovider_v2_1 KafkaDataProvider v2.1
     - <b>Behavior change</b>: the client options of a KafkaConnection that name a class for the Kafka client to load
@@ -356,6 +376,27 @@ sub check_creator_members(string conn_name, *hash<auto> recorded, hash<auto> cur
                 "when the connection was created; the members of a connection that select the code that it loads are "
                 "fixed when it is created: create a new connection for other values", conn_name, key);
         }
+    }
+}
+
+#! Creates a client of a connection, and throws its error with the credentials of servers masked
+/** The error for a server that cannot be used names the connection
+
+    @param conn the connection
+    @param c the code that creates the client
+    @param servers the value of the \c bootstrap.servers option that the client is created with
+
+    @return the client
+*/
+object sub create_client(KafkaConnection conn, code<object()> c, auto servers) {
+    try {
+        return ConnectionUrlMasker::callServer(c, KafkaDataProviderBase::getBootstrapServers(servers),
+            KafkaServerSchemes);
+    } catch (hash<ExceptionInfo> ex) {
+        if (ex.desc =~ /Invalid url in bootstrap[.]servers/) {
+            rethrow ex.err, sprintf("connection %y: %s", conn.name, ex.desc), ex.arg;
+        }
+        rethrow;
     }
 }
 

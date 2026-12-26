@@ -93,7 +93,7 @@ final class XlsSource extends SheetSource {
         merged.clear();
         for (int i = 0, e = sheet.getNumMergedRegions(); i < e; ++i) {
             org.apache.poi.ss.util.CellRangeAddress r = sheet.getMergedRegion(i);
-            merged.add(new int[] {r.getFirstRow(), r.getLastRow(), r.getFirstColumn(), r.getLastColumn()});
+            addMerged(new int[] {r.getFirstRow(), r.getLastRow(), r.getFirstColumn(), r.getLastColumn()});
         }
         next_row = Math.max(0, sheet.getFirstRowNum());
         last_row = sheet.getLastRowNum();

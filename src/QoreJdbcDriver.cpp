@@ -392,6 +392,15 @@ static int jdbc_stmt_exec(SQLStatement* stmt, ExceptionSink* xsink) {
     return ps->QoreJdbcPreparedStatement::exec(xsink);
 }
 
+static int jdbc_stmt_exec_describe(SQLStatement* stmt, ExceptionSink* xsink) {
+    JavaExceptionMaskHelper mask_helper(jdbc_masker(stmt->getDatasource()->getPrivateData<QoreJdbcConnection>()));
+    QoreJdbcProgramUse use;
+    if (jdbc_stmt_use_program(stmt, use, xsink)) {
+        return -1;
+    }
+    return stmt->getPrivateData<QoreJdbcPreparedStatement>()->execDescribe(xsink);
+}
+
 static int jdbc_stmt_define(SQLStatement* stmt, ExceptionSink* xsink) {
     // define is a noop in the jdbc driver
     return 0;
@@ -589,6 +598,7 @@ void setup_jdbc_driver() {
     methods.add(QDBI_METHOD_STMT_BIND, jdbc_stmt_bind);
     methods.add(QDBI_METHOD_STMT_BIND_PLACEHOLDERS, jdbc_stmt_bind_placeholders);
     methods.add(QDBI_METHOD_STMT_BIND_VALUES, jdbc_stmt_bind_values);
+    methods.add(QDBI_METHOD_STMT_EXEC_DESCRIBE, jdbc_stmt_exec_describe);
     methods.add(QDBI_METHOD_STMT_EXEC, jdbc_stmt_exec);
     methods.add(QDBI_METHOD_STMT_DEFINE, jdbc_stmt_define);
     methods.add(QDBI_METHOD_STMT_FETCH_ROW, jdbc_stmt_fetch_row);

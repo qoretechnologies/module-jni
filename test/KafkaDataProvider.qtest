@@ -47,6 +47,10 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("event data types", \eventDataTypeTest());
         addTestCase("refusal redelivery in the provider info", \refusalRedeliveryInfoTest());
         addTestCase("Kafka servers", \kafkaServersTest());
+        addTestCase("additional Kafka servers", \additionalServersTest());
+        addTestCase("URL of a Kafka connection", \safeUrlTest());
+        addTestCase("the servers of the option", \bootstrapServersTest());
+        addTestCase("form of a Kafka server", \serverFormTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka record compression", \kafkaCompressionTest());
@@ -312,10 +316,230 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                 } catch (hash<ExceptionInfo> ex) {
                     desc = ex.desc;
                 }
-                assertRegex("server [12] cannot be used; give each server as host:port", desc, userinfo);
+                assertRegex("server [12] is not in the form host:port", desc, userinfo);
                 assertNothing(desc =~ x/(first|last)/, userinfo);
             }
         }
+    }
+
+    #! The servers of the "bootstrap.servers" option of a connection are used with the one of the URL (qore#9813)
+    additionalServersTest() {
+        string server = "127.0.0.1:1";
+        # as a list, as a string, with several servers in a string, with empty servers, and without any
+        foreach hash<auto> i in ((
+                {"value": ("127.0.0.1:2", "[::1]:3"), "expected": server + ",127.0.0.1:2,[::1]:3"},
+                {"value": "127.0.0.1:2", "expected": server + ",127.0.0.1:2"},
+                {"value": "127.0.0.1:2,127.0.0.1:3", "expected": server + ",127.0.0.1:2,127.0.0.1:3"},
+                {"value": ("", "127.0.0.1:2"), "expected": server + ",127.0.0.1:2"},
+                {"value": (), "expected": server},
+                {"value": NOTHING, "expected": server},
+            )) {
+            KafkaConnection conn = getServersConnection(server, i.value);
+            assertEq(i.expected, conn.getKafkaOptions()."bootstrap.servers", sprintf("%y", i.value));
+            assertEq(i.expected, KafkaConnection::getCheckedKafkaOptions(conn)."bootstrap.servers",
+                sprintf("%y", i.value));
+            createClients(conn, sprintf("%y", i.value));
+        }
+
+        # "bootstrap_servers" is not an option of a new connection; if code sets it afterwards, its servers are in the
+        # options returned, but no client can be created
+        assertThrows("CONNECTION-OPTION-ERROR", "bootstrap_servers", sub () {
+            KafkaConnection c({
+                "name": "kafka-servers",
+                "url": "kafka://" + server,
+                "opts": {"bootstrap_servers": ("127.0.0.1:3",)},
+            });
+        });
+        KafkaConnection conn = getServersConnection(server, ("127.0.0.1:2",));
+        conn.opts.bootstrap_servers = ("127.0.0.1:3",);
+        assertEq(server + ",127.0.0.1:2,127.0.0.1:3", conn.getKafkaOptions()."bootstrap.servers");
+        remove conn.opts."bootstrap.servers";
+        assertEq(server + ",127.0.0.1:3", conn.getKafkaOptions()."bootstrap.servers");
+
+        # the options of a parent data provider without a connection
+        KafkaDataProvider parent({"server": server, "bootstrap.servers": ("127.0.0.1:2",)});
+        assertEq(server + ",127.0.0.1:2",
+            parent.getClientConfig().connection.getKafkaOptions()."bootstrap.servers");
+
+        # the additional servers are checked as the one of the URL, and the error gives no part of them
+        foreach auto servers in ((
+                ("user1:secret1@127.0.0.1:2",),
+                "user1:secret1@127.0.0.1:2",
+                ("user1:secret1,secret2@127.0.0.1:2",),
+                ("127.0.0.1",),
+                ({"user1": "secret1"},),
+            )) {
+            conn = getServersConnection(server, servers);
+            foreach string kind in ("producer", "consumer") {
+                string label = sprintf("%s: %y", kind, servers);
+                hash<ExceptionInfo> ex;
+                try {
+                    if (kind == "producer") {
+                        KafkaProducerDataProvider p(conn, NOTHING);
+                    } else {
+                        KafkaConsumerDataProvider p(conn, {"topics": "t"});
+                    }
+                } catch (hash<ExceptionInfo> ex0) {
+                    ex = ex0;
+                }
+                assertEq("JNI-ERROR", ex.err, label);
+                assertRegex("Invalid url in bootstrap.servers: server 2 is not in the form host:port", ex.desc, label);
+                assertNothing((ex.desc + sprintf("%y", ex.arg)) =~ x/(user1|secret)/, label);
+            }
+        }
+        # the information of the connection
+        foreach hash<auto> i in ((
+                {"value": ("user1:secret1@127.0.0.1:2",), "expected": ("user1:<masked>@127.0.0.1:2",)},
+                {"value": ("user1:secret1,secret2@127.0.0.1:2",), "expected": ("<masked>@127.0.0.1:2",)},
+                {"value": (convert_encoding("h1:2", "UTF-16"),), "expected": ("h1:2",)},
+                {"value": (convert_encoding("h1:2,h2:2", "UTF-16"),), "expected": ("h1:2,h2:2",)},
+                {"value": (convert_encoding("user1:secret1@h1:2", "UTF-16LE"), "h2:2"),
+                    "expected": ("user1:<masked>@h1:2", "h2:2")},
+                {"value": (convert_encoding("user1:secret1", "UTF-16"), convert_encoding("secret2@h1:2", "UTF-16")),
+                    "expected": ("<masked>", "<masked>@h1:2")},
+                {"value": ("h1:2", convert_encoding("user1:secret1%40h1:2", "UTF-16")),
+                    "expected": ("<masked>", "<masked>")},
+            )) {
+            conn = getServersConnection(server, i.value);
+            hash<auto> info = conn.getInfo();
+            assertEq(i.expected, info.opts."bootstrap.servers");
+            assertNothing(sprintf("%y", info) =~ x/(secret)/, sprintf("%y", i.expected));
+        }
+        # text that is not valid UTF-16 is not shown; a new connection refuses it
+        string invalid = force_encoding("h1:", "UTF-16");
+        assertEq("<masked>", KafkaConnection::maskServers(invalid));
+        assertEq(("<masked>", "<masked>"),
+            KafkaConnection::maskDebugOptions({"bootstrap.servers": ("h1:2", invalid)})."bootstrap.servers");
+        assertThrows("ENCODING-CONVERSION-ERROR", sub () { getServersConnection(server, (invalid,)); });
+    }
+
+    #! Servers that are not in the form host:port are refused, and addresses are accepted
+    serverFormTest() {
+        const auto Forms = {
+            "127.0.0.1:2:3": False,
+            "SSL://127.0.0.1:2:3": False,
+            "[127.0.0.1:2]:3": False,
+            "a%23127.0.0.1:2": False,
+            "a%40127.0.0.1:2": False,
+            "a%b://127.0.0.1:2": False,
+            "127.0.0.1": False,
+            "127.0.0.1:65536": False,
+            "127.0.0.1:65540": False,
+            "127.0.0.1:65600": False,
+            "127.0.0.1:66000": False,
+            "127.0.0.1:70000": False,
+            "127.0.0.1:065536": False,
+            "127.0.0.1:123456789012": False,
+            "SSL://127.0.0.1:65536": False,
+            "[::1]:65536": False,
+            ":65536": False,
+            "127.0.0.1:2": True,
+            "127.0.0.1:0": True,
+            "127.0.0.1:01": True,
+            "127.0.0.1:9999": True,
+            "127.0.0.1:59999": True,
+            "127.0.0.1:64999": True,
+            "127.0.0.1:65499": True,
+            "127.0.0.1:65529": True,
+            "127.0.0.1:65535": True,
+            "127.0.0.1:00065535": True,
+            "[::1]:65535": True,
+            "SSL://127.0.0.1:2": True,
+            "[127.0.0.1]:2": True,
+            "[::1]:2": True,
+            "::1:2": True,
+            "SSL://[::1]:2": True,
+            "[::ffff:127.0.0.1]:2": True,
+            "::1%lo:2": True,
+            ":2": True,
+            "SSL://:2": True,
+            "[]:2": True,
+        };
+        foreach hash<auto> i in (Forms.pairIterator()) {
+            assertEq(i.value, KafkaDataProviderBase::isValidServer(i.key), i.key);
+            KafkaConnection conn = getServersConnection("127.0.0.1:1", (i.key,));
+            # an entry that is not a server is not shown
+            string shown = i.value ? i.key : "<masked>";
+            assertEq((shown,), conn.getInfo().opts."bootstrap.servers", i.key);
+            assertEq(shown + ",h1:1", KafkaConnection::maskServers(i.key + ",h1:1"), i.key);
+            foreach string kind in ("producer", "consumer") {
+                *string desc;
+                try {
+                    if (kind == "producer") {
+                        new KafkaProducerDataProvider(conn, NOTHING);
+                    } else {
+                        new KafkaConsumerDataProvider(conn, {"topics": "t"});
+                    }
+                } catch (hash<ExceptionInfo> ex) {
+                    desc = ex.desc;
+                }
+                if (i.value) {
+                    assertNothing(desc, i.key);
+                } else {
+                    assertTrue((desc ?? "").equalPartial(sprintf("connection %y: ", conn.name)), i.key);
+                    assertTrue((desc ?? "").find("server 2 is not in the form host:port") > 0, i.key);
+                }
+            }
+        }
+    }
+
+    #! The URL that a connection shows is a list of servers, which is masked as the one of the option (qore#9813)
+    safeUrlTest() {
+        foreach hash<auto> i in ((
+                {"url": "kafka://h1:9092,h2:9092", "expected": "kafka://h1:9092,h2:9092"},
+                {"url": "kafka://user1:secret1@h1:9092", "expected": "kafka://user1:<masked>@h1:9092"},
+                {"url": "user1:secret1@h1:9092", "expected": "user1:<masked>@h1:9092"},
+                {"url": "kafka://user1:secret1@h1:9092,h2:9092", "expected": "kafka://user1:<masked>@h1:9092,h2:9092"},
+                {"url": "kafka://h1:9092?password=secret1", "expected": "kafka://h1:9092?password=<masked>"},
+                {"url": "kafka://user1:secret1@h1:9092?password=secret2",
+                    "expected": "kafka://user1:<masked>@h1:9092?password=<masked>"},
+                # a user name without a password is not a part of a server
+                {"url": "kafka://user1@h1:9092", "expected": "kafka://<masked>"},
+                {"url": "kafka://user1@h1:9092?password=secret1", "expected": "kafka://<masked>"},
+                {"url": "kafka://h1:65535", "expected": "kafka://h1:65535"},
+                {"url": "kafka://bücher:secret1@h1:9092", "expected": "kafka://bücher:<masked>@h1:9092"},
+                {"url": "kafka://h1:9092,user1:secret1@bücher:9092", "expected": "kafka://<masked>"},
+                {"url": "kafka://h1:9092,a%23h2:9092,h3:9092", "expected": "kafka://h1:9092,<masked>,h3:9092"},
+            )) {
+            KafkaConnection conn({"name": "k", "url": i.url});
+            assertEq(i.expected, conn.getSafeUrl(), i.url);
+            foreach hash<auto> h in ((conn.getInfo(), conn.getExtendedInfo(), conn.ping())) {
+                assertEq(i.expected, h.url, i.url);
+                assertNothing(sprintf("%y", h) =~ x/(secret)/, i.url);
+            }
+            # the information with passwords gives the URL as it is
+            assertEq(i.url, conn.getInfo({"with_passwords": True}).url, i.url);
+        }
+    }
+
+    #! There are no servers to mask in an error if the option is not set
+    bootstrapServersTest() {
+        assertEq((), KafkaDataProviderBase::getBootstrapServers(NOTHING));
+        assertEq((), KafkaDataProviderBase::getBootstrapServers(({"a": 1},)));
+        assertEq(("h1:1", "h2:2"), KafkaDataProviderBase::getBootstrapServers("h1:1, h2:2"));
+        assertEq(("h1:1",), KafkaDataProviderBase::getBootstrapServers(("h1:1", 2)));
+    }
+
+    #! Returns a connection with the given additional servers
+    private static KafkaConnection getServersConnection(string server, auto servers) {
+        bool is_list = servers.typeCode() == NT_LIST;
+        KafkaConnection conn({
+            "name": "kafka-servers",
+            "url": "kafka://" + server,
+            "opts": is_list ? {"bootstrap.servers": servers} : {},
+        });
+        if (!is_list && exists servers) {
+            # a new connection accepts a list only, but code can set the option to a string afterwards
+            conn.opts."bootstrap.servers" = servers;
+        }
+        return conn;
+    }
+
+    private createClients(KafkaConnection conn, string label) {
+        KafkaProducerDataProvider prod(conn, NOTHING);
+        assertEq("KafkaProducerDataProvider", prod.className(), "producer: " + label);
+        KafkaConsumerDataProvider cons(conn, {"topics": "t"});
+        assertEq("KafkaConsumerDataProvider", cons.className(), "consumer: " + label);
     }
 
     kafkaIntegrationTest() {

@@ -1,0 +1,358 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+
+%exec-class JniKafkaSecurityProtocolTest
+
+#! The security protocol of a Kafka connection: TLS, logins, and options that a protocol does not use (qore#9812)
+/** The connections are the examples of the guide (jni_kafka_security); test/jni-kafka-security-protocol-child.q
+    connects with them to a stand-in broker in a child process of its own.
+*/
+class JniKafkaSecurityProtocolTest inherits QUnit::Test {
+    private:internal {
+        const EnvVar = "QORE_KAFKA_ALLOWED_CLASSES";
+
+        const Clients = ("consumer", "producer");
+
+        #! The options of each case of options that the protocol does not use
+        const Options = {
+            "login": ("sasl.jaas.config",),
+            "key-store": ("ssl.keystore.location",),
+            "trust-store": ("ssl.truststore.location",),
+            "all": ("sasl.jaas.config", "ssl.keystore.location", "ssl.truststore.location"),
+        };
+
+        #! What each protocol does not have
+        const Missing = {
+            "PLAINTEXT": "no TLS and no login",
+            "SSL": "no login",
+            "SASL_PLAINTEXT": "no TLS",
+        };
+
+        #! The forms of a server that are accepted with a protocol, except those that are with every protocol
+        const AcceptedForms = {
+            "PLAINTEXT": ("PLAINTEXT://",),
+            "SSL": ("SSL://", "ssl://", "tls://", "kafkas://", "kafka://tls://", " tls://",
+                "kafka:// tls://"),
+            "SASL_PLAINTEXT": ("SASL_PLAINTEXT://",),
+            "SASL_SSL": ("SASL_SSL://", "tls://", "kafkas://", "kafka://tls://", " tls://",
+                "kafka:// tls://"),
+        };
+
+        #! The possible values in the messages
+        const Values = "\"PLAINTEXT\" (no TLS and no login), \"SSL\" (TLS), \"SASL_PLAINTEXT\" (login) and "
+            "\"SASL_SSL\" (TLS and login)";
+
+        #! The results of the child by label
+        hash<string, string> res;
+    }
+
+    constructor() : QUnit::Test("JNI Kafka security protocol", "1.0", \ARGV) {
+        addTestCase("the option of the connection", \optionTest());
+        addTestCase("connections with TLS", \tlsTest());
+        addTestCase("connections with a login", \loginTest());
+        addTestCase("a login that is refused", \wrongPasswordTest());
+        addTestCase("an additional server", \additionalServerTest());
+        addTestCase("options without effect: no protocol is given", \notGivenTest());
+        addTestCase("options without effect: a protocol is given", \givenTest());
+        addTestCase("options without effect: existing connections", \existingTest());
+        addTestCase("options without effect: every option", \everyOptionTest());
+        addTestCase("the first bytes of a client", \firstBytesTest());
+        addTestCase("no warning", \noWarningTest());
+        addTestCase("a protocol that is given for a server", \serverTest());
+        addTestCase("a protocol that is given for a server: a new connection", \serverRefusedTest());
+        addTestCase("a protocol that is given for a server: every form", \serverFormTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        res = runChild();
+    }
+
+    optionTest() {
+        assertEq("security.protocol", res.first, "the first option of the connection");
+        assertEq("PLAINTEXT,SSL,SASL_PLAINTEXT,SASL_SSL", res.values);
+        assertEq("0", res."default", "there is no default value");
+        assertRegex("^CONNECTION-OPTION-ERROR: .*\"security.protocol\"", res."not-allowed");
+        map assertEq($1, res{"option:" + $1}, "option of the client"), res.values.split(",");
+        assertEq("0", res."option:none", "the option is not set if it is not given");
+    }
+
+    tlsTest() {
+        checkClients("no-protocol", ("METADATA",), ("TLSv1.3", "client certificate", "SASL_HANDSHAKE"));
+        checkClients("tls", ("TLSv1.3", "METADATA"), ("client certificate", "SASL_HANDSHAKE"));
+        checkClients("client-certificate", ("TLSv1.3", "client certificate", "METADATA"), ("SASL_HANDSHAKE",));
+    }
+
+    loginTest() {
+        foreach string mechanism in ("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512", "OAUTHBEARER") {
+            checkClients("SASL_PLAINTEXT:" + mechanism, (mechanism, "login: user", "METADATA"),
+                ("TLSv1.3", "no login", "login refused"));
+            checkClients("SASL_SSL:" + mechanism, ("TLSv1.3", mechanism, "login: user", "METADATA"),
+                ("no login", "login refused"));
+        }
+    }
+
+    wrongPasswordTest() {
+        assertRegex("^ERROR: .*SaslAuthenticationException", res."wrong-password");
+        foreach string client in (Clients) {
+            checkLog("wrong-password:" + client, ("TLSv1.3", "PLAIN", "login refused"), ("login: user", "METADATA"));
+        }
+    }
+
+    #! The client uses the servers of the "bootstrap.servers" option (qore#9813)
+    additionalServerTest() {
+        checkClients("additional-server", ("METADATA",), ("TLSv1.3", "SASL_HANDSHAKE"));
+    }
+
+    notGivenTest() {
+        foreach hash<auto> i in (Options.pairIterator()) {
+            checkWarnings("not-given:" + i.key, "PLAINTEXT", i.value);
+        }
+        checkWarnings("other-options", "PLAINTEXT", ("sasl.mechanism", "ssl.keystore.type"));
+    }
+
+    givenTest() {
+        foreach hash<auto> i in (getGiven().pairIterator()) {
+            (string protocol, string kind) = i.key.split(":");
+            foreach string label in ("given:" + i.key, "given-arguments:" + i.key) {
+                assertEq(getError(protocol, Options{kind}), res{label}, label);
+            }
+        }
+    }
+
+    existingTest() {
+        foreach hash<auto> i in (getGiven().pairIterator()) {
+            (string protocol, string kind) = i.key.split(":");
+            checkWarnings("changed:" + i.key, protocol, Options{kind});
+            checkWarnings("deserialized:" + i.key, protocol, Options{kind});
+        }
+    }
+
+    everyOptionTest() {
+        list<string> all = res."all-options".split(",");
+        assertTrue(all.size() > 25, "number of options: " + all.size());
+        map assertEq(getError("PLAINTEXT", ($1,)), res{"each-option:" + $1}, $1), all;
+
+        list<string> known = res."known-options".split(",");
+        assertEq(sort(all + ("sasl.other", "ssl.other")), known, "known options");
+        list<string> tls = select known, $1 =~ /^ssl/;
+        list<string> login = select known, $1 =~ /^sasl/;
+        assertEq(known.join(","), res."unused:PLAINTEXT");
+        assertEq(login.join(","), res."unused:SSL");
+        assertEq(tls.join(","), res."unused:SASL_PLAINTEXT");
+        assertEq("", res."unused:SASL_SSL");
+
+        # the options that a protocol uses are accepted, and default values with every protocol
+        map assertEq("ok", res{"defaults-with:" + $1}, $1), ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL");
+        map assertEq("ok", res{$1}, $1), ("tls-options-with:SSL", "tls-options-with:SASL_SSL",
+            "login-options-with:SASL_PLAINTEXT", "login-options-with:SASL_SSL", "all-options-with:SASL_SSL");
+        tls = sort(select all, $1 =~ /^ssl/);
+        login = sort(select all, $1 =~ /^sasl/);
+        assertEq(getError("SASL_PLAINTEXT", tls), res."tls-options-with:SASL_PLAINTEXT");
+        assertEq(getError("SASL_PLAINTEXT", tls), res."all-options-with:SASL_PLAINTEXT");
+        assertEq(getError("SSL", login), res."login-options-with:SSL");
+        assertEq(getError("SSL", login), res."all-options-with:SSL");
+    }
+
+    #! What a client sends first to a listener shows if it uses TLS
+    firstBytesTest() {
+        foreach string label in ("tls", "handler") {
+            # a TLS record with a handshake
+            assertRegex("^1603", res{"first-bytes:" + label}, label);
+            assertEq("", res{"first-bytes:" + label + ":warnings"}, label);
+            # a Kafka request for the versions of the broker
+            assertRegex("^0000[0-9a-f]{4}0012", res{"first-bytes:" + label + ":no-protocol"}, label);
+        }
+        assertEq(getWarning("PLAINTEXT", ("ssl.truststore.location",)), res."first-bytes:tls:no-protocol:warnings");
+        assertEq(getWarning("PLAINTEXT", ("sasl.jaas.config", "sasl.login.callback.handler.class",
+            "sasl.mechanism")), res."first-bytes:handler:no-protocol:warnings");
+    }
+
+    noWarningTest() {
+        foreach string label in ("default-values", "lower-case", "server-protocol-same") {
+            foreach string client in (Clients) {
+                assertEq("ok", res{label + ":" + client}, label + ": " + client);
+                assertEq("", res{label + ":" + client + ":warnings"}, label + ": " + client);
+            }
+        }
+    }
+
+    serverTest() {
+        string warning = "WARN: KafkaConnection \"k\": a server is given with another security protocol than the one "
+            "of the \"security.protocol\" option, which is used for all servers: the connection uses no TLS and no "
+            "login";
+        foreach string client in (Clients) {
+            assertEq("ok", res{"server-protocol-valid:" + client}, client);
+            assertEq(warning, res{"server-protocol-valid:" + client + ":warnings"}, client);
+            assertEq("ok", res{"server-protocol-additional:" + client}, client);
+            assertEq(warning, res{"server-protocol-additional:" + client + ":warnings"}, client);
+            # the server is not given
+            assertRegex("^JNI-ERROR: .*Invalid url in bootstrap\\.servers", res{"server-protocol:" + client}, client);
+            assertEq(warning, res{"server-protocol:" + client + ":warnings"}, client);
+        }
+        # no result gives a value
+        assertEq((), (map $1.key, res.pairIterator(), $1.value =~ /Value[1-6]/), "values in the results");
+
+        # connections that exist already
+        foreach string label in ("server-not-given:SSL", "server-changed:SSL", "server-deserialized:SSL",
+                "server-not-given:tls", "server-changed:tls", "server-deserialized:tls") {
+            foreach string client in (Clients) {
+                assertEq("ok", res{label + ":" + client}, label + ": " + client);
+                assertEq(warning, res{label + ":" + client + ":warnings"}, label + ": " + client);
+            }
+        }
+    }
+
+    serverRefusedTest() {
+        string err = getServerError("SASL_PLAINTEXT");
+        list<string> labels = map $1, keys res, $1 =~ /^server-refused:.*(?<!:broker)$/;
+        assertEq(5 + 6, labels.size(), "number of servers");
+        foreach string label in (labels) {
+            assertEq(err, res{label}, label);
+            assertEq("", res{label + ":broker"}, label + ": what the broker saw");
+        }
+        assertEq(getServerError("SSL"), res."server-login");
+        assertRegex("^INVALID-ENCODING: ", res."server-encoding");
+        assertRegex("^CONSTRUCTOR-ERROR: .*security[.]protocol", res."server-provider");
+    }
+
+    #! Each protocol with each form of a server
+    serverFormTest() {
+        int count;
+        foreach hash<auto> i in (res.pairIterator()) {
+            *list<*string> m = (i.key =~ x/^server-form:([A-Z_]+):(.*)$/);
+            if (!m) {
+                continue;
+            }
+            ++count;
+            bool ok = inlist(m[1], ("", "kafka://", "KAFKA://", "user:tls://@") + AcceptedForms{m[0]});
+            assertEq(ok ? "ok" : getServerError(m[0]), i.value, i.key);
+        }
+        assertEq(4 * 14, count, "number of combinations");
+    }
+
+    private static string getServerError(string protocol) {
+        return sprintf("CONNECTION-OPTION-ERROR: connection \"k\" has a server that is given with another protocol "
+            "than the given \"security.protocol\" option, which is %y and is used for all servers; give each server as "
+            "host:port, or use another one of the possible values: %s", protocol, Values);
+    }
+
+    #! Returns the cases with a protocol that does not use the options, as "<protocol>:<options>"
+    private static hash<string, bool> getGiven() {
+        return {
+            "PLAINTEXT:login": True,
+            "PLAINTEXT:key-store": True,
+            "PLAINTEXT:trust-store": True,
+            "PLAINTEXT:all": True,
+            "SSL:login": True,
+            "SASL_PLAINTEXT:key-store": True,
+            "SASL_PLAINTEXT:trust-store": True,
+        };
+    }
+
+    #! Checks that the consumer got its record, what the broker saw of both clients, and that there is no warning
+    private checkClients(string label, list<string> with, list<string> without) {
+        assertEq("record: value", res{label}, label);
+        checkLog(label + ":consumer", with + ("FETCH",), without);
+        checkLog(label + ":producer", with, without);
+        map assertEq("", res{label + ":" + $1 + ":warnings"}, label + ": warnings of the " + $1), Clients;
+    }
+
+    private checkLog(string label, list<string> with, list<string> without) {
+        list<string> log = (res{label} ?? "").split(",");
+        assertEq((), (map $1, with, !inlist($1, log)), label + ": missing in " + log.join(","));
+        assertEq((), (map $1, without, inlist($1, log)), label + ": not expected in " + log.join(","));
+    }
+
+    #! Checks that both clients are created with one warning, which names the options and the effect
+    private checkWarnings(string label, string protocol, list<string> options) {
+        foreach string client in (Clients) {
+            assertEq("ok", res{label + ":" + client}, label + ": " + client);
+            assertEq(getWarning(protocol, options), res{label + ":" + client + ":warnings"}, label + ": " + client);
+        }
+    }
+
+    private static string getWarning(string protocol, list<string> options) {
+        return sprintf("WARN: KafkaConnection \"k\": the connection uses %s: the options %y have no effect with its "
+            "\"security.protocol\" option, which is \"PLAINTEXT\" if it is not given; the possible values are %s",
+            Missing{protocol}, options, Values);
+    }
+
+    private static string getError(string protocol, list<string> options) {
+        return sprintf("CONNECTION-OPTION-ERROR: connection \"k\" uses %s with the given \"security.protocol\" option, "
+            "so the options %y have no effect; remove these options, or use another one of the possible values: %s",
+            Missing{protocol}, options, Values);
+    }
+
+    #! Runs the child with the login callback handler and the command of the test allowed
+    private hash<string, string> runChild() {
+        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS QORE_KAFKA_KINIT_COMMANDS=/nonexistent/Value6 %s=%s %s -b --enable-debug%s %s", EnvVar,
+            shellQuote("sasl.login.callback.handler.class=KafkaTestLoginHandler"), shellQuote(QORE_ARGV[0]),
+            execModeOpts(), shellQuote(get_script_dir() + DirSep + "jni-kafka-security-protocol-child.q"));
+        int rc;
+        string out = backquote(cmd + " 2>&1", \rc);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n", cmd, rc, out);
+        }
+        assertEq(0, rc, "exit status: " + out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end: " + out);
+        hash<string, string> rv = {};
+        foreach string line in (out.split("\n")) {
+            *list<*string> m = (line =~ x/^([^\t]+)\t(.*)$/);
+            if (m) {
+                rv{m[0]} = m[1];
+            }
+        }
+        # the child runs in the execution mode given to this process
+        if (*string exec_mode = execModeOptions()."exec-mode") {
+            assertEq(string(ExecModes{exec_mode}), rv."exec mode", "exec mode");
+        }
+        return rv;
+    }
+
+    #! the values of Qore::ExecMode by the names of the --exec-mode option
+    const ExecModes = {"ast": EM_AST, "ir": EM_IR, "jit": EM_JIT, "tiered": EM_TIERED};
+
+    #! returns the options of this process that set the execution mode (--exec-mode and the JIT thresholds), given as
+    #! "--name=value" or "--name value", by name (ex: "exec-mode": "jit")
+    private static hash<string, string> execModeOptions() {
+        hash<string, string> rv = {};
+        # the options of qore are the arguments before the script path; the arguments after it, which are the
+        # arguments of the script, are in ARGV
+        int script_path = QORE_ARGV.size() - ARGV.size() - 1;
+        for (int i = 1; i < script_path; ++i) {
+            *list<auto> m = (QORE_ARGV[i] =~ x/^--(exec-mode|jit-ir-threshold|jit-jit-threshold)(?:=(.*))?$/);
+            if (!m) {
+                continue;
+            }
+            if (exists m[1]) {
+                rv{m[0]} = m[1];
+            } else if (i + 1 < script_path) {
+                rv{m[0]} = QORE_ARGV[++i];
+            }
+        }
+        return rv;
+    }
+
+    #! returns the options of this process that set the execution mode, quoted for the shell: the children, which run
+    #! the checks, get them, so that a test run in a mode runs its checks in it
+    private static string execModeOpts() {
+        string rv = "";
+        foreach hash<auto> i in (execModeOptions().pairIterator()) {
+            rv += " " + shellQuote(sprintf("--%s=%s", i.key, i.value));
+        }
+        return rv;
+    }
+
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+}

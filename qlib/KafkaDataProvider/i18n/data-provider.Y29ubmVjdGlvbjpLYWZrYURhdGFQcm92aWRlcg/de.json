@@ -227,6 +227,18 @@
           "source": "SASL mechanism used for client connections",
           "message": "SASL-Mechanismus für Clientverbindungen"
         },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.desc": {
+          "source": "The protocol used to connect to the brokers:\n- `PLAINTEXT`: no TLS and no login\n- `SSL`: TLS without a login\n- `SASL_PLAINTEXT`: a login without TLS\n- `SASL_SSL`: TLS and a login\n\nWith `SASL_PLAINTEXT` and the `PLAIN` mechanism, the password is sent in readable form over the network: use `SASL_SSL`\n\nIf no value is given, `PLAINTEXT` is used, and the `ssl.*` and `sasl.*` options have no effect",
+          "message": "Das Protokoll für die Verbindung zu den Brokern:\n- `PLAINTEXT`: kein TLS und keine Anmeldung\n- `SSL`: TLS ohne Anmeldung\n- `SASL_PLAINTEXT`: Anmeldung ohne TLS\n- `SASL_SSL`: TLS und Anmeldung\n\nMit `SASL_PLAINTEXT` und dem Mechanismus `PLAIN` wird das Passwort lesbar über das Netzwerk gesendet: verwenden Sie `SASL_SSL`\n\nWenn kein Wert angegeben ist, wird `PLAINTEXT` verwendet, und die Optionen `ssl.*` und `sasl.*` haben keine Wirkung"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.display_name": {
+          "source": "Security protocol",
+          "message": "Sicherheitsprotokoll"
+        },
+        "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c2VjdXJpdHkucHJvdG9jb2w.short_desc": {
+          "source": "The protocol used to connect to the brokers",
+          "message": "Das Protokoll für die Verbindung zu den Brokern"
+        },
         "connection.S2Fma2FEYXRhUHJvdmlkZXI.scheme.S2Fma2FDb25uZWN0aW9u.option.c3NsLmNpcGhlci5zdWl0ZXM.desc": {
           "source": "A comma-separated list of cipher suites. This is a named combination of authentication, encryption, MAC and key exchange algorithm used to negotiate the security settings for a network connection using TLS or SSL network protocol.\n\nBy default all the available cipher suites are supported",
           "message": "Eine durch Kommas getrennte Liste von Cipher-Suites. Dies ist eine benannte Kombination aus Authentifizierung, Verschlüsselung, MAC und Schlüsselaustauschalgorithmus, die zur Vereinbarung der Sicherheitseinstellungen für eine Netzwerkverbindung über TLS oder SSL verwendet wird.\n\nStandardmäßig werden alle verfügbaren Cipher-Suites unterstützt"
