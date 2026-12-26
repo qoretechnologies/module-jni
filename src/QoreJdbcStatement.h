@@ -393,6 +393,7 @@ protected:
     */
     DLLLOCAL int parse(QoreString* str, const QoreListNode* args, ExceptionSink* xsink);
 
+    DLLLOCAL bool retryAfterLoss(Env& env, JavaException& e, bool replay_safe, ExceptionSink* xsink);
     DLLLOCAL int reconnectLostConnection(Env& env, ExceptionSink* xsink);
 
     DLLLOCAL int bindQueryArguments(Env& env, ExceptionSink* xsink);

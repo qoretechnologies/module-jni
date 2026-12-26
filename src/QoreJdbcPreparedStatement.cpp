@@ -69,8 +69,21 @@ int QoreJdbcPreparedStatement::execDescribe(ExceptionSink* xsink) {
             prepareStatement(env, sql);
         }
         cvec.clear();
-        LocalReference<jobject> info = env.callObjectMethod(stmt, Globals::methodPreparedStatementGetMetaData,
-            nullptr);
+        auto metadata = [&]() {
+            return env.callObjectMethod(stmt, Globals::methodPreparedStatementGetMetaData, nullptr);
+        };
+        LocalReference<jobject> info;
+        try {
+            info = metadata();
+        } catch (JavaException& e) {
+            // Metadata requests are safe to repeat once, even in auto-commit mode. Recovery reports
+            // an active transaction as lost and never returns success in that case.
+            if (!retryAfterLoss(env, e, true, xsink)) {
+                return -1;
+            }
+            prepareStatement(env, sql);
+            info = metadata();
+        }
         if (info) {
             describeColumns(env, info, xsink);
         }

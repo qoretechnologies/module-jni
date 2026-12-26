@@ -76,7 +76,7 @@ public final class JdbcTransactionDriver implements Driver {
         failure = operation;
     }
 
-    /** The connection is lost at the next "execute:<sql>:<auto-commit>" event, or at the next "auto:<value>" event
+    /** The connection is lost at a "metadata:<sql>", "execute:<sql>:<auto-commit>" or "auto:<value>" event
         (a request to change the auto-commit mode, which finds the session gone); with {@code applied} the server
         executed the statement before the connection dropped (committing it in auto-commit mode).  Each call adds a
         loss; the losses happen in the order they were added. */
@@ -821,7 +821,16 @@ public final class JdbcTransactionDriver implements Driver {
                             throw new SQLException(method.getName() + "(String) called on a PreparedStatement");
                         }
                         switch (method.getName()) {
-                            case "getMetaData": return null;
+                            case "getMetaData": {
+                                String operation = "metadata:" + sql;
+                                event(operation);
+                                if (takeLoss(operation) != null) {
+                                    pending = 0;
+                                    closed = true;
+                                    throw new SQLException("injected connection loss", "08006");
+                                }
+                                return null;
+                            }
                             case "execute": {
                                 String operation = "execute:" + sql + ":" + autoCommit;
                                 Loss loss = takeLoss(operation);

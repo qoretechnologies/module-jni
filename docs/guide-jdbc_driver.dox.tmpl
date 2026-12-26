@@ -103,9 +103,9 @@
     digits is returned as an integer in either case.
 
     After the last row has been read, the last result set is still described; SQL without a result set, such as DML,
-    is described with an empty hash.  Before execution, \c describe() uses \c PreparedStatement.getMetaData()
-    without executing the SQL. A null metadata object gives an empty hash. If the JDBC driver raises an
-    exception for this operation, it is reported to the caller.
+    is described with an empty hash. Before execution, the %Qore jdbc driver calls
+    \c PreparedStatement.getMetaData() without executing the SQL. The underlying JDBC driver determines how
+    it obtains the metadata. Null metadata gives an empty hash. See @ref jdbc_lost_connections for retries.
 
     @par Example
     @code{.py}
@@ -244,6 +244,10 @@ pool.exec("update orders set status = %v where id = %v", "processed", order.id);
     @endcode
 
     @subsection jdbc_lost_connections Lost Connections
+
+    When \c PreparedStatement.getMetaData() loses the connection outside an active transaction, the driver
+    reconnects, prepares the statement again and requests its metadata once more, also in auto-commit mode.
+    A lost active transaction raises \c JDBC-TRANSACTION-ERROR.
 
     When a statement fails because the connection to the server was lost, the driver reconnects, and executes the
     statement once more on the new connection only if the lost attempt cannot have taken effect on the server:
