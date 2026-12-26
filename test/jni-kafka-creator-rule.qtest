@@ -221,8 +221,20 @@ string sub check(hash<auto> opts) {
     }
 
     #! Returns a connection that the test (the host) creates
+    /** Options for TLS or a login are used only with a security protocol that has them (qore#9812)
+    */
     private static KafkaConnection kafka(*hash<auto> opts) {
-        return new KafkaConnection("k", "k", "kafka://127.0.0.1:1", {}, opts ?? {});
+        hash<auto> conn_opts = opts ?? {};
+        if (select keys conn_opts, $1 =~ /^sasl\./) {
+            conn_opts."security.protocol" = "SASL_PLAINTEXT";
+            # the mechanism that needs nothing else to load the login module
+            if (conn_opts."sasl.jaas.config") {
+                conn_opts."sasl.mechanism" = "PLAIN";
+            }
+        } else if (select keys conn_opts, $1 =~ /^ssl\./) {
+            conn_opts."security.protocol" = "SSL";
+        }
+        return new KafkaConnection("k", "k", "kafka://127.0.0.1:1", {}, conn_opts);
     }
 
     #! Returns a connection that the host created with a client option that is not an option of the connection
@@ -264,17 +276,17 @@ string sub check(hash<auto> opts) {
     }
 
     #! Returns a regex for the error of the Kafka client that loaded the host's class of the option, if it loads it
-    /** \c sasl.jaas.config names a login module, which the client loads only when it logs in with SASL; the other
-        class options and \c partitioner.class are parsed as classes when the client is created, and the error names
+    /** \c sasl.jaas.config names a login module, for which the error of the client does not name the class; the
+        connection with a built-in login module gives a client (see hostTest()); the other class options and \c partitioner.class are parsed as classes when the client is created, and the error names
         the class; the classes of \c interceptor.classes and \c metric.reporters are instantiated when the client is
         created, which fails with an error of the Kafka client that does not name the class (for
         \c metric.reporters, the Kafka client (3.9) fails in its own cleanup with a \c NullPointerException, whose text
         depends on the JVM's execution mode): for them, the error of the Kafka client is compared with the producer of
         a connection without the option, which is created (see unknownBaseline())
     */
-    private static *string loaded(string opt) {
+    private static string loaded(string opt) {
         if (opt == "sasl.jaas.config") {
-            return NOTHING;
+            return "Failed to construct kafka (producer|consumer)";
         }
         return (ClassValues{opt} || opt == "partitioner.class") ? HostClass : "^JNI-ERROR: ";
     }
@@ -550,14 +562,13 @@ string sub check(hash<auto> opts) {
         # the host uses its own classes and options
         foreach hash<auto> i in (ClassValues.pairIterator()) {
             KafkaConnection c = kafka({i.key: i.value});
-            if (*string cls = loaded(i.key)) {
-                assertThrows("JNI-ERROR", cls, sub () { new KafkaProducerDataProvider(c); }, NOTHING,
-                    "host producer " + i.key);
-            } else {
-                assertEq("KafkaProducerDataProvider", new KafkaProducerDataProvider(c).className(),
-                    "host producer " + i.key);
-            }
+            assertThrows("JNI-ERROR", loaded(i.key), sub () { new KafkaProducerDataProvider(c); }, NOTHING,
+                "host producer " + i.key);
         }
+        assertEq("KafkaProducerDataProvider", new KafkaProducerDataProvider(kafka({
+            "sasl.jaas.config": "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"user\" "
+                "password=\"test-only\";",
+        })).className(), "host producer with a built-in login module");
         foreach string opt in (SerdeOptions) {
             assertThrows("JNI-ERROR", OwnClass, sub () {
                 if (opt =~ /deserializer$/) {

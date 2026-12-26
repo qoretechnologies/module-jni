@@ -33,9 +33,19 @@ KafkaDataProvider::KafkaConnection sub conn(*hash<auto> opts) {
     return new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, opts ?? {});
 }
 
+# the options of a login, as the option is used only with a protocol that has one (qore#9812)
+hash<auto> sub login() {
+    return {
+        \"security.protocol\": \"SASL_PLAINTEXT\",
+        \"sasl.mechanism\": \"PLAIN\",
+        \"sasl.jaas.config\": \"org.apache.kafka.common.security.plain.PlainLoginModule required \"
+            \"username='user' password='test-only';\",
+    };
+}
+
 # a connection created without the option, whose option is then changed: only the data providers check it then
 KafkaDataProvider::KafkaConnection sub changed_conn(auto cmd) {
-    KafkaDataProvider::KafkaConnection c = conn();
+    KafkaDataProvider::KafkaConnection c = conn(login());
     c.opts{%y} = cmd;
     return c;
 }
@@ -87,7 +97,7 @@ string sub copy(auto cmd) {
 }
 
 string sub provider_option(auto cmd) {
-    return run_code(sub () { new KafkaDataProvider::KafkaProducerDataProvider(conn(), {%y: cmd}); });
+    return run_code(sub () { new KafkaDataProvider::KafkaProducerDataProvider(conn(login()), {%y: cmd}); });
 }
 
 string sub factory_option(auto cmd) {
@@ -263,7 +273,7 @@ switch (mode) {
             out("PO_NO_EXTERNAL_PROCESS:" + path, run_path(rp, path, cmd));
         }
         # a connection that trusted code created with the allowed command, used by restricted code
-        object c = tp.callFunction("conn", {Opt: cmd});
+        object c = tp.callFunction("conn", tp.callFunction("login") + {Opt: cmd});
         out("PO_NO_EXTERNAL_PROCESS:lent", rp.callFunction("use", c));
         # PO_LOCKDOWN code cannot create connections; it is also given the creator's copy of a lent one (qore#7811)
         Program lp = get_program(PO_LOCKDOWN & ~PO_NO_MODULES);

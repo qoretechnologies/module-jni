@@ -114,9 +114,14 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
 
     notGivenTest() {
         foreach hash<auto> i in (Options.pairIterator()) {
-            checkWarnings("not-given:" + i.key, "PLAINTEXT", i.value);
+            checkRefused("not-given:" + i.key, getNoProtocolError(i.value));
         }
-        checkWarnings("other-options", "PLAINTEXT", ("sasl.mechanism", "ssl.keystore.type"));
+        checkRefused("other-options", getNoProtocolError(("sasl.mechanism", "ssl.keystore.type")));
+        # a broker that accepts clients without TLS and without a login sees none
+        assertEq(getNoProtocolError(("ssl.truststore.location",)), res."no-protocol-refused:tls");
+        assertEq(getNoProtocolError(("sasl.jaas.config", "sasl.login.callback.handler.class", "sasl.mechanism")),
+            res."no-protocol-refused:handler");
+        map assertEq("", res{"no-protocol-refused:" + $1 + ":broker"}, $1), ("tls", "handler");
     }
 
     givenTest() {
@@ -131,8 +136,8 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
     existingTest() {
         foreach hash<auto> i in (getGiven().pairIterator()) {
             (string protocol, string kind) = i.key.split(":");
-            checkWarnings("changed:" + i.key, protocol, Options{kind});
-            checkWarnings("deserialized:" + i.key, protocol, Options{kind});
+            checkRefused("changed:" + i.key, getError(protocol, Options{kind}));
+            checkRefused("deserialized:" + i.key, getError(protocol, Options{kind}));
         }
     }
 
@@ -168,12 +173,7 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
             # a TLS record with a handshake
             assertRegex("^1603", res{"first-bytes:" + label}, label);
             assertEq("", res{"first-bytes:" + label + ":warnings"}, label);
-            # a Kafka request for the versions of the broker
-            assertRegex("^0000[0-9a-f]{4}0012", res{"first-bytes:" + label + ":no-protocol"}, label);
         }
-        assertEq(getWarning("PLAINTEXT", ("ssl.truststore.location",)), res."first-bytes:tls:no-protocol:warnings");
-        assertEq(getWarning("PLAINTEXT", ("sasl.jaas.config", "sasl.login.callback.handler.class",
-            "sasl.mechanism")), res."first-bytes:handler:no-protocol:warnings");
     }
 
     noWarningTest() {
@@ -272,18 +272,18 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
         assertEq((), (map $1, without, inlist($1, log)), label + ": not expected in " + log.join(","));
     }
 
-    #! Checks that both clients are created with one warning, which names the options and the effect
-    private checkWarnings(string label, string protocol, list<string> options) {
+    #! Checks that neither client is created
+    private checkRefused(string label, string err) {
         foreach string client in (Clients) {
-            assertEq("ok", res{label + ":" + client}, label + ": " + client);
-            assertEq(getWarning(protocol, options), res{label + ":" + client + ":warnings"}, label + ": " + client);
+            assertEq(err, res{label + ":" + client}, label + ": " + client);
+            assertEq("", res{label + ":" + client + ":warnings"}, label + ": " + client);
         }
     }
 
-    private static string getWarning(string protocol, list<string> options) {
-        return sprintf("WARN: KafkaConnection \"k\": the connection uses %s: the options %y have no effect with its "
-            "\"security.protocol\" option, which is \"PLAINTEXT\" if it is not given; the possible values are %s",
-            Missing{protocol}, options, Values);
+    private static string getNoProtocolError(list<string> options) {
+        return sprintf("CONNECTION-OPTION-ERROR: connection \"k\" has the options %y, but no \"security.protocol\" "
+            "option, without which it uses no TLS and no login; give this option with one of the possible values, or "
+            "remove the other options: %s", options, Values);
     }
 
     private static string getError(string protocol, list<string> options) {

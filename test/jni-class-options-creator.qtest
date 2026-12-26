@@ -59,7 +59,11 @@ JakartaJmsDataProvider::JmsConnection sub jms(hash<auto> opts) {
     return new JakartaJmsDataProvider::JmsConnection(\"m\", \"m\", \"jms://127.0.0.1:1\", {}, opts);
 }
 
+# options of a login are used only with a security protocol that has one (qore#9812)
 KafkaDataProvider::KafkaConnection sub kafka(hash<auto> opts) {
+    if (select keys opts, $1 =~ /^sasl\\./) {
+        opts.\"security.protocol\" = \"SASL_PLAINTEXT\";
+    }
     return new KafkaDataProvider::KafkaConnection(\"k\", \"k\", \"kafka://127.0.0.1:1\", {}, opts);
 }
 
