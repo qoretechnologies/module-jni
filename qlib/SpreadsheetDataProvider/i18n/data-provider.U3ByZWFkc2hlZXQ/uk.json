@@ -327,6 +327,54 @@
           "source": "Read the text of the error",
           "message": "Читати текст помилки"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.display_name": {
+          "source": "Merged Cells",
+          "message": "Об'єднані клітинки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
+          "source": "How the cells of merged ranges are read",
+          "message": "Як зчитуються клітинки об'єднаних діапазонів"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.desc": {
+          "source": "How the cells of a merged range are read, in the header row and in the data:\n\n- `first` (the default): a merged range's value is in its first cell only, as the file stores it, and its other cells are empty\n- `fill_right`: each cell of the range's first row has the range's value, so that a group name merged over several columns names each of them; the rows of the range below its first are empty\n- `fill`: each cell of the range has the range's value\n\nOnly the rows that the worksheet holds are read: an empty row under a merged range is not added.  Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
+          "message": "Як зчитуються клітинки об'єднаного діапазону в рядку заголовка та в даних:\n\n- `first` (за замовчуванням): значення об'єднаного діапазону міститься лише в його першій клітинці, як збережено у файлі, а інші клітинки порожні\n- `fill_right`: кожна клітинка першого рядка діапазону отримує його значення, тож назва групи, об'єднана на кілька стовпців, називає кожен із них; рядки нижче залишаються порожніми\n- `fill`: кожна клітинка діапазону отримує його значення\n\nЗчитуються лише рядки, які є на аркуші: порожній рядок під об'єднаним діапазоном не додається.  Об'єднані діапазони, що перекриваються, відхиляються з помилкою `SPREADSHEET-FORMAT-ERROR`.  Для книг `.xlsx` та `.ods` режими `fill_right` і `fill` виконують додатковий прохід по аркушу для збирання об'єднаних діапазонів, що враховується в бюджеті нестиснених байтів читача `4 * max_uncompressed_size`."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.display_name": {
+          "source": "First Cell Only",
+          "message": "Лише перша клітинка"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.short_desc": {
+          "source": "Value in the first cell of the range only",
+          "message": "Значення лише в першій клітинці діапазону"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.display_name": {
+          "source": "Fill Right (First Row)",
+          "message": "Заповнити праворуч (перший рядок)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.short_desc": {
+          "source": "Repeat the value across the first row of the merged range",
+          "message": "Повторити значення в усьому першому рядку об'єднаного діапазону"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.display_name": {
+          "source": "Fill All Cells",
+          "message": "Заповнити всі клітинки"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.short_desc": {
+          "source": "Repeat the value across every cell of the merged range",
+          "message": "Повторити значення в кожній клітинці об'єднаного діапазону"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Включити вихідний рядок"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Включити фізичний номер рядка аркуша (з 1) до кожного запису"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has columns) containing the physical 1-based row number in the worksheet, counting title rows, header rows, and blank rows (skipped or preserved).\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the worksheet already has a column named `source_row`, or if `headers` or `formula_field` uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+          "message": "Якщо `True`, додає до кожного поверненого запису (та до типу запису постачальника, коли аркуш має стовпці) цілочисельне поле `source_row` із фізичним номером рядка на аркуші з 1, враховуючи рядки заголовка, шапки та порожні рядки (пропущені або збережені).\n\nЯкщо `False` (за замовчуванням), записи та тип запису не змінюються.\n\nЯкщо на аркуші вже є стовпець із назвою `source_row`, або якщо `headers` чи `formula_field` використовує назву `source_row`, постачальник викликає `SPREADSHEET-OPTION-ERROR`."
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "Регіон часового поясу"

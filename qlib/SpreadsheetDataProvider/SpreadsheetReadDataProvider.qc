@@ -252,7 +252,10 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
                     "- `fill_right`: each cell of the range's first row has the range's value, so that a group name "
                     "merged over several columns names each of them; the rows of the range below its first are empty\n"
                     "- `fill`: each cell of the range has the range's value\n\n"
-                    "Only the rows that the worksheet holds are read: an empty row under a merged range is not added.",
+                    "Only the rows that the worksheet holds are read: an empty row under a merged range is not added.  "
+                    "Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` "
+                    "workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, "
+                    "which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
                 "allowed_values": (
                     <AllowedValueInfo>{"value": "first", "display_name": "First Cell Only",
                         "short_desc": "Value in the first cell of the range only"},

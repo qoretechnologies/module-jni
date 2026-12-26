@@ -174,8 +174,8 @@ public final class SpreadsheetJavaBridge {
     #! Opens a worksheet of a reader and returns its name (\c worksheet) and its \c columns
     /** @param handle the reader
         @param opts \c worksheet_index, \c header_names, \c headers, \c header_cells, \c data_cells,
-        \c ignore_empty, \c preserve_empty_rows, \c formula_field, \c error_cells, \c column_types,
-        \c type_sample_rows and \c timezone
+        \c ignore_empty, \c preserve_empty_rows, \c formula_field, \c error_cells, \c merged_cells, \c source_row,
+        \c column_types, \c type_sample_rows and \c timezone
     */
     static hash<auto> openWorksheet(string handle, hash<auto> opts) {
         SpreadsheetJavaBridge::checkData(opts);

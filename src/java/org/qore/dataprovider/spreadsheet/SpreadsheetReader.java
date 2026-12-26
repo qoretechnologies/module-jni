@@ -30,11 +30,13 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -613,7 +615,11 @@ public class SpreadsheetReader implements Closeable {
                     }
                 }
                 if (!regions.isEmpty()) {
-                    regions.sort((a, b) -> Integer.compare(a[0], b[0]));
+                    regions.sort((a, b) -> {
+                        int c = Integer.compare(a[0], b[0]);
+                        return c != 0 ? c : Integer.compare(a[2], b[2]);
+                    });
+                    checkNoOverlappingMergedRegions(regions);
                     merged_regions = regions;
                 }
             }
@@ -723,6 +729,34 @@ public class SpreadsheetReader implements Closeable {
             return r;
         }
         return applyMerged(r);
+    }
+
+    // refuses overlapping merged ranges in O(total covered columns) time using a sweep line over active rows
+    private void checkNoOverlappingMergedRegions(List<int[]> regions) {
+        PriorityQueue<int[]> active = new PriorityQueue<int[]>((a, b) -> Integer.compare(a[1], b[1]));
+        BitSet cols = new BitSet();
+        for (int[] r : regions) {
+            while (!active.isEmpty() && active.peek()[1] < r[0]) {
+                int[] done = active.poll();
+                int done_end = Math.min(done[3], limits.max_columns - 1);
+                if (done[2] <= done_end) {
+                    cols.clear(done[2], done_end + 1);
+                }
+            }
+            int start = r[2];
+            int end = Math.min(r[3], limits.max_columns - 1);
+            if (start > end) {
+                continue;
+            }
+            int hit = cols.nextSetBit(start);
+            if (hit >= 0 && hit <= end) {
+                throw new QoreException("SPREADSHEET-FORMAT-ERROR", String.format("worksheet \"%s\" has overlapping "
+                    + "merged cell ranges at row %d, column %s", sheet_name, r[0] + 1,
+                    SheetSource.getColumnName(hit)));
+            }
+            cols.set(start, end + 1);
+            active.add(r);
+        }
     }
 
     // applies merged_cells ("fill_right" or "fill") to a row
@@ -997,8 +1031,8 @@ public class SpreadsheetReader implements Closeable {
      * rows, if more than were read; {@code merged}: the merged ranges, 0-based; and {@code formulas}: the formula
      * text by A1 reference) and {@code named_ranges}
      *
-     * A value is a string, a number, a boolean or a date (in the time zone of the reader); an error cell has no
-     * value.
+     * A value is a string, a number, a boolean or a date (in the time zone of the reader); an error cell holds its
+     * error text (for example {@code #DIV/0!} or {@code #N/A}).
      *
      * @param max_rows the most rows read for each worksheet; the others are counted
      *

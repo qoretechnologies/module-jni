@@ -327,6 +327,54 @@
           "source": "Read the text of the error",
           "message": "Leer el texto del error"
         },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.display_name": {
+          "source": "Merged Cells",
+          "message": "Celdas combinadas"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.short_desc": {
+          "source": "How the cells of merged ranges are read",
+          "message": "Cómo se leen las celdas de los rangos combinados"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.desc": {
+          "source": "How the cells of a merged range are read, in the header row and in the data:\n\n- `first` (the default): a merged range's value is in its first cell only, as the file stores it, and its other cells are empty\n- `fill_right`: each cell of the range's first row has the range's value, so that a group name merged over several columns names each of them; the rows of the range below its first are empty\n- `fill`: each cell of the range has the range's value\n\nOnly the rows that the worksheet holds are read: an empty row under a merged range is not added.  Overlapping merged ranges are refused with `SPREADSHEET-FORMAT-ERROR`.  For `.xlsx` and `.ods` workbooks, `fill_right` and `fill` read the worksheet in an extra pass to collect merged ranges, which counts against the reader's `4 * max_uncompressed_size` uncompressed-bytes budget.",
+          "message": "Cómo se leen las celdas de un rango combinado en la fila de encabezado y en los datos:\n\n- `first` (valor predeterminado): el valor de un rango combinado aparece solo en su primera celda, tal como lo almacena el archivo, y las demás celdas quedan vacías\n- `fill_right`: cada celda de la primera fila del rango recibe el valor del rango, de modo que un nombre de grupo combinado en varias columnas nombra cada una; las filas inferiores quedan vacías\n- `fill`: cada celda del rango recibe el valor del rango\n\nSolo se leen las filas que contiene la hoja: no se añade ninguna fila vacía bajo un rango combinado.  Los rangos combinados superpuestos se rechazan con `SPREADSHEET-FORMAT-ERROR`.  Para libros `.xlsx` y `.ods`, `fill_right` y `fill` leen la hoja en una pasada adicional para recopilar los rangos combinados, lo que cuenta contra el presupuesto de `4 * max_uncompressed_size` bytes sin comprimir del lector."
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.display_name": {
+          "source": "First Cell Only",
+          "message": "Solo primera celda"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpcnN0.short_desc": {
+          "source": "Value in the first cell of the range only",
+          "message": "Valor solo en la primera celda del rango"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.display_name": {
+          "source": "Fill Right (First Row)",
+          "message": "Rellenar a la derecha (primera fila)"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGxfcmlnaHQ.short_desc": {
+          "source": "Repeat the value across the first row of the merged range",
+          "message": "Repetir el valor en toda la primera fila del rango combinado"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.display_name": {
+          "source": "Fill All Cells",
+          "message": "Rellenar todas las celdas"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.bWVyZ2VkX2NlbGxz.allowed-value.c3RyaW5nOmZpbGw.short_desc": {
+          "source": "Repeat the value across every cell of the merged range",
+          "message": "Repetir el valor en cada celda del rango combinado"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.display_name": {
+          "source": "Include Source Row",
+          "message": "Incluir fila de origen"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.short_desc": {
+          "source": "Include the physical 1-based worksheet row number in each record",
+          "message": "Incluir el número físico de fila (basado en 1) de la hoja en cada registro"
+        },
+        "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.c291cmNlX3Jvdw.desc": {
+          "source": "If `True`, adds an integer field `source_row` to every returned record (and to the provider's record type when the worksheet has columns) containing the physical 1-based row number in the worksheet, counting title rows, header rows, and blank rows (skipped or preserved).\n\nIf `False` (the default), records and the record type are unchanged.\n\nIf the worksheet already has a column named `source_row`, or if `headers` or `formula_field` uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+          "message": "Si es `True`, añade un campo entero `source_row` a cada registro devuelto (y al tipo de registro del proveedor cuando la hoja tiene columnas) con el número físico de fila basado en 1 en la hoja, contando filas de título, encabezado y filas vacías (omitidas o conservadas).\n\nSi es `False` (valor predeterminado), los registros y el tipo de registro no cambian.\n\nSi la hoja ya tiene una columna llamada `source_row`, o si `headers` o `formula_field` usa el nombre `source_row`, el proveedor lanza `SPREADSHEET-OPTION-ERROR`."
+        },
         "app.U3ByZWFkc2hlZXQ.action.cmVhZA.option.dGltZXpvbmU.display_name": {
           "source": "Timezone Region",
           "message": "Región de zona horaria"

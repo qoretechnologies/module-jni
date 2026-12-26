@@ -465,9 +465,11 @@ binary xlsx = rv.data;
     @ref DataProvider::TabularWorkbookProfileDataType): \c max_rows, \c sample_rows, \c header_row and \c redact
     (samples redacted to their shape by default).  Each worksheet is read as raw cells, with hidden worksheets, merged
     ranges, the formula text of the cells and the named ranges, and profiled with
-    @ref DataProvider::TabularProfiler "TabularProfiler", so an \c .xlsx or \c .xls workbook has the profile that the
-    ExcelDataProvider module gives it.  A cell with an error has no value, as in the ExcelDataProvider module's
-    profile, also in an \c .ods spreadsheet (the OdsDataProvider module's profile reads such a cell's stored value).
+    @ref DataProvider::TabularProfiler "TabularProfiler".  A cell with an error (such as \c #N/A, \c #DIV/0!, or
+    \c #REF!) holds its error marker text across \c .xlsx, \c .xls, and \c .ods so error cells count as non-empty,
+    matching @ref OdsDataProvider::OdsProfileDataProvider "OdsProfileDataProvider" (this differs from
+    @ref ExcelDataProvider::ExcelProfileDataProvider "ExcelProfileDataProvider", which reads no value for error cells).
+    Real blank cells remain empty.
     The \c path option of the request is refused with \c SPREADSHEET-OPTION-ERROR; the cells kept for all worksheets
     are at most 10000000, and more raise \c SPREADSHEET-LIMIT-ERROR.
 
@@ -584,9 +586,9 @@ workbook may expand to when it is read; all parts read together may expand to fo
       @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readWorkbookGrid() and
       @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider "SpreadsheetProfileDataProvider" across \c .xlsx,
       \c .xls, and \c .ods so error cells count as non-empty and match
-      @ref OdsDataProvider::OdsProfileDataProvider "OdsProfileDataProvider" and
-      @ref ExcelDataProvider::ExcelProfileDataProvider "ExcelProfileDataProvider" while keeping real blanks empty and
-      leaving the default \c error_cells="fail" read policy unchanged
+      @ref OdsDataProvider::OdsProfileDataProvider "OdsProfileDataProvider" (differing from
+      @ref ExcelDataProvider::ExcelProfileDataProvider "ExcelProfileDataProvider", which reads no value for error
+      cells) while keeping real blanks empty and leaving the default \c error_cells="fail" read policy unchanged
 
     @section spreadsheetdataprovider_v1_2 SpreadsheetDataProvider v1.2
     - added @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readWorkbookGrid() to read an \c .xlsx,

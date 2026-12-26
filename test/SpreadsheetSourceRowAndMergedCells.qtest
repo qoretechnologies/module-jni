@@ -52,7 +52,8 @@ public class SpreadsheetSourceRowAndMergedCellsTest inherits QUnit::Test {
         addTestCase("source_row numbering across xlsx, xls, ods with blanks and multi-sheet", \testSourceRow());
         addTestCase("source_row collisions with headers, worksheet column, and formula_field", \testSourceRowCollisions());
         addTestCase("merged_cells first, fill_right, and fill across xlsx, xls, and ods", \testMergedCells());
-        addTestCase("merged_cells header collision and invalid mode errors", \testMergedCellErrors());
+        addTestCase("merged_cells 2D multi-row/col range and empty-first-cell range", \testMerged2DAndEmptyFirst());
+        addTestCase("merged_cells header collision, overlapping ranges, and invalid mode errors", \testMergedCellErrors());
         addTestCase("source_row and merged_cells work in a sandboxed Program", \testSandboxed());
         set_return_value(main());
     }
@@ -407,6 +408,21 @@ public class SpreadsheetSourceRowAndMergedCellsTest inherits QUnit::Test {
             }, NOTHING, fmt + ": merged header collision");
         }
 
+        # Overlapping merged ranges must be refused with SPREADSHEET-FORMAT-ERROR
+        foreach bool xls in ((False, True)) {
+            string fmt = xls ? "xls" : "xlsx";
+            binary overlap_wb = createOverlappingMergedExcel(xls);
+            foreach string mode in (("fill_right", "fill")) {
+                assertThrows("SPREADSHEET-FORMAT-ERROR", "overlapping merged cell ranges", sub () {
+                    new SpreadsheetReadDataProvider({
+                        "data": overlap_wb,
+                        "header_names": True,
+                        "merged_cells": mode,
+                    });
+                }, NOTHING, fmt + " " + mode + ": overlapping merged ranges refused");
+            }
+        }
+
         # Repeated failing opens must not leak open readers
         for (int i = 0; i < 10; ++i) {
             assertThrows("SPREADSHEET-OPTION-ERROR", sub () {
@@ -417,6 +433,136 @@ public class SpreadsheetSourceRowAndMergedCellsTest inherits QUnit::Test {
                     "merged_cells": "fill_right",
                 });
             });
+        }
+    }
+
+    private binary createOverlappingMergedExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        auto sh = wb.createSheet("Overlap");
+        auto h = sh.createRow(0);
+        h.createCell(0).setCellValue("A");
+        h.createCell(1).setCellValue("B");
+        h.createCell(2).setCellValue("C");
+        h.createCell(3).setCellValue("D");
+        auto r1 = sh.createRow(1);
+        r1.createCell(0).setCellValue("X");
+        auto r2 = sh.createRow(2);
+        r2.createCell(3).setCellValue("Y");
+        sh.addMergedRegionUnsafe(new CellRangeAddress(1, 2, 0, 2));
+        sh.addMergedRegionUnsafe(new CellRangeAddress(1, 2, 1, 3));
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary createMerged2DExcel(bool xls) {
+        auto wb = xls ? new HSSFWorkbook() : new XSSFWorkbook();
+        on_exit wb.close();
+        auto sh = wb.createSheet("Grid2D");
+        auto h = sh.createRow(0);
+        h.createCell(0).setCellValue("A");
+        h.createCell(1).setCellValue("B");
+        h.createCell(2).setCellValue("Val");
+        # 2x2 merged block A2:B3 with value "Block"
+        auto r1 = sh.createRow(1);
+        r1.createCell(0).setCellValue("Block");
+        r1.createCell(2).setCellValue(10.0);
+        auto r2 = sh.createRow(2);
+        r2.createCell(2).setCellValue(20.0);
+        sh.addMergedRegion(new CellRangeAddress(1, 2, 0, 1));
+        # 2x2 merged block A4:B5 with empty top-left cell
+        auto r3 = sh.createRow(3);
+        r3.createCell(2).setCellValue(40.0);
+        auto r4 = sh.createRow(4);
+        r4.createCell(2).setCellValue(50.0);
+        sh.addMergedRegion(new CellRangeAddress(3, 4, 0, 1));
+        ByteArrayOutputStream out();
+        wb.write(out);
+        return out.toByteArray();
+    }
+
+    private binary createMerged2DOds() {
+        string content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<office:document-content"
+            + " xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+            + " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+            + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
+            + " office:version=\"1.2\">"
+            + "<office:body><office:spreadsheet>"
+            + "<table:table table:name=\"Grid2D\">"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>A</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>B</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Val</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\" table:number-columns-spanned=\"2\" table:number-rows-spanned=\"2\"><text:p>Block</text:p></table:table-cell>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"10\"><text:p>10</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:covered-table-cell/>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"20\"><text:p>20</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell table:number-columns-spanned=\"2\" table:number-rows-spanned=\"2\"/>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"40\"><text:p>40</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:covered-table-cell/>"
+            + "<table:covered-table-cell/>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"50\"><text:p>50</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>"
+            + "</office:spreadsheet></office:body></office:document-content>";
+        return buildOdsZip(content);
+    }
+
+    testMerged2DAndEmptyFirst() {
+        hash<string, binary> fx = {
+            "xlsx": createMerged2DExcel(False),
+            "xls": createMerged2DExcel(True),
+            "ods": createMerged2DOds(),
+        };
+        foreach string fmt in (Formats) {
+            list<hash<auto>> r_first = map $1, (new SpreadsheetReadDataProvider({
+                "data": fx{fmt},
+                "header_names": True,
+                "merged_cells": "first",
+            })).searchRecords();
+            assertEq((
+                {"A": "Block", "B": NOTHING, "Val": 10},
+                {"A": NOTHING, "B": NOTHING, "Val": 20},
+                {"A": NOTHING, "B": NOTHING, "Val": 40},
+                {"A": NOTHING, "B": NOTHING, "Val": 50},
+            ), r_first, fmt + ": 2D merged_cells=first");
+
+            list<hash<auto>> r_right = map $1, (new SpreadsheetReadDataProvider({
+                "data": fx{fmt},
+                "header_names": True,
+                "merged_cells": "fill_right",
+            })).searchRecords();
+            assertEq((
+                {"A": "Block", "B": "Block", "Val": 10},
+                {"A": NOTHING, "B": NOTHING, "Val": 20},
+                {"A": NOTHING, "B": NOTHING, "Val": 40},
+                {"A": NOTHING, "B": NOTHING, "Val": 50},
+            ), r_right, fmt + ": 2D merged_cells=fill_right");
+
+            list<hash<auto>> r_fill = map $1, (new SpreadsheetReadDataProvider({
+                "data": fx{fmt},
+                "header_names": True,
+                "merged_cells": "fill",
+            })).searchRecords();
+            assertEq((
+                {"A": "Block", "B": "Block", "Val": 10},
+                {"A": "Block", "B": "Block", "Val": 20},
+                {"A": NOTHING, "B": NOTHING, "Val": 40},
+                {"A": NOTHING, "B": NOTHING, "Val": 50},
+            ), r_fill, fmt + ": 2D merged_cells=fill (empty first cell stays empty)");
         }
     }
 
