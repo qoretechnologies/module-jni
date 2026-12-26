@@ -103,9 +103,8 @@ public final class Utf8Driver implements java.sql.Driver {
         });
     }
 
-    // the result set of a statement: one row with a column for each label
-    private static ResultSet resultSet(List<String> values) {
-        ResultSetMetaData md = proxy(ResultSetMetaData.class, (p, method, args) -> {
+    private static ResultSetMetaData resultMetadata() {
+        return proxy(ResultSetMetaData.class, (p, method, args) -> {
             switch (method.getName()) {
                 case "getColumnCount": return labels.length;
                 case "getColumnLabel":
@@ -120,6 +119,11 @@ public final class Utf8Driver implements java.sql.Driver {
                 default: return defaultValue(method);
             }
         });
+    }
+
+    // the result set of a statement: one row with a column for each label
+    private static ResultSet resultSet(List<String> values) {
+        ResultSetMetaData md = resultMetadata();
         int[] row = {0};
         boolean[] wasNull = {false};
         return proxy(ResultSet.class, (p, method, args) -> {
@@ -151,6 +155,7 @@ public final class Utf8Driver implements java.sql.Driver {
         ResultSet[] current = {null};
         return proxy(PreparedStatement.class, (p, method, args) -> {
             switch (method.getName()) {
+                case "getMetaData": return resultMetadata();
                 case "setString": {
                     synchronized (Utf8Driver.class) {
                         int i = (Integer) args[0] - 1;
