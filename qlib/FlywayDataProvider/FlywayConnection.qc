@@ -98,6 +98,17 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
     private:internal {
         #! The code-selecting members (\c url and normalized \c locations) recorded at creation/deserialization (qore#8315)
         transient *hash<auto> creator_code_members;
+
+        #! True if the connection has only the values that it was given, as sandboxed code created it
+        /** Taken when the connection is created, also when it is deserialized, as creator_code_members
+        */
+        transient bool creator_own_values = True;
+
+        #! The user name and the password, as the connection's creator set them
+        /** Taken when the connection is created, also when it is deserialized: code that changes one of these members
+            chooses the login (see hasOwnValues())
+        */
+        transient *hash<auto> creator_login;
     }
 
     #! Creates the object from the arguments
@@ -146,6 +157,8 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
             "url": copts.url,
             "locations": locations,
         };
+        creator_own_values = Jni::org::qore::jni::jdbc_own_values_required();
+        creator_login = FlywayConnection::getLogin(copts);
     }
 
     #! Reads, normalizes once, and checks the connection options and any caller overrides (qore#8315)
@@ -312,6 +325,31 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         return src.getCheckedFlywayOptions(constructor_options);
     }
 
+    #! Returns True if a connection made with the given values has only its own values
+    /** The creator of the connection chose its values, and the calling code chooses the options that it gives and the
+        login if a member with it was changed after the connection was created (see @ref jdbc_own_values in the
+        documentation of the jni module).  A static method, as getCheckedOptions()
+
+        @param conn the connection
+        @param login_opts the options that the connection is made with, read once for this check and for their use
+        @param options the options that the calling code gives, if any
+
+        @return True if the driver is not given any value of the process
+    */
+    static bool hasOwnValues(FlywayConnection conn, hash<auto> login_opts, *hash<auto> options) {
+        return conn.creator_own_values
+            || ((options || conn.creator_login !== FlywayConnection::getLogin(login_opts))
+                && Jni::org::qore::jni::jdbc_own_values_required());
+    }
+
+    #! Returns the user name and the password of the options
+    private:internal static hash<auto> getLogin(hash<auto> login_opts) {
+        return {
+            "user": login_opts.user,
+            "password": login_opts.password,
+        };
+    }
+
     #! Returns options that can be used to create Flyway data providers
     /** The \c url key is the JDBC URL that the driver is given: the \c url option, or, if the connection has no
         \c url option, the URL of the connection itself, which is then a JDBC URL (as \c jdbc:postgresql://host/db).
@@ -364,7 +402,8 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         @return the connection object
     */
     private object getImpl(bool connect = True, *hash<auto> rtopts) {
-        return get_flyway_runner(getCheckedFlywayOptions(rtopts), False);
+        hash<auto> copts = getCheckedFlywayOptions(rtopts);
+        return get_flyway_runner(copts, False, FlywayConnection::hasOwnValues(self, copts, rtopts));
     }
 }
 }

@@ -228,40 +228,8 @@ public class QoreJavaDynamicApi {
         return QoreJavaApi.openJdbcConnection(() -> {
             Driver driver = DriverManager.getDriver(url);
             String name = driver.getClass().getName();
-            StringBuilder names = new StringBuilder();
-            boolean expected = false;
-            for (String driverClass : driverClasses) {
-                int at = driverClass.indexOf('@');
-                String cls = driverClass.substring(0, at);
-                int dot = driverClass.indexOf('.', at);
-                int major = Integer.parseInt(driverClass.substring(at + 1, dot));
-                int minor = Integer.parseInt(driverClass.substring(dot + 1));
-                if (names.length() > 0) {
-                    names.append(", ");
-                }
-                names.append(cls);
-                if (major > 0 || minor > 0) {
-                    names.append(" ").append(major).append(".").append(minor).append(" or later");
-                }
-                if (!cls.equals(name)) {
-                    continue;
-                }
-                int dmajor = driver.getMajorVersion();
-                if (dmajor < major || (dmajor == major && driver.getMinorVersion() < minor)) {
-                    throw new SecurityException("the JDBC driver of class '" + name + "' that accepts the URL has "
-                        + "version " + dmajor + "." + driver.getMinorVersion() + ", which is older than version "
-                        + major + "." + minor + ", the first that has the properties that turn off the features "
-                        + "that reach local files or the credentials of the host for code restricted from the "
-                        + "filesystem, the network, external processes, uncontrolled APIs or embedded logic");
-                }
-                expected = true;
-                break;
-            }
-            if (!expected) {
-                throw new SecurityException("the JDBC driver of class '" + name + "' that accepts the URL is not "
-                    + "one of the allow-listed drivers for code restricted from the filesystem, the network, "
-                    + "external processes, uncontrolled APIs or embedded logic: " + names);
-            }
+            QoreJavaApi.checkRestrictedJdbcDriver(name, driver.getMajorVersion(), driver.getMinorVersion(),
+                driverClasses);
             Connection connection = driver.connect(url, props);
             if (connection == null) {
                 // a java.base exception: this class is verified when it is defined, before its class loader can see

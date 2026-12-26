@@ -9,10 +9,17 @@
 # filesystem or run Java that its SQL defines for it.  The code that opens the connection is not judged by its parse
 # options: a connection that trusted code chose can be lent to restricted code, which can also open it (a pool grows
 # on the thread that needs a connection)
+#
+# A connection that sandboxed code chose, or that has the no-process-defaults option, has only its own values too: the
+# drivers get properties that turn off the files of the process user, and the user name must be given.  Parse options
+# without a sandbox do not have this effect
 
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
 %requires QUnit
 %requires FsUtil
@@ -160,8 +167,17 @@ nothing sub set_db(Datasource ds, string db) {
     ds.setDBName(db);
 }
 
+# calls a setter that other code gave to this Program
+nothing sub call(code setter, Datasource ds, string v) {
+    setter(ds, v);
+}
+
 nothing sub set_user(Datasource ds, string user) {
     ds.setUserName(user);
+}
+
+nothing sub set_option(Datasource ds, string name, auto val) {
+    ds.setOption(name, val);
 }
 
 # uses a pool that other code chose in a thread of this Program
@@ -179,6 +195,29 @@ int sub use_pool(DatasourcePool pool) {
         throw \"POOL-ERROR\", v;
     }
     return v;
+}
+";
+
+        #! the code of a trusted Program that sets the url option in a system-policy call for its caller
+        const BarrierSource = "%modern
+our code url_setter;
+
+nothing sub set_url(Datasource ds, string url) {
+    ds.setOption(\"url\", url);
+}
+
+# creates the reference before the Program serves any caller
+nothing sub init() {
+    url_setter = \\set_url();
+}
+
+nothing sub set_url_as_system(Datasource ds, string url) {
+    SandboxManager::callWithSystemPolicy(url_setter, (ds, url));
+}
+
+# a reference that is created while a sandboxed caller is served has the caller's sandbox
+nothing sub set_url_for_caller(Datasource ds, string url) {
+    SandboxManager::callWithSystemPolicy(\\set_url(), (ds, url));
 }
 ";
 
@@ -274,6 +313,7 @@ int sub use_pool(DatasourcePool pool) {
             "postgresql://h/db?jaasLogin=true": "parameter 'jaasLogin'",
             "postgresql://h/db?gssEncMode=prefer": "parameter 'gssEncMode'",
             "postgresql://h/db?gsslib=sspi": "parameter 'gsslib'",
+            "postgresql://h/db?sslcert=/tmp/c": "parameter 'sslcert'",
             "mysql://h/db?disabledAuthenticationPlugins=x": "parameter 'disabledAuthenticationPlugins'",
             "mysql://h/db?allowUrlInLocalInfile=true": "parameter 'allowUrlInLocalInfile'",
             "mariadb://h/db?restrictedAuth=auth_gssapi_client": "parameter 'restrictedAuth'",
@@ -313,6 +353,13 @@ int sub use_pool(DatasourcePool pool) {
         addTestCase("the driver of an allowed URL must be the expected class", \driverClassTest());
         addTestCase("pools and other threads", \poolTest());
         addTestCase("the properties of a connection to an allowed driver", \propertiesTest());
+        addTestCase("a connection with only its own values", \ownValuesTest());
+        addTestCase("trusted code that acts as the system for a sandboxed caller", \systemPolicyTest());
+        addTestCase("the user of a connection with only its own values", \ownUserTest());
+        addTestCase("the option for a connection without values of the process", \optionTest());
+        addTestCase("the values of the option", \optionValuesTest());
+        # the last one: it adds the echo drivers to the global classpath
+        addTestCase("modules that connect themselves: the version of the driver", \providerVersionTest());
         set_return_value(main());
     }
 
@@ -366,6 +413,21 @@ int sub use_pool(DatasourcePool pool) {
     private:internal static Program chooser(int opts) {
         Program p(opts);
         p.parse(ChooserSource, "jdbc-restricted-url-chooser");
+        return p;
+    }
+
+    #! returns the same for sandboxed code; the driver connects only if the sandbox trusts it with uncontrolled APIs
+    private:internal static Program sandboxed(int opts, bool trusted = True) {
+        SandboxManager sm();
+        sm.setNetworkDefaultPolicy(True);
+        sm.setFilesystemDefaultPolicy(True);
+%ifdef HAVE_SANDBOX_RAW_DATASOURCE_POLICY
+        sm.setRawDatasourcePolicy(True);
+%endif
+        sm.setUncontrolledApiPolicy(trusted);
+        Program p(opts);
+        p.setSandboxManager(sm);
+        p.parse(ChooserSource, "jdbc-restricted-url-sandboxed");
         return p;
     }
 
@@ -593,6 +655,318 @@ int sub use_pool(DatasourcePool pool) {
             ds.setOption("url", url);
             ex = open(ds);
             assertRegex("qore-echo-props: \\[\\]", ex.desc ?? "", i.value + ": trusted");
+        }
+    }
+
+    #! opens the datasource with an echo driver and returns the properties that the driver was given
+    private:internal string props(Datasource ds) {
+        *hash<ExceptionInfo> ex = open(ds);
+        *string rv = ((ex.desc ?? "") =~ x/qore-echo-props: \[(.*)\]/)[0];
+        return rv ?? sprintf("%s: %s", ex.err, ex.desc);
+    }
+
+    #! returns a URL of the echo driver
+    private:internal static string echoUrl(string driver, string params = "") {
+        return driver == "sqlserver"
+            ? sprintf("sqlserver://%s;databaseName=db%s", EchoHost, params)
+            : sprintf("%s://%s/db%s", driver, EchoHost, params);
+    }
+
+    #! the properties that a connection with only its own values has for the driver
+    private:internal static string ownProps(string driver) {
+        string rv = EchoDrivers{driver}.props;
+        switch (driver) {
+            case "postgresql": return rv + " password= sslcert=";
+            case "mysql": return rv + " fallbackToSystemKeyStore=false";
+            # the echo driver sorts them
+            case "mariadb": return replace(rv, " restrictedAuth=", " fallbackToSystemKeyStore=false restrictedAuth=");
+        }
+        return rv;
+    }
+
+    ownValuesTest() {
+        hash<auto> conf = {"type": "jdbc", "db": "ignored", "user": "u7867", "options": {"classpath": tmp.path}};
+
+        # sandboxed code that is restricted from the environment or from files
+        foreach int opts in (PO_NO_EXTERNAL_INFO, PO_NO_FILESYSTEM, PO_NO_EXTERNAL_INFO | PO_NO_FILESYSTEM) {
+            Program p = sandboxed(opts);
+            string label = sprintf("0x%x", opts);
+            foreach string driver in (keys EchoDrivers) {
+                Datasource ds(conf);
+                p.callFunction("set_url", ds, echoUrl(driver));
+                assertEq(trim(ownProps(driver) + " user=u7867"), props(ds), label + ": " + driver);
+            }
+            # only the drivers on the list
+            foreach string url in ("h2:mem:x", FixtureUrl) {
+                Datasource ds(conf);
+                p.callFunction("set_url", ds, url);
+                assertRefused(ds, "is sandboxed or restricted .*JDBC driver is not on the list", label + ": " + url);
+            }
+            # a password of the datasource replaces the empty one; the module masks it in the driver's text
+            Datasource ds(conf + {"pass": "invented"});
+            p.callFunction("set_url", ds, echoUrl("postgresql"));
+            assertEq(replace(ownProps("postgresql"), "password=", "password=****") + " user=u7867", props(ds),
+                label + ": password");
+        }
+
+        # the code's own restrictions count also where those of its callers do not, as in a trusted build
+        foreach int opts in (PO_NO_EXTERNAL_INFO, PO_NO_FILESYSTEM) {
+            Datasource ds(conf);
+            SandboxManager::createTrustedBuildCall(sandboxed(opts).getCallReference("set_url"))(ds,
+                echoUrl("postgresql"));
+            assertEq(ownProps("postgresql") + " user=u7867", props(ds), sprintf("trusted build: 0x%x", opts));
+        }
+
+        # code that its sandbox trusts with uncontrolled APIs and that can read the environment and files: the drivers
+        # are limited, as a sandbox restricts its code, and no value of the process is turned off
+        {
+            Datasource ds(conf);
+            sandboxed(PO_DEFAULT).callFunction("set_url", ds, echoUrl("postgresql"));
+            assertEq(EchoDrivers.postgresql.props + " user=u7867", props(ds), "trusted sandbox");
+        }
+        # code that its sandbox does not trust cannot choose a connection at all
+        {
+            Datasource ds(conf);
+            sandboxed(PO_NO_FILESYSTEM, False).callFunction("set_url", ds, echoUrl("postgresql"));
+            assertRefused(ds, "does not trust with uncontrolled APIs", "sandbox without trust");
+        }
+
+        # parse options without a sandbox: the drivers are limited, and no value of the process is turned off
+        foreach hash<auto> i in (RestrictingOptions.pairIterator()) {
+            Datasource ds(conf - "user");
+            chooser(i.value).callFunction("set_url", ds, echoUrl("postgresql"));
+            assertEq(EchoDrivers.postgresql.props, props(ds), i.key);
+        }
+        # and restriction from external information alone does not limit anything
+        {
+            Datasource ds(conf - "user");
+            chooser(PO_NO_EXTERNAL_INFO).callFunction("set_url", ds, echoUrl("postgresql"));
+            assertEq("", props(ds), "PO_NO_EXTERNAL_INFO");
+        }
+    }
+
+    systemPolicyTest() {
+        Program trusted();
+        trusted.parse(BarrierSource, "jdbc-restricted-url-barrier");
+        trusted.callFunction("init");
+        hash<auto> conf = {"type": "jdbc", "db": "ignored", "options": {"classpath": tmp.path}};
+
+        # trusted code that acts as the system for a sandboxed caller chose the connection: not limited, no user name
+        # needed, and no value of the process turned off, as for any other trusted code
+        Program caller = sandboxed(PO_DEFAULT, False);
+        Datasource ds(conf);
+        caller.callFunction("call", trusted.getCallReference("set_url_as_system"), ds, echoUrl("postgresql"));
+        assertEq("", props(ds), "a system-policy call: the properties");
+        ds = new Datasource(conf);
+        caller.callFunction("call", trusted.getCallReference("set_url_as_system"), ds, "h2:mem:x");
+        assertAttempted(ds, "a system-policy call: a driver that is not on the list");
+
+        # but code that has the caller's sandbox is judged by it inside such a call too
+        ds = new Datasource(conf + {"user": "u7867"});
+        caller.callFunction("call", trusted.getCallReference("set_url_for_caller"), ds, echoUrl("postgresql"));
+        assertRefused(ds, "does not trust with uncontrolled APIs", "code with the caller's sandbox");
+
+        # the option applies to a connection of the system too
+        ds = new Datasource(conf + {"options": conf.options + {"no-process-defaults": True}});
+        caller.callFunction("call", trusted.getCallReference("set_url_as_system"), ds, echoUrl("postgresql"));
+        assertRefused(ds, "connection has no user name", "a system-policy call with the option");
+    }
+
+    ownUserTest() {
+        Program p = sandboxed(PO_NO_FILESYSTEM);
+
+        # no user: refused for each driver before the driver is called
+        foreach string driver in (keys EchoDrivers) {
+            Datasource ds({"type": "jdbc", "db": "ignored", "options": {"classpath": tmp.path}});
+            p.callFunction("set_url", ds, echoUrl(driver));
+            assertRefused(ds, "connection has no user name", driver);
+        }
+        foreach string url in ("oracle:thin:@h:1521:ORCL", "db2://h:50000/SAMPLE:currentSchema=S;")  {
+            assertRefused(p.callFunction("new_ds", url), "connection has no user name", url);
+        }
+        # the user in the URL is enough
+        foreach string url in ("oracle:thin:scott/tiger@h:1521:ORCL", "db2://h:50000/SAMPLE:user=x;",
+                "sqlserver://h;databaseName=x; UserName = y", "mysql://h/db?useSSL=true&user=x",
+                "mariadb://h/db?user=x", "postgresql://h/db?user=x&connectTimeout=5")  {
+            assertAttempted(p.callFunction("new_ds", url), url);
+        }
+        # the Oracle driver can take a password from its configuration files
+        {
+            const string Url = "oracle:thin:@h:1521:ORCL";
+            hash<auto> conf = {"type": "jdbc", "db": "ignored", "user": "u"};
+            assertRefused(p.callFunction("new_ds", "oracle:thin:scott@h:1521:ORCL"), "connection has no password",
+                "Oracle, no password");
+            Datasource ds(conf);
+            p.callFunction("set_url", ds, Url);
+            assertRefused(ds, "connection has no password", "Oracle, no password in the datasource");
+            ds = new Datasource(conf + {"pass": "invented"});
+            p.callFunction("set_url", ds, Url);
+            assertAttempted(ds, "Oracle, the password of the datasource");
+            assertAttempted(chooser(PO_NO_FILESYSTEM).callFunction("new_ds", "oracle:thin:scott@h:1521:ORCL"),
+                "Oracle, no password, without a sandbox");
+        }
+        # an empty user in the URL, which would replace the user of the datasource
+        Program plain = chooser(PO_NO_FILESYSTEM);
+        foreach hash<auto> i in ({
+            "postgresql://h/db?user=": "postgresql",
+            "postgresql://h/db?user": "postgresql",
+            "postgresql://h/db?user=&connectTimeout=5": "postgresql",
+            "postgresql://h/db?user=x&user=": "postgresql",
+            "mysql://h/db?user=": "mysql",
+            "mariadb://h/db?user=": "mariadb",
+            "db2://h:50000/db:user=;": "db2",
+            "sqlserver://h;user=": "sqlserver",
+            "sqlserver://h; UserName = ;databaseName=x": "sqlserver",
+        }.pairIterator()) {
+            Datasource ds({"type": "jdbc", "db": "ignored", "user": "u"});
+            p.callFunction("set_url", ds, i.key);
+            assertRefused(ds, sprintf("user in the '%s' JDBC URL is empty", i.value), i.key);
+            assertAttempted(plain.callFunction("new_ds", i.key), i.key + ": without a sandbox");
+        }
+    }
+
+    optionTest() {
+        const string Option = "no-process-defaults";
+        hash<auto> conf = {"type": "jdbc", "db": "ignored", "user": "u7867"};
+        hash<auto> opts = {"classpath": tmp.path, "url": echoUrl("postgresql")};
+        string own = ownProps("postgresql") + " user=u7867";
+
+        # the name in any case, as an option of the constructor and set later
+        foreach string name in (Option, Option.upr(), "No-Process-Defaults") {
+            Datasource ds(conf + {"options": opts + {name: True}});
+            assertEq(own, props(ds), name);
+            ds = new Datasource(conf + {"options": opts});
+            assertEq("user=u7867", props(ds), name + ": without it");
+            ds.setOption(name, True);
+            assertEq(own, props(ds), name + ": set later");
+            ds.setOption(name, False);
+            assertEq("user=u7867", props(ds), name + ": set back");
+        }
+
+        # each driver
+        foreach string driver in (keys EchoDrivers) {
+            Datasource ds(conf + {"options": {"classpath": tmp.path, "url": echoUrl(driver), Option: True}});
+            assertEq(trim(ownProps(driver) + " user=u7867"), props(ds), driver);
+        }
+
+        # no user and drivers that are not on the list
+        assertRefused(new Datasource(conf - "user" + {"options": opts + {Option: True}}), "connection has no user name",
+            "no user");
+        JdbcTransactionDriver::reset();
+        assertRefused(new Datasource(conf + {"options": {"url": FixtureUrl, Option: True}}),
+            "connects with the 'no-process-defaults' option only.*'qore-transaction-test' JDBC driver", "driver");
+        {
+            Datasource ds(conf + {"options": {"url": FixtureUrl, Option: False}});
+            ds.open();
+            on_exit ds.close();
+            assertEq(False, ds.getOption(Option));
+            ds.setOption(Option.upr(), True);
+            assertEq(True, ds.getOption(Option));
+        }
+
+        # sandboxed code cannot turn it off for its connection
+        Program p = sandboxed(PO_NO_FILESYSTEM);
+        Datasource ds(conf + {"options": {"classpath": tmp.path}});
+        p.callFunction("set_url", ds, echoUrl("postgresql"));
+        p.callFunction("set_option", ds, Option, False);
+        assertEq(own, props(ds), "sandboxed: False");
+
+%ifdef QORE_HAVE_DBI_DESTINATION_OPTIONS
+        # the option counts as one that chooses the connection: the code that sets it chose the connection
+        ds = new Datasource(conf + {"options": opts});
+        p.callFunction("set_option", ds, Option, False);
+        assertEq(own, props(ds), "set by sandboxed code");
+%endif
+    }
+
+    #! an option in a datasource string is text; its meaning must not depend on how Qore converts it to a boolean
+    optionValuesTest() {
+        const string Option = "no-process-defaults";
+        const string Source = "
+Datasource sub get(string str) {
+    return new Datasource(str);
+}
+";
+        hash<string, bool> values = {"true": True, "True": True, "YES": True, "on": True, "1": True,
+            "false": False, "False": False, "no": False, "OFF": False, "0": False};
+        string own = ownProps("postgresql") + " user=u7867";
+        foreach string style in ("%new-style\n%strict-bool-eval\n", "%new-style\n%perl-bool-eval\n") {
+            Program p(PO_DEFAULT);
+            p.parse(style + Source, "strings");
+            string format = "jdbc:u7867/x@ignored{classpath=" + tmp.path + ",url=" + echoUrl("postgresql")
+                + "," + Option;
+            string own_pass = replace(own, "password=", "password=****");
+            foreach hash<auto> i in (values.pairIterator()) {
+                Datasource ds = p.callFunction("get", format + "=" + i.key + "}");
+                assertEq(i.value ? own_pass : "password=**** user=u7867", props(ds), style + i.key);
+            }
+            # without a value
+            assertEq(own_pass, props(p.callFunction("get", format + "}")), style);
+            # a value without a clear meaning is an error, which does not show it
+            foreach string value in ("maybe", "2", "tru") {
+                *hash<ExceptionInfo> ex;
+                try {
+                    Datasource ds = p.callFunction("get", format + "=" + value + "}");
+                    ex = open(ds);
+                } catch (hash<ExceptionInfo> e) {
+                    ex = e;
+                }
+                assertEq("JDBC-OPTION-ERROR", ex.err, value + ": " + ex.desc);
+                assertRegex("value of the 'no-process-defaults' option must be a boolean or one of", ex.desc ?? "");
+                assertEq(-1, (ex.desc ?? "").find("maybe"));
+            }
+        }
+
+        # several spellings: one true value is enough
+        hash<auto> opts = {"classpath": tmp.path, "url": echoUrl("postgresql")};
+        foreach hash<auto> more in ({Option: True, Option.upr(): False}, {Option: False, Option.upr(): True}) {
+            Datasource ds({"type": "jdbc", "db": "ignored", "user": "u7867", "options": opts + more});
+            assertEq(own, props(ds), sprintf("%y", more));
+        }
+    }
+
+    #! the JdbcDataProvider and FlywayDataProvider modules check the driver as the jdbc driver does
+    providerVersionTest() {
+        # the class loader of Flyway must see the driver
+        Program loader();
+        loader.loadModule("jni");
+        loader.issueModuleCmd("jni", "global-add-classpath " + tmp.path);
+
+        SandboxManager sm();
+        sm.setNetworkDefaultPolicy(True);
+        sm.setNetworkBindDefaultPolicy(True);
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setUncontrolledApiPolicy(True);
+        Program p(PO_NO_EXTERNAL_INFO);
+        map p.loadModule($1), ("jni", "JdbcDataProvider", "FlywayDataProvider");
+        p.setSandboxManager(sm);
+        p.parse("%modern
+nothing sub jdbc(hash<auto> opts) {
+    JdbcDataProvider dp(opts);
+}
+
+nothing sub flyway(hash<auto> opts) {
+    FlywayDataProvider dp(opts);
+    dp.getChildProviderEx(\"info\").searchRecords().next();
+}
+", "providers");
+        hash<auto> opts = {"url": sprintf("jdbc:postgresql://%s/db", EchoHost), "user": "u7867", "password": "x"};
+        string prop = "qore.echo7867.org.postgresql.Driver.minor";
+        on_exit System::clearProperty(prop);
+        foreach string mod in ("jdbc", "flyway") {
+            foreach hash<auto> i in ({
+                "2": "has version 42\\.2, which is older than version 42\\.3",
+                "3": "qore-echo-props: \\[gssEncMode=disable",
+            }.pairIterator()) {
+                System::setProperty(prop, i.key);
+                *hash<ExceptionInfo> ex;
+                try {
+                    p.callFunction(mod, opts + (mod == "jdbc" ? {"driver_class": "org.postgresql.Driver"} : NOTHING));
+                } catch (hash<ExceptionInfo> ex0) {
+                    ex = ex0;
+                }
+                assertRegex(i.value, ex.desc ?? "", mod + ": 42." + i.key);
+            }
         }
     }
 }

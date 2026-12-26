@@ -29,7 +29,7 @@ class JdbcDestinationOptionsTest inherits QUnit::Test {
         const Sensitive = {"url": True};
 
         #! the options that choose the connection target, as the driver registers them
-        const Destination = ("url", "classpath");
+        const Destination = ("url", "classpath", "no-process-defaults");
 
         #! values for the options that do not choose the connection target; another option is set to True
         const Values = {"lob-max-size": 1024};
