@@ -242,6 +242,38 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
                         "short_desc": "Read the text of the error"},
                 ),
             },
+            "merged_cells": <DataProviderOptionInfo>{
+                "display_name": "Merged Cells",
+                "short_desc": "How the cells of merged ranges are read",
+                "type": AbstractDataProviderType::get(StringOrNothingType),
+                "desc": "How the cells of a merged range are read, in the header row and in the data:\n\n"
+                    "- `first` (the default): a merged range's value is in its first cell only, as the file stores it, "
+                    "and its other cells are empty\n"
+                    "- `fill_right`: each cell of the range's first row has the range's value, so that a group name "
+                    "merged over several columns names each of them; the rows of the range below its first are empty\n"
+                    "- `fill`: each cell of the range has the range's value\n\n"
+                    "Only the rows that the worksheet holds are read: an empty row under a merged range is not added.",
+                "allowed_values": (
+                    <AllowedValueInfo>{"value": "first", "display_name": "First Cell Only",
+                        "short_desc": "Value in the first cell of the range only"},
+                    <AllowedValueInfo>{"value": "fill_right", "display_name": "Fill Right (First Row)",
+                        "short_desc": "Repeat the value across the first row of the merged range"},
+                    <AllowedValueInfo>{"value": "fill", "display_name": "Fill All Cells",
+                        "short_desc": "Repeat the value across every cell of the merged range"},
+                ),
+            },
+            "source_row": <DataProviderOptionInfo>{
+                "display_name": "Include Source Row",
+                "short_desc": "Include the physical 1-based worksheet row number in each record",
+                "type": AbstractDataProviderType::get(SoftBoolType),
+                "desc": "If `True`, adds an integer field `source_row` to every returned record (and to the "
+                    "provider's record type when the worksheet has columns) containing the physical 1-based row "
+                    "number in the worksheet, counting title rows, header rows, and blank rows (skipped or "
+                    "preserved).\n\n"
+                    "If `False` (the default), records and the record type are unchanged.\n\n"
+                    "If the worksheet already has a column named `source_row`, or if `headers` or `formula_field` "
+                    "uses the name `source_row`, the provider raises `SPREADSHEET-OPTION-ERROR`.",
+            },
             "timezone": <DataProviderOptionInfo>{
                 "display_name": "Timezone Region",
                 "short_desc": "The timezone region to use when parsing dates",
@@ -335,6 +367,25 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
         if (exists opts.formula_field && !opts.formula_field.val()) {
             throw "SPREADSHEET-FORMULA-FIELD-ERROR", "the \"formula_field\" option must not be empty";
         }
+        if (exists opts.merged_cells && !inlist(opts.merged_cells, ("first", "fill_right", "fill"))) {
+            throw "SPREADSHEET-OPTION-ERROR", sprintf("invalid \"merged_cells\" option %y; expecting \"first\", "
+                "\"fill_right\", or \"fill\"", opts.merged_cells);
+        }
+        if (opts.source_row) {
+            if (opts.headers) {
+                foreach string h in (opts.headers) {
+                    if (trim(h) == "source_row") {
+                        throw "SPREADSHEET-OPTION-ERROR", sprintf("the \"source_row\" option cannot be enabled "
+                            "because \"headers\" already contains a column named %y; rename the column or disable "
+                            "\"source_row\"", h);
+                    }
+                }
+            }
+            if (opts.formula_field == "source_row") {
+                throw "SPREADSHEET-OPTION-ERROR", "the \"source_row\" option conflicts with \"formula_field\" set to "
+                    "\"source_row\"; choose another name for \"formula_field\"";
+            }
+        }
         SpreadsheetOptions::checkFormat(opts.format);
         # check the limits before the data is read
         SpreadsheetOptions::getLimits(opts);
@@ -386,6 +437,8 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
             "column_types": opts.column_types,
             "type_sample_rows": opts.type_sample_rows,
             "error_cells": opts.error_cells,
+            "source_row": opts.source_row,
+            "merged_cells": opts.merged_cells,
             "timezone": opts.timezone ?? TimeZone::get().region(),
         });
         if (exists columns) {
@@ -502,6 +555,10 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
             rv{opts.formula_field} = new QoreDataField(opts.formula_field, "The formulas of the cells of the row "
                 "by their references, or no value if none of them has a formula",
                 AbstractDataProviderType::get(new Type("*hash<string, string>")));
+        }
+        if (rv && opts.source_row) {
+            rv.source_row = new QoreDataField("source_row", "The 1-based physical row number in the worksheet",
+                AbstractDataProviderType::get(IntType));
         }
         return rv;
     }

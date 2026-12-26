@@ -106,6 +106,18 @@ public class SpreadsheetReader implements Closeable {
     // the field with the formulas of each record's cells; null if not returned
     private String formula_field;
     private String error_cells = "fail";
+    // whether each record includes an integer "source_row" field with the 1-based physical row number
+    private boolean source_row;
+    // how cells of merged ranges are read: "first" (default), "fill_right", or "fill"
+    private String merged_cells = "first";
+    // active merged ranges for the worksheet being read (when merged_cells is "fill_right" or "fill"), sorted by
+    // 0-based first row
+    private List<int[]> merged_regions;
+    private int next_merged_region;
+    private final ArrayList<int[]> open_merged = new ArrayList<int[]>();
+    private final HashMap<int[], Object> merged_anchors = new HashMap<int[], Object>();
+    // 0-based columns filled from a merged cell in the last row returned by sourceRow()
+    private Set<Integer> last_filled_cols;
     private Map<String, String> column_types = new HashMap<String, String>();
     private int type_sample_rows = 100;
 
@@ -428,6 +440,27 @@ public class SpreadsheetReader implements Closeable {
         error_cells = mode;
     }
 
+    /**
+     * Sets whether an integer {@code source_row} field with the 1-based physical worksheet row number is added to each
+     * returned record (default false)
+     */
+    public void setSourceRow(boolean source_row) {
+        this.source_row = source_row;
+    }
+
+    /**
+     * Sets how the cells of merged ranges are read: {@code "first"} (the default), {@code "fill_right"} (each cell of
+     * a range's first row gets the first cell's value), or {@code "fill"} (every cell of the range gets the first
+     * cell's value)
+     */
+    public void setMergedCells(String mode) {
+        if (!"first".equals(mode) && !"fill_right".equals(mode) && !"fill".equals(mode)) {
+            throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("invalid \"merged_cells\" option "
+                + "\"%s\"; expecting \"first\", \"fill_right\", or \"fill\"", mode));
+        }
+        merged_cells = mode;
+    }
+
     /** Sets the number of data rows read to infer the column types (default 100; 0 reads every value as stored) */
     public void setTypeSampleRows(long rows) {
         if (rows < 0 || rows > MAX_SAMPLE_ROWS) {
@@ -555,11 +588,36 @@ public class SpreadsheetReader implements Closeable {
             }
         }
         sheet_name = sheets.get(index).name;
+        if (source_row && "source_row".equals(formula_field)) {
+            throw new QoreException("SPREADSHEET-OPTION-ERROR", "the \"source_row\" option conflicts with "
+                + "\"formula_field\" set to \"source_row\"; choose another name for \"formula_field\"");
+        }
         pending.clear();
         count = 0;
         opened = true;
         ahead = null;
         ended = false;
+        merged_regions = null;
+        if (!"first".equals(merged_cells)) {
+            restart(index);
+            if (!"xls".equals(format)) {
+                while (sourceRow() != null) {
+                }
+            }
+            List<int[]> raw = source.getMerged();
+            if (!raw.isEmpty()) {
+                List<int[]> regions = new ArrayList<int[]>();
+                for (int[] m : raw) {
+                    if (m[1] > m[0] || m[3] > m[2]) {
+                        regions.add(m);
+                    }
+                }
+                if (!regions.isEmpty()) {
+                    regions.sort((a, b) -> Integer.compare(a[0], b[0]));
+                    merged_regions = regions;
+                }
+            }
+        }
         // the data starts in the first column of the data cells, or of the header cells
         first_col = data_col >= 0 ? data_col : Math.max(hcol, 0);
         int max_width = data_end_col >= 0 ? data_end_col - first_col + 1 : Integer.MAX_VALUE;
@@ -577,6 +635,7 @@ public class SpreadsheetReader implements Closeable {
             }
             if (row != null && row.number == hrow) {
                 names = new ArrayList<String>();
+                List<Boolean> filled = new ArrayList<Boolean>();
                 int end = header_end_col >= 0 ? header_end_col : Integer.MAX_VALUE;
                 for (int c = Math.max(hcol, 0); c <= end && c < row.cells.size(); ++c) {
                     Object v = row.cells.get(c);
@@ -584,11 +643,14 @@ public class SpreadsheetReader implements Closeable {
                         break;
                     }
                     names.add(headerText(v));
+                    filled.add(last_filled_cols != null && last_filled_cols.contains(c));
                 }
                 // trailing columns without a name are not columns
                 while (!names.isEmpty() && names.get(names.size() - 1).trim().isEmpty()) {
                     names.remove(names.size() - 1);
+                    filled.remove(filled.size() - 1);
                 }
+                checkFilledHeaders(names, filled);
             }
         }
         if (headers != null && !names_from_row && header_row == 0) {
@@ -628,6 +690,11 @@ public class SpreadsheetReader implements Closeable {
             width = w;
         }
         setColumns(names);
+        if (source_row && col_names.contains("source_row")) {
+            throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("the \"source_row\" option cannot be "
+                + "enabled because worksheet \"%s\" already has a column named \"source_row\"; rename the column or "
+                + "disable \"source_row\"", sheet_name));
+        }
         if (formula_field != null && col_names.contains(formula_field)) {
             throw new QoreException("SPREADSHEET-FORMULA-FIELD-ERROR", String.format("the \"formula_field\" option "
                 + "\"%s\" is the name of a column of worksheet \"%s\"; choose a name that is not a column: %s",
@@ -638,6 +705,10 @@ public class SpreadsheetReader implements Closeable {
 
     // starts a new pass over the rows of the worksheet
     private void restart(int index) {
+        next_merged_region = 0;
+        open_merged.clear();
+        merged_anchors.clear();
+        last_filled_cols = null;
         Poi.call(() -> {
             source.openSheet(index);
             return null;
@@ -646,7 +717,94 @@ public class SpreadsheetReader implements Closeable {
 
     // returns the next row that the worksheet stores, or null at its end
     private SheetSource.Row sourceRow() {
-        return Poi.call(() -> source.nextRow(), "worksheet \"" + sheet_name + "\" cannot be read");
+        SheetSource.Row r = Poi.call(() -> source.nextRow(), "worksheet \"" + sheet_name + "\" cannot be read");
+        if (r == null || merged_regions == null) {
+            last_filled_cols = null;
+            return r;
+        }
+        return applyMerged(r);
+    }
+
+    // applies merged_cells ("fill_right" or "fill") to a row
+    private SheetSource.Row applyMerged(SheetSource.Row row) {
+        int r0 = (int)(row.number - 1);
+        boolean down = "fill".equals(merged_cells);
+        for (int i = open_merged.size() - 1; i >= 0; --i) {
+            if (open_merged.get(i)[1] < r0) {
+                merged_anchors.remove(open_merged.remove(i));
+            }
+        }
+        while (next_merged_region < merged_regions.size() && merged_regions.get(next_merged_region)[0] <= r0) {
+            int[] region = merged_regions.get(next_merged_region++);
+            if (region[1] >= r0) {
+                open_merged.add(region);
+            }
+        }
+        last_filled_cols = null;
+        if (open_merged.isEmpty()) {
+            return row;
+        }
+        ArrayList<Object> cells = null;
+        for (int[] region : open_merged) {
+            Object anchor;
+            if (r0 == region[0]) {
+                anchor = region[2] < row.cells.size() ? row.cells.get(region[2]) : null;
+                if (down && region[1] > r0) {
+                    merged_anchors.put(region, anchor);
+                }
+            } else if (!down) {
+                continue;
+            } else {
+                anchor = merged_anchors.get(region);
+            }
+            if (!hasMergedValue(anchor)) {
+                continue;
+            }
+            if (cells == null) {
+                cells = new ArrayList<Object>(row.cells);
+            }
+            if (last_filled_cols == null) {
+                last_filled_cols = new HashSet<Integer>();
+            }
+            int start_col = r0 == region[0] ? region[2] + 1 : region[2];
+            int end_col = Math.min(region[3], limits.max_columns - 1);
+            while (cells.size() <= end_col) {
+                cells.add(null);
+            }
+            for (int c = start_col; c <= end_col; ++c) {
+                cells.set(c, anchor);
+                last_filled_cols.add(c);
+            }
+        }
+        return cells == null ? row : new SheetSource.Row(row.number, cells, row.formulas);
+    }
+
+    // returns true if a merged range's first cell holds a non-blank value to propagate
+    private static boolean hasMergedValue(Object anchor) {
+        if (anchor == null) {
+            return false;
+        }
+        if (anchor instanceof String) {
+            return !((String)anchor).trim().isEmpty();
+        }
+        return true;
+    }
+
+    // refuses a header row where a merged cell gives its value to more than one header column
+    private static void checkFilledHeaders(List<String> headers, List<Boolean> filled) {
+        HashMap<String, Integer> counts = new HashMap<String, Integer>();
+        for (String h : headers) {
+            counts.merge(h, 1, Integer::sum);
+        }
+        for (int i = 0; i < headers.size() && i < filled.size(); ++i) {
+            if (filled.get(i) && counts.get(headers.get(i)) > 1) {
+                throw new QoreException("SPREADSHEET-OPTION-ERROR", String.format("the header row names more than one "
+                    + "column \"%s\" with the \"merged_cells\" option, as a merged cell gives its value to several "
+                    + "header cells; the values of the columns would replace each other in the records; read the "
+                    + "header row as data, or give the column names with \"headers\"; headers: %s",
+                    headers.get(i), headers));
+            }
+        }
     }
 
     // returns the text of a header cell, as the Excel data provider reads it
@@ -850,6 +1008,7 @@ public class SpreadsheetReader implements Closeable {
         if (max_rows < 1) {
             throw new QoreException("SPREADSHEET-OPTION-ERROR", "max_rows must be positive; got " + max_rows);
         }
+        merged_regions = null;
         List<SheetSource.SheetInfo> sheets = Poi.call(() -> source.getSheets(), "the worksheets of the "
             + describe(format) + " cannot be read");
         source.enableFormulas();
@@ -1033,6 +1192,9 @@ public class SpreadsheetReader implements Closeable {
                 }
             }
             h.put(formula_field, f);
+        }
+        if (source_row) {
+            h.put("source_row", r.number);
         }
         return h;
     }

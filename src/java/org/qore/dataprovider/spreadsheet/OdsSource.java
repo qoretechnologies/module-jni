@@ -258,8 +258,8 @@ final class OdsSource extends SheetSource {
                     long span_cols = getRepeat(xr.getAttributeValue(NS_TABLE, "number-columns-spanned"));
                     long span_rows = getRepeat(xr.getAttributeValue(NS_TABLE, "number-rows-spanned"));
                     if ((span_cols > 1 || span_rows > 1) && number <= SpreadsheetLimits.EXCEL_MAX_ROWS
-                            && col < limits.max_columns && merged.size() < MAX_MERGED) {
-                        merged.add(new int[] {(int)number - 1, (int)Math.min(SpreadsheetLimits.EXCEL_MAX_ROWS,
+                            && col < limits.max_columns) {
+                        addMerged(new int[] {(int)number - 1, (int)Math.min(SpreadsheetLimits.EXCEL_MAX_ROWS,
                             number - 1 + span_rows - 1), col, (int)Math.min(limits.max_columns - 1,
                             col + span_cols - 1)});
                     }
@@ -297,9 +297,6 @@ final class OdsSource extends SheetSource {
         // the formulas are those of the first row of repeated rows, as the ODS data provider reads them
         return new Row(number, cells, formulas);
     }
-
-    // the most merged ranges kept for a worksheet
-    private static final int MAX_MERGED = 100000;
 
     // returns the repeat count of a row or cell
     private static long getRepeat(String v) throws IOException {

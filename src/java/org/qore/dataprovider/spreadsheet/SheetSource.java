@@ -99,6 +99,8 @@ abstract class SheetSource implements Closeable {
         }
     }
 
+    // the most merged ranges kept for a worksheet
+    protected static final int MAX_MERGED = 100000;
     // the limits
     protected final SpreadsheetLimits limits;
     // true if the formula text of the cells is read
@@ -135,6 +137,15 @@ abstract class SheetSource implements Closeable {
         }
         formulas.set(col, formula);
         return formulas;
+    }
+
+    /**
+     * Records a merged range of the worksheet being read, 0-based {first row, last row, first column, last column}
+     */
+    protected void addMerged(int[] range) {
+        if (range != null && merged.size() < MAX_MERGED) {
+            merged.add(range);
+        }
     }
 
     /**

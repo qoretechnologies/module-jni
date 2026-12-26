@@ -48,7 +48,7 @@
 %module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetWriter
 
 module SpreadsheetJavaBridge {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing the fixed Java operations of the SpreadsheetDataProvider module";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -391,6 +391,12 @@ public final class SpreadsheetJavaBridge {
             }
             if (exists opts.error_cells) {
                 r.setErrorCells(opts.error_cells);
+            }
+            if (exists opts.source_row) {
+                r.setSourceRow(opts.source_row);
+            }
+            if (exists opts.merged_cells) {
+                r.setMergedCells(opts.merged_cells);
             }
             if (opts.column_types) {
                 r.setColumnTypes(opts.column_types);
