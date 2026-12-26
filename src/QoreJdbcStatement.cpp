@@ -703,6 +703,10 @@ int QoreJdbcStatement::describeResultSet(Env& env, ExceptionSink* xsink) {
     LocalReference<jobject> info = env.callObjectMethod(rs, Globals::methodResultSetGetMetaData,
         nullptr);
     assert(info);
+    return describeColumns(env, info, xsink);
+}
+
+int QoreJdbcStatement::describeColumns(Env& env, jobject info, ExceptionSink* xsink) {
     jint count = env.callIntMethod(info, Globals::methodResultSetMetaDataGetColumnCount, nullptr);
     //printd(5, "QoreJdbcStatement::describeResultSet() column count: %d\n", count);
     if (!count) {

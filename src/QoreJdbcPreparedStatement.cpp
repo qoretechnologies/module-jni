@@ -62,6 +62,25 @@ int QoreJdbcPreparedStatement::prepare(const QoreString& qstr, const QoreListNod
     return -1;
 }
 
+int QoreJdbcPreparedStatement::execDescribe(ExceptionSink* xsink) {
+    try {
+        Env env;
+        if (!stmt) {
+            prepareStatement(env, sql);
+        }
+        cvec.clear();
+        LocalReference<jobject> info = env.callObjectMethod(stmt, Globals::methodPreparedStatementGetMetaData,
+            nullptr);
+        if (info) {
+            describeColumns(env, info, xsink);
+        }
+        return *xsink ? -1 : 0;
+    } catch (jni::Exception& e) {
+        e.convert(xsink);
+    }
+    return -1;
+}
+
 int QoreJdbcPreparedStatement::exec(ExceptionSink* xsink) {
     try {
         Env env;

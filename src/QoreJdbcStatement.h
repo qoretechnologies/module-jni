@@ -474,6 +474,8 @@ protected:
 
     int bindInternArrayBatch(Env& env, const QoreListNode* args, ExceptionSink* xsink);
 
+    DLLLOCAL int describeColumns(Env& env, jobject info, ExceptionSink* xsink);
+
     //! Describe result set
     DLLLOCAL int describeResultSet(Env& env, ExceptionSink* xsink);
 

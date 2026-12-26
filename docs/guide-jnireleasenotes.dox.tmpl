@@ -6,6 +6,8 @@
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
+    - @ref jdbc_statement_describe "SQLStatement::describe()" reads prepared JDBC metadata without executing the SQL
+      (<a href="https://github.com/qoretechnologies/qore/issues/10030">issue 10030</a>)
     - a @ref jnijdbc_driverguide "jdbc" connection that sandboxed code chose is made only with an allow-listed
       driver and URL, and with a user name, a password and a client certificate that the datasource or the URL gives
       (see @ref jdbc_own_values), also with the \c JdbcDataProvider and \c FlywayDataProvider modules; the new

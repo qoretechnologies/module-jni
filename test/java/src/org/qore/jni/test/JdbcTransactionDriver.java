@@ -518,9 +518,9 @@ public final class JdbcTransactionDriver implements Driver {
         });
     }
 
-    /** A result set with the given columns and one row */
-    private static ResultSet typedResultSet(Column[] columns) {
-        ResultSetMetaData metadata = (ResultSetMetaData) Proxy.newProxyInstance(
+    /** Metadata shared by prepared and executed statements. */
+    private static ResultSetMetaData typedMetadata(Column[] columns) {
+        return (ResultSetMetaData) Proxy.newProxyInstance(
             JdbcTransactionDriver.class.getClassLoader(), new Class<?>[] {ResultSetMetaData.class},
             (proxy, method, args) -> {
                 switch (method.getName()) {
@@ -550,6 +550,10 @@ public final class JdbcTransactionDriver implements Driver {
                     default: throw new SQLFeatureNotSupportedException(method.getName());
                 }
             });
+    }
+
+    private static ResultSet typedResultSet(Column[] columns) {
+        ResultSetMetaData metadata = typedMetadata(columns);
         // 0 = before the row; 1 = on the row; 2 = after the row
         int[] row = {0};
         boolean[] closed = {false};
@@ -691,6 +695,15 @@ public final class JdbcTransactionDriver implements Driver {
                     load((String) args[0]);
                 }
                 switch (name) {
+                    case "getMetaData":
+                        if (results[0].startsWith("typed=")) {
+                            Column[] columns = typedResultSets.get(results[0].substring(6));
+                            if (columns == null) {
+                                throw new SQLException("unknown typed result set");
+                            }
+                            return typedMetadata(columns);
+                        }
+                        return null;
                     case "execute":
                         event("execute:" + sql);
                         index = -1;
@@ -808,6 +821,7 @@ public final class JdbcTransactionDriver implements Driver {
                             throw new SQLException(method.getName() + "(String) called on a PreparedStatement");
                         }
                         switch (method.getName()) {
+                            case "getMetaData": return null;
                             case "execute": {
                                 String operation = "execute:" + sql + ":" + autoCommit;
                                 Loss loss = takeLoss(operation);

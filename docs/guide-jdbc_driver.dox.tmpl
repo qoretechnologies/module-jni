@@ -103,7 +103,9 @@
     digits is returned as an integer in either case.
 
     After the last row has been read, the last result set is still described; SQL without a result set, such as DML,
-    is described with an empty hash.  A statement that has not been executed yet is executed by \c describe().
+    is described with an empty hash.  Before execution, \c describe() uses \c PreparedStatement.getMetaData()
+    without executing the SQL. A null metadata object gives an empty hash. If the JDBC driver raises an
+    exception for this operation, it is reported to the caller.
 
     @par Example
     @code{.py}
