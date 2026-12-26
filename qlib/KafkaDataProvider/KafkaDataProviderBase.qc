@@ -180,7 +180,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         #! The Kafka client options that this module does not support, as a set; see checkSupportedOptions()
         /** Login through an OAuth token service is not supported
 
-            @since KafkaDataProvider 2.1
+            @since KafkaDataProvider 2.2
         */
         const UnsupportedClientOptions = {
             "sasl.oauthbearer.jwks.endpoint.url": True,
@@ -413,7 +413,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         IPv6 address, which can have a zone; it can be in brackets; the port is a number from 0 to 65535, also with
         zeros before it
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.2
     */
     static bool isValidServer(string server) {
         *list<*string> m = (server =~ x/^(?:[0-9a-zA-Z\-._]*:\/\/)?\[?(?:([0-9a-zA-Z\-._]*)|([0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?:%[0-9a-zA-Z\-%._:]*)?)\]?:0*(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])\z/);
@@ -458,7 +458,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         @return the value of the \c security.protocol option in upper case, as the client ignores the case, or
         \c "PLAINTEXT", the client's default, if it is not given
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.2
     */
     static string getSecurityProtocol(*hash<auto> opts) {
         auto protocol = opts."security.protocol";
@@ -477,7 +477,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         @return the sorted names of the options, or @ref nothing if there are none
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.2
     */
     static *list<string> getUnusedSecurityOptions(*hash<auto> opts) {
         string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
@@ -510,7 +510,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         @return \c "no TLS and no login", \c "no TLS", \c "no login", or an empty string
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.2
     */
     static string getMissingSecurity(*hash<auto> opts) {
         string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
@@ -531,7 +531,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         @param opts the client options
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.2
     */
     static bool hasOtherServerProtocol(*hash<auto> opts) {
         string protocol = KafkaDataProviderBase::getSecurityProtocol(opts);
@@ -568,7 +568,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
 
         @throw KAFKA-OPTION-ERROR an option is not supported
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.2
     */
     static checkSupportedOptions(*hash<auto> opts) {
         foreach string opt in (keys opts) {

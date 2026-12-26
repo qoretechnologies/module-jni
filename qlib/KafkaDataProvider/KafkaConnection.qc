@@ -556,7 +556,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         @param conn the connection
         @param opts the options that the client is created from
 
-        @since KafkaDataProvider 2.1
+        @since KafkaDataProvider 2.2
     */
     static logUnusedOptions(KafkaConnection conn, hash<auto> opts) {
         string missing = KafkaDataProviderBase::getMissingSecurity(opts);
