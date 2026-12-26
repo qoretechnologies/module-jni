@@ -652,9 +652,11 @@ foreach hash<auto> column in (result.schemaV2()) {
 
     The connections and data providers of the \c JdbcDataProvider and \c FlywayDataProvider modules, which connect
     without a datasource, follow the same rule: sandboxed code that creates one, or that gives options to one that it
-    was lent, chose the connection, and a connection that trusted code created and lent without options uses the values
-    that trusted code uses.  Other modules that connect with a JDBC driver themselves can use
-    @ref Jni::org::qore::jni::jdbc_own_values_required() "jdbc_own_values_required()" and
+    was lent or changes its user name or password, chose the connection that it makes, and a connection that trusted
+    code created and lent without options uses the values that trusted code uses.  Trusted code that uses such a
+    connection itself makes it as its own, also after sandboxed code has changed the user name or the password; the URL
+    is always the one that the connection was created with.  Other modules that connect with a JDBC driver themselves
+    can use @ref Jni::org::qore::jni::jdbc_own_values_required() "jdbc_own_values_required()" and
     @ref Jni::org::qore::jni::jdbc_get_own_values() "jdbc_get_own_values()".
 
     @subsection jdbc_option_no_process_defaults jdbc no-process-defaults Option

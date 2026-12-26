@@ -86,8 +86,8 @@ public class QoreFlywayRunner implements Closeable {
      * driver completes them with values of the process.
      *
      * @param jdbcUrl        The JDBC connection URL
-     * @param user           The database username
-     * @param password       The database password
+     * @param user           The database username, or {@code null} or empty if there is none
+     * @param password       The database password, or {@code null} or empty if there is none
      * @param locations      The migration script locations (e.g., "filesystem:/path/to/sql")
      * @param schemas        The schemas managed by Flyway; see the other constructors
      * @param table          The name of the schema history table; if {@code null}, Flyway's default is used
@@ -101,8 +101,13 @@ public class QoreFlywayRunner implements Closeable {
         for (int i = 0; i < propertyNames.length; ++i) {
             properties.setProperty(propertyNames[i], propertyValues[i]);
         }
-        properties.setProperty("user", user);
-        properties.setProperty("password", password);
+        // without a login, the connections have that of the URL and of the properties
+        if (user != null && !user.isEmpty()) {
+            properties.setProperty("user", user);
+        }
+        if (password != null && !password.isEmpty()) {
+            properties.setProperty("password", password);
+        }
         FluentConfiguration config = Flyway.configure();
         config.dataSource(new OwnValuesDataSource(config.getClassLoader(), jdbcUrl, properties, driverClasses));
         load(config, locations, schemas, table);
