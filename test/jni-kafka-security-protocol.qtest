@@ -177,7 +177,7 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
     }
 
     noWarningTest() {
-        foreach string label in ("default-values", "lower-case", "server-protocol-same") {
+        foreach string label in ("default-values", "lower-case", "server-protocol-same", "server-protocol-plaintext") {
             foreach string client in (Clients) {
                 assertEq("ok", res{label + ":" + client}, label + ": " + client);
                 assertEq("", res{label + ":" + client + ":warnings"}, label + ": " + client);
@@ -186,28 +186,30 @@ class JniKafkaSecurityProtocolTest inherits QUnit::Test {
     }
 
     serverTest() {
-        string warning = "WARN: KafkaConnection \"k\": a server is given with another security protocol than the one "
-            "of the \"security.protocol\" option, which is used for all servers: the connection uses no TLS and no "
-            "login";
-        foreach string client in (Clients) {
-            assertEq("ok", res{"server-protocol-valid:" + client}, client);
-            assertEq(warning, res{"server-protocol-valid:" + client + ":warnings"}, client);
-            assertEq("ok", res{"server-protocol-additional:" + client}, client);
-            assertEq(warning, res{"server-protocol-additional:" + client + ":warnings"}, client);
-            # the server is not given
-            assertRegex("^JNI-ERROR: .*Invalid url in bootstrap\\.servers", res{"server-protocol:" + client}, client);
-            assertEq(warning, res{"server-protocol:" + client + ":warnings"}, client);
+        string err = "CONNECTION-OPTION-ERROR: connection \"k\" has a server that is given with a protocol, but no "
+            "\"security.protocol\" option, without which it uses no TLS and no login; give this option with one of the "
+            "possible values, and each server as host:port: " + Values;
+        # the server is not given; one of them has a login
+        map checkRefused($1, err), ("server-protocol-valid", "server-protocol-additional", "server-protocol");
+        # a broker that accepts clients without TLS and without a login
+        foreach string kind in ("url", "option") {
+            foreach string scheme in ("SSL", "SASL_SSL", "SASL_PLAINTEXT", "tls") {
+                string label = sprintf("no-protocol-refused:%s:%s", kind, scheme);
+                assertEq(err, res{label}, label);
+                assertEq("", res{label + ":broker"}, label + ": what the broker saw");
+            }
+            string label = sprintf("no-protocol-refused:%s:PLAINTEXT", kind);
+            assertEq("ok", res{label}, label);
+            checkLog(label + ":broker", ("METADATA",), ("TLSv1.3", "SASL_HANDSHAKE"));
         }
         # no result gives a value
         assertEq((), (map $1.key, res.pairIterator(), $1.value =~ /Value[1-6]/), "values in the results");
 
         # connections that exist already
-        foreach string label in ("server-not-given:SSL", "server-changed:SSL", "server-deserialized:SSL",
-                "server-not-given:tls", "server-changed:tls", "server-deserialized:tls") {
-            foreach string client in (Clients) {
-                assertEq("ok", res{label + ":" + client}, label + ": " + client);
-                assertEq(warning, res{label + ":" + client + ":warnings"}, label + ": " + client);
-            }
+        foreach string scheme in ("SSL", "tls") {
+            checkRefused("server-not-given:" + scheme, err);
+            map checkRefused(sprintf("server-%s:%s", $1, scheme), getServerError("PLAINTEXT")),
+                ("changed", "deserialized");
         }
     }
 

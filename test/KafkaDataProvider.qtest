@@ -457,7 +457,9 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         };
         foreach hash<auto> i in (Forms.pairIterator()) {
             assertEq(i.value, KafkaDataProviderBase::isValidServer(i.key), i.key);
-            KafkaConnection conn = getServersConnection("127.0.0.1:1", (i.key,));
+            # a protocol that is given for a server must be the one that the client uses (qore#9812)
+            KafkaConnection conn = getServersConnection("127.0.0.1:1", (i.key,),
+                i.key =~ /^SSL:/ ? {"security.protocol": "SSL"} : NOTHING);
             # an entry that is not a server is not shown
             string shown = i.value ? i.key : "<masked>";
             assertEq((shown,), conn.getInfo().opts."bootstrap.servers", i.key);
@@ -475,6 +477,10 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                 }
                 if (i.value) {
                     assertNothing(desc, i.key);
+                } else if (i.key.startsWith("a%b://")) {
+                    # what is before the host is taken as a protocol, which is checked first
+                    assertTrue((desc ?? "").equalPartial(sprintf("connection %y has a server that is given with a "
+                        "protocol, but no \"security.protocol\" option", conn.name)), i.key);
                 } else {
                     assertTrue((desc ?? "").equalPartial(sprintf("connection %y: ", conn.name)), i.key);
                     assertTrue((desc ?? "").find("server 2 is not in the form host:port") > 0, i.key);
@@ -521,12 +527,12 @@ public class KafkaDataProviderTest inherits QUnit::Test {
     }
 
     #! Returns a connection with the given additional servers
-    private static KafkaConnection getServersConnection(string server, auto servers) {
+    private static KafkaConnection getServersConnection(string server, auto servers, *hash<auto> opts) {
         bool is_list = servers.typeCode() == NT_LIST;
         KafkaConnection conn({
             "name": "kafka-servers",
             "url": "kafka://" + server,
-            "opts": is_list ? {"bootstrap.servers": servers} : {},
+            "opts": opts + (is_list ? {"bootstrap.servers": servers} : {}),
         });
         if (!is_list && exists servers) {
             # a new connection accepts a list only, but code can set the option to a string afterwards

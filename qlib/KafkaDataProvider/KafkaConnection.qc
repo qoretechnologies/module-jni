@@ -535,13 +535,7 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             return;
         }
         refuseUnusedOptions(name, opts);
-        # the client would ignore the protocol of the server; the server is not given, as it can have a login
-        if (KafkaDataProviderBase::hasOtherServerProtocol(getKafkaOptions())) {
-            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y has a server that is given with another protocol "
-                "than the given \"security.protocol\" option, which is %y and is used for all servers; give each "
-                "server as host:port, or use another one of the possible values: %s", name,
-                KafkaDataProviderBase::getSecurityProtocol(opts), KafkaDataProviderBase::SecurityProtocolDesc);
-        }
+        refuseOtherServerProtocol(name, getKafkaOptions());
     }
 
     #! Refuses the client options for TLS or a login if the security protocol does not use them (qore#9812)
@@ -564,25 +558,40 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
             "options: %s", name, unused, missing, KafkaDataProviderBase::SecurityProtocolDesc);
     }
 
+    #! Refuses a server that is given with another protocol than the one that the client uses (qore#9812)
+    /** The client would ignore the protocol of the server, so it would connect without TLS to a server that is given as
+        <tt>SSL://host:9093</tt>.  The error does not give the server, as it can have a login.
+    */
+    private:internal static refuseOtherServerProtocol(string name, *hash<auto> opts) {
+        if (!KafkaDataProviderBase::hasOtherServerProtocol(opts)) {
+            return;
+        }
+        if (opts."security.protocol".val()) {
+            throw "CONNECTION-OPTION-ERROR", sprintf("connection %y has a server that is given with another protocol "
+                "than the given \"security.protocol\" option, which is %y and is used for all servers; give each "
+                "server as host:port, or use another one of the possible values: %s", name,
+                KafkaDataProviderBase::getSecurityProtocol(opts), KafkaDataProviderBase::SecurityProtocolDesc);
+        }
+        throw "CONNECTION-OPTION-ERROR", sprintf("connection %y has a server that is given with a protocol, but no "
+            "\"security.protocol\" option, without which it uses %s; give this option with one of the possible values, "
+            "and each server as host:port: %s", name, KafkaDataProviderBase::getMissingSecurity(opts),
+            KafkaDataProviderBase::SecurityProtocolDesc);
+    }
+
     #! Checks the client options against the security protocol of a connection (qore#9812)
-    /** The data providers call it before they create a client.  A server that is given with another protocol gives a
-        warning, which is logged with the connection's logger, as a data provider has no logger when it is created.
+    /** The data providers call it before they create a client.
 
         @param conn the connection
         @param opts the options that the client is created from
 
-        @throw CONNECTION-OPTION-ERROR there are \c ssl.* or \c sasl.* options that the security protocol does not use
+        @throw CONNECTION-OPTION-ERROR there are \c ssl.* or \c sasl.* options that the security protocol does not use,
+        or a server is given with another protocol
 
         @since KafkaDataProvider 2.2
     */
     static checkUnusedOptions(KafkaConnection conn, hash<auto> opts) {
         refuseUnusedOptions(conn.name, opts);
-        string missing = KafkaDataProviderBase::getMissingSecurity(opts);
-        if (KafkaDataProviderBase::hasOtherServerProtocol(opts)) {
-            conn.warn("KafkaConnection %y: a server is given with another security protocol than the one of the "
-                "\"security.protocol\" option, which is used for all servers%s", conn.name,
-                missing ? ": the connection uses " + missing : "");
-        }
+        refuseOtherServerProtocol(conn.name, opts);
     }
 
     #! Checks the creator's options that name classes or a command, and records the ones that select code (qore#8326)

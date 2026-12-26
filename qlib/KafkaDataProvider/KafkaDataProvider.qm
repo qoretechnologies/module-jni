@@ -181,9 +181,10 @@ module KafkaDataProvider {
     - added the \c security.protocol option of the connection, which TLS and a login need; a connection whose given
       protocol does not use its \c ssl.* or \c sasl.* options, or that has a server given with another protocol, is
       refused (\c CONNECTION-OPTION-ERROR)
-    - <b>Behavior change</b>: a connection with \c ssl.* or \c sasl.* options but without the \c security.protocol
-      option is refused when a client is created (\c CONNECTION-OPTION-ERROR); before, the client connected without
-      TLS and without a login.  Without any of these options, a connection works as before
+    - <b>Behavior change</b>: a connection without the \c security.protocol option that has \c ssl.* or \c sasl.*
+      options, or a server given with another protocol than \c PLAINTEXT (as <tt>SSL://host:9093</tt>), is refused
+      when a client is created (\c CONNECTION-OPTION-ERROR); before, the client connected without TLS and without a
+      login.  Without any of these, a connection works as before
       (<a href="https://github.com/qoretechnologies/qore/issues/9812">issue 9812</a>)
     - fixed the \c bootstrap.servers option of the connection, which was ignored: its servers are used in addition to
       the server of the URL, and are checked and masked as it is; the servers in the information and debug messages of

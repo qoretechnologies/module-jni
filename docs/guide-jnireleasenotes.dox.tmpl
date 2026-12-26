@@ -388,9 +388,10 @@
     - KafkaDataProvider: a Kafka connection accepts the \c security.protocol option, which TLS and a login need (see
       @ref jni_kafka_security)
       (<a href="https://github.com/qoretechnologies/qore/issues/9812">issue 9812</a>):
-      - <b>Behavior change</b>: a connection that has \c ssl.* or \c sasl.* options but not this option is refused
-        when a client is created; before, the client connected without TLS and without a login.  Give such a connection
-        the option (ex: \c SASL_SSL).  A connection without any of these options works as before
+      - <b>Behavior change</b>: a connection without this option that has \c ssl.* or \c sasl.* options, or a server
+        given with another protocol than \c PLAINTEXT (as <tt>SSL://host:9093</tt>), is refused when a client is
+        created; before, the client connected without TLS and without a login.  Give such a connection the option (ex:
+        \c SASL_SSL).  A connection without any of these works as before
       - a new connection with the option is refused if it has options or a server that do not match the protocol
 
     - Fixed: KafkaDataProvider: the \c bootstrap.servers option of a Kafka connection was ignored; the client now uses
