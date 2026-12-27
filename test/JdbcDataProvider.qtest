@@ -43,6 +43,8 @@
 %module-cmd(jni) global-add-relative-classpath qore-jni-test.jar
 %module-cmd(jni) import org.qore.jni.test.JdbcTransactionDriver
 
+%include LentClientCloseTest.qc
+
 %exec-class JdbcDataProviderTest
 
 public class JdbcDataProviderTest inherits QUnit::Test {
@@ -75,6 +77,7 @@ public class JdbcDataProviderTest inherits QUnit::Test {
         addTestCase("negative: missing user", \testNegativeMissingUser());
         addTestCase("child providers", \testChildProviders());
         addTestCase("open work when a provider is deleted", \testCloseConnection());
+        addTestCase("a provider that was lent to restricted code is deleted", \testCloseLent());
         addTestCase("query provider", \testQueryProvider());
         addTestCase("tables provider", \testTablesProvider());
         addTestCase("table provider info", \testTableProviderInfo());
@@ -189,6 +192,82 @@ public class JdbcDataProviderTest inherits QUnit::Test {
 
         assertEq(("rollback", "abort", "close"), run(False, "rollback", "abort"),
             "no abort(), as before JDBC 4.1: the connection is always closed");
+    }
+
+    #! Returns the events of the test driver that end a connection
+    private static list<string> getEndEvents() {
+        list<string> rv = ();
+        foreach string event in (JdbcTransactionDriver::events()) {
+            if (inlist(event, ("rollback", "abort", "close"))) {
+                rv += event;
+            }
+        }
+        return rv;
+    }
+
+    #! the connection is closed if the last reference to a provider ends in code that it was lent to
+    testCloseLent() {
+        int opened = 0;
+        foreach bool auto_commit in ((True, False)) {
+            string label = auto_commit ? "auto-commit" : "open transaction";
+            LentClientCloseTest::check(self, label, AbstractDataProvider sub () {
+                JdbcTransactionDriver::reset();
+                JdbcTransactionDriver::setCommitAtClose();
+                JdbcDataProvider dp({"url": "jdbc:qore-transaction-test:fixture", "user": "user", "password": "pass"});
+                if (!auto_commit) {
+                    dp.getConnection().setAutoCommit(False);
+                }
+                dp.getConnection().prepareStatement("write").execute();
+                opened = 1;
+                return dp;
+            }, int sub () {
+                if (!opened) {
+                    return 0;
+                }
+                list<string> events = JdbcDataProviderTest::getEndEvents();
+                if (!events) {
+                    return 1;
+                }
+                assertEq(auto_commit ? ("close",) : ("rollback", "close"), events, label);
+                assertEq(auto_commit ? 1 : 0, JdbcTransactionDriver::durable(), label + ": the work that is stored");
+                opened = 0;
+                return 0;
+            });
+        }
+
+        # also in a cancelled thread
+        JdbcTransactionDriver::reset();
+        JdbcTransactionDriver::setCommitAtClose();
+        Program p(PO_NEW_STYLE | PO_NO_UNCONTROLLED_APIS);
+        p.setSandboxManager(new SandboxManager());
+        p.parse(LentClientCloseTest::Src, "restricted");
+        {
+            JdbcDataProvider dp({"url": "jdbc:qore-transaction-test:fixture", "user": "user", "password": "pass"});
+            dp.getConnection().setAutoCommit(False);
+            dp.getConnection().prepareStatement("write").execute();
+            p.callFunction("take", dp);
+        }
+        Counter go(1);
+        Counter done(1);
+        int tid = background sub () {
+            on_exit done.dec();
+            defer_thread_cancel(sub () {
+                go.waitForZero();
+                p.callFunction("drop");
+            });
+        }();
+        cancel_thread(tid);
+        go.dec();
+        assertEq(0, done.waitForZero(60s), "the thread has ended");
+        assertEq(("rollback", "close"), JdbcDataProviderTest::getEndEvents(), "cancelled thread");
+        assertEq(0, JdbcTransactionDriver::durable(), "cancelled thread: nothing is stored");
+
+        # the class that closes the connections cannot be reached outside the module
+        foreach string name in (("Priv::JdbcConnectionCloser", "JdbcConnectionCloser",
+            "JdbcDataProvider::Priv::JdbcConnectionCloser")) {
+            assertThrows("UNKNOWN-CLASS", Class sub () { return Class::forName(name); });
+            assertThrows("UNKNOWN-CLASS", sub () { call_static_method(name, "init"); });
+        }
     }
 
     #! statements with scripted results ("multi:" SQL; see JdbcTransactionDriver); like the SQL Server driver, the
