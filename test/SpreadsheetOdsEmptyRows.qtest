@@ -1,0 +1,887 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%no-child-restrictions
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires Util
+%requires jni
+%requires DataProvider
+%requires SpreadsheetDataProvider
+%requires OdsDataProvider
+
+%module-cmd(jni) import java.io.ByteArrayInputStream
+%module-cmd(jni) import java.io.ByteArrayOutputStream
+%module-cmd(jni) import java.util.zip.ZipInputStream
+%module-cmd(jni) import java.util.zip.ZipOutputStream
+%module-cmd(jni) import java.util.zip.ZipEntry
+%module-cmd(jni) import java.util.zip.CRC32
+
+%exec-class SpreadsheetOdsEmptyRowsTest
+
+public class SpreadsheetOdsEmptyRowsTest inherits QUnit::Test {
+    private {
+        const Formats = ("ods", "xlsx", "xls");
+    }
+
+    constructor() : Test("SpreadsheetOdsEmptyRowsTest", "1.0") {
+        addTestCase("trailing blank row parity across odswrite, spreadsheetwrite (ods/xlsx/xls)",
+            \testTrailingBlankParity());
+        addTestCase("headerless zero vs one explicit blank record for multi- and single-column across both writers",
+            \testHeaderlessZeroVsOne());
+        addTestCase("header-only worksheets return zero records across writers and LibreOffice sheet fill",
+            \testHeaderOnly());
+        addTestCase("interior, trailing, and combined empty rows with preserve_empty_rows and ignore_empty",
+            \testInteriorAndTrailing());
+        addTestCase("ODS repeated rows, sheet-filling padding, boundary small repeats, and styled empty rows",
+            \testOdsXmlCornerCases());
+        addTestCase("odsread ignores trailing sheet-filling empty runs and preserves boundary/interior runs",
+            \testOdsReadTrailingSheetFill());
+        addTestCase("LibreOffice run+single-row tail, split fills, and O(1) memory on many trailing runs",
+            \testLibreOfficeTailSplitAndMemory());
+        addTestCase("adversarial large non-fill repeat count bounded by max_rows, data_cells, and cancellable",
+            \testLargeRepeatBoundsAndCancel());
+        addTestCase("ODS trailing empty rows work in a sandboxed Program",
+            \testSandboxed());
+
+        set_return_value(main());
+    }
+
+    #! Builds a minimal valid ODS archive from a table XML fragment
+    private binary buildOdsFromTableXml(string table_xml, bool store_content = False) {
+        string content_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<office:document-content"
+            + " xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+            + " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+            + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
+            + " xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\""
+            + " office:version=\"1.2\">"
+            + "<office:automatic-styles>"
+            + "<style:style style:name=\"ro1\" style:family=\"table-row\"/>"
+            + "<style:style style:name=\"ce1\" style:family=\"table-cell\"/>"
+            + "</office:automatic-styles>"
+            + "<office:body><office:spreadsheet>"
+            + table_xml
+            + "</office:spreadsheet></office:body></office:document-content>";
+        string manifest_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\""
+            + " manifest:version=\"1.2\">"
+            + "<manifest:file-entry manifest:full-path=\"/\""
+            + " manifest:media-type=\"application/vnd.oasis.opendocument.spreadsheet\"/>"
+            + "<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>"
+            + "</manifest:manifest>";
+
+        ByteArrayOutputStream baos();
+        ZipOutputStream zos(baos);
+        binary mime = binary("application/vnd.oasis.opendocument.spreadsheet");
+        ZipEntry me("mimetype");
+        me.setMethod(ZipEntry::STORED);
+        me.setSize(mime.size());
+        me.setCompressedSize(mime.size());
+        CRC32 crc();
+        crc.update(mime);
+        me.setCrc(crc.getValue());
+        zos.putNextEntry(me);
+        zos.write(mime);
+        zos.closeEntry();
+
+        binary content_bytes = binary(content_xml);
+        ZipEntry ce("content.xml");
+        if (store_content) {
+            ce.setMethod(ZipEntry::STORED);
+            ce.setSize(content_bytes.size());
+            ce.setCompressedSize(content_bytes.size());
+            CRC32 ccrc();
+            ccrc.update(content_bytes);
+            ce.setCrc(ccrc.getValue());
+        }
+        zos.putNextEntry(ce);
+        zos.write(content_bytes);
+        zos.closeEntry();
+
+        zos.putNextEntry(new ZipEntry("META-INF/manifest.xml"));
+        zos.write(binary(manifest_xml));
+        zos.closeEntry();
+
+        zos.close();
+        return baos.toByteArray();
+    }
+
+    private binary writeViaSpreadsheet(string fmt, list<string> headers, list<hash<auto>> rows,
+            bool write_headers = True, *int header_row) {
+        hash<auto> opts = {
+            "format": fmt,
+            "worksheet": "Sheet1",
+            "headers": headers,
+            "write_headers": write_headers,
+        };
+        if (exists header_row) {
+            opts.header_row = header_row;
+        }
+        SpreadsheetWriteDataProvider wp(opts);
+        foreach hash<auto> r in (rows) {
+            wp.createRecord(r);
+        }
+        return wp.finishCreate().data;
+    }
+
+    private binary writeViaOdsWrite(list<string> headers, list<hash<auto>> rows,
+            bool write_headers = True, *int header_row) {
+        hash<auto> opts = {
+            "worksheet": "Sheet1",
+            "headers": headers,
+            "write_headers": write_headers,
+        };
+        if (exists header_row) {
+            opts.header_row = header_row;
+        }
+        OdsWriteDataProvider wp(opts);
+        foreach hash<auto> r in (rows) {
+            wp.createRecord(r);
+        }
+        return wp.finishCreate().data;
+    }
+
+    private list<hash<auto>> readSpreadsheet(binary data, hash<auto> opts) {
+        SpreadsheetReadDataProvider rp({"data": data} + opts);
+        return map $1, rp.searchRecords();
+    }
+
+    private list<hash<auto>> readOds(binary data, hash<auto> opts) {
+        OdsReadDataProvider rp({"data": data} + opts);
+        return map $1, rp.searchRecords();
+    }
+
+    private string extractContentXml(binary ods) {
+        ZipInputStream zis(new ByteArrayInputStream(ods));
+        while (True) {
+            *ZipEntry e = zis.getNextEntry();
+            if (!exists e) {
+                break;
+            }
+            if (e.getName() == "content.xml") {
+                return zis.readAllBytes().toString("UTF-8");
+            }
+        }
+        throw "TEST-ERROR", "content.xml not found in ODS archive";
+    }
+
+    testTrailingBlankParity() {
+        # Exact #2313 shape: header row 3, 2 optional columns, 1 populated row + 1 trailing all-blank row
+        list<string> hdrs = ("name", "amount");
+        list<hash<auto>> rows = (
+            {"name": "alpha", "amount": 42},
+            {"name": NOTHING, "amount": NOTHING},
+        );
+        hash<string, binary> books = {
+            "odswrite": writeViaOdsWrite(hdrs, rows, True, 3),
+            "spreadsheetwrite:ods": writeViaSpreadsheet("ods", hdrs, rows, True, 3),
+            "spreadsheetwrite:xlsx": writeViaSpreadsheet("xlsx", hdrs, rows, True, 3),
+            "spreadsheetwrite:xls": writeViaSpreadsheet("xls", hdrs, rows, True, 3),
+        };
+        foreach hash<auto> pair in (books.pairIterator()) {
+            string label = pair.key;
+            binary data = pair.value;
+            list<hash<auto>> preserved = readSpreadsheet(data, {
+                "header_cells": "A3",
+                "preserve_empty_rows": True,
+                "ignore_empty": False,
+            });
+            assertEq(2, preserved.size(), label + ": preserve_empty_rows=True returns trailing blank record");
+            assertEq("alpha", preserved[0].name, label + ": row 1 name");
+            assertEq(42, preserved[0].amount, label + ": row 1 amount");
+            assertEq(NOTHING, preserved[1].name, label + ": row 2 name is NOTHING");
+            assertEq(NOTHING, preserved[1].amount, label + ": row 2 amount is NOTHING");
+
+            list<hash<auto>> preserved_ign = readSpreadsheet(data, {
+                "header_cells": "A3",
+                "preserve_empty_rows": True,
+                "ignore_empty": True,
+            });
+            assertEq(2, preserved_ign.size(), label + ": preserve_empty_rows=True takes precedence over ignore_empty");
+
+            list<hash<auto>> default_read = readSpreadsheet(data, {
+                "header_cells": "A3",
+                "preserve_empty_rows": False,
+                "ignore_empty": False,
+            });
+            assertEq(1, default_read.size(), label + ": default preserve_empty_rows=False stops before trailing blank");
+
+            list<hash<auto>> ignore_read = readSpreadsheet(data, {
+                "header_cells": "A3",
+                "preserve_empty_rows": False,
+                "ignore_empty": True,
+            });
+            assertEq(1, ignore_read.size(), label + ": ignore_empty=True skips trailing blank");
+        }
+    }
+
+    testHeaderlessZeroVsOne() {
+        # Verify XML structure of OdsSink: 0-record sheet omits table:table-row; 1-blank-record row emits table:table-cell
+        binary ss_zero = writeViaSpreadsheet("ods", ("only_col",), (), False);
+        string xml_zero = extractContentXml(ss_zero);
+        assertFalse(xml_zero.regex("<table:table-row\\b"),
+            "spreadsheetwrite:ods 0-record sheet omits table:table-row");
+        binary ss_one = writeViaSpreadsheet("ods", ("only_col",), ({"only_col": NOTHING},), False);
+        string xml_one = extractContentXml(ss_one);
+        assertTrue(xml_one.regex("<table:table-row><table:table-cell/></table:table-row>"),
+            "spreadsheetwrite:ods 1-blank-record emits valid table:table-row with empty table:table-cell");
+
+        # Full 4-pair matrix (odswrite, spreadsheetwrite:ods x odsread, spreadsheetread) plus xlsx/xls:
+        # 0, 1, 2 blank records, and 1 data + 1 blank record, for 1-col and 2-col sheets, with
+        # preserve_empty_rows=True and preserve_empty_rows=False.
+        foreach list<string> hdrs in ((("name", "amount"), ("only_col",))) {
+            string col_desc = hdrs.size() == 1 ? "single-col" : "multi-col";
+            hash<auto> blank_rec = hdrs.size() == 1 ? {"only_col": NOTHING} : {"name": NOTHING, "amount": NOTHING};
+            hash<auto> data_rec = hdrs.size() == 1 ? {"only_col": "alpha"} : {"name": "alpha", "amount": 42};
+            list<hash<auto>> cases = (
+                {"label": "0 recs", "rows": (), "exp_preserve": 0, "exp_default": 0},
+                {"label": "1 blank", "rows": (blank_rec,), "exp_preserve": 1, "exp_default": 0},
+                {"label": "2 blanks", "rows": (blank_rec, blank_rec), "exp_preserve": 2, "exp_default": 0},
+                {"label": "1 data + 1 blank", "rows": (data_rec, blank_rec), "exp_preserve": 2, "exp_default": 1},
+            );
+
+            foreach hash<auto> tc in (cases) {
+                hash<string, binary> books = {
+                    "odswrite": writeViaOdsWrite(hdrs, tc.rows, False),
+                    "spreadsheetwrite:ods": writeViaSpreadsheet("ods", hdrs, tc.rows, False),
+                    "spreadsheetwrite:xlsx": writeViaSpreadsheet("xlsx", hdrs, tc.rows, False),
+                    "spreadsheetwrite:xls": writeViaSpreadsheet("xls", hdrs, tc.rows, False),
+                };
+                foreach hash<auto> pair in (books.pairIterator()) {
+                    list<hash<auto>> recs_p = readSpreadsheet(pair.value, {
+                        "headers": hdrs,
+                        "header_names": False,
+                        "preserve_empty_rows": True,
+                        "ignore_empty": False,
+                    });
+                    assertEq(tc.exp_preserve, recs_p.size(),
+                        sprintf("%s -> spreadsheetread (%s, %s, preserve=True)", pair.key, col_desc, tc.label));
+                    list<hash<auto>> recs_d = readSpreadsheet(pair.value, {
+                        "headers": hdrs,
+                        "header_names": False,
+                        "preserve_empty_rows": False,
+                        "ignore_empty": False,
+                    });
+                    assertEq(tc.exp_default, recs_d.size(),
+                        sprintf("%s -> spreadsheetread (%s, %s, preserve=False)", pair.key, col_desc, tc.label));
+
+                    # Also check odsread for both ODS writers (all 4 ODS writer x reader pairs)
+                    if (pair.key == "odswrite" || pair.key == "spreadsheetwrite:ods") {
+                        list<hash<auto>> ods_p = readOds(pair.value, {
+                            "headers": hdrs,
+                            "preserve_empty_rows": True,
+                            "ignore_empty": False,
+                        });
+                        assertEq(tc.exp_preserve, ods_p.size(),
+                            sprintf("%s -> odsread (%s, %s, preserve=True)", pair.key, col_desc, tc.label));
+                        list<hash<auto>> ods_d = readOds(pair.value, {
+                            "headers": hdrs,
+                            "preserve_empty_rows": False,
+                            "ignore_empty": False,
+                        });
+                        assertEq(tc.exp_default, ods_d.size(),
+                            sprintf("%s -> odsread (%s, %s, preserve=False)", pair.key, col_desc, tc.label));
+                    }
+                }
+            }
+        }
+    }
+
+    testHeaderOnly() {
+        list<string> hdrs = ("a", "b");
+        binary lo_hdr_only = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column table:number-columns-repeated=\"2\"/>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>a</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>b</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"1048575\">"
+            + "<table:table-cell table:number-columns-repeated=\"16384\"/>"
+            + "</table:table-row>"
+            + "</table:table>");
+        hash<string, binary> books = {
+            "odswrite": writeViaOdsWrite(hdrs, (), True),
+            "spreadsheetwrite:ods": writeViaSpreadsheet("ods", hdrs, (), True),
+            "spreadsheetwrite:xlsx": writeViaSpreadsheet("xlsx", hdrs, (), True),
+            "spreadsheetwrite:xls": writeViaSpreadsheet("xls", hdrs, (), True),
+            "libreoffice:ods": lo_hdr_only,
+        };
+        foreach hash<auto> pair in (books.pairIterator()) {
+            list<hash<auto>> recs = readSpreadsheet(pair.value, {
+                "header_names": True,
+                "preserve_empty_rows": True,
+                "ignore_empty": False,
+            });
+            assertEq(0, recs.size(), pair.key + ": header-only sheet returns 0 records");
+        }
+    }
+
+    testInteriorAndTrailing() {
+        list<string> hdrs = ("k", "v");
+        list<hash<auto>> interior_only = (
+            {"k": "r1", "v": 1},
+            {"k": NOTHING, "v": NOTHING},
+            {"k": "r3", "v": 3},
+        );
+        list<hash<auto>> both = (
+            {"k": "r1", "v": 1},
+            {"k": NOTHING, "v": NOTHING},
+            {"k": "r3", "v": 3},
+            {"k": NOTHING, "v": NOTHING},
+        );
+        foreach string fmt in (Formats) {
+            binary b_int = writeViaSpreadsheet(fmt, hdrs, interior_only, True);
+            assertEq(3, readSpreadsheet(b_int, {"header_names": True, "preserve_empty_rows": True}).size(),
+                fmt + ": interior empty preserved");
+            assertEq(2, readSpreadsheet(b_int, {"header_names": True, "ignore_empty": True}).size(),
+                fmt + ": interior empty skipped with ignore_empty");
+            assertEq(1, readSpreadsheet(b_int, {"header_names": True}).size(),
+                fmt + ": default stops at interior empty");
+
+            binary b_both = writeViaSpreadsheet(fmt, hdrs, both, True);
+            list<hash<auto>> p = readSpreadsheet(b_both, {"header_names": True, "preserve_empty_rows": True});
+            assertEq(4, p.size(), fmt + ": interior + trailing both preserved");
+            assertEq("r1", p[0].k);
+            assertEq(NOTHING, p[1].k);
+            assertEq("r3", p[2].k);
+            assertEq(NOTHING, p[3].k);
+            assertEq(2, readSpreadsheet(b_both, {"header_names": True, "ignore_empty": True}).size(),
+                fmt + ": ignore_empty skips both interior and trailing");
+            assertEq(1, readSpreadsheet(b_both, {"header_names": True}).size(),
+                fmt + ": default stops at first interior empty");
+        }
+    }
+
+    testOdsXmlCornerCases() {
+        # 1. Repeated trailing blank row with number-rows-repeated="2" followed by LibreOffice sheet fill
+        binary rep2_plus_fill = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column table:number-columns-repeated=\"2\"/>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>v</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>one</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"1\"><text:p>1</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"2\"><table:table-cell/><table:table-cell/></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"1048572\">"
+            + "<table:table-cell table:number-columns-repeated=\"16384\"/></table:table-row>"
+            + "</table:table>");
+        list<hash<auto>> r1 = readSpreadsheet(rep2_plus_fill, {"header_names": True, "preserve_empty_rows": True});
+        assertEq(3, r1.size(), "repeated=2 trailing blank rows preserved, trailing 1048576 sheet fill ignored");
+        assertEq("one", r1[0].k);
+        assertEq(NOTHING, r1[1].k);
+        assertEq(NOTHING, r1[2].k);
+        assertEq(1, readSpreadsheet(rep2_plus_fill, {"header_names": True}).size(),
+            "repeated=2 ignored when preserve_empty_rows=False");
+
+        # 2. Trailing sheet fills at 65536, 32768, and > 1048576 are not expanded
+        foreach int target_end in ((65536, 32768, 2000000)) {
+            int fill_rep = target_end - 2;
+            binary b_fill = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>x</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    fill_rep)
+                + "</table:table>");
+            list<hash<auto>> rf = readSpreadsheet(b_fill, {"header_names": True, "preserve_empty_rows": True});
+            assertEq(1, rf.size(), sprintf("trailing sheet fill to %d is not expanded", target_end));
+        }
+
+        # 3. Exact threshold boundary: repeated=1023 vs repeated=1024 ending at 32768 and 65536
+        # - 1023 at EOF -> preserved as 1023 blank records
+        # - 1024 at EOF -> treated as sheet-filling padding and skipped (0 blank records)
+        # - 1024 followed by later content -> kept as interior empty rows
+        foreach int boundary in ((32768, 65536)) {
+            int data_row_1023 = boundary - 1023;
+            binary b_1023 = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    data_row_1023 - 2)
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>tail</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"1023\"><table:table-cell/></table:table-row>"
+                + "</table:table>");
+            list<hash<auto>> r1023 = readSpreadsheet(b_1023, {
+                "header_cells": "A1",
+                "data_cells": sprintf("A%d", data_row_1023),
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            assertEq(1024, r1023.size(),
+                sprintf("repeated=1023 ending at %d preserved (1 data + 1023 trailing blanks)", boundary));
+            assertEq("tail", r1023[0].k);
+            assertEq(data_row_1023, r1023[0].source_row);
+            assertEq(NOTHING, r1023[1023].k);
+            assertEq(boundary, r1023[1023].source_row);
+
+            int data_row_1024 = boundary - 1024;
+            binary b_1024 = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    data_row_1024 - 2)
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>tail</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"1024\"><table:table-cell/></table:table-row>"
+                + "</table:table>");
+            list<hash<auto>> r1024 = readSpreadsheet(b_1024, {
+                "header_cells": "A1",
+                "data_cells": sprintf("A%d", data_row_1024),
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            assertEq(1, r1024.size(),
+                sprintf("repeated=1024 ending at %d skipped as sheet fill (only 1 data row)", boundary));
+            assertEq("tail", r1024[0].k);
+            assertEq(data_row_1024, r1024[0].source_row);
+
+            # Same 1024 run ending at boundary, followed by content at boundary+1 -> ALL 1024 interior rows kept
+            binary b_1024_interior = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    data_row_1024 - 2)
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>before</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"1024\"><table:table-cell/></table:table-row>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>after</text:p></table:table-cell></table:table-row>"
+                + "</table:table>");
+            list<hash<auto>> r1024_int = readSpreadsheet(b_1024_interior, {
+                "header_cells": "A1",
+                "data_cells": sprintf("A%d", data_row_1024),
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            assertEq(1026, r1024_int.size(),
+                sprintf("interior repeated=1024 ending at %d before content at %d is preserved", boundary, boundary + 1));
+            assertEq("before", r1024_int[0].k);
+            assertEq(NOTHING, r1024_int[1].k);
+            assertEq("after", r1024_int[1025].k);
+            assertEq(boundary + 1, r1024_int[1025].source_row);
+        }
+
+        # 4. Small repeated blank run (repeated=2) ending EXACTLY at 32768 and at 65536 is preserved (not treated
+        # as sheet-filling padding)
+        foreach int boundary in ((32768, 65536)) {
+            int skip_to = boundary - 3; # header row 1 + skip_to empty rows -> data row at boundary-2, then 2 blanks at boundary-1..boundary
+            binary b_small = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    skip_to - 1)
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>tail</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"2\"><table:table-cell/></table:table-row>"
+                + "</table:table>");
+            list<hash<auto>> rs = readSpreadsheet(b_small, {
+                "header_cells": "A1",
+                "data_cells": sprintf("A%d", boundary - 2),
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            assertEq(3, rs.size(), sprintf("repeated=2 ending at %d preserved (1 data + 2 trailing blanks)", boundary));
+            assertEq("tail", rs[0].k);
+            assertEq(boundary - 2, rs[0].source_row);
+            assertEq(NOTHING, rs[1].k);
+            assertEq(boundary - 1, rs[1].source_row);
+            assertEq(NOTHING, rs[2].k);
+            assertEq(boundary, rs[2].source_row);
+        }
+
+        # 4. Repeated blank run ending at 32768 followed by later content -> interior rows + later content preserved
+        {
+            binary b_cont = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"32764\"><table:table-cell/></table:table-row>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>before</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"2\"><table:table-cell/></table:table-row>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>after</text:p></table:table-cell></table:table-row>"
+                + "</table:table>");
+            list<hash<auto>> rc = readSpreadsheet(b_cont, {
+                "header_cells": "A1",
+                "data_cells": "A32766",
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            assertEq(4, rc.size(), "repeated=2 ending at 32768 with later content returns all 4 rows");
+            assertEq("before", rc[0].k);
+            assertEq(NOTHING, rc[1].k);
+            assertEq(NOTHING, rc[2].k);
+            assertEq("after", rc[3].k);
+            assertEq(32769, rc[3].source_row);
+        }
+
+        # 5. Rows with only empty cells and rows with only styles
+        binary styled = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column table:number-columns-repeated=\"2\"/>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>a</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>b</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>v</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>w</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row><table:table-cell/><table:table-cell/></table:table-row>"
+            + "<table:table-row table:style-name=\"ro1\"><table:table-cell table:style-name=\"ce1\"/></table:table-row>"
+            + "</table:table>");
+        list<hash<auto>> r_styled = readSpreadsheet(styled, {"header_names": True, "preserve_empty_rows": True});
+        assertEq(3, r_styled.size(), "empty-cells row and styled-only row both preserved");
+        assertEq("v", r_styled[0].a);
+        assertEq(NOTHING, r_styled[1].a);
+        assertEq(NOTHING, r_styled[2].a);
+        assertEq(1, readSpreadsheet(styled, {"header_names": True}).size(),
+            "empty-cells and styled-only rows not returned without preserve_empty_rows");
+
+        # 6. Older single-row empty sheet ambiguity (documented behavior)
+        binary old_empty = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row><table:table-cell/></table:table-row>"
+            + "</table:table>");
+        list<hash<auto>> r_old = readSpreadsheet(old_empty, {
+            "headers": ("a",),
+            "header_names": False,
+            "preserve_empty_rows": True,
+        });
+        assertEq(1, r_old.size(), "single unrepeated empty row with external headers returns 1 empty record");
+    }
+
+    testOdsReadTrailingSheetFill() {
+        # 1. LibreOffice empty sheet (1048576 repeated empty rows) -> 0 records in odsread
+        binary lo_empty = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row table:number-rows-repeated=\"1048576\"><table:table-cell/></table:table-row>"
+            + "</table:table>");
+        assertEq(0, readOds(lo_empty, {"headers": ("k",), "preserve_empty_rows": True}).size(),
+            "odsread: LibreOffice 1048576 empty sheet returns 0 records");
+
+        # 2. Header + 1 data + 2 explicit trailing blanks + 1048572 trailing fill -> 3 records in odsread
+        binary rep2_plus_fill = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column table:number-columns-repeated=\"2\"/>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>v</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>one</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"1\"><text:p>1</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"2\"><table:table-cell/><table:table-cell/></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"1048572\">"
+            + "<table:table-cell table:number-columns-repeated=\"16384\"/></table:table-row>"
+            + "</table:table>");
+        list<hash<auto>> r1 = readOds(rep2_plus_fill, {"header_names": True, "preserve_empty_rows": True});
+        assertEq(3, r1.size(), "odsread: repeated=2 trailing blanks preserved, 1048572 sheet fill ignored");
+        assertEq("one", r1[0].k);
+        assertEq(NOTHING, r1[1].k);
+        assertEq(NOTHING, r1[2].k);
+
+        # 3. Trailing sheet fills at 32768, 65536, and > 1048576 are not expanded in odsread
+        foreach int target_end in ((32768, 65536, 2000000)) {
+            int fill_rep = target_end - 2;
+            binary b_fill = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>x</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    fill_rep)
+                + "</table:table>");
+            assertEq(1, readOds(b_fill, {"header_names": True, "preserve_empty_rows": True}).size(),
+                sprintf("odsread: trailing sheet fill to %d is not expanded", target_end));
+        }
+
+        # 4. Exact 1023 vs 1024 boundary at 32768 and 65536, plus interior 1024 before content
+        foreach int boundary in ((32768, 65536)) {
+            int data_row_1023 = boundary - 1023;
+            binary b_1023 = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    data_row_1023 - 2)
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>tail</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"1023\"><table:table-cell/></table:table-row>"
+                + "</table:table>");
+            list<hash<auto>> r1023 = readOds(b_1023, {
+                "header_cells": "A1",
+                "data_cells": sprintf("A%d", data_row_1023),
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            assertEq(1024, r1023.size(),
+                sprintf("odsread: repeated=1023 ending at %d preserved", boundary));
+            assertEq(boundary, r1023[1023].source_row);
+
+            int data_row_1024 = boundary - 1024;
+            binary b_1024 = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    data_row_1024 - 2)
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>tail</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"1024\"><table:table-cell/></table:table-row>"
+                + "</table:table>");
+            list<hash<auto>> r1024 = readOds(b_1024, {
+                "header_cells": "A1",
+                "data_cells": sprintf("A%d", data_row_1024),
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            assertEq(1, r1024.size(),
+                sprintf("odsread: repeated=1024 ending at %d skipped as sheet fill", boundary));
+
+            binary b_1024_int = buildOdsFromTableXml(
+                "<table:table table:name=\"Sheet1\">"
+                + "<table:table-column/>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+                + sprintf("<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>",
+                    data_row_1024 - 2)
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>before</text:p></table:table-cell></table:table-row>"
+                + "<table:table-row table:number-rows-repeated=\"1024\"><table:table-cell/></table:table-row>"
+                + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>after</text:p></table:table-cell></table:table-row>"
+                + "</table:table>");
+            list<hash<auto>> r1024_int = readOds(b_1024_int, {
+                "header_cells": "A1",
+                "data_cells": sprintf("A%d", data_row_1024),
+                "preserve_empty_rows": True,
+                "source_row": True,
+            });
+            assertEq(1026, r1024_int.size(),
+                sprintf("odsread: interior repeated=1024 ending at %d before content preserved", boundary));
+            assertEq("after", r1024_int[1025].k);
+            assertEq(boundary + 1, r1024_int[1025].source_row);
+        }
+    }
+
+    testLibreOfficeTailSplitAndMemory() {
+        # 1. LibreOffice real output: row 1 data, rows 2..1048575 (repeated=1048574), row 1048576 (single empty row)
+        binary lo_run_plus_last = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>only</text:p></table:table-cell></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"1048574\"><table:table-cell/></table:table-row>"
+            + "<table:table-row><table:table-cell/></table:table-row>"
+            + "</table:table>");
+        list<hash<auto>> ss_lo = readSpreadsheet(lo_run_plus_last, {
+            "headers": ("k",),
+            "header_names": False,
+            "preserve_empty_rows": True,
+        });
+        assertEq(1, ss_lo.size(), "spreadsheetread: LibreOffice run(1048574) + last single row returns 1 record");
+        assertEq("only", ss_lo[0].k);
+        list<hash<auto>> ods_lo = readOds(lo_run_plus_last, {
+            "headers": ("k",),
+            "preserve_empty_rows": True,
+        });
+        assertEq(1, ods_lo.size(), "odsread: LibreOffice run(1048574) + last single row returns 1 record");
+        assertEq("only", ods_lo[0].k);
+
+        # 2. Explicit blank rows BEFORE LibreOffice run+last tail stay preserved
+        binary lo_blanks_plus_tail = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>only</text:p></table:table-cell></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"2\"><table:table-cell/></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"1048572\"><table:table-cell/></table:table-row>"
+            + "<table:table-row><table:table-cell/></table:table-row>"
+            + "</table:table>");
+        assertEq(3, readSpreadsheet(lo_blanks_plus_tail, {
+            "headers": ("k",), "header_names": False, "preserve_empty_rows": True,
+        }).size(), "spreadsheetread: 2 explicit blanks before LibreOffice run+last tail preserved");
+        assertEq(3, readOds(lo_blanks_plus_tail, {
+            "headers": ("k",), "preserve_empty_rows": True,
+        }).size(), "odsread: 2 explicit blanks before LibreOffice run+last tail preserved");
+
+        # 3. Split fills (two-part and three-part) starting with >= 1024 and ending at 1048576
+        binary split_fill = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>only</text:p></table:table-cell></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"2000\"><table:table-cell/></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"1046574\"><table:table-cell/></table:table-row>"
+            + "<table:table-row><table:table-cell/></table:table-row>"
+            + "</table:table>");
+        assertEq(1, readSpreadsheet(split_fill, {
+            "headers": ("k",), "header_names": False, "preserve_empty_rows": True,
+        }).size(), "spreadsheetread: split fill (2000 + 1046574 + 1) returns 1 record");
+        assertEq(1, readOds(split_fill, {
+            "headers": ("k",), "preserve_empty_rows": True,
+        }).size(), "odsread: split fill (2000 + 1046574 + 1) returns 1 record");
+
+        # 4. Many repeated empty runs past row 1048576 (50,000 elements x 1024 = 51.2M rows):
+        # must complete in O(1) memory without buffering one RowRun per XML element.
+        # Use STORED content.xml so SpreadsheetReadDataProvider's 100x zip-inflation guard does not reject it
+        # before OdsSource parses all 50,000 elements, and also test compressed content.xml with odsread.
+        string chunk = strmul("<table:table-row table:number-rows-repeated=\"1024\"><table:table-cell/></table:table-row>", 100);
+        string many_runs = strmul(chunk, 500); # 50,000 elements
+        string bomb_xml = "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>only</text:p></table:table-cell></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"1048575\"><table:table-cell/></table:table-row>"
+            + many_runs
+            + "</table:table>";
+        binary bomb_stored = buildOdsFromTableXml(bomb_xml, True);
+        binary bomb_compressed = buildOdsFromTableXml(bomb_xml, False);
+        assertEq(1, readSpreadsheet(bomb_stored, {
+            "headers": ("k",), "header_names": False, "preserve_empty_rows": True,
+        }).size(), "spreadsheetread: 50,000 trailing empty runs past 1048576 return 1 record in O(1) memory");
+        assertEq(1, readOds(bomb_compressed, {
+            "headers": ("k",), "preserve_empty_rows": True,
+        }).size(), "odsread: 50,000 trailing empty runs past 1048576 return 1 record in O(1) memory");
+
+        # 5. Covered cell with hidden value after >= 1024 empty rows (LibreOffice merged cell over 2 rows whose
+        # upper cell is empty and whose lower covered-table-cell holds "hid"): must preserve "hid" in both readers
+        # under both merged_cells="first" and merged_cells="fill"
+        binary covered_after_empty = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>top</text:p></table:table-cell></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"2000\"><table:table-cell/></table:table-row>"
+            + "<table:table-row><table:table-cell table:number-rows-spanned=\"2\"/></table:table-row>"
+            + "<table:table-row><table:covered-table-cell office:value-type=\"string\"><text:p>hid</text:p></table:covered-table-cell></table:table-row>"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>bot</text:p></table:table-cell></table:table-row>"
+            + "</table:table>");
+        foreach string mc in (("first", "fill")) {
+            list<hash<auto>> ss_cov = readSpreadsheet(covered_after_empty, {
+                "headers": ("a",),
+                "header_names": False,
+                "preserve_empty_rows": True,
+                "merged_cells": mc,
+            });
+            assertEq(2004, ss_cov.size(),
+                sprintf("spreadsheetread (merged_cells=%s): covered cell after 2000 empty rows returns 2004 records", mc));
+            assertEq("top", ss_cov[0].a);
+            assertEq("hid", ss_cov[2002].a,
+                sprintf("spreadsheetread (merged_cells=%s): record 2003 preserves covered cell value 'hid'", mc));
+            assertEq("bot", ss_cov[2003].a);
+
+            list<hash<auto>> ods_cov = readOds(covered_after_empty, {
+                "headers": ("a",),
+                "preserve_empty_rows": True,
+                "merged_cells": mc,
+            });
+            assertEq(2004, ods_cov.size(),
+                sprintf("odsread (merged_cells=%s): covered cell after 2000 empty rows returns 2004 records", mc));
+            assertEq("top", ods_cov[0].a);
+            assertEq("hid", ods_cov[2002].a,
+                sprintf("odsread (merged_cells=%s): record 2003 preserves covered cell value 'hid'", mc));
+            assertEq("bot", ods_cov[2003].a);
+        }
+    }
+
+    testLargeRepeatBoundsAndCancel() {
+        # Large non-sheet-fill repeat count (50,000, not ending at 32768/65536/1048576)
+        binary adv = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>k</text:p></table:table-cell></table:table-row>"
+            + "<table:table-row table:number-rows-repeated=\"50000\"><table:table-cell/></table:table-row>"
+            + "</table:table>");
+
+        # 1. Bounded by max_rows
+        assertThrows("SPREADSHEET-LIMIT-ERROR", sub () {
+            readSpreadsheet(adv, {
+                "header_names": True,
+                "preserve_empty_rows": True,
+                "max_rows": 10,
+            });
+        }, NOTHING, "large non-fill repeat count is bounded by max_rows");
+
+        # 2. Bounded by data_cells range
+        list<hash<auto>> ranged = readSpreadsheet(adv, {
+            "header_cells": "A1",
+            "data_cells": "A2:A5",
+            "preserve_empty_rows": True,
+            "max_rows": 10,
+        });
+        assertEq(4, ranged.size(), "large non-fill repeat count bounded by data_cells range");
+
+        # 3. Cancellable while streaming
+        Counter started(1);
+        Counter done(1);
+        *string err;
+        int tid = background sub () {
+            on_exit done.dec();
+            try {
+                SpreadsheetReadDataProvider rp({
+                    "data": adv,
+                    "header_names": True,
+                    "preserve_empty_rows": True,
+                    "max_rows": 50000,
+                });
+                AbstractDataProviderRecordIterator it = rp.searchRecords();
+                int n = 0;
+                while (it.next()) {
+                    if (++n == 1) {
+                        started.dec();
+                    }
+                }
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+        }();
+        assertEq(0, started.waitForZero(5s), "streaming thread started reading repeated empty rows");
+        cancel_thread(tid);
+        assertEq(0, done.waitForZero(5s), "streaming thread stopped promptly on cancel_thread()");
+        assertEq("THREAD-CANCELLED", err, "streaming thread exited with THREAD-CANCELLED");
+    }
+
+    testSandboxed() {
+        binary ods = writeViaOdsWrite(("name", "amount"), (
+            {"name": "alpha", "amount": 42},
+            {"name": NOTHING, "amount": NOTHING},
+        ), True, 3);
+        binary ods_zero = writeViaSpreadsheet("ods", ("name", "amount"), (), False);
+
+        Program p(PO_NEW_STYLE | PO_STRICT_ARGS | PO_REQUIRE_TYPES
+            | PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_EXTERNAL_PROCESS);
+        p.loadModule("DataProvider");
+        p.loadModule("SpreadsheetDataProvider");
+        p.parse("
+list<hash<auto>> sub read_rows(binary data, hash<auto> opts) {
+    SpreadsheetReadDataProvider rp({'data': data} + opts);
+    return map $1, rp.searchRecords();
+}
+", "sandbox-ods-empty");
+        list<hash<auto>> recs = p.callFunction("read_rows", ods, {
+            "header_cells": "A3",
+            "preserve_empty_rows": True,
+            "ignore_empty": False,
+        });
+        assertEq(2, recs.size(), "sandboxed Program reads trailing empty ODS row");
+        assertEq("alpha", recs[0].name);
+        assertEq(NOTHING, recs[1].name);
+        assertEq(NOTHING, recs[1].amount);
+
+        list<hash<auto>> zero_recs = p.callFunction("read_rows", ods_zero, {
+            "headers": ("name", "amount"),
+            "header_names": False,
+            "preserve_empty_rows": True,
+            "ignore_empty": False,
+        });
+        assertEq(0, zero_recs.size(), "sandboxed Program reads 0 records for headerless empty ODS sheet");
+    }
+}
