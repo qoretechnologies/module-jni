@@ -40,6 +40,7 @@ class MakeInc {
         date accum = 0s;
 
         const Opts = {
+            "jar": "j,jar=s",
             "test": "T,test",
             "verbose": "v,verbose:i+",
             "help": "h,help",
@@ -88,14 +89,13 @@ class MakeInc {
 
         TmpDir tmp();
 
-        # unzip jar
+        # extract the jar with the JDK's jar tool, so that the build needs no other tool
         chdir(tmp.path);
-        string cmd = "unzip ";
-        if (opts.verbose < 2) {
-            cmd += "-q ";
+        string cmd = sprintf("\"%s\" x%s \"%s\"", opts.jar ?? "jar", opts.verbose < 2 ? "f" : "vf", file);
+        int rc = system(cmd);
+        if (rc) {
+            throw "MAKE-INC-ERROR", sprintf("the command failed with status %d: %s", rc, cmd);
         }
-        cmd += sprintf("%y", file);
-        system(cmd);
 
         writeOutput(outname, sub (StreamWriter w) {
             if (!opts.verbose) {
@@ -276,6 +276,7 @@ class MakeInc {
     static usage() {
         printf("usage: %s [options] class|jar [output_file]
  -h,--help           this help text
+ -j,--jar=ARG        the JDK's jar tool (default: jar)
  -v,--verbose[=ARG]  verbosity level
 ",
                get_script_name());
