@@ -59,6 +59,7 @@
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.AttributeId
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.NodeIds
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.StatusCodes
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.UaServiceFaultException
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.security.SecurityPolicy
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.ByteString
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.DataValue
@@ -546,6 +547,26 @@ OpcUaDataProvider opcua({
     \c True, it is sent only with encryption and only for a verified certificate.  If neither is set and the process
     verifies certificates by default, a warning is logged when a client with a login is created.
 
+    @section opcuadataprovidercallmethod Method Calls and Lost Connections
+
+    With \c auto_reconnect (the default), a request whose connection was lost is made again on a new connection.  All
+    requests but \c call-method only read, so this has no effect on the server.  \c call-method is made again only if
+    the server can't have carried out the method: no connection could be made, the request was not sent completely, or
+    the server refused the session or the secure channel of the request.
+
+    Otherwise the client connects again, and \c call-method raises the error.  What a caller knows after an error:
+    - the error says that the server may have carried out the method: the connection was lost before the answer was
+      received.  The caller must find out on the server whether the method was carried out, for example with a value
+      that the method changes, before it calls the method again; a method that has the same effect when it is carried
+      out twice can be called again at once
+    - \c OPCUA-TIMEOUT-ERROR: the answer did not arrive in time; here, too, the method may have been carried out, or it
+      may still be running
+    - with another error, or with a status in the answer that is not good, the server has answered or the method was not
+      called
+
+    The messages \c write-value and \c write-values are never sent again by the client; after a lost connection or a
+    timeout, a value may have been written.
+
     @section opcuadataproviderexamples OPC UA Data Provider Examples
 
     These examples are with \c qdp, the command-line interface to the Data Provider API.  They connect to a local test
@@ -625,6 +646,9 @@ OpcUaDataProvider opcua({
       of endpoints, so that no connection was made if the client does not reach the server at this address, as with a
       port forward
     - with \c auto_reconnect, a request also connects again if the connection was closed before the request was written
+    - <b>Behavior change</b>: \c call-method is not made again if the connection was lost after the request was sent, as
+      the server could carry out the method twice; the client connects again, and the error is raised.  See
+      @ref opcuadataprovidercallmethod
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
     - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken
