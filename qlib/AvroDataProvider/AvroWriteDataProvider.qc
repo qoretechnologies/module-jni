@@ -178,9 +178,17 @@ public class AvroWriteDataProvider inherits DataProvider::AbstractDataProvider {
         return name;
     }
 
-    #! Destructor - ensures file is written
+    #! Releases the writer
+    /** A provider that created no record does not change its file or stream: it may have been made to get information;
+        call commit() to write a file without records
+    */
     destructor() {
-        commit();
+        if (created) {
+            commit();
+        } else if (writer) {
+            writer.close();
+            delete writer;
+        }
     }
 
     #! Creates a single record in the data provider
@@ -197,7 +205,6 @@ public class AvroWriteDataProvider inherits DataProvider::AbstractDataProvider {
 
     #! Commits (writes) the Avro file
     /** Call this method when you are done writing records to ensure the file is written.
-        This is also called automatically in the destructor.
     */
     commit() {
         if (!writer) {

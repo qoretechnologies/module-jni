@@ -65,7 +65,7 @@
 %module-cmd(jni) import org.qore.dataprovider.odt.OdtWriter
 
 module OdtDataProvider {
-    version = "1.1";
+    version = "1.2";
     desc = "user module providing a data provider API for reading and writing ODT documents";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -392,6 +392,11 @@ module OdtDataProvider {
 */
 
 /** @page odtdataproviderreleasenotes OdtDataProvider Release Notes
+
+    @section OdtDataProvider_v1_2 OdtDataProvider Module Version 1.2
+    - a @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" that is released without a record does not
+      write its file or stream any more; \c commit() still writes a file without records
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
 
     @section OdtDataProvider_v1_1 OdtDataProvider Module Version 1.1
     - enabled DPQL search expressions for OdtReadDataProvider
