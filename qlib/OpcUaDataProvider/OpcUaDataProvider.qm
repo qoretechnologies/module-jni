@@ -535,7 +535,8 @@ OpcUaDataProvider opcua({
     @par The Address of the Connection
     The client connects to the host and port of the URL.  A server names its address in its list of endpoints, and
     often a host that only its own network knows; the client takes the security and the path of the endpoint from the
-    list, but not the host and the port.
+    list, but not the host and the port.  With a port forward, the certificate of the server must therefore name the host
+    of the URL, if the client verifies it (see @ref opcuadataprovidersecurity).
 
     @par Connections Without Protection
     A connection without any protection is made only if \c security_policy is set to \c None.  Everything on it can be

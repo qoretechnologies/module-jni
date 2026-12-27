@@ -290,6 +290,16 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
             assertEq(2, ipv6.getConnections(), "::1");
         });
 
+        # the server names a host that no name server knows (RFC 6761)
+        foreach hash<auto> form in ({
+            Strong: client("ca") + Login,
+            "None/None": Login + {"security_policy": "None", "ssl_verify_cert": False},
+        }.pairIterator()) {
+            withServer("good", form.key, NOTHING, "server.invalid", sub (object server) {
+                accepted(form.key + ": an unknown host", server, form.value);
+            });
+        }
+
         # only host and port of the endpoint change; one without a usable URL gets the one of the client
         const string Url = "opc.tcp://192.0.2.1:4841/client";
         foreach list<auto> i in ((
