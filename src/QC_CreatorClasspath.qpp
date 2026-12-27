@@ -207,7 +207,7 @@ CreatorClasspath::constructor(softlist<string> entries) [dom=UNCONTROLLED_API,FI
     ConstListIterator i(entries);
     while (i.next()) {
         // the entry in the default encoding, the encoding of file names, as the "add-classpath" module command uses it
-        TempEncodingHelper str(i.getValue().get<const QoreStringNode>(), QCS_DEFAULT, xsink);
+        QoreStringValueHelper str(i.getValue(), QCS_DEFAULT, xsink);
         if (*xsink) {
             return;
         }
@@ -280,7 +280,7 @@ bool CreatorClasspath::equals(softlist<string> entries) [flags=CONSTANT] {
     size_t n = 0;
     ConstListIterator i(entries);
     while (i.next()) {
-        TempEncodingHelper str(i.getValue().get<const QoreStringNode>(), QCS_DEFAULT, xsink);
+        QoreStringValueHelper str(i.getValue(), QCS_DEFAULT, xsink);
         if (*xsink) {
             return false;
         }

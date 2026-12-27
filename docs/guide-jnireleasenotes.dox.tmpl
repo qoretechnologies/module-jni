@@ -17,7 +17,9 @@
       protection is made only if \c security_policy is set to \c None, and a server that does not offer the security
       asked for is refused; set \c ssl.keystore.location and \c ssl.truststore.location, or \c security_policy \c None
       for a server without security
-
+    - Fixed: a string of up to six bytes that %Qore stores in the value itself is read correctly when it is bound to
+      a statement of the \c jdbc driver, given as its \c lob-max-size or \c no-process-defaults option, or given as an entry of a
+      @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" object
     - Fixed: if the system cannot start the native cleanup thread, the jni module reports a load error instead of
       terminating the process (<a href="https://github.com/qoretechnologies/qore/issues/9069">issue 9069</a>)
 

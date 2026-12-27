@@ -636,7 +636,11 @@ static bool network_policy_restricts(const QoreSandboxManager& manager) {
         return true;
     }
     QoreValue policy = config->getKeyValue("default_policy");
-    if (policy.getType() != NT_STRING || policy.get<const QoreStringNode>()->compare("allow")) {
+    if (policy.getType() != NT_STRING) {
+        return true;
+    }
+    QoreStringValueHelper policy_str(policy);
+    if (policy_str->compare("allow")) {
         return true;
     }
     for (const char* key : {"allowed_ranges_count", "denied_ranges_count"}) {
@@ -1022,7 +1026,8 @@ static int parse_no_process_defaults(const QoreValue& v, bool& on, ExceptionSink
             break;
         }
         case NT_STRING: {
-            QoreString str(*v.get<const QoreStringNode>());
+            QoreStringValueHelper text(v);
+            QoreString str(**text);
             str.trim();
             for (const char* t : {"true", "yes", "on", "1"}) {
                 if (!strcasecmp(str.c_str(), t)) {
@@ -1226,7 +1231,7 @@ int QoreJdbcConnection::setOption(const char* opt, const QoreValue val, Exceptio
         if (val.getType() == NT_INT) {
             v = val.getAsBigInt();
         } else if (val.getType() == NT_STRING) {
-            const QoreStringNode* str = val.get<const QoreStringNode>();
+            QoreStringValueHelper str(val);
             const char* p = str->c_str();
             size_t len = str->size();
             if (len && len <= 18 && strspn(p, "0123456789") == len) {
