@@ -48,6 +48,7 @@ import io.netty.util.concurrent.GlobalEventExecutor;
 import io.netty.util.concurrent.ImmediateEventExecutor;
 
 import org.qore.jni.Hash;
+import org.qore.opcua.addressspace.AddressSpaceSchema;
 import org.qore.jni.QoreClosure;
 
 import org.eclipse.milo.opcua.sdk.core.Reference;

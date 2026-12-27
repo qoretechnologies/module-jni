@@ -549,18 +549,45 @@ add_custom_target(qore-email-jar
 # install the Email jar file manually
 qore_jni_install_provider_jar(${EMAIL_JAR} EmailDataProvider)
 
+# OPC UA address-space jar: the parser and exporter of the OpcUaAddressSpace module.  It is compiled without the Milo
+# jars, so it cannot name a class of an OPC UA client or server (qore#10252)
+set(OPCUA_ADDRESS_SPACE_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-opcua-address-space.jar)
+set(OPCUA_ADDRESS_SPACE_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/opcua/addressspace/)
+set(OPCUA_ADDRESS_SPACE_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/opcua/addressspace/AddressSpaceDataTypes.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/opcua/addressspace/AddressSpaceLimits.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/opcua/addressspace/AddressSpaceSchema.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/opcua/addressspace/NodeSet2Importer.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/opcua/addressspace/OpcUaNodeId.java
+)
+
+add_custom_command(
+    OUTPUT ${OPCUA_ADDRESS_SPACE_JAR}
+    COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
+        --root=${CMAKE_SOURCE_DIR}/src/java -d ${CMAKE_CURRENT_BINARY_DIR}/jar-opcua-address-space
+        ${OPCUA_ADDRESS_SPACE_JAR} ${OPCUA_ADDRESS_SPACE_SOURCES_DIR}
+    DEPENDS ${module_name} ${OPCUA_ADDRESS_SPACE_SOURCES}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    VERBATIM
+)
+
+add_custom_target(qore-opcua-address-space-jar
+    DEPENDS ${OPCUA_ADDRESS_SPACE_JAR}
+)
+
+# install the OPC UA address-space jar file manually
+qore_jni_install_provider_jar(${OPCUA_ADDRESS_SPACE_JAR} OpcUaAddressSpace)
+
 # OPC UA data provider jar (first-party schema resolver and server runtime compiled against the bundled Milo and
 # Netty jars; GenericServer serves an OS-assigned port through a Netty channel)
 set(OPCUA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-opcua.jar)
-set(OPCUA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-core-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-server-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-stack-core-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-transport-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-buffer-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-codec-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-common-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-transport-4.1.142.Final.jar)
+set(OPCUA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.8.jar:${OPCUA_ADDRESS_SPACE_JAR}:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-core-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-server-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-stack-core-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-transport-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-buffer-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-codec-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-common-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-transport-4.1.142.Final.jar)
 set(OPCUA_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(OPCUA_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/)
 set(OPCUA_SOURCES
-    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/AddressSpaceSchema.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/SchemaResolver.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/DataTypeNames.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/ValueCodec.java
-    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/NodeSet2Importer.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/GenericServer.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/OpcUaEndpointSelector.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/OpcUaDiscovery.java
@@ -573,7 +600,8 @@ add_custom_command(
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${OPCUA_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-opcua ${OPCUA_JAR} ${OPCUA_SOURCES_DIR}
         ${QORE_STREAM_SOURCES} -cp ${OPCUA_CLASSPATH}
-    DEPENDS ${module_name} ${OPCUA_SOURCES} ${QORE_STREAM_SOURCES}
+    DEPENDS ${module_name} ${OPCUA_SOURCES} ${QORE_STREAM_SOURCES} ${OPCUA_ADDRESS_SPACE_JAR}
+        qore-opcua-address-space-jar
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -1285,7 +1313,7 @@ add_custom_target(qore-jni-jar
 )
 
 # build and install this jar file so that java code using native classes can be compiled
-add_custom_target(qore-jni ALL DEPENDS qore-jni-jar qore-jni-compiler.jar qore-excel-jar qore-kafka-jar qore-word-jar qore-powerpoint-jar qore-ods-jar qore-spreadsheet-jar qore-odt-jar qore-odp-jar qore-email-jar qore-ics-jar qore-vcf-jar qore-visio-jar qore-access-jar qore-avro-jar qore-jasper-jar qore-flyway-jar qore-tika-jar qore-jdbc-dp-jar qore-camel-jar qore-opcua-jar)
+add_custom_target(qore-jni ALL DEPENDS qore-jni-jar qore-jni-compiler.jar qore-excel-jar qore-kafka-jar qore-word-jar qore-powerpoint-jar qore-ods-jar qore-spreadsheet-jar qore-odt-jar qore-odp-jar qore-email-jar qore-ics-jar qore-vcf-jar qore-visio-jar qore-access-jar qore-avro-jar qore-jasper-jar qore-flyway-jar qore-tika-jar qore-jdbc-dp-jar qore-camel-jar qore-opcua-jar qore-opcua-address-space-jar)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/qore-jni.jar DESTINATION ${CMAKE_INSTALL_PREFIX}/share/qore/java)
 
 # add_jar() runs javac in the source directory, so a jar of the build tree is given with its absolute path; it is not
@@ -1670,6 +1698,7 @@ set(QMOD
     qlib/Log4q
     qlib/BusyLightDataProvider
     qlib/MqttDataProvider
+    qlib/OpcUaAddressSpace
     qlib/OpcUaDataProvider
     qlib/ExcelDataProvider
     qlib/KafkaDataProvider
@@ -1853,13 +1882,16 @@ configure_jni_qlib_jar_compile(FlywayDataProvider ${FLYWAY_JAR} qore-flyway-jar)
 configure_jni_qlib_jar_compile(TikaDataProvider ${TIKA_JAR} qore-tika-jar)
 configure_jni_qlib_jar_compile(JdbcDataProvider ${JDBC_DP_JAR} qore-jdbc-dp-jar)
 configure_jni_qlib_jar_compile(CamelDataProvider ${CAMEL_JAR} qore-camel-jar)
-configure_jni_qlib_jar_compile(OpcUaDataProvider ${OPCUA_JAR} qore-opcua-jar)
+configure_jni_qlib_jar_compile(OpcUaAddressSpace ${OPCUA_ADDRESS_SPACE_JAR} qore-opcua-address-space-jar)
+# the provider loads OpcUaAddressSpace, which needs its own jar
+configure_jni_qlib_jar_compile(OpcUaDataProvider ${OPCUA_JAR} qore-opcua-jar ${OPCUA_ADDRESS_SPACE_JAR} qore-opcua-address-space-jar)
 
 # the API metadata of each user module is installed in a directory of its own, as several of them have a file of the
 # same name (ConnectionUrlMasker.qc); a Qore that does not read the variable installs all files in one directory
 set(QORE_EXTERNAL_USER_MODULE_METADATA_LAYOUT per-module)
 qore_external_user_module("qlib/MqttDataProvider" "")
-qore_external_user_module("qlib/OpcUaDataProvider" "")
+qore_external_user_module("qlib/OpcUaAddressSpace" "")
+qore_external_user_module("qlib/OpcUaDataProvider" "OpcUaAddressSpace")
 qore_external_user_module("qlib/BusyLightDataProvider" "MqttDataProvider")
 qore_external_user_module("qlib/ExcelDataProvider" "")
 qore_external_user_module("qlib/Log4q" "")
@@ -1901,6 +1933,7 @@ qore_java_provider_profile(MqttDataProvider none)
 qore_java_provider_profile(OdpDataProvider slf4j-nop)
 qore_java_provider_profile(OdsDataProvider slf4j-nop)
 qore_java_provider_profile(OdtDataProvider slf4j-nop)
+qore_java_provider_profile(OpcUaAddressSpace none)
 qore_java_provider_profile(OpcUaDataProvider slf4j-nop)
 qore_java_provider_profile(PowerPointDataProvider slf4j-nop)
 qore_java_provider_profile(SpreadsheetJavaBridge slf4j-nop)
@@ -1959,7 +1992,7 @@ function(stage_jni_qlib_source_module _module)
 endfunction()
 
 foreach(_jni_qlib_mod IN ITEMS
-    MqttDataProvider OpcUaDataProvider BusyLightDataProvider ExcelDataProvider Log4q
+    MqttDataProvider OpcUaAddressSpace OpcUaDataProvider BusyLightDataProvider ExcelDataProvider Log4q
     KafkaDataProvider JakartaJmsDataProvider WordDataProvider VisioDataProvider
     AccessDataProvider EmailDataProvider PowerPointDataProvider OdsDataProvider
     OdtDataProvider OdpDataProvider SpreadsheetJavaBridge SpreadsheetDataProvider VcfDataProvider IcsDataProvider
@@ -2021,6 +2054,7 @@ stage_jni_provider_jar(FlywayDataProvider "${FLYWAY_JAR}" qore-flyway-jar)
 stage_jni_provider_jar(TikaDataProvider "${TIKA_JAR}" qore-tika-jar)
 stage_jni_provider_jar(JdbcDataProvider "${JDBC_DP_JAR}" qore-jdbc-dp-jar)
 stage_jni_provider_jar(CamelDataProvider "${CAMEL_JAR}" qore-camel-jar)
+stage_jni_provider_jar(OpcUaAddressSpace "${OPCUA_ADDRESS_SPACE_JAR}" qore-opcua-address-space-jar)
 stage_jni_provider_jar(OpcUaDataProvider "${OPCUA_JAR}" qore-opcua-jar)
 
 # orders <module>-qmod after the given targets (staged JARs, sibling qmods) and, with a Qore that compiles the .qmod
@@ -2066,7 +2100,9 @@ add_jni_qlib_jar_dependency(FlywayDataProvider stage-jni-jar-FlywayDataProvider)
 add_jni_qlib_jar_dependency(TikaDataProvider stage-jni-jar-TikaDataProvider)
 add_jni_qlib_jar_dependency(JdbcDataProvider stage-jni-jar-JdbcDataProvider)
 add_jni_qlib_jar_dependency(CamelDataProvider stage-jni-jar-CamelDataProvider)
-add_jni_qlib_jar_dependency(OpcUaDataProvider stage-jni-jar-OpcUaDataProvider)
+add_jni_qlib_jar_dependency(OpcUaAddressSpace stage-jni-jar-OpcUaAddressSpace)
+add_jni_qlib_jar_dependency(OpcUaDataProvider stage-jni-jar-OpcUaDataProvider stage-jni-jar-OpcUaAddressSpace
+    OpcUaAddressSpace-qmod)
 
 add_custom_target(stage-jni-qlib ALL DEPENDS ${_jni_staged_source_outputs} ${_jni_staged_jar_targets})
 
@@ -2181,6 +2217,12 @@ add_test(NAME paho_ack_locking COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     --jar ${CMAKE_SOURCE_DIR}/qlib/MqttDataProvider/jar/org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar
     --javac ${Java_JAVAC_EXECUTABLE})
 set_tests_properties(paho_ack_locking PROPERTIES TIMEOUT 60)
+# sandboxed code can use the OpcUaAddressSpace module, so its jar has no class that connects or opens files (qore#10252)
+add_test(NAME opcua_address_space_jar COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
+    ${CMAKE_SOURCE_DIR}/test/test-opcua-address-space-jar.py ${OPCUA_ADDRESS_SPACE_JAR})
+add_test(NAME opcua_address_space_jar_check COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
+    ${CMAKE_SOURCE_DIR}/test/test-opcua-address-space-jar.py --self-test)
+set_tests_properties(opcua_address_space_jar opcua_address_space_jar_check PROPERTIES TIMEOUT 30)
 add_test(NAME headless_class_import COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-headless-class-import.py
     --qore ${QORE_EXECUTABLE} --module $<TARGET_FILE:jni>)

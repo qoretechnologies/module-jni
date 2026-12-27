@@ -68,12 +68,7 @@ public namespace OpcUaDataProvider {
     @endcode
 */
 public hash<auto> sub describeAddressSpace(hash<auto> document) {
-    try {
-        return AddressSpaceSchema::describe(document);
-    } catch (hash<ExceptionInfo> ex) {
-        hash<auto> info = AddressSpaceSchema::exceptionInfo(ex.arg);
-        throw "OPCUA-SCHEMA-ERROR", sprintf("%s at %s", info.message, info.pointer), info;
-    }
+    return OpcUaAddressSpace::OpcUaAddressSpace::describe(document);
 }
 
 #! Converts NodeSet2 XML to the native OPC UA address-space document without starting a server
@@ -109,12 +104,7 @@ public hash<auto> sub describeAddressSpace(hash<auto> document) {
     @endcode
 */
 public hash<auto> sub nodeSet2ToAddressSpace(string xml) {
-    try {
-        return AddressSpaceSchema::nodeSet2ToAddressSpace(xml);
-    } catch (hash<ExceptionInfo> ex) {
-        hash<auto> info = AddressSpaceSchema::exceptionInfo(ex.arg);
-        throw "OPCUA-SCHEMA-ERROR", sprintf("%s at %s", info.message, info.pointer), info;
-    }
+    return OpcUaAddressSpace::OpcUaAddressSpace::importNodeSet2(xml);
 }
 
 #! Exports a native OPC UA address-space document to NodeSet2 XML without starting a server
@@ -142,11 +132,6 @@ public hash<auto> sub nodeSet2ToAddressSpace(string xml) {
     @endcode
 */
 public string sub exportNodeSet2(hash<auto> document) {
-    try {
-        return AddressSpaceSchema::exportNodeSet2(document);
-    } catch (hash<ExceptionInfo> ex) {
-        hash<auto> info = AddressSpaceSchema::exceptionInfo(ex.arg);
-        throw "OPCUA-SCHEMA-ERROR", sprintf("%s at %s", info.message, info.pointer), info;
-    }
+    return OpcUaAddressSpace::OpcUaAddressSpace::exportNodeSet2(document);
 }
 }

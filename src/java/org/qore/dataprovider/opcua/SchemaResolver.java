@@ -13,8 +13,6 @@
 
 package org.qore.dataprovider.opcua;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -22,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.qore.jni.Hash;
+import org.qore.opcua.addressspace.AddressSpaceSchema;
 
 import org.eclipse.milo.opcua.sdk.client.OpcUaClient;
 import org.eclipse.milo.opcua.stack.core.AttributeId;
@@ -47,7 +46,7 @@ import org.eclipse.milo.opcua.stack.core.types.structured.ReferenceDescription;
 /** Resolves an OPC UA address-space subtree into a generic schema snapshot. */
 public class SchemaResolver {
     /** The schema snapshot contract version. */
-    public static final int CONTRACT_VERSION = 1;
+    public static final int CONTRACT_VERSION = AddressSpaceSchema.CONTRACT_VERSION;
 
     /** Maximum browse recursion depth (cycle/runaway guard). */
     private static final int MAX_DEPTH = 24;
@@ -280,22 +279,9 @@ public class SchemaResolver {
     }
 
     /**
-     * Derives a stable, URL-safe endpoint id from the namespace URI, browse path, and endpoint kind.
-     *
-     * <p>The id is the lowercase hex SHA-256 of the canonical tuple. It depends only on the namespace
-     * URI (never the session-local namespace index), the namespace-qualified browse path, and the kind,
-     * so the same model yields the same id across deployments and server restarts.
+     * Derives a stable, URL-safe endpoint id; see {@link AddressSpaceSchema#deriveEndpointId}.
      */
-    public static String deriveEndpointId(String namespaceUri, String browsePath, String kind)
-            throws Exception {
-        String canonical = namespaceUri.length() + ":" + namespaceUri + browsePath.length() + ":" + browsePath + kind.length() + ":" + kind;
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        byte[] hash = digest.digest(canonical.getBytes(StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder(hash.length * 2);
-        for (byte b : hash) {
-            sb.append(Character.forDigit((b >> 4) & 0xF, 16));
-            sb.append(Character.forDigit(b & 0xF, 16));
-        }
-        return sb.toString();
+    public static String deriveEndpointId(String namespaceUri, String browsePath, String kind) {
+        return AddressSpaceSchema.deriveEndpointId(namespaceUri, browsePath, kind);
     }
 }

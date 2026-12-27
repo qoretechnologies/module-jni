@@ -612,6 +612,10 @@ public class Fetcher {
     sandboxed caller (qore#5741): declared, they refuse sandboxed callers cleanly up front instead of failing in the
     middle of a call.
 
+    The \c SpreadsheetDataProvider and @ref opcuaaddressspaceintro "OpcUaAddressSpace" modules can be used by
+    sandboxed code: their Java classes work only on the data that they are given, and are called through fixed
+    operations that check their arguments.
+
     The connection and data provider classes of the modules of the apps with \c external_io refuse sandboxed code in
     their constructors as well (\c APP-SANDBOX-ACCESS-DENIED), so that sandboxed code that loads such a module and
     creates its classes itself, without the data provider catalog, is refused too.  A connection that trusted code

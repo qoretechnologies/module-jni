@@ -1,0 +1,415 @@
+# -*- mode: qore; indent-tabs-mode: nil -*-
+#! Qore OpcUaAddressSpace module definition
+
+/*  OpcUaAddressSpace.qm Copyright 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+*/
+
+%requires qore >= 3.0
+%modern
+
+# the parser's own classes only: no class of an OPC UA client or server is on the module's classpath
+%module-cmd(jni) add-relative-classpath jar/qore-dataprovider-opcua-address-space.jar
+
+%module-cmd(jni) import org.qore.opcua.addressspace.AddressSpaceSchema
+
+module OpcUaAddressSpace {
+    version = "1.0";
+    desc = "user module describing, converting and exporting OPC UA address spaces without a client or server";
+    author = "David Nichols <david@qore.org>";
+    url = "http://qore.org";
+    license = "MIT";
+    # UNCONTROLLED_API: the module calls Java; a library module that declares the domain is relieved of a caller's
+    # restriction from uncontrolled APIs (qore#8523) for all of its code, so the module holds nothing but fixed
+    # operations
+    # PROCESS_CONTROL: the limits are process-wide settings
+    domains = "PROCESS_CONTROL,UNCONTROLLED_API";
+}
+
+/** @mainpage OpcUaAddressSpace Module
+
+    @tableofcontents
+
+    @section opcuaaddressspaceintro Introduction to the OpcUaAddressSpace Module
+
+    The OpcUaAddressSpace module works with OPC UA address spaces as data: it checks and describes an address-space
+    document, converts OPC UA NodeSet2 XML to such a document, and exports a document as NodeSet2 XML.  It has no
+    OPC UA client and no server, and code in a sandbox can use it.
+
+    The operations are the static methods of the @ref OpcUaAddressSpace::OpcUaAddressSpace "OpcUaAddressSpace" class:
+    - @ref OpcUaAddressSpace::OpcUaAddressSpace::describe() "describe()": checks a document and returns it in
+      normalized form
+    - @ref OpcUaAddressSpace::OpcUaAddressSpace::importNodeSet2() "importNodeSet2()": converts NodeSet2 XML to a
+      document
+    - @ref OpcUaAddressSpace::OpcUaAddressSpace::exportNodeSet2() "exportNodeSet2()": converts a document to NodeSet2
+      XML
+
+    The @ref opcuadataproviderintro "OpcUaDataProvider" module, which has the client and the server, uses this module
+    for its functions \c describeAddressSpace(), \c nodeSet2ToAddressSpace() and \c exportNodeSet2().
+
+    @par Example
+    @code{.py}
+%requires OpcUaAddressSpace
+
+hash<auto> document = OpcUaAddressSpace::importNodeSet2(nodeset2_xml);
+printf("%d nodes\n", document.endpoints.size());
+    @endcode
+
+    @section opcuaaddressspacelimits Limits
+
+    The parser is written in Java, and the memory limit of a sandbox does not cover the Java heap; therefore the
+    module has limits of its own, which apply to every caller:
+
+    |!Limit|!Default|!Description
+    |\c max_text|16777216|the most characters of a document, of the texts repeated in a result, or of exported XML
+    |\c max_nodes|50000|the most nodes of an address space
+    |\c max_elements|500000|the most XML elements of a NodeSet2 document, and the most values of a document
+    |\c max_depth|64|the most levels of nested XML elements, nested nodes and nested values
+
+    Trusted code can change them with
+    @ref OpcUaAddressSpace::OpcUaAddressSpace::setLimits() "setLimits()".
+
+    @section opcuaaddressspacesandbox Use in a Sandbox
+
+    Each operation is a system-policy capability
+    (@ref Qore::SandboxManager::createSystemPolicyCall() "SandboxManager::createSystemPolicyCall()"), so a caller that
+    may not use uncontrolled APIs can use it.  Such a capability is not governed by the sandbox of its caller; the
+    safety of the module therefore rests on its operations: they are fixed, take and return plain data only, and do no
+    file, network or process I/O.  NodeSet2 XML is read without document type declarations, external entities,
+    inclusions and schema locations.  Every new operation must keep these properties; see
+    @c design/opcua-address-space.md.
+
+    @section opcuaaddressspace_relnotes Release Notes
+
+    @subsection opcuaaddressspace_1_0 OpcUaAddressSpace 1.0
+    - initial release: the operations were part of the OpcUaDataProvider module, which code in a sandbox cannot use as
+      it has a network client
+      (<a href="https://github.com/qoretechnologies/qore/issues/10252">issue 10252</a>)
+*/
+
+#! Contains all public definitions in the OpcUaAddressSpace module
+public namespace OpcUaAddressSpace {
+#! The default limits; see @ref opcuaaddressspacelimits
+public const DefaultLimits = {
+    "max_text": 16 * 1024 * 1024,
+    "max_nodes": 50000,
+    "max_elements": 500000,
+    "max_depth": 64,
+};
+
+#! The largest limits that can be set
+public const MaxLimits = {
+    "max_text": 256 * 1024 * 1024,
+    "max_nodes": 2000000,
+    "max_elements": 20000000,
+    "max_depth": 256,
+};
+
+#! The functional domains that the capability of every operation declares (qore#8486)
+/** Only \c EXTERNAL_PROCESS: the restriction class of a restricted or sandboxed caller that the runtime of the Java
+    classes does not enforce, and that the operations, which start no process, need relieved; never
+    \c FILESYSTEM, \c NETWORK or \c UNCONTROLLED_API, which the operations do not use
+*/
+public const CapabilityDomains = DOM_EXTERNAL_PROCESS;
+
+#! Describes, converts and exports OPC UA address spaces
+/** See @ref opcuaaddressspaceintro
+*/
+public final class OpcUaAddressSpace {
+    private:internal {
+        # the capabilities of the operations, created when the class is initialized, while no sandbox governs the
+        # module
+        static code cap_describe = OpcUaAddressSpace::capability(\OpcUaAddressSpace::runDescribe());
+        static code cap_import = OpcUaAddressSpace::capability(\OpcUaAddressSpace::runImport());
+        static code cap_export = OpcUaAddressSpace::capability(\OpcUaAddressSpace::runExport());
+
+        # the limits and their lock
+        static hash<auto> limits = DefaultLimits;
+        static Mutex limit_lck();
+    }
+
+    #! Checks an OPC UA address-space document and returns it in normalized form
+    /** @par Example
+        @code{.py}
+hash<auto> snapshot = OpcUaAddressSpace::describe({
+    "opcua": "1",
+    "contract_version": 1,
+    "namespaces": {"1": "urn:factory:machine"},
+    "endpoints": ({
+        "browse_path": "/1:Machine/1:Temperature",
+        "kind": "variable",
+        "data_type": "Double",
+    },),
+});
+        @endcode
+
+        @param document the address-space document; it has the \c opcua version marker \c "1", \c contract_version
+        \c 1, the \c namespaces by index and the list of \c endpoints, which can be empty
+
+        @return the normalized document; missing endpoint IDs and node IDs are derived deterministically
+
+        @throw OPCUA-SCHEMA-ERROR the document is not valid or exceeds a limit; the argument of the exception has the
+        \c message, a JSON \c pointer, and \c endpoint_id for the error of an endpoint
+    */
+    static hash<auto> describe(hash<auto> document) {
+        hash<auto> l = OpcUaAddressSpace::getLimits();
+        OpcUaAddressSpace::checkDocument(document, l);
+        return call_function(cap_describe, document, l);
+    }
+
+    #! Converts OPC UA NodeSet2 XML to an address-space document
+    /** @par Example
+        @code{.py}
+hash<auto> document = OpcUaAddressSpace::importNodeSet2(nodeset2_xml);
+        @endcode
+
+        @param xml the complete NodeSet2 XML document; a leading byte order mark is ignored
+
+        @return the document in normalized form
+
+        @throw OPCUA-SCHEMA-ERROR the XML is not valid, has a document type declaration, or exceeds a limit; see
+        @ref describe()
+    */
+    static hash<auto> importNodeSet2(string xml) {
+        hash<auto> l = OpcUaAddressSpace::getLimits();
+        # before the text is copied to Java
+        if (xml.length() > l.max_text) {
+            OpcUaAddressSpace::limitError("max_text", l.max_text, "characters of text");
+        }
+        return call_function(cap_import, xml, l);
+    }
+
+    #! Converts an address-space document to OPC UA NodeSet2 XML
+    /** @par Example
+        @code{.py}
+string xml = OpcUaAddressSpace::exportNodeSet2(document);
+        @endcode
+
+        @param document the address-space document; see @ref describe()
+
+        @return the NodeSet2 XML; the nodes on the browse path of an endpoint are exported as well, so that importing
+        the XML gives the same browse paths and endpoint IDs
+
+        @throw OPCUA-SCHEMA-ERROR the document is not valid, or it or the XML exceeds a limit; see @ref describe()
+    */
+    static string exportNodeSet2(hash<auto> document) {
+        hash<auto> l = OpcUaAddressSpace::getLimits();
+        OpcUaAddressSpace::checkDocument(document, l);
+        return call_function(cap_export, document, l);
+    }
+
+    #! Returns the current limits; see @ref opcuaaddressspacelimits
+    static hash<auto> getLimits() {
+        limit_lck.lock();
+        on_exit limit_lck.unlock();
+        return limits;
+    }
+
+    #! Sets limits for every caller in the process
+    /** @par Example
+        @code{.py}
+OpcUaAddressSpace::setLimits({"max_nodes": 100000});
+        @endcode
+
+        @param h the limits to change, each at least 1 and at most its value in @ref MaxLimits; the others stay
+
+        @throw SANDBOX-REGISTRATION-ERROR the calling code is sandboxed or acts for sandboxed code
+        @throw OPCUA-SETTING-DENIED the calling code is restricted from process control
+        @throw OPCUA-LIMIT-ERROR a limit is unknown or its value is not valid
+    */
+    static setLimits(hash<auto> h) {
+        SandboxManager::checkProcessWideRegistration("set the limits of the OPC UA address-space parser");
+        if (SandboxManager::isCallerRestricted(DOM_PROCESS_CONTROL)) {
+            throw "OPCUA-SETTING-DENIED", "code that is restricted from process control cannot set the limits of the "
+                "OPC UA address-space parser, which apply to every Program of the process";
+        }
+        foreach hash<auto> i in (h.pairIterator()) {
+            *int max = MaxLimits{i.key};
+            if (!exists max) {
+                throw "OPCUA-LIMIT-ERROR", sprintf("unknown limit %y; the limits are %y", i.key, keys MaxLimits);
+            }
+            if (i.value.typeCode() != NT_INT || i.value < 1 || i.value > max) {
+                throw "OPCUA-LIMIT-ERROR", sprintf("limit %y must be an integer between 1 and %d", i.key, max);
+            }
+        }
+        limit_lck.lock();
+        on_exit limit_lck.unlock();
+        limits += h;
+    }
+
+    # raises the error of a limit that is checked before Java code runs
+    private:internal static limitError(string limit, int max, string what) {
+        string msg = sprintf("the address space exceeds the limit `%s` of %d %s", limit, max, what);
+        throw "OPCUA-SCHEMA-ERROR", msg + " at /", {"message": msg, "pointer": "/"};
+    }
+
+    # checks that a document is plain data, so that no object or callback of a caller runs in an operation, and that
+    # it is within the limits
+    private:internal static checkDocument(hash<auto> document, hash<auto> l) {
+        int text;
+        int values;
+        OpcUaAddressSpace::checkValue(document, l, 1, \text, \values);
+    }
+
+    private:internal static checkValue(auto v, hash<auto> l, int depth, reference<int> text,
+            reference<int> values) {
+        if (++values > l.max_elements) {
+            OpcUaAddressSpace::limitError("max_elements", l.max_elements, "values");
+        }
+        switch (v.typeCode()) {
+            case NT_LIST:
+            case NT_HASH:
+                if (depth > l.max_depth) {
+                    OpcUaAddressSpace::limitError("max_depth", l.max_depth, "nested levels");
+                }
+                if (v.typeCode() == NT_LIST) {
+                    foreach auto e in (v) {
+                        OpcUaAddressSpace::checkValue(e, l, depth + 1, \text, \values);
+                    }
+                } else {
+                    foreach hash<auto> i in (v.pairIterator()) {
+                        text += i.key.length();
+                        OpcUaAddressSpace::checkValue(i.value, l, depth + 1, \text, \values);
+                    }
+                }
+                break;
+            case NT_STRING:
+                text += v.length();
+                break;
+            case NT_BINARY:
+                text += v.size();
+                break;
+            case NT_NOTHING:
+            case NT_NULL:
+            case NT_INT:
+            case NT_FLOAT:
+            case NT_NUMBER:
+            case NT_BOOLEAN:
+            case NT_DATE:
+                break;
+            default: {
+                string msg = sprintf("a value of type %y cannot be part of an address space; only strings, numbers, "
+                    "booleans, dates, binary data, and lists and hashes of them are accepted", v.type());
+                throw "OPCUA-SCHEMA-ERROR", msg + " at /", {"message": msg, "pointer": "/"};
+            }
+        }
+        if (text > l.max_text) {
+            OpcUaAddressSpace::limitError("max_text", l.max_text, "characters of text");
+        }
+    }
+
+    # returns True if a value is plain data: strings, numbers, booleans, dates, binary, and lists and hashes of them
+    private:internal static bool isPlainData(auto v) {
+        switch (v.typeCode()) {
+            case NT_NOTHING:
+            case NT_NULL:
+            case NT_STRING:
+            case NT_INT:
+            case NT_FLOAT:
+            case NT_NUMBER:
+            case NT_BOOLEAN:
+            case NT_DATE:
+            case NT_BINARY:
+                return True;
+            case NT_LIST:
+                foreach auto e in (v) {
+                    if (!OpcUaAddressSpace::isPlainData(e)) {
+                        return False;
+                    }
+                }
+                return True;
+            case NT_HASH:
+                foreach auto e in (v.iterator()) {
+                    if (!OpcUaAddressSpace::isPlainData(e)) {
+                        return False;
+                    }
+                }
+                return True;
+        }
+        return False;
+    }
+
+    # creates the capability of an operation; the only place where capabilities are created; the capability is not
+    # governed by the caller's sandbox, so its safety rests on the operations: fixed, plain data only, and no file,
+    # network or process I/O (qore#8486); it declares EXTERNAL_PROCESS (qore#8624), the restriction class that the
+    # runtime of the Java classes does not enforce (qore#7832)
+    private:internal static code capability(code call) {
+        return SandboxManager::createSystemPolicyCall(call, CapabilityDomains);
+    }
+
+    # the operations; each raises its errors with plain data only, outside the handler, so that an error does not
+    # chain the original one, which can hold Java objects
+    private:internal static hash<auto> runDescribe(hash<auto> document, hash<auto> l) {
+        hash<auto> err;
+        try {
+            return OpcUaAddressSpace::plain(AddressSpaceSchema::describe(document, l));
+        } catch (hash<ExceptionInfo> ex) {
+            err = OpcUaAddressSpace::errorInfo(ex);
+        }
+        throw err.err, err.desc, err.arg;
+    }
+
+    private:internal static hash<auto> runImport(string xml, hash<auto> l) {
+        hash<auto> err;
+        try {
+            return OpcUaAddressSpace::plain(AddressSpaceSchema::nodeSet2ToAddressSpace(xml, l));
+        } catch (hash<ExceptionInfo> ex) {
+            err = OpcUaAddressSpace::errorInfo(ex);
+        }
+        throw err.err, err.desc, err.arg;
+    }
+
+    private:internal static string runExport(hash<auto> document, hash<auto> l) {
+        hash<auto> err;
+        try {
+            return AddressSpaceSchema::exportNodeSet2(document, l);
+        } catch (hash<ExceptionInfo> ex) {
+            err = OpcUaAddressSpace::errorInfo(ex);
+        }
+        throw err.err, err.desc, err.arg;
+    }
+
+    # returns a result that is plain data, or raises an error
+    private:internal static hash<auto> plain(hash<auto> rv) {
+        if (!OpcUaAddressSpace::isPlainData(rv)) {
+            throw "OPCUA-SCHEMA-ERROR", "the OPC UA address-space parser returned a value that is not plain data";
+        }
+        return rv;
+    }
+
+    # returns the code, the description and the plain-data argument of an error
+    private:internal static hash<auto> errorInfo(hash<ExceptionInfo> ex) {
+        # an error of the Java parser; other errors, such as the end of the thread's time, keep their code
+        if (ex.arg.typeCode() == NT_OBJECT) {
+            hash<auto> info = AddressSpaceSchema::exceptionInfo(ex.arg);
+            return {
+                "err": "OPCUA-SCHEMA-ERROR",
+                "desc": sprintf("%s at %s", info.message, info.pointer),
+                "arg": info,
+            };
+        }
+        return {
+            "err": string(ex.err),
+            "desc": string(ex.desc),
+            "arg": OpcUaAddressSpace::isPlainData(ex.arg) ? ex.arg : NOTHING,
+        };
+    }
+}
+}

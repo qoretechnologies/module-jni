@@ -7,25 +7,36 @@
     SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
 */
 
-package org.qore.dataprovider.opcua;
+package org.qore.opcua.addressspace;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import org.eclipse.milo.opcua.stack.core.NodeIds;
-import org.eclipse.milo.opcua.stack.core.types.builtin.NodeId;
 import org.qore.jni.Hash;
 
-/** Validates, describes, imports, and exports native OPC UA address-space documents without a server. */
+/**
+ * Validates, describes, imports, and exports native OPC UA address-space documents without a server.
+ *
+ * <p>This is the only class that the OpcUaAddressSpace module imports, and code in a sandbox can use the module.  The
+ * classes of this package therefore take plain data only and refer to no class that opens a file, a connection or a
+ * URL, starts a thread or a process, or loads a class; test/test-opcua-address-space-jar.py checks it.
+ */
 public final class AddressSpaceSchema {
     /** The root discriminator value for the native OPC UA document format. */
     public static final String OPCUA_VERSION = "1";
+
+    /** The contract version of the document. */
+    public static final int CONTRACT_VERSION = 1;
 
     /** The standard OPC UA namespace, always at namespace index 0. */
     public static final String UA_NAMESPACE = "http://opcfoundation.org/UA/";
@@ -34,9 +45,9 @@ public final class AddressSpaceSchema {
     private static final String UA_TYPES_NAMESPACE = "http://opcfoundation.org/UA/2008/02/Types.xsd";
 
     /** The hierarchical reference types written by the NodeSet2 export. */
-    private static final String ORGANIZES_REFERENCE = NodeIds.Organizes.toParseableString();
-    private static final String HAS_COMPONENT_REFERENCE = NodeIds.HasComponent.toParseableString();
-    private static final String HAS_PROPERTY_REFERENCE = NodeIds.HasProperty.toParseableString();
+    private static final String ORGANIZES_REFERENCE = OpcUaNodeId.ORGANIZES;
+    private static final String HAS_COMPONENT_REFERENCE = OpcUaNodeId.HAS_COMPONENT;
+    private static final String HAS_PROPERTY_REFERENCE = OpcUaNodeId.HAS_PROPERTY;
 
     /** The browse names of the method properties that carry method argument metadata. */
     private static final String[] ARGUMENT_PROPERTIES = {"InputArguments", "OutputArguments"};
@@ -58,6 +69,22 @@ public final class AddressSpaceSchema {
      * @throws SchemaException if the document is invalid
      */
     public static Hash describe(Map<String, Object> document) {
+        return describe(document, AddressSpaceLimits.none());
+    }
+
+    /**
+     * Validates and normalizes a native OPC UA address-space document with limits.
+     *
+     * @param document the native address-space document
+     * @param limits {@code max_text}, {@code max_nodes}, {@code max_elements} and {@code max_depth}
+     * @return an independent normalized snapshot carrying the {@code opcua: "1"} discriminator
+     * @throws SchemaException if the document is invalid or exceeds a limit
+     */
+    public static Hash describe(Map<String, Object> document, Map<String, Object> limits) {
+        return describe(document, AddressSpaceLimits.of(limits));
+    }
+
+    private static Hash describe(Map<String, Object> document, AddressSpaceLimits limits) {
         if (document == null) {
             throw error("/", null, "the OPC UA address-space document is required");
         }
@@ -69,8 +96,8 @@ public final class AddressSpaceSchema {
 
         Object contractVersion = document.get("contract_version");
         if (contractVersion != null && (!(contractVersion instanceof Number)
-                || ((Number) contractVersion).intValue() != SchemaResolver.CONTRACT_VERSION
-                || ((Number) contractVersion).doubleValue() != SchemaResolver.CONTRACT_VERSION)) {
+                || ((Number) contractVersion).intValue() != CONTRACT_VERSION
+                || ((Number) contractVersion).doubleValue() != CONTRACT_VERSION)) {
             throw error("/contract_version", null, "unsupported OPC UA contract version; expected 1");
         }
 
@@ -92,6 +119,7 @@ public final class AddressSpaceSchema {
 
         List<Object> endpointSpecs = requireList(document.get("endpoints"), "/endpoints", null,
             "`endpoints` must be a list");
+        limits.checkNodes(endpointSpecs.size());
         List<Object> endpoints = new ArrayList<>(endpointSpecs.size());
         Set<String> endpointIds = new HashSet<>();
         for (int i = 0; i < endpointSpecs.size(); ++i) {
@@ -104,12 +132,14 @@ public final class AddressSpaceSchema {
                 throw error(pointer + "/endpoint_id", endpointId,
                     "duplicate endpoint_id `" + endpointId + "`");
             }
+            // the namespace URI is not a text of the endpoint, unless the endpoint repeats it
+            limits.addText(String.valueOf(normalized.get("namespace_uri")).length());
             endpoints.add(normalized);
         }
 
         Hash snapshot = deepCopyHash(document);
         snapshot.put("opcua", OPCUA_VERSION);
-        snapshot.put("contract_version", SchemaResolver.CONTRACT_VERSION);
+        snapshot.put("contract_version", CONTRACT_VERSION);
         String source = optionalStringField(document, "source", "/source", null);
         snapshot.put("source", source != null ? source : "document");
         snapshot.put("namespaces", namespaces);
@@ -123,14 +153,17 @@ public final class AddressSpaceSchema {
      * Converts NodeSet2 XML to a validated native address-space document without starting a server.
      *
      * @param xml the NodeSet2 XML document
+     * @param limitInfo {@code max_text}, {@code max_nodes}, {@code max_elements} and {@code max_depth}
      * @return the validated native address-space document
-     * @throws Exception if XML parsing or address-space validation fails
+     * @throws Exception if XML parsing or address-space validation fails, or if the document exceeds a limit
      */
-    public static Hash nodeSet2ToAddressSpace(String xml) throws Exception {
-        if (xml == null || xml.trim().isEmpty()) {
+    public static Hash nodeSet2ToAddressSpace(String xml, Map<String, Object> limitInfo) throws Exception {
+        AddressSpaceLimits limits = AddressSpaceLimits.of(limitInfo);
+        if (xml == null || xml.isBlank()) {
             throw error("/", null, "the NodeSet2 XML document is required");
         }
-        return describe(NodeSet2Importer.parse(xml));
+        limits.checkText(xml.length());
+        return describe(NodeSet2Importer.parse(xml, limits), AddressSpaceLimits.of(limitInfo));
     }
 
     /**
@@ -141,7 +174,23 @@ public final class AddressSpaceSchema {
      * @throws SchemaException if the document is invalid
      */
     public static String exportNodeSet2(Map<String, Object> document) {
-        Hash snapshot = describe(document);
+        return exportNodeSet2(document, AddressSpaceLimits.none());
+    }
+
+    /**
+     * Exports a validated native address-space document to NodeSet2 with limits.
+     *
+     * @param document the native address-space document
+     * @param limits {@code max_text}, {@code max_nodes}, {@code max_elements} and {@code max_depth}
+     * @return NodeSet2 XML
+     * @throws SchemaException if the document is invalid, or if it or the XML exceeds a limit
+     */
+    public static String exportNodeSet2(Map<String, Object> document, Map<String, Object> limits) {
+        return exportNodeSet2(document, AddressSpaceLimits.of(limits));
+    }
+
+    private static String exportNodeSet2(Map<String, Object> document, AddressSpaceLimits limits) {
+        Hash snapshot = describe(document, limits);
         Map<?, ?> namespaces = requireMap(snapshot.get("namespaces"), "/namespaces", null,
             "`namespaces` must be a hash keyed by namespace index");
 
@@ -195,11 +244,15 @@ public final class AddressSpaceSchema {
         Map<String, String> containers = new LinkedHashMap<>();
         for (Object endpointObject : endpoints) {
             List<String> segments = exportedBrowsePathSegments(asMap(endpointObject), exportedIndexes);
+            limits.checkDepth(segments.size());
             StringBuilder path = new StringBuilder();
             for (int i = 0; i + 1 < segments.size(); ++i) {
                 path.append('/').append(segments.get(i));
-                if (!endpointPaths.containsKey(path.toString())) {
-                    containers.putIfAbsent(path.toString(), segments.get(i));
+                if (!endpointPaths.containsKey(path.toString())
+                        && containers.putIfAbsent(path.toString(), segments.get(i)) == null) {
+                    // every container on the way to a node is written with its whole path
+                    limits.addText(path.length());
+                    limits.checkNodes((long) endpoints.size() + containers.size());
                 }
             }
         }
@@ -216,10 +269,11 @@ public final class AddressSpaceSchema {
             xml.append("    <References>\n");
             appendParentReference(xml, parent, ORGANIZES_REFERENCE);
             xml.append("      <Reference ReferenceType=\"")
-                .append(NodeIds.HasTypeDefinition.toParseableString()).append("\">")
-                .append(NodeIds.FolderType.toParseableString()).append("</Reference>\n");
+                .append(OpcUaNodeId.HAS_TYPE_DEFINITION).append("\">")
+                .append(OpcUaNodeId.FOLDER_TYPE).append("</Reference>\n");
             xml.append("    </References>\n");
             xml.append("  </UAObject>\n");
+            limits.checkText(xml.length());
         }
 
         for (Object endpointObject : endpoints) {
@@ -276,9 +330,35 @@ public final class AddressSpaceSchema {
             if (outputArguments != null && !outputArguments.isEmpty()) {
                 appendArgumentProperty(xml, nodeId, ARGUMENT_PROPERTIES[1], outputArguments, exportedIndexes);
             }
+            limits.checkText(xml.length());
         }
         xml.append("</UANodeSet>\n");
+        limits.checkText(xml.length());
         return xml.toString();
+    }
+
+    /**
+     * Derives a stable, URL-safe endpoint id from the namespace URI, browse path, and endpoint kind.
+     *
+     * <p>The id is the lowercase hex SHA-256 of the canonical tuple. It depends only on the namespace
+     * URI (never the session-local namespace index), the namespace-qualified browse path, and the kind,
+     * so the same model yields the same id across deployments and server restarts.
+     *
+     * @param namespaceUri the namespace URI of the endpoint
+     * @param browsePath the namespace-qualified browse path
+     * @param kind the endpoint kind
+     * @return the endpoint id
+     */
+    public static String deriveEndpointId(String namespaceUri, String browsePath, String kind) {
+        String canonical = namespaceUri.length() + ":" + namespaceUri + browsePath.length() + ":" + browsePath
+            + kind.length() + ":" + kind;
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            // every Java platform has SHA-256
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Returns the endpoint's browse path segments with every namespace index remapped for export. */
@@ -308,7 +388,7 @@ public final class AddressSpaceSchema {
 
     /** Returns the deterministic NodeId of the synthesized object that holds the given browse path. */
     private static String containerNodeId(String path, int namespaceIndex) {
-        return new NodeId(namespaceIndex, CONTAINER_NODE_ID_PREFIX + path).toParseableString();
+        return OpcUaNodeId.ofString(namespaceIndex, CONTAINER_NODE_ID_PREFIX + path).toParseableString();
     }
 
     /**
@@ -324,7 +404,7 @@ public final class AddressSpaceSchema {
             return endpointNodeId;
         }
         return containers.containsKey(parentPath) ? containerNodeId(parentPath, namespaceIndex)
-            : NodeIds.ObjectsFolder.toParseableString();
+            : OpcUaNodeId.OBJECTS_FOLDER;
     }
 
     /** Appends the inverse hierarchical reference that places a node under its containing node. */
@@ -343,8 +423,8 @@ public final class AddressSpaceSchema {
 
     /** Returns the deterministic NodeId of a method's InputArguments / OutputArguments property. */
     private static String argumentPropertyNodeId(String methodNodeId, String browseName) {
-        NodeId method = NodeId.parse(methodNodeId);
-        return new NodeId(method.getNamespaceIndex(),
+        OpcUaNodeId method = OpcUaNodeId.parse(methodNodeId);
+        return OpcUaNodeId.ofString(method.getNamespaceIndex(),
             method.getIdentifier() + "/" + browseName).toParseableString();
     }
 
@@ -355,7 +435,7 @@ public final class AddressSpaceSchema {
             .append(xmlEscape(argumentPropertyNodeId(methodNodeId, browseName))).append("\"")
             .append(" BrowseName=\"").append(browseName).append("\"")
             .append(" ParentNodeId=\"").append(xmlEscape(methodNodeId)).append("\"")
-            .append(" DataType=\"").append(NodeIds.Argument.toParseableString()).append("\"")
+            .append(" DataType=\"").append(OpcUaNodeId.ARGUMENT).append("\"")
             .append(" ValueRank=\"1\" ArrayDimensions=\"").append(arguments.size()).append("\">\n");
         xml.append("    <DisplayName>").append(browseName).append("</DisplayName>\n");
         xml.append("    <References>\n");
@@ -367,7 +447,7 @@ public final class AddressSpaceSchema {
             Map<?, ?> argument = asMap(argumentObject);
             xml.append("        <ExtensionObject>\n");
             xml.append("          <TypeId><Identifier>")
-                .append(NodeIds.Argument_Encoding_DefaultXml.toParseableString())
+                .append(OpcUaNodeId.ARGUMENT_ENCODING_DEFAULT_XML)
                 .append("</Identifier></TypeId>\n");
             xml.append("          <Body>\n");
             xml.append("            <Argument>\n");
@@ -504,16 +584,11 @@ public final class AddressSpaceSchema {
 
         String endpointId = preliminaryId;
         if (endpointId == null) {
-            try {
-                endpointId = SchemaResolver.deriveEndpointId(namespaceUri, browsePath, kind);
-            } catch (Exception e) {
-                throw error(pointer + "/endpoint_id", null,
-                    "could not derive a stable endpoint_id: " + e.getMessage());
-            }
+            endpointId = deriveEndpointId(namespaceUri, browsePath, kind);
         }
         String localName = stripQualifiedName(browseName);
         if (nodeId == null) {
-            nodeId = new NodeId(namespaceIndex,
+            nodeId = OpcUaNodeId.ofString(namespaceIndex,
                 ("method-call".equals(kind) ? "method:" : "var:") + localName + ":" + endpointId)
                 .toParseableString();
         }
@@ -543,7 +618,7 @@ public final class AddressSpaceSchema {
         validateDataType(dataType, pointer + "/data_type", endpointId);
         // a type written either way ("Double", "i=11") is normalized to one form, so that a hand-written
         // node and an imported or introspected one describing the same type compare equal
-        dataType = DataTypeNames.canonical(dataType);
+        dataType = AddressSpaceDataTypes.canonical(dataType);
         int valueRank = optionalInteger(source.get("value_rank"), -1, pointer + "/value_rank", endpointId);
         if (valueRank < -3) {
             throw error(pointer + "/value_rank", endpointId,
@@ -635,7 +710,7 @@ public final class AddressSpaceSchema {
                 "method arguments require a non-empty `data_type`");
             validateDataType(dataType, argumentPointer + "/data_type", endpointId);
             argument.put("name", name);
-            argument.put("data_type", DataTypeNames.canonical(dataType));
+            argument.put("data_type", AddressSpaceDataTypes.canonical(dataType));
             int valueRank = optionalInteger(sourceArgument.get("value_rank"), -1,
                 argumentPointer + "/value_rank", endpointId);
             if (valueRank < -3) {
@@ -742,7 +817,7 @@ public final class AddressSpaceSchema {
             return null;
         }
         try {
-            return NodeId.parse(value).getNamespaceIndex().intValue();
+            return OpcUaNodeId.parse(value).getNamespaceIndex();
         } catch (RuntimeException e) {
             return null;
         }
@@ -800,7 +875,7 @@ public final class AddressSpaceSchema {
 
     private static void validateNodeId(String value, String pointer, String endpointId) {
         try {
-            NodeId.parse(value);
+            OpcUaNodeId.parse(value);
         } catch (RuntimeException e) {
             throw error(pointer, endpointId, "invalid OPC UA NodeId `" + value + "`");
         }
@@ -814,12 +889,12 @@ public final class AddressSpaceSchema {
         }
     }
 
-    private static NodeId dataTypeNodeId(Object dataType) {
-        return DataTypeNames.toNodeId(dataType != null ? String.valueOf(dataType) : null);
+    private static String dataTypeNodeId(Object dataType) {
+        return AddressSpaceDataTypes.toNodeId(dataType != null ? String.valueOf(dataType) : null);
     }
 
     private static String exportDataType(Object dataType, Map<Integer, Integer> exportedIndexes) {
-        return remapNodeId(dataTypeNodeId(dataType).toParseableString(), exportedIndexes);
+        return remapNodeId(dataTypeNodeId(dataType), exportedIndexes);
     }
 
     private static String remapNodeId(String value, Map<Integer, Integer> exportedIndexes) {
