@@ -369,6 +369,7 @@ public class SpreadsheetReader implements Closeable {
         }
         formula_field = name;
         source.enableFormulas();
+        source.setPreserveEmptyRows(false);
     }
 
     // parses a range: {first column or -1, first row, last column or -1, last row or -1}
@@ -601,6 +602,7 @@ public class SpreadsheetReader implements Closeable {
         ended = false;
         merged_regions = null;
         if (!"first".equals(merged_cells)) {
+            source.setPreserveEmptyRows(false);
             restart(index);
             if (!"xls".equals(format)) {
                 while (sourceRow() != null) {
@@ -635,6 +637,7 @@ public class SpreadsheetReader implements Closeable {
         // the header row
         List<String> names = null;
         if (hrow > 0 && (header_row > 0 || names_from_row)) {
+            source.setPreserveEmptyRows(false);
             restart(index);
             SheetSource.Row row;
             while ((row = sourceRow()) != null && row.number < hrow) {
@@ -667,6 +670,7 @@ public class SpreadsheetReader implements Closeable {
         }
 
         // the data
+        source.setPreserveEmptyRows(preserve_empty_rows);
         restart(index);
         next_row = data_row > 0 ? data_row : (hrow > 0 ? (header_end_row > 0 ? header_end_row : hrow) + 1 : 1);
         named_by_letter = names == null;
@@ -1046,6 +1050,7 @@ public class SpreadsheetReader implements Closeable {
         List<SheetSource.SheetInfo> sheets = Poi.call(() -> source.getSheets(), "the worksheets of the "
             + describe(format) + " cannot be read");
         source.enableFormulas();
+        source.setPreserveEmptyRows(false);
         ArrayList<Hash> grids = new ArrayList<Hash>();
         // the cells kept for all worksheets
         long cells = 0;

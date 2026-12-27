@@ -604,6 +604,8 @@ final class OdsSheetReader implements Closeable {
         final int count;
         // true if a table:table-cell of the row has content, as the record reader determined it with the DOM
         boolean has_content = false;
+        // true if any cell of the row (table:table-cell or table:covered-table-cell) has content
+        boolean has_cell_content = false;
         // the cell runs of the row: the 0-based column of each and the number of columns it covers
         private int[] col_starts = new int[8];
         private int[] col_counts = new int[8];
@@ -784,12 +786,21 @@ final class OdsSheetReader implements Closeable {
          */
         private RowRun readRow(XMLStreamReader xr) throws XMLStreamException {
             String repeated = xr.getAttributeValue(NS_TABLE, "number-rows-repeated");
-            int n = (repeated != null && !repeated.isEmpty()) ? Integer.parseInt(repeated) : 1;
-            if (n < 1) {
-                n = 1;
+            int n = 1;
+            if (repeated != null && !repeated.isEmpty()) {
+                try {
+                    long parsed = Long.parseLong(repeated.trim());
+                    if (parsed > Integer.MAX_VALUE) {
+                        n = Integer.MAX_VALUE;
+                    } else if (parsed >= 1) {
+                        n = (int)parsed;
+                    }
+                } catch (NumberFormatException e) {
+                    n = 1;
+                }
             }
             RowRun run = new RowRun(next_start, n);
-            next_start += n;
+            next_start = n > Integer.MAX_VALUE - next_start ? Integer.MAX_VALUE : next_start + n;
 
             int col = 0;
             while (true) {
@@ -819,7 +830,11 @@ final class OdsSheetReader implements Closeable {
                     }
                     OdsCell c = OdsCell.read(xr);
                     if (cell) {
-                        run.addCells(col, cols, c.hasContent() ? c : null);
+                        boolean has_val = c.hasContent();
+                        run.addCells(col, cols, has_val ? c : null);
+                        if (has_val) {
+                            run.has_cell_content = true;
+                        }
                         col += cols;
                     }
                     if (content_cell && c.hasContent()) {

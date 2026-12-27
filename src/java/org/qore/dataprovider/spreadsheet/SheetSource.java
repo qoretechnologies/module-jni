@@ -105,6 +105,8 @@ abstract class SheetSource implements Closeable {
     protected final SpreadsheetLimits limits;
     // true if the formula text of the cells is read
     protected boolean read_formulas;
+    // true if stored empty rows (including trailing ones) should be returned
+    protected boolean preserve_empty_rows;
     // the merged ranges of the worksheet being read, 0-based {first row, last row, first column, last column}, once
     // its rows have been read to its end
     protected final ArrayList<int[]> merged = new ArrayList<int[]>();
@@ -118,6 +120,11 @@ abstract class SheetSource implements Closeable {
     /** Reads the formula text of the cells of the rows read afterwards */
     void enableFormulas() {
         read_formulas = true;
+    }
+
+    /** Controls whether stored empty rows (including trailing ones) are returned */
+    void setPreserveEmptyRows(boolean preserve) {
+        preserve_empty_rows = preserve;
     }
 
     /**

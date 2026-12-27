@@ -36,6 +36,7 @@ import java.time.ZoneId;
 import java.time.DateTimeException;
 import java.time.zone.ZoneRulesException;
 
+import org.qore.dataprovider.format.OdsSheetFill;
 import org.qore.dataprovider.format.SpreadsheetColumnType;
 import org.qore.jni.Hash;
 import org.qore.jni.QoreException;
@@ -1050,10 +1051,74 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
         private boolean started = false;
         // the last row number requested
         private int last_index = -1;
+        // O(1) lookahead state: at most one merged empty block (start, count) and one following non-empty run
+        private long pending_empty_start = 0;
+        private long pending_empty_count = 0;
+        private OdsSheetReader.RowRun pending_run = null;
 
         RowSeeker(OdsSheetReader.RowPass pass, boolean keep_spans) {
             this.pass = pass;
             this.keep_spans = keep_spans;
+        }
+
+        private boolean hasActiveSpanAt(int row_idx) {
+            for (int i = spans.size() - 1; i >= 0; --i) {
+                int[] s = spans.get(i);
+                if (row_idx > s[0] && row_idx <= s[1]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Returns the next row run in O(1) memory, merging contiguous empty runs starting from a run of at least
+         * {@link OdsSheetFill#MIN_REPEAT} repetitions and dropping them if and only if they reach the end of the
+         * table at a standard sheet boundary (or past 1048576).
+         */
+        private OdsSheetReader.RowRun nextFiltered() throws IOException {
+            if (pending_empty_count > 0) {
+                int start = (int)Math.min(Integer.MAX_VALUE, pending_empty_start);
+                int max_chunk = Integer.MAX_VALUE - start;
+                int chunk = max_chunk <= 0 ? 1 : (int)Math.min(max_chunk, pending_empty_count);
+                OdsSheetReader.RowRun chunk_run = new OdsSheetReader.RowRun(start, chunk);
+                pending_empty_start = OdsSheetFill.addSaturating(pending_empty_start, chunk);
+                pending_empty_count -= chunk;
+                return keep(chunk_run);
+            }
+            if (pending_run != null) {
+                OdsSheetReader.RowRun r = pending_run;
+                pending_run = null;
+                return keep(r);
+            }
+            OdsSheetReader.RowRun r = pass.next();
+            if (r == null) {
+                return null;
+            }
+            if (!r.has_cell_content && !hasActiveSpanAt(r.start) && r.count >= OdsSheetFill.MIN_REPEAT) {
+                long start = r.start;
+                long total = r.count;
+                while (true) {
+                    OdsSheetReader.RowRun ahead = pass.next();
+                    if (ahead == null) {
+                        if (OdsSheetFill.isTrailingSheetFill(start + 1L, total)) {
+                            return null;
+                        }
+                        pending_empty_start = start;
+                        pending_empty_count = total;
+                        return nextFiltered();
+                    }
+                    if (!ahead.has_cell_content && !hasActiveSpanAt(ahead.start)) {
+                        total = OdsSheetFill.addSaturating(total, ahead.count);
+                        continue;
+                    }
+                    pending_empty_start = start;
+                    pending_empty_count = total;
+                    pending_run = ahead;
+                    return nextFiltered();
+                }
+            }
+            return keep(r);
         }
 
         /**
@@ -1164,11 +1229,11 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
             last_index = idx;
             if (!started) {
                 started = true;
-                run = keep(pass.next());
+                run = nextFiltered();
             }
             // the runs cover the rows of the table without gaps
             while (run != null && idx >= run.start + run.count) {
-                run = keep(pass.next());
+                run = nextFiltered();
             }
             return run;
         }
@@ -1178,7 +1243,7 @@ public class OdsIterator extends qore.Qore.AbstractIterator implements java.io.C
          */
         OdsSheetReader.RowRun nextRun() throws IOException {
             if (run != null) {
-                run = keep(pass.next());
+                run = nextFiltered();
                 // the rows before the new run can no longer be located in this pass
                 if (run != null && run.start > last_index) {
                     last_index = run.start;
