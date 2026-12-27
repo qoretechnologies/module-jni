@@ -532,6 +532,11 @@ OpcUaDataProvider opcua({
     \c ssl_verify_cert \c False accepts every certificate, so that the server is not known; without this option and
     without a trust store, the process-wide TLS verification mode applies (see set_global_tls_verify_mode()).
 
+    @par The Address of the Connection
+    The client connects to the host and port of the URL.  A server names its address in its list of endpoints, and
+    often a host that only its own network knows; the client takes the security and the path of the endpoint from the
+    list, but not the host and the port.
+
     @par Connections Without Protection
     A connection without any protection is made only if \c security_policy is set to \c None.  Everything on it can be
     read and changed on the way, and the server is not known.  The password of a login is encrypted only if the server
@@ -614,6 +619,9 @@ OpcUaDataProvider opcua({
       is an unknown \c auth_type, for which the client made an anonymous login before, and a login without a user name
     - the \c connected event gives the security policy and the mode of the connection, not the ones in the options
     - removed the connection scheme \c opcuahttps, with which no connection could be made
+    - a connection uses the host and port of its URL; before, it went to the address that the server names in its list
+      of endpoints, so that no connection was made if the client does not reach the server at this address, as with a
+      port forward
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
     - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken

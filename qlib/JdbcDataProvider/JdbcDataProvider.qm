@@ -233,9 +233,9 @@ module JdbcDataProvider {
 /** @page jdbcdataproviderreleasenotes JdbcDataProvider Release Notes
 
     @section jdbcdataprovider_v1_1_1 JdbcDataProvider Module Version 1.1.1
-    - the request and response types of the \c query and \c exec data providers have their fields; they were made with a plain hash, which was taken
-      as unknown options, so a request was not checked against the fields and the forms had none
-      (<a href="https://github.com/qoretechnologies/qore/issues/10125">issue 10125</a>)
+    - the request and response types of the \c query and \c exec data providers have their fields; they were made with a
+      plain hash, which was taken as unknown options, so a request was not checked against the fields and the forms had
+      none (<a href="https://github.com/qoretechnologies/qore/issues/10125">issue 10125</a>)
 
     @section jdbcdataprovider_v1_1 JdbcDataProvider Module Version 1.1
     - enabled DPQL search expressions for JdbcTablesDataProvider and JdbcTableDataProvider

@@ -22,8 +22,11 @@
 # rebuild with test/java/build-test-server.sh
 %module-cmd(jni) add-relative-classpath ./opcua-test-server.jar
 %module-cmd(jni) import org.qore.opcua.test.QoreOpcUaTestPki
+%module-cmd(jni) import org.qore.opcua.test.QoreOpcUaTestRelay
 %module-cmd(jni) import org.qore.opcua.test.QoreOpcUaTestServer
+%module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaDiscovery
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaSecurity
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.EndpointDescription
 
 %exec-class OpcUaConnectionSecurityTest
 
@@ -51,6 +54,8 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
         addTestCase("a self-signed certificate in the trust store", \selfSignedTest());
         addTestCase("ssl_verify_cert, the trust store and the mode of the process", \verifyRuleTest());
         addTestCase("the certificate is checked for the host of the URL", \hostTest());
+        addTestCase("the connection goes to the host and port of the URL", \addressTest());
+        addTestCase("forms of the address of this host, and of the endpoint", \addressFormsTest());
         addTestCase("the check applies to every operation of a connection", \connectionTest());
         addTestCase("the strongest security of the server is used", \strongestTest());
         addTestCase("no other security than the one asked for is used", \noOtherSecurityTest());
@@ -216,6 +221,96 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
         }.pairIterator()) {
             assertEq(i.value, OpcUaSecurity::getHost(i.key), i.key);
         }
+    }
+
+    #! a server can name an address in its endpoints that is not the one that the client uses to reach it
+    addressTest() {
+        # as on macOS without an alias of lo0
+        try {
+            Socket s();
+            s.bind("127.0.0.2:0", True);
+        } catch (hash<ExceptionInfo> ex) {
+            testSkip(sprintf("the loopback address 127.0.0.2 cannot be bound: %s: %s", ex.err, ex.desc));
+        }
+
+        # with a login: what the connection sends goes to the address of the URL, too
+        hash<string, hash<auto>> forms = {
+            Strong: client("ca") + Login,
+            "None/None": Login + {"security_policy": "None", "ssl_verify_cert": False},
+        };
+        foreach hash<auto> form in (forms.pairIterator()) {
+            withServer("good", form.key, NOTHING, "127.0.0.2", sub (object server) {
+                string server_url = server.getEndpointUrl();
+                int port = parse_url(server_url).port;
+                # the address that the server names leads to the server as well, so that a client that uses it works
+                QoreOpcUaTestRelay named("127.0.0.2", port, port);
+                on_exit named.close();
+                accepted(form.key + ": another host", server, form.value);
+                assertEq(0, named.getConnections(), form.key + ": another host: nothing goes there");
+
+                # a tunnel: host and port are others
+                QoreOpcUaTestRelay tunnel("127.0.0.1", 0, port);
+                on_exit tunnel.close();
+                string url = replace(server_url, ":" + port, ":" + tunnel.getPort());
+                OpcUaDataProvider prov({"url": url, "monitored_nodes": ()} + form.value);
+                hash<auto> request = {"action": "read-value", "node_id": "ns=2;s=Int32Var"};
+                assertEq(42, prov.doRequest(request).value, form.key + ": tunnel");
+                int count = tunnel.getConnections();
+                assertEq(2, count, form.key + ": the discovery and the session use the tunnel");
+                # the provider connects again after the connection was lost
+                tunnel.drop();
+                assertEq(42, prov.doRequest(request).value, form.key + ": tunnel, after a lost connection");
+                assertGt(count, tunnel.getConnections(), form.key + ": connected again with the tunnel");
+                assertEq(0, named.getConnections(), form.key + ": tunnel: nothing goes to the named host");
+
+                # the test of a connection
+                OpcUaConnection conn({"name": "opcua", "url": url, "opts": form.value});
+                count = tunnel.getConnections();
+                hash<PingInfo> ping = conn.ping();
+                assertTrue(ping.ok, form.key + ": ping: " + (ping.info ?? ""));
+                assertGt(count, tunnel.getConnections(), form.key + ": the ping uses the tunnel");
+                assertEq(0, named.getConnections(), form.key + ": ping: nothing goes to the named host");
+                server.takeLogins();
+            });
+        }
+    }
+
+    addressFormsTest() {
+        # other forms of the address of this host
+        hash<auto> opts = {"security_policy": "None"};
+        withServer("good", "None/None", NOTHING, "127.0.0.1", sub (object server) {
+            accepted("127.0.0.1", server, opts, "");
+            accepted("localhost", server, opts + {
+                "url": replace(server.getEndpointUrl(), "127.0.0.1", "localhost"),
+            }, "");
+            int port = parse_url(server.getEndpointUrl()).port;
+            QoreOpcUaTestRelay ipv6("::1", 0, port);
+            on_exit ipv6.close();
+            accepted("::1", server, opts + {"url": sprintf("opc.tcp://[::1]:%d/qore", ipv6.getPort())}, "");
+            assertEq(2, ipv6.getConnections(), "::1");
+        });
+
+        # only host and port of the endpoint change; one without a usable URL gets the one of the client
+        const string Url = "opc.tcp://192.0.2.1:4841/client";
+        foreach list<auto> i in ((
+            (Url, "opc.tcp://server.test:4840/a/b?c=1", "opc.tcp://192.0.2.1:4841/a/b?c=1"),
+            (Url, "opc.tcp://server.test", "opc.tcp://192.0.2.1:4841"),
+            (Url, "opc.tcp://[::1]:4840/a", "opc.tcp://192.0.2.1:4841/a"),
+            ("opc.tcp://[2001:db8::1]:4841", "opc.tcp://server.test:1/a", "opc.tcp://[2001:db8::1]:4841/a"),
+            ("opc.tcp://client.test/x", "opc.tcp://server.test:1/a", "opc.tcp://client.test:4840/a"),
+            (Url, "", Url),
+            (Url, NOTHING, Url),
+            (Url, "server.test:4840", Url),
+        )) {
+            EndpointDescription endpoint(i[1], NOTHING, NOTHING, NOTHING, "test-policy", NOTHING, NOTHING, NOTHING);
+            EndpointDescription changed = OpcUaDiscovery::withAddressOf(i[0], endpoint);
+            assertEq(i[2], changed.getEndpointUrl(), sprintf("%y, %y", i[0], i[1]));
+            assertEq("test-policy", changed.getSecurityPolicyUri());
+        }
+        assertThrows("JNI-ERROR", "has no host", sub () {
+            OpcUaDiscovery::withAddressOf("server.test", new EndpointDescription(Url, NOTHING, NOTHING, NOTHING,
+                NOTHING, NOTHING, NOTHING, NOTHING));
+        });
     }
 
     connectionTest() {
