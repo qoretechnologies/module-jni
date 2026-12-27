@@ -188,6 +188,7 @@ GlobalReference<jclass> Globals::classQoreSandbox;
 jmethodID Globals::methodQoreSandboxResolveClasspath;
 jmethodID Globals::methodQoreSandboxExpandClasspath;
 jmethodID Globals::methodQoreJavaApiGetStackTrace;
+jmethodID Globals::methodQoreJavaApiGetDirectExecutor;
 jmethodID Globals::methodQoreJavaApiGetStackProgramPtrs;
 jmethodID Globals::methodQoreJavaApiSetOrigin;
 jmethodID Globals::methodQoreJavaApiGetOrigin;
@@ -442,6 +443,7 @@ GlobalReference<jclass> Globals::classDriverManager;
 jmethodID Globals::methodDriverManagerGetConnection;
 
 GlobalReference<jclass> Globals::classConnection;
+jmethodID Globals::methodConnectionAbort;
 jmethodID Globals::methodConnectionClose;
 jmethodID Globals::methodConnectionCommit;
 jmethodID Globals::methodConnectionRollback;
@@ -452,6 +454,7 @@ jmethodID Globals::methodConnectionPrepareStatement;
 jmethodID Globals::methodConnectionPrepareStatementArray;
 jmethodID Globals::methodConnectionSetAutoCommit;
 jmethodID Globals::methodConnectionIsValid;
+jmethodID Globals::methodConnectionIsClosed;
 
 GlobalReference<jclass> Globals::classDatabaseMetaData;
 jmethodID Globals::methodDatabaseMetaDataGetDatabaseMajorVersion;
@@ -5128,6 +5131,8 @@ bool Globals::init() {
         sizeof(qoreJavaApiNativeMethods) / sizeof(JNINativeMethod));
     methodQoreJavaApiGetStackTrace = env.getStaticMethod(classQoreJavaApi, "getStackTrace",
         "()[Ljava/lang/StackTraceElement;");
+    methodQoreJavaApiGetDirectExecutor = env.getStaticMethod(classQoreJavaApi, "getDirectExecutor",
+        "()Ljava/util/concurrent/Executor;");
     methodQoreJavaApiGetStackProgramPtrs = env.getStaticMethod(classQoreJavaApi, "getStackProgramPtrs", "()[J");
     methodQoreJavaApiSetOrigin = env.getStaticMethod(classQoreJavaApi, "setOrigin", "(Ljava/lang/Object;J)V");
     methodQoreJavaApiGetOrigin = env.getStaticMethod(classQoreJavaApi, "getOrigin", "(Ljava/lang/Object;)J");
@@ -5344,6 +5349,7 @@ bool Globals::init() {
         "(Ljava/lang/String;Ljava/util/Properties;)Ljava/sql/Connection;");
 
     classConnection = env.findClass("java/sql/Connection").makeGlobal();
+    methodConnectionAbort = env.getMethod(classConnection, "abort", "(Ljava/util/concurrent/Executor;)V");
     methodConnectionClose = env.getMethod(classConnection, "close", "()V");
     methodConnectionCommit = env.getMethod(classConnection, "commit", "()V");
     methodConnectionRollback = env.getMethod(classConnection, "rollback", "()V");
@@ -5357,6 +5363,7 @@ bool Globals::init() {
         "(Ljava/lang/String;[Ljava/lang/String;)Ljava/sql/PreparedStatement;");
     methodConnectionSetAutoCommit = env.getMethod(classConnection, "setAutoCommit", "(Z)V");
     methodConnectionIsValid = env.getMethod(classConnection, "isValid", "(I)Z");
+    methodConnectionIsClosed = env.getMethod(classConnection, "isClosed", "()Z");
 
     classDatabaseMetaData = env.findClass("java/sql/DatabaseMetaData").makeGlobal();
     methodDatabaseMetaDataGetDatabaseMajorVersion = env.getMethod(classDatabaseMetaData, "getDatabaseMajorVersion",

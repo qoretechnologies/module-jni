@@ -983,10 +983,14 @@ public class Fetcher {
     - the \c QORE_KAFKA_KINIT_COMMANDS environment variable: a colon-separated list of absolute paths, read from the
       environment that the process started with (the \c ENV copy that %Qore makes at startup), so a change of the
       environment made later, for example with \c setenv(), allows nothing; invalid entries are ignored.  It is read
-      when the module is loaded; if code restricted from external information (\c PO_NO_EXTERNAL_INFO) loads the
-      module first, the module has no environment and the variable is not read, so a host that uses it loads the
-      module from unrestricted code at startup.  The refusal says when entries were ignored or the variable could
-      not be read, except to code restricted from external information
+      when the module is loaded.  An installed library module loaded from the process-wide module path keeps the
+      process's environment even if code restricted from external information (\c PO_NO_EXTERNAL_INFO) loads the
+      module first, so restricted code cannot disable an administrator's allowlist for trusted callers (sandboxed
+      callers and callers restricted from \c EXTERNAL_PROCESS are still refused non-default commands).  A non-library
+      module loaded outside the process-wide module path first by code with \c PO_NO_EXTERNAL_INFO, or a module loaded
+      in a process started with an empty environment, has no environment and the variable is not read.  The refusal
+      says when entries were ignored or the variable could not be read, except to code restricted from external
+      information
     - \c KafkaDataProviderBase::allowCommand(), for example in the host's startup code; it is refused with
       \c PERMISSION-DENIED to code that any sandbox governs and to code restricted from the \c EXTERNAL_PROCESS,
       \c PROCESS_CONTROL or \c UNCONTROLLED_API functional domain, also inside a method of an object that the host

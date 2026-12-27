@@ -25,6 +25,36 @@
 
 %module-cmd(jni) import org.qore.dataprovider.kafka.QoreKafkaProducer
 
+namespace Priv {
+#! Holds the Java producer of a KafkaProducerDataProvider and closes it when it is no longer used
+/** A copy of a provider has the same producer, so the producer is closed with the last one of them.  The object is in use
+    while a message is sent, and sendMessage() returns when the server has answered, so there is nothing to wait for
+    when the producer is closed: a record of a call that ended with an error can be discarded.
+*/
+class KafkaProducerHolder {
+    private:internal {
+        #! The producer
+        transient QoreKafkaProducer prod;
+    }
+
+    #! Creates the object; it closes the producer
+    constructor(QoreKafkaProducer prod) {
+        self.prod = prod;
+    }
+
+    #! Closes the producer, which ends its thread and its connections
+    destructor() {
+        # an error is ignored: this object has no logger, and there is no caller to give the error to
+        KafkaClientCloser::close(prod);
+    }
+
+    #! Sends a message and returns the information about the record
+    auto sendMessage(hash<auto> req) {
+        return prod.sendMessage(req);
+    }
+}
+}
+
 #! contains all public definitions in the KafkaDataProvider module
 public namespace KafkaDataProvider {
 #! Message-based data provider for Kafka messages
@@ -168,7 +198,7 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
     private:internal {
         #! The producer: QoreKafkaProducer.getProducer() gives the Kafka client, authenticated with the host's
         #! credentials, so subclasses, which restricted code can declare, cannot read it (qore#7866)
-        transient QoreKafkaProducer prod;
+        transient Priv::KafkaProducerHolder prod;
     }
 
     private:internal {
@@ -242,9 +272,9 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
         KafkaConnection::checkUnusedOptions(src, copts ?? {});
         # the client's errors can give the servers with their credentials, also in the Java exception; the masker
         # masks them as server URIs (qore#9331)
-        prod = Priv::create_client(src, QoreKafkaProducer sub () {
+        prod = new Priv::KafkaProducerHolder(Priv::create_client(src, QoreKafkaProducer sub () {
             return new QoreKafkaProducer(copts ?? {});
-        }, copts."bootstrap.servers");
+        }, copts."bootstrap.servers"));
     }
 
     string getName() {

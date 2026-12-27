@@ -291,6 +291,8 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         WaitGroup event_wg();
         bool events_started = False;
         bool events_closed = False;
+        #! True while a call that can still be refused closes the consumer; see closeConsumer()
+        bool events_closing = False;
 
         #! The initial delay in milliseconds before a refused record is delivered again
         int refusal_delay_ms = DefaultRefusalDelayMs;
@@ -395,7 +397,7 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
 
     destructor() {
         if (cons) {
-            stopEvents();
+            stopEventsIntern(True);
         }
     }
 
@@ -420,15 +422,26 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             events_started = True;
             event_wg.add();
         }
-        background sub () {
-            on_exit {
-                closeConsumer();
-                {
-                    AutoLock al(event_m);
-                    events_started = False;
-                }
-                event_wg.done();
+        # if the thread cannot be started, for example as the thread limit of the calling code's sandbox is reached,
+        # nothing reports its end: a stop that waits for it closes the consumer itself (see stopEventsIntern())
+        on_error defer_thread_cancel(sub () {
+            {
+                AutoLock al(event_m);
+                events_started = False;
             }
+            event_wg.done();
+        });
+        background sub () {
+            # stopEvents() and the destructor wait for this, so it is done whatever happens before
+            on_exit event_wg.done();
+            # the consumer is given up here for good, also if this thread runs under the sandbox of the code that
+            # started it, and also if the thread is cancelled.  With the cancellation deferred, this thread still ends:
+            # the client leaves its group within its own close timeout, and its wait in Java cannot be cancelled anyway
+            on_exit defer_thread_cancel(sub () {
+                closeConsumer(True);
+                AutoLock al(event_m);
+                events_started = False;
+            });
             try {
                 cons.start();
                 # consecutive refusals; gives the back-off before the next delivery
@@ -600,28 +613,77 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
     /** Stops polling for new events
     */
     stopEvents() {
+        stopEventsIntern(False);
+    }
+
+    #! Stops polling for new events and closes the consumer
+    /** @param destroy if @ref True, the provider is being deleted: the consumer is closed also if the last reference to
+        the provider ended in code under a sandbox that refuses uncontrolled APIs
+
+        If the calling code may not stop or close the consumer, the error is raised, and the consumer can still be
+        closed
+    */
+    private:internal stopEventsIntern(bool destroy) {
         bool wait;
         {
             AutoLock al(event_m);
             wait = events_started;
         }
         if (!wait) {
-            closeConsumer();
+            closeConsumer(destroy);
             return;
         }
-        cons.stop();
+        if (destroy) {
+            closeForGood(True);
+        } else {
+            cons.stop();
+        }
         event_wg.wait();
+        # the polling thread has closed the consumer, unless it could not be started
+        closeConsumer(destroy);
     }
 
-    private closeConsumer() {
+    #! Stops or closes the consumer when the provider is deleted or its polling thread ends
+    private:internal closeForGood(bool stop) {
+        if (*string err = Priv::KafkaClientCloser::close(cons, stop)) {
+            LoggerWrapper::debug("KafkaConsumerDataProvider: error closing the Kafka client: %s", err);
+        }
+    }
+
+    #! Closes the consumer once
+    /** @param for_good if @ref True, the consumer is closed whatever the calling code may do, and no exception is
+        raised; it is closed also if a call in another thread, which can still be refused, is closing it: Kafka
+        accepts a second close
+    */
+    private:internal closeConsumer(bool for_good = False) {
         bool close;
         {
             AutoLock al(event_m);
-            close = !events_closed;
+            close = !events_closed || (for_good && events_closing);
             events_closed = True;
+            if (close) {
+                events_closing = !for_good;
+            }
         }
         if (close) {
-            cons.done();
+            if (for_good) {
+                closeForGood(False);
+            } else {
+                # for example refused by the sandbox of the calling code: the consumer is still to be closed
+                on_error defer_thread_cancel(sub () {
+                    AutoLock al(event_m);
+                    # not if the consumer was closed for good meanwhile
+                    if (events_closing) {
+                        events_closing = False;
+                        events_closed = False;
+                    }
+                });
+                cons.done();
+                on_success defer_thread_cancel(sub () {
+                    AutoLock al(event_m);
+                    events_closing = False;
+                });
+            }
         }
     }
 

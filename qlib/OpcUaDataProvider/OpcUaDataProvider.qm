@@ -104,7 +104,7 @@
 # implements support for OPC UA connections
 %requires(reexport) ConnectionProvider
 # implements file/resource location handling for offline NodeSet2 import
-%requires FileLocationHandler
+%requires FileLocationHandler >= 3.13
 %requires Util
 module OpcUaDataProvider {
     version = "1.11.0";
@@ -799,18 +799,16 @@ sub check_request_location(string provider, string field, string location) {
     if (!SandboxManager::isLentToRestricted(DOM_FILESYSTEM)) {
         return;
     }
-    string scheme = (location =~ x/^(\w+):\/\//)[0] ?? "file";
+    # the scheme as FileLocationHandler reads it
+    string scheme = (location =~ x/^([A-Za-z0-9_][A-Za-z0-9_+.-]*):\/\//)[0] ?? "file";
     *hash<auto> opts;
-    if (*string opt_str = (location =~ x/((?:{).*(?:}))$/)[0]) {
-        try {
-            auto v = parse_to_qore_value(opt_str);
-            if (v.typeCode() == NT_HASH) {
-                opts = v;
-            } else if (v.strp()) {
-                opts = {v: True};
-            }
-        } catch (hash<ExceptionInfo> ex) {
-            # an option string that cannot be parsed is refused by FileLocationHandler when the location is used
+    try {
+        opts = get_location_options(location);
+    } catch (hash<ExceptionInfo> ex) {
+        # an option string that cannot be read is refused by FileLocationHandler with one of these errors when the
+        # location is used; any other exception, for example of a thread that is stopped, goes on
+        if (ex.err != "PARSE-ERROR" && ex.err != "LOCATION-ERROR" && ex.err != "ENCODING-CONVERSION-ERROR") {
+            rethrow;
         }
     }
     AbstractFileLocationHandler handler;

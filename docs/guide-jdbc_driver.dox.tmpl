@@ -233,6 +233,21 @@ try {
     prepared statement execution start a transaction. Commit and rollback restore auto-commit mode;
     if either operation or the mode change fails, the connection is discarded instead of being reused.
 
+    The JDBC API does not define whether \c Connection.close() commits or rolls back an open transaction.
+    The \c jdbc driver therefore rolls back an open transaction before it closes the connection, whatever the reason
+    for the close, also when the thread has been cancelled.  If the rollback fails, it ends the session with
+    \c Connection.abort() instead; if the connection was found lost, it calls \c Connection.abort() first, and rolls
+    back only if that fails or the connection is not closed afterwards.  An error of these calls is not raised, so
+    that the error that led to the close is the one reported.  Only a JDBC driver with which neither call works
+    decides itself what happens to the transaction when the connection is closed.
+
+    This applies to the transactions that Qore starts.  A transaction that is started in another way, such as with an
+    SQL statement that begins one, is not known to the \c jdbc driver: end it in the same way before the connection is
+    closed, as otherwise the JDBC driver decides what happens to it.
+
+    The rollback waits for the answer of the server, also on a cancelled thread.  If the server can stop answering,
+    set a socket timeout with the option of the JDBC driver for it, which limits the wait.
+
     @par Explicit Transaction Example
     @code{.py}
 DatasourcePool pool("jdbc:user/pass@ignored{url=postgresql://db.example.com/sales,classpath=/usr/share/java/postgresql.jar}");
