@@ -211,10 +211,11 @@ class JniKafkaKinitAllowlistTest inherits QUnit::Test {
             f.close();
 
             list<string> mod_dirs = (
-                repo_root + DirSep + "build",
-                repo_root + DirSep + "qlib",
-                repo_root + DirSep + "build" + DirSep + "qlib",
+                # the source directory of the modules has no jar of the build, so it is searched last
                 repo_root + DirSep + "build" + DirSep + "qlib-qmod",
+                repo_root + DirSep + "build" + DirSep + "qlib",
+                repo_root + DirSep + "qlib",
+                repo_root + DirSep + "build",
             );
             if (ENV.QORE_MODULE_DIR.val()) {
                 mod_dirs += ENV.QORE_MODULE_DIR;
@@ -234,7 +235,8 @@ class JniKafkaKinitAllowlistTest inherits QUnit::Test {
         # non-library module inherits PO_NO_EXTERNAL_INFO, sees an empty ENV, and fails closed with the note.
         {
             bool installed = hasInstalledKafkaModule();
-            hash<string, string> res = runChild("withheld", (Cmd,), Cmd);
+            # the tests run with the tree on QORE_MODULE_DIR, which would make the module a library module here too
+            hash<string, string> res = runChild("withheld", (Cmd,), Cmd, False, NOTHING, {"QORE_MODULE_DIR": ""});
             if (installed) {
                 assertRegex("^LOAD-MODULE-ERROR:", res."restricted-load" ?? "",
                     "non-library mode with installed copy: shadow load refused to restricted code");

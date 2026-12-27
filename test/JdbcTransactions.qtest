@@ -620,9 +620,10 @@ class JdbcTransactionsTest inherits QUnit::Test {
             JdbcTransactionDriver::awaitLobEntered();
             assertTrue(cancel_thread(tid, "the test cancels the thread"), operation);
             JdbcTransactionDriver::releaseLob();
-            assertEq("THREAD-CANCELLED", result.get(30s), operation);
+            # a rollback is made also on a cancelled thread: the request takes effect at the next cancellation point
+            assertEq(operation == "commit" ? "THREAD-CANCELLED" : "no exception", result.get(30s), operation);
             assertEq(0, JdbcTransactionDriver::durable(), operation);
-            assertEq(("rollback", "close"), endEvents(), operation);
+            assertEq(operation == "commit" ? ("rollback", "close") : ("rollback",), endEvents(), operation);
         }
     }
 
