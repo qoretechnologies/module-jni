@@ -30,6 +30,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 %requires WordDataProvider
@@ -55,7 +56,19 @@
 %module-cmd(jni) import org.qore.dataprovider.word.WordTestHelper
 %module-cmd(jni) import org.qore.dataprovider.word.WordIterator
 
+%include write-provider-release.ql
+
 %exec-class WordDataProviderTest
+
+# a class derived from WordWriteDataProvider that writes its records itself
+class DerivedWordWriter inherits WordWriteDataProvider {
+    constructor(*hash<auto> opts) : WordWriteDataProvider(opts) {
+    }
+
+    private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        return WordWriteDataProvider::createRecordImpl(rec, create_options);
+    }
+}
 
 public class WordDataProviderTest inherits QUnit::Test {
     private {
@@ -100,6 +113,7 @@ public class WordDataProviderTest inherits QUnit::Test {
         addTestCase("roundtrip: write and read table", \testRoundtripTable());
 
         addTestCase("write-data action returns the generated data", \testWriteDataAction());
+        addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
         set_return_value(main());
     }
 
@@ -714,5 +728,19 @@ public class WordDataProviderTest inherits QUnit::Test {
         assertEq("PK", output.data.substr(0, 2).toString());
         WordReadDataProvider rdp({"data": output.data, "content_type": "paragraphs"});
         assertEq(("First paragraph", "Second paragraph"), (map $1.text, rdp.searchRecords()));
+    }
+
+    # a provider made only to get information about it does not replace a file (qore#10273)
+    private testReleaseWithoutRecord() {
+        TmpDir dir("release-");
+        WriteProviderReleaseChecks checks(self, dir.path,
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new WordWriteDataProvider(opts);
+            },
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new DerivedWordWriter(opts);
+            },
+            {"text": "Paragraph", "style": "Normal"});
+        checks.check();
     }
 }

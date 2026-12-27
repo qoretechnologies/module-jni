@@ -30,6 +30,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 %requires OdtDataProvider
@@ -67,7 +68,19 @@
 %module-cmd(jni) import org.qore.dataprovider.odt.OdtTestHelper
 %module-cmd(jni) import org.qore.dataprovider.odt.OdtIterator
 
+%include write-provider-release.ql
+
 %exec-class OdtDataProviderTest
+
+# a class derived from OdtWriteDataProvider that writes its records itself
+class DerivedOdtWriter inherits OdtWriteDataProvider {
+    constructor(*hash<auto> opts) : OdtWriteDataProvider(opts) {
+    }
+
+    private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        return OdtWriteDataProvider::createRecordImpl(rec, create_options);
+    }
+}
 
 public class OdtDataProviderTest inherits QUnit::Test {
     private {
@@ -110,6 +123,7 @@ public class OdtDataProviderTest inherits QUnit::Test {
         addTestCase("roundtrip: write and read table", \testRoundtripTable());
 
         addTestCase("write-data action returns the generated data", \testWriteDataAction());
+        addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
         set_return_value(main());
     }
 
@@ -688,5 +702,19 @@ public class OdtDataProviderTest inherits QUnit::Test {
         assertEq(2, records.size());
         assertEq("item2", records[1].Name);
         assertEq("200", records[1].Value);
+    }
+
+    # a provider made only to get information about it does not replace a file (qore#10273)
+    private testReleaseWithoutRecord() {
+        TmpDir dir("release-");
+        WriteProviderReleaseChecks checks(self, dir.path,
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new OdtWriteDataProvider(opts);
+            },
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new DerivedOdtWriter(opts);
+            },
+            {"text": "Paragraph", "style": "Normal"});
+        checks.check();
     }
 }

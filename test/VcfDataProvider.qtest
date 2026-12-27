@@ -45,7 +45,19 @@
 
 %module-cmd(jni) import org.qore.dataprovider.vcard.VcfTestHelper
 
+%include write-provider-release.ql
+
 %exec-class VcfDataProviderTest
+
+# a class derived from VcfWriteDataProvider that writes its records itself
+class DerivedVcfWriter inherits VcfWriteDataProvider {
+    constructor(*hash<auto> opts) : VcfWriteDataProvider(opts) {
+    }
+
+    private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        return VcfWriteDataProvider::createRecordImpl(rec, create_options);
+    }
+}
 
 public class VcfDataProviderTest inherits QUnit::Test {
     private {
@@ -84,6 +96,7 @@ public class VcfDataProviderTest inherits QUnit::Test {
         addTestCase("new fields: categories as list", \testCategoriesAsList());
 
         addTestCase("write-data action returns the generated data", \testWriteDataAction());
+        addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
         set_return_value(main());
     }
 
@@ -852,5 +865,19 @@ public class VcfDataProviderTest inherits QUnit::Test {
         assertEq("BEGIN:VCARD", output.data.substr(0, 11).toString());
         VcfReadDataProvider rdp({"data": output.data});
         assertEq(("Ann Buyer", "Bob Carrier"), (map $1.formatted_name, rdp.searchRecords()));
+    }
+
+    # a provider made only to get information about it does not replace a file (qore#10273)
+    private testReleaseWithoutRecord() {
+        TmpDir dir("release-");
+        WriteProviderReleaseChecks checks(self, dir.path,
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new VcfWriteDataProvider(opts);
+            },
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new DerivedVcfWriter(opts);
+            },
+            {"formatted_name": "Minimal Contact"}, True);
+        checks.check();
     }
 }

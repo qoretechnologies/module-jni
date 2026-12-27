@@ -68,7 +68,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ods.OdsWriter
 
 module OdsDataProvider {
-    version = "1.3";
+    version = "1.4";
     desc = "user module providing a data provider API for reading and writing ODS spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -539,6 +539,11 @@ module OdsDataProvider {
 */
 
 /** @page odsdataproviderreleasenotes OdsDataProvider Release Notes
+
+    @section OdsDataProvider_v1_4 OdsDataProvider Module Version 1.4
+    - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" that is released without a record does not
+      write its file or stream any more; \c commit() still writes a file without records
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
 
     @section OdsDataProvider_v1_3 OdsDataProvider Module Version 1.3
     - skipped trailing sheet-filling empty row padding at standard sheet boundaries (\c 32768, \c 65536, \c 1048576,
