@@ -15,7 +15,6 @@ Build-Depends: debhelper-compat (= 13),
                libfreetype6 <!nocheck>,
                libharfbuzz0b <!nocheck>,
                fonts-dejavu-core <!nocheck>,
-               unzip,
                zip,
                strip-nondeterminism
 Build-Depends-Indep: doxygen <!nodoc>
