@@ -239,6 +239,7 @@ public class ExcelDataProviderTest inherits QUnit::Test {
 
         addTestCase("test setup", \testSetup());
         addTestCase("basic read from path", \testBasicReadPath());
+        addTestCase("independent searches on one workbook", \testIndependentSearches());
         addTestCase("read from stream", \testReadStream());
         addTestCase("read from binary data", \testReadBinaryData());
         addTestCase("header_cells option", \testHeaderCells());
@@ -398,6 +399,28 @@ public class ExcelDataProviderTest inherits QUnit::Test {
 
         assertEq("Charlie", records[2].Name);
         assertEq(35, records[2].Age);
+    }
+
+    testIndependentSearches() {
+        string path = test_data_dir + "/simple.xlsx";
+        foreach ExcelReadDataProvider dp in (
+            new ExcelReadDataProvider(path, {"header_names": True}),
+            new ExcelReadDataProvider({"stream": new FileInputStream(path), "header_names": True}),
+            new ExcelReadDataProvider({"data": ReadOnlyFile::readBinaryFile(path), "header_names": True})
+        ) {
+            list<string> fields = keys dp.getRecordType();
+            auto left = dp.searchRecords();
+            auto right = dp.searchRecords();
+            assertTrue(left.next());
+            assertTrue(right.next());
+            assertEq("Alice", right.getValue().Name);
+            assertTrue(left.next());
+            assertEq("Bob", left.getValue().Name);
+            assertEq("Alice", right.getValue().Name);
+            assertEq(("Alice", "Bob", "Charlie"), (map $1.Name, dp.searchRecords()));
+            assertEq("Bob", left.getValue().Name);
+            assertEq(fields, keys dp.getRecordType());
+        }
     }
 
     testReadStream() {
@@ -2078,6 +2101,7 @@ printf(\"RESULT:%%s\\n\", make_json({\"format\": profile.format, \"row_count\": 
         ExcelReadDataProvider empty();
         assertEq(NOTHING, empty.getChildProviderNames());
         assertEq({}, empty.getRecordType());
+        assertEq((), (map $1, empty.searchRecords()));
     }
 
     testStreamedCellEncodings() {
