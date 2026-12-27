@@ -329,6 +329,48 @@ public class JdbcQueryExecutor implements Closeable {
     }
 
     /**
+     * Closes a connection without storing the work of an open transaction.
+     * <p>
+     * JDBC does not define what {@link Connection#close()} does with an open transaction, so if auto-commit is off,
+     * the transaction is rolled back first; if that fails, the session is ended with
+     * {@link Connection#abort(java.util.concurrent.Executor)}.  Errors before the close are ignored,
+     * also a {@link LinkageError} of a driver that does not have one of the methods.
+     *
+     * @param connection the connection to close
+     *
+     * @throws SQLException the connection cannot be closed
+     */
+    public static void closeConnection(Connection connection) throws SQLException {
+        try {
+            discardTransaction(connection);
+        } finally {
+            connection.close();
+        }
+    }
+
+    private static void discardTransaction(Connection connection) {
+        try {
+            if (connection.isClosed() || connection.getAutoCommit()) {
+                return;
+            }
+        } catch (SQLException | RuntimeException | LinkageError e) {
+            // not known: try to roll back; in auto-commit mode this is an error without an effect
+        }
+        try {
+            connection.rollback();
+            return;
+        } catch (SQLException | RuntimeException | LinkageError e) {
+            // the session is ended below
+        }
+        try {
+            // the task is run in this thread, so that the session has ended when the connection is closed
+            connection.abort(Runnable::run);
+        } catch (SQLException | RuntimeException | LinkageError e) {
+            // the connection can only be closed
+        }
+    }
+
+    /**
      * No-op close — the connection is owned by the caller.
      */
     @Override

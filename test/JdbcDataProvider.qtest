@@ -39,7 +39,8 @@
 %module-cmd(jni) import org.qore.dataprovider.jdbc.JdbcSchemaIntrospector
 %module-cmd(jni) import org.qore.dataprovider.jdbc.JdbcQueryExecutor
 # the test JDBC driver, for statements with scripted results
-%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+# (in the class path of all Programs, so that DriverManager gives it to the module)
+%module-cmd(jni) global-add-relative-classpath qore-jni-test.jar
 %module-cmd(jni) import org.qore.jni.test.JdbcTransactionDriver
 
 %exec-class JdbcDataProviderTest
@@ -73,6 +74,7 @@ public class JdbcDataProviderTest inherits QUnit::Test {
         addTestCase("negative: missing url", \testNegativeMissingUrl());
         addTestCase("negative: missing user", \testNegativeMissingUser());
         addTestCase("child providers", \testChildProviders());
+        addTestCase("open work when a provider is deleted", \testCloseConnection());
         addTestCase("query provider", \testQueryProvider());
         addTestCase("tables provider", \testTablesProvider());
         addTestCase("table provider info", \testTableProviderInfo());
@@ -132,6 +134,61 @@ public class JdbcDataProviderTest inherits QUnit::Test {
         assertEq(result, dp.getResponseType().acceptsValue(result));
         assertEq(5, dp.doRequest({"sql": "multi:count=2;count=3", "args": (1,)}).affected_rows);
         assertThrows("TYPE-VALUE-ERROR", \dp.doRequest(), {"sql": "multi:count=1", "args": "invented"});
+    }
+
+    #! a provider rolls back an open transaction when it is deleted, if auto-commit is off
+    testCloseConnection() {
+        # "failures": operations that raise an SQLException
+        # "no_method", "no_class": operations that raise a LinkageError
+        code run = list<string> sub (bool auto_commit, *softlist<string> failures, *softlist<string> no_method,
+                *softlist<string> no_class) {
+            JdbcTransactionDriver::reset();
+            JdbcTransactionDriver::setCommitAtClose();
+            JdbcDataProvider dp({"url": "jdbc:qore-transaction-test:fixture", "user": "user", "password": "pass"});
+            if (!auto_commit) {
+                dp.getConnection().setAutoCommit(False);
+            }
+            dp.getConnection().prepareStatement("write").execute();
+            map JdbcTransactionDriver::failAlways($1), failures;
+            map JdbcTransactionDriver::failAlwaysNoMethod($1), no_method;
+            map JdbcTransactionDriver::failAlwaysNoClass($1), no_class;
+            delete dp;
+            list<string> rv = ();
+            foreach string event in (JdbcTransactionDriver::events()) {
+                if (inlist(event, ("rollback", "abort", "close"))) {
+                    rv += event;
+                }
+            }
+            return rv;
+        };
+
+        assertEq(("close",), run(True), "auto-commit: the connection is only closed");
+        assertEq(1, JdbcTransactionDriver::durable(), "auto-commit: the work was stored at once");
+
+        assertEq(("rollback", "close"), run(False), "the transaction is rolled back");
+        assertEq(0, JdbcTransactionDriver::durable(), "nothing is stored");
+
+        assertEq(("rollback", "abort", "close"), run(False, "rollback"), "the session is ended if the rollback fails");
+        assertEq(0, JdbcTransactionDriver::durable(), "nothing is stored if the rollback fails");
+
+        assertEq(("rollback", "abort", "close"), run(False, ("rollback", "abort")), "the connection is always closed");
+
+        # a driver that does not have one of the methods, or a class that one of them needs, raises a LinkageError; the
+        # next call is made then, and nothing is raised when the provider is deleted
+        assertEq(("rollback", "abort", "close"), run(False, NOTHING, "rollback"),
+            "no rollback(): the session is ended");
+        assertEq(0, JdbcTransactionDriver::durable(), "nothing is stored without rollback()");
+
+        assertEq(("rollback", "abort", "close"), run(False, NOTHING, NOTHING, "rollback"),
+            "a class for rollback() is missing: the session is ended");
+        assertEq(0, JdbcTransactionDriver::durable(), "nothing is stored if a class for rollback() is missing");
+
+        assertEq(("rollback", "close"), run(False, NOTHING, "getAutoCommit"),
+            "no getAutoCommit(): the transaction is rolled back");
+        assertEq(0, JdbcTransactionDriver::durable(), "nothing is stored without getAutoCommit()");
+
+        assertEq(("rollback", "abort", "close"), run(False, "rollback", "abort"),
+            "no abort(), as before JDBC 4.1: the connection is always closed");
     }
 
     #! statements with scripted results ("multi:" SQL; see JdbcTransactionDriver); like the SQL Server driver, the

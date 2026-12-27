@@ -187,9 +187,12 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
     }
 
     #! Closes the JDBC connection
+    /** If auto-commit was turned off for the connection, an open transaction is rolled back first; this waits for the
+        answer of the server, for at most the socket timeout of the driver, if one is set
+    */
     destructor() {
         if (connection) {
-            connection.close();
+            JdbcQueryExecutor::closeConnection(connection);
         }
     }
 

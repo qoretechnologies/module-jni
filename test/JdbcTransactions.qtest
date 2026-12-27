@@ -572,7 +572,7 @@ class JdbcTransactionsTest inherits QUnit::Test {
         }
     }
 
-    # returns an open datasource; its driver commits the open transaction when a connection is closed
+    # returns an open datasource; pending work counts as stored if a connection is closed without a rollback or abort
     private Datasource committingDatasource() {
         JdbcTransactionDriver::reset();
         JdbcTransactionDriver::setCommitAtClose();

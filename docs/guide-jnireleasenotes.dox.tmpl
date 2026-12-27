@@ -26,7 +26,8 @@
       an entry of a @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" object
     - Fixed: if the system cannot start the native cleanup thread, the jni module reports a load error instead of
       terminating the process (<a href="https://github.com/qoretechnologies/qore/issues/9069">issue 9069</a>)
-
+    - fixed JdbcDataProvider to roll back an open transaction before it closes its connection, if the caller turned
+      auto-commit off for the connection
     - Fixed: \c copy() of an object that holds a Java object returned a copy with no Java object, whose first call
       of a Java method raised \c OBJECT-INCOMPATIBLE: an object of a Java class (also one that a static initializer
       gives to %Qore code while the %Qore class of its class is made), of a %Qore class that inherits a Java class

@@ -279,8 +279,8 @@ public:
     DLLLOCAL QoreValue getOption(const char* opt);
 
     //! Closes the JDBC connection, if there is one
-    /** The JDBC API does not define what Connection.close() does with an open transaction, and some drivers commit it,
-        so the work of a transaction is discarded before the connection is closed: it is rolled back or, if that
+    /** The JDBC API does not define what Connection.close() does with an open transaction, so the
+        work of a transaction is discarded before the connection is closed: it is rolled back or, if that
         fails, the session is aborted.  Errors of these calls are ignored: the caller raises the error that made it
         close the connection.  A pending thread cancellation is deferred.
 

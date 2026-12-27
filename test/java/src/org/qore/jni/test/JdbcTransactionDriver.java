@@ -55,7 +55,9 @@ public final class JdbcTransactionDriver implements Driver {
     private static final ArrayList<Loss> losses = new ArrayList<>();
     // operations that always fail, in contrast to "failure", which fails once
     private static final ArrayList<String> failures = new ArrayList<>();
-    // true: Connection.close() commits the open transaction, as some drivers do; the JDBC API leaves it open
+    // operations that always raise a LinkageError, as with a driver that does not have the method or one of its classes
+    private static final HashMap<String, Supplier<LinkageError>> linkageErrors = new HashMap<>();
+    // true: the pending work counts as stored when the connection is closed
     private static boolean commitAtClose;
     // true: the next validity check reports a connection that still works as lost (ex: the server answers too late)
     private static boolean reportInvalid;
@@ -73,6 +75,7 @@ public final class JdbcTransactionDriver implements Driver {
         failure = "";
         losses.clear();
         failures.clear();
+        linkageErrors.clear();
         commitAtClose = false;
         reportInvalid = false;
         ignoreAbort = false;
@@ -93,7 +96,24 @@ public final class JdbcTransactionDriver implements Driver {
         failures.add(operation);
     }
 
-    /** Connection.close() commits the open transaction from now on */
+    /** The operation raises an AbstractMethodError every time until reset() is called */
+    public static synchronized void failAlwaysNoMethod(String operation) {
+        linkageErrors.put(operation, () -> new AbstractMethodError("injected " + operation));
+    }
+
+    /** The operation raises a NoClassDefFoundError every time until reset() is called */
+    public static synchronized void failAlwaysNoClass(String operation) {
+        linkageErrors.put(operation, () -> new NoClassDefFoundError("injected " + operation));
+    }
+
+    private static void raiseLinkageError(String operation) {
+        Supplier<LinkageError> error = linkageErrors.get(operation);
+        if (error != null) {
+            throw error.get();
+        }
+    }
+
+    /** From now on, the pending work counts as stored when the connection is closed */
     public static synchronized void setCommitAtClose() {
         commitAtClose = true;
     }
@@ -151,6 +171,7 @@ public final class JdbcTransactionDriver implements Driver {
         if (failures.contains(operation)) {
             throw new SQLException("injected " + operation);
         }
+        raiseLinkageError(operation);
     }
 
     private static Object objectMethod(Object proxy, Method method, Object[] args, String name) {
@@ -935,7 +956,10 @@ public final class JdbcTransactionDriver implements Driver {
                                 }
                                 autoCommit = value;
                                 return null;
-                            case "getAutoCommit": return autoCommit;
+                            case "getAutoCommit":
+                                // not recorded as an event; it fails only when scripted
+                                raiseLinkageError("getAutoCommit");
+                                return autoCommit;
                             case "prepareStatement": return prepare((String) args[0]);
                             case "createStatement":
                                 return Proxy.newProxyInstance(JdbcTransactionDriver.class.getClassLoader(),
