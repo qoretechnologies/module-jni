@@ -202,8 +202,11 @@ def load_exceptions(path):
     return data
 
 
-def advisory_ids(keys, url, timeout, ids):
-    """Adds the IDs of the advisories for the given libraries to ids, also when a later answer is missing or wrong."""
+def advisory_ids(keys, url, timeout, ids, unavailable):
+    """Adds the IDs of the advisories for the given libraries to ids, also when a later answer is missing or wrong.
+
+    A wrong part of an answer is added to the list unavailable, and the rest of the answer is used.
+    """
     # the control query is part of each request
     pending = [(key, None) for key in [CONTROL, *keys]]
     control = False
@@ -217,18 +220,22 @@ def advisory_ids(keys, url, timeout, ids):
             raise Unavailable(f"{url}: the answer has not one result for each query")
         following = []
         for (key, _), result in zip(pending, results):
-            result = result or {}
             try:
-                for i in result.get("vulns") or ():
-                    if not isinstance(i["id"], str):
-                        raise TypeError("an ID is not a text")
-                    if key == CONTROL:
-                        control = True
-                    if key != CONTROL or key in keys:
-                        ids.setdefault(key, []).append(i["id"])
+                result = result or {}
+                vulns = list(result.get("vulns") or ())
                 token = result.get("next_page_token")
-            except (AttributeError, KeyError, TypeError) as err:
-                raise Unavailable(f"{url}: a wrong answer for {':'.join(key)}: {err!r}") from None
+            except (AttributeError, TypeError) as err:
+                unavailable.append(f"{url}: a wrong answer for {':'.join(key)}: {err!r}")
+                continue
+            for i in vulns:
+                i = i.get("id") if isinstance(i, dict) else None
+                if not isinstance(i, str):
+                    unavailable.append(f"{url}: a wrong answer for {':'.join(key)}: an advisory without an ID")
+                    continue
+                if key == CONTROL:
+                    control = True
+                if key != CONTROL or key in keys:
+                    ids.setdefault(key, []).append(i)
             if token:
                 following.append((key, token))
         pending = following
@@ -244,6 +251,8 @@ def advisory_details(i, name, url, timeout):
             return None
         fixed = {e["fixed"] for a in info.get("affected") or () if (a.get("package") or {}).get("name") == name
                  for r in a.get("ranges") or () for e in r.get("events") or () if "fixed" in e}
+        if not all(isinstance(e, str) and len(e) <= 100 for e in fixed):
+            raise ValueError("a fixed version is not a text of at most 100 characters")
         return ([str(a) for a in info.get("aliases") or ()],
                 (info.get("database_specific") or {}).get("severity") or "unknown",
                 sorted(fixed, key=version_key), clean(info.get("summary") or "", 160))
@@ -261,7 +270,7 @@ def find_advisories(libraries, url, timeout, unavailable):
     ids = {}
     for start in range(0, len(keys), OSV_BATCH):
         try:
-            advisory_ids(keys[start:start + OSV_BATCH], url, timeout, ids)
+            advisory_ids(keys[start:start + OSV_BATCH], url, timeout, ids, unavailable)
         except Unavailable as err:
             unavailable.append(str(err))
     for key in keys:

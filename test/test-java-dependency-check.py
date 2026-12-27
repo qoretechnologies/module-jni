@@ -309,8 +309,8 @@ class DependencyCheckTest(unittest.TestCase):
         entry = {"id": "GHSA-9", "coordinate": "org.inner:shaded", "version": "0.9", "reason": "not used"}
         for info in (None, 503, "<html>", {"id": "GHSA-9", "affected": [7]}, {"id": "GHSA-9", "aliases": 7},
                      {"id": "GHSA-9", "database_specific": 7},
-                     {"affected": [{"package": {"name": "org.inner:shaded"},
-                                    "ranges": [{"events": [{"fixed": "1" * 5000}]}]}]}):
+                     *({"affected": [{"package": {"name": "org.inner:shaded"}, "ranges": [{"events": [{"fixed": i}]}]}]}
+                       for i in ("1" * 101, "1" * 5000, 7, None))):
             with self.subTest(info=str(info)[:80]):
                 self.server.data["vulns"]["GHSA-9"] = info
                 self.exceptions = {}
@@ -323,6 +323,19 @@ class DependencyCheckTest(unittest.TestCase):
         del self.server.data["osv"]["org.one:one 1.2"]
         self.exceptions = {"advisories": [entry, entry | {"id": "CVE-9"}]}
         self.check(69, "accepted: ", "unavailable: ", absent=("ADVISORY", "unused"))
+
+    def test_wrong_part_of_an_answer(self):
+        # the rest of the answer is used
+        control, one = {"vulns": [{"id": "GHSA-control"}]}, {"vulns": [{"id": "GHSA-1"}]}
+        for wrong in ({"vulns": [{}]}, {"vulns": [{"id": 7}]}, {"vulns": ["GHSA-1"]}, {"vulns": 7}, 7, [7]):
+            with self.subTest(wrong=wrong):
+                self.server.data["osv_body"] = {"results": [control, wrong, one, {}]}
+                self.check(1, "ADVISORY: org.one:one 1.2: GHSA-1", "unavailable: ",
+                           "a wrong answer for org.inner:shaded")
+                self.server.data["osv_body"] = {"results": [control, wrong, {}, {}]}
+                self.check(69, "a wrong answer for org.inner:shaded", absent=("ADVISORY", "has known ones"))
+        self.server.data["osv_body"] = {"results": [control, {}, {"vulns": [{}, *one["vulns"]]}, {}]}
+        self.check(1, "ADVISORY: org.one:one 1.2: GHSA-1", "a wrong answer for org.one:one")
 
     def test_later_answer_not_available(self):
         # what the first page has named is reported
