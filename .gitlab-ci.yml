@@ -23,12 +23,39 @@ module-tests:
     strategy: mirror
     forward:
       pipeline_variables: true
+  # a schedule only compares the Java libraries with the public services (check-java-dependencies)
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "schedule"
+
+# Runs only in a pipeline schedule with this variable. It compares the Java libraries that the module ships with
+# Maven Central and with the advisories of osv.dev. It reports on the libraries, not on a commit, so it leaves the
+# commit's GitHub status alone. A service that cannot be reached ends the job with a warning (exit status 69), an
+# advisory for a shipped version or any other failure fails it.
+check-java-dependencies:
+  stage: test
+  image: $CI_REGISTRY/infrastructure/qore-test-base/qore-test-base:develop
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $QORE_JAVA_DEPENDENCY_CHECK
+  allow_failure:
+    exit_codes: [69]
+  before_script: []
+  timeout: 15 minutes
+  script:
+    - |
+      if [ "$QORE_JAVA_DEPENDENCY_CHECK" != "1" ]; then
+        echo "ERROR: QORE_JAVA_DEPENDENCY_CHECK can only be 1"
+        exit 2
+      fi
+    - python3 test/docker_test/check-java-dependencies.py
 
 # The required check represents this pipeline, including any platform jobs that reused a tested tree.
 .github-status-job:
   image: $CI_REGISTRY/infrastructure/qore-test-base/qore-test-base:develop
   services: []
   before_script: []
+  # the scheduled comparison of the Java libraries does not report test results of a commit
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "schedule"
 
 github-pending:
   interruptible: true

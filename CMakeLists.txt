@@ -2279,6 +2279,10 @@ if(JVM_PRIMARY_KOTLIN_CP)
 elseif(DEFINED ENV{CI})
     add_test(NAME jvm_primary_kotlin_script COMMAND ${CMAKE_COMMAND} -E false)
 endif()
+# the scheduled comparison of the shipped Java libraries with Maven Central and osv.dev, with a service on 127.0.0.1
+add_test(NAME java_dependency_check COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
+    ${CMAKE_SOURCE_DIR}/test/test-java-dependency-check.py ${CMAKE_SOURCE_DIR})
+set_tests_properties(java_dependency_check PROPERTIES TIMEOUT 120)
 add_test(NAME java_provider_profile_validator
     COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
         ${CMAKE_SOURCE_DIR}/test/test-java-provider-profiles.py
