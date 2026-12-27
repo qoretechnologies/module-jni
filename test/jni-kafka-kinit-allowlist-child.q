@@ -174,12 +174,17 @@ if (mode == "setenv") {
     setenv("QORE_KAFKA_KINIT_COMMANDS", cmds[0]);
 }
 if (mode == "withheld") {
-    # the module is loaded first by code restricted from external information, which has no environment: its
-    # dependencies are loaded by trusted code, so that only the module is loaded by the restricted code
+    # the module is loaded first by code restricted from external information: its dependencies are loaded by
+    # trusted code, so that only KafkaDataProvider is loaded by the restricted code.  When KafkaDataProvider is
+    # installed in the process-wide module path (a library module, qore#6874), Qore initializes it with its own
+    # options and the real process ENV (so restricted code cannot poison/disable the allowlist for trusted callers);
+    # when loaded outside the process-wide module path (qore#7860), its Program inherits PO_NO_EXTERNAL_INFO and has
+    # an empty ENV.  If a local tree copy shadows an installed library module, ModuleManager refuses the shadow load
+    # from restricted code with LOAD-MODULE-ERROR.
     map load_module($1), ("jni", "Util", "Logger", "DataProvider", "ConnectionProvider", "AsyncApi",
         "FileLocationHandler");
     Program rp(PO_NEW_STYLE | PO_NO_EXTERNAL_INFO);
-    rp.parse("string sub load() { load_module(\"KafkaDataProvider\"); return \"ok\"; }",
+    rp.parse("string sub load() { try { load_module(\"KafkaDataProvider\"); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; } }",
         "jni-kafka-kinit-allowlist-withheld");
     out("restricted-load", rp.callFunction("load"));
 }
@@ -190,9 +195,11 @@ switch (mode) {
     # the trusted code's commands with what the environment allowed, if anything: "<label>:<path>" for each command
     case "paths":
     case "setenv":
-    case "withheld": {
-        if (mode == "withheld") {
+    case "withheld":
+    case "empty-env": {
+        if (mode == "withheld" || mode == "empty-env") {
             out("no-external-info:check", get_program(PO_NO_EXTERNAL_INFO).callFunction("check", cmds[0]));
+            out("sandboxed:check", get_program(0, True).callFunction("check", cmds[0]));
         }
         out_paths(tp, "default", "/usr/bin/kinit");
         foreach string cmd in (cmds) {

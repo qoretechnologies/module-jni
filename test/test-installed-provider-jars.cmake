@@ -14,6 +14,11 @@ string(SHA256 hash "legacy")
 set(jars "ExampleDataProvider/jar")
 file(WRITE "${work}/src/cmake/LegacyProviderJars.txt"
     "${hash} ${jars}/legacy.jar\n${hash} ${jars}/modified.jar\n${hash} ${jars}/link.jar\n")
+# the list also has JARs that are still installed: they stay
+foreach(name IN ITEMS common new)
+    string(SHA256 digest "${name}")
+    file(APPEND "${work}/src/cmake/LegacyProviderJars.txt" "${digest} ${jars}/${name}.jar\n")
+endforeach()
 file(WRITE "${work}/src/CMakeLists.txt" [=[
 cmake_minimum_required(VERSION 3.10)
 project(Upgrade NONE)

@@ -74,8 +74,12 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         #! The environment variable for each option of @ref CommandOptions that lists the other commands that an
         #! administrator allows; see checkCommandOptions()
         /** The value is a colon-separated list of absolute paths; it is read from the environment that the process
-            started with when the module is loaded (see allowCommand()); if code restricted from external
-            information loads the module first, it is not read
+            started with when the module is loaded (see allowCommand()).  A library module loaded from the
+            process-wide module path keeps the process's \c ENV even when loaded first by restricted code (so
+            restricted code cannot disable an administrator's allowlist for trusted callers, while sandboxed callers
+            and callers restricted from \c EXTERNAL_PROCESS are still refused non-default commands); a non-library
+            module loaded first by code restricted from external information, or a module loaded in a process started
+            with an empty environment, sees an empty \c ENV and fails closed
 
             @since KafkaDataProvider 2.1
         */
@@ -87,8 +91,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
         #! classes; see checkAllowedClasses()
         /** The value is a colon-separated list of \c "<option>=<class>" entries (ex:
             \c "sasl.login.class=com.example.Login:interceptor.classes=com.example.Interceptor"); it is read from the
-            environment that the process started with when the module is loaded (see allowClass()); if code
-            restricted from external information loads the module first, it is not read
+            environment that the process started with when the module is loaded (see allowClass() and
+            @ref CommandOptionEnvVars for library vs. non-library \c ENV handling)
 
             @since KafkaDataProvider 2.1
         */
@@ -905,9 +909,11 @@ KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.exam
     }
 
     #! Returns why the environment variable allowed fewer classes than an administrator may expect, if it did
-    /** The module's %Program has an empty \c ENV hash if the code that loaded the module first was restricted from
-        external information; the variable is then not read at all, which fails closed, and the refusal says so, as
-        it does for invalid entries, which are ignored (their values are not given)
+    /** The module's %Program has an empty \c ENV hash if the process started with an empty environment or if a
+        non-library module (loaded outside the process-wide module path) was loaded first by code restricted from
+        external information (a library module in the process-wide module path keeps its own options and the process's
+        \c ENV); when \c ENV is empty, the variable is not read at all, which fails closed, and the refusal says so,
+        as it does for invalid entries, which are ignored (their values are not given)
     */
     private:internal static *string getClassEnvNote() {
         if (!ENV) {
@@ -1076,9 +1082,11 @@ KafkaDataProviderBase::allowCommand("sasl.kerberos.kinit.cmd", "/usr/local/bin/k
     }
 
     #! Returns, for each option, why its environment variable allowed less than an administrator may expect
-    /** The module's %Program has an empty \c ENV hash if the code that loaded the module first was restricted from
-        external information; the variable is then not read at all, which fails closed, and the refusal says so, as
-        it does for invalid entries, which are ignored (their values are not given)
+    /** The module's %Program has an empty \c ENV hash if the process started with an empty environment or if a
+        non-library module (loaded outside the process-wide module path) was loaded first by code restricted from
+        external information (a library module in the process-wide module path keeps its own options and the process's
+        \c ENV); when \c ENV is empty, the variable is not read at all, which fails closed, and the refusal says so,
+        as it does for invalid entries, which are ignored (their values are not given)
     */
     private:internal static hash<string, string> getEnvNotes() {
         hash<string, string> rv = {};

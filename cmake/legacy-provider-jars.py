@@ -17,14 +17,13 @@ def jars(rev):
             yield path[len("qlib/"):], info.split()[2]
 
 
-# The first install with the new installer may replace a release or a development snapshot.
+# Installs have a record since the commit after this one, so the list is complete and needs no update.  It has the JARs
+# that were current then as well: the installer keeps those that it installs, and the others may be retired later.
 head = "2ba7754a4fad399a6d4a557be341ed168041983d"
-current = dict(jars(head))
 versions = git("tag", "--merged", head, "-l", "v[0-9]*", "release-*").decode().splitlines()
 versions += git("log", "--first-parent", "--format=%H", head, "--", "qlib/*/jar/*.jar").decode().splitlines()
-retired = {(path, oid) for rev in versions for path, oid in jars(rev)
-           if path not in current and "/qore-dataprovider-" not in path}
-print("# SHA-256 and exact paths of retired provider dependencies from release tags and")
+shipped = {(path, oid) for rev in [head, *versions] for path, oid in jars(rev) if "/qore-dataprovider-" not in path}
+print("# SHA-256 and exact paths of all provider dependencies in release tags and")
 print("# first-parent module-jni history through 2ba7754a. See README for regeneration.")
-for path, oid in sorted(retired):
+for path, oid in sorted(shipped):
     print(hashlib.sha256(git("cat-file", "blob", oid)).hexdigest(), path)

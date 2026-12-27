@@ -53,6 +53,16 @@ public final class JdbcTransactionDriver implements Driver {
     }
     // scripted connection losses, in order
     private static final ArrayList<Loss> losses = new ArrayList<>();
+    // operations that always fail, in contrast to "failure", which fails once
+    private static final ArrayList<String> failures = new ArrayList<>();
+    // operations that always raise a LinkageError, as with a driver that does not have the method or one of its classes
+    private static final HashMap<String, Supplier<LinkageError>> linkageErrors = new HashMap<>();
+    // true: the pending work counts as stored when the connection is closed
+    private static boolean commitAtClose;
+    // true: the next validity check reports a connection that still works as lost (ex: the server answers too late)
+    private static boolean reportInvalid;
+    // true: Connection.abort() does nothing and raises no error
+    private static boolean ignoreAbort;
     private static int durable;
     private static boolean installed;
 
@@ -64,6 +74,11 @@ public final class JdbcTransactionDriver implements Driver {
         events.clear();
         failure = "";
         losses.clear();
+        failures.clear();
+        linkageErrors.clear();
+        commitAtClose = false;
+        reportInvalid = false;
+        ignoreAbort = false;
         durable = 0;
     }
 
@@ -74,6 +89,43 @@ public final class JdbcTransactionDriver implements Driver {
 
     public static synchronized void failNext(String operation) {
         failure = operation;
+    }
+
+    /** The operation fails every time until reset() is called */
+    public static synchronized void failAlways(String operation) {
+        failures.add(operation);
+    }
+
+    /** The operation raises an AbstractMethodError every time until reset() is called */
+    public static synchronized void failAlwaysNoMethod(String operation) {
+        linkageErrors.put(operation, () -> new AbstractMethodError("injected " + operation));
+    }
+
+    /** The operation raises a NoClassDefFoundError every time until reset() is called */
+    public static synchronized void failAlwaysNoClass(String operation) {
+        linkageErrors.put(operation, () -> new NoClassDefFoundError("injected " + operation));
+    }
+
+    private static void raiseLinkageError(String operation) {
+        Supplier<LinkageError> error = linkageErrors.get(operation);
+        if (error != null) {
+            throw error.get();
+        }
+    }
+
+    /** From now on, the pending work counts as stored when the connection is closed */
+    public static synchronized void setCommitAtClose() {
+        commitAtClose = true;
+    }
+
+    /** Connection.abort() does nothing from now on, and raises no error */
+    public static synchronized void setIgnoreAbort() {
+        ignoreAbort = true;
+    }
+
+    /** The next validity check reports the connection as lost although its session and transaction are still open */
+    public static synchronized void reportNextInvalid() {
+        reportInvalid = true;
     }
 
     /** The connection is lost at a "metadata:<sql>", "execute:<sql>:<auto-commit>" or "auto:<value>" event
@@ -116,6 +168,10 @@ public final class JdbcTransactionDriver implements Driver {
             failure = "";
             throw new SQLException("injected " + operation);
         }
+        if (failures.contains(operation)) {
+            throw new SQLException("injected " + operation);
+        }
+        raiseLinkageError(operation);
     }
 
     private static Object objectMethod(Object proxy, Method method, Object[] args, String name) {
@@ -900,7 +956,10 @@ public final class JdbcTransactionDriver implements Driver {
                                 }
                                 autoCommit = value;
                                 return null;
-                            case "getAutoCommit": return autoCommit;
+                            case "getAutoCommit":
+                                // not recorded as an event; it fails only when scripted
+                                raiseLinkageError("getAutoCommit");
+                                return autoCommit;
                             case "prepareStatement": return prepare((String) args[0]);
                             case "createStatement":
                                 return Proxy.newProxyInstance(JdbcTransactionDriver.class.getClassLoader(),
@@ -920,18 +979,41 @@ public final class JdbcTransactionDriver implements Driver {
                                 }
                                 pending = 0;
                                 return null;
+                            case "abort":
+                                event("abort");
+                                if (ignoreAbort) {
+                                    return null;
+                                }
+                                // the session ends without a request to the server, which rolls back its transaction
+                                ((java.util.concurrent.Executor) args[0]).execute(() -> {
+                                    pending = 0;
+                                    closed = true;
+                                });
+                                return null;
                             case "close":
+                                if (commitAtClose) {
+                                    durable += pending;
+                                }
                                 pending = 0;
                                 closed = true;
                                 event("close");
                                 return null;
-                            case "isClosed": return closed;
+                            case "isClosed":
+                                // not recorded as an event, as "isValid"; it fails only when scripted
+                                if (failures.contains("isClosed")) {
+                                    throw new SQLException("injected isClosed");
+                                }
+                                return closed;
                             case "isValid":
                                 // not recorded as an event, so that the validity checks of the client do not change
                                 // the event sequence; it fails only when scripted
                                 if (failure.equals("isValid")) {
                                     failure = "";
                                     throw new SQLException("injected isValid");
+                                }
+                                if (reportInvalid) {
+                                    reportInvalid = false;
+                                    return false;
                                 }
                                 return !closed;
                             case "getMetaData": return null;

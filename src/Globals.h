@@ -180,6 +180,7 @@ public:
     DLLLOCAL static jmethodID methodQoreSandboxResolveClasspath;                  // static QoreURLClassLoader.ResolvedClasspath resolveClasspath(String, int, boolean, boolean)
     DLLLOCAL static jmethodID methodQoreSandboxExpandClasspath;                   // static void expandClasspath(ResolvedClasspath, int)
     DLLLOCAL static jmethodID methodQoreJavaApiGetStackTrace;                     // StackTraceElement[] getStackTrace()
+    DLLLOCAL static jmethodID methodQoreJavaApiGetDirectExecutor;                 // Executor getDirectExecutor()
     DLLLOCAL static jmethodID methodQoreJavaApiGetStackProgramPtrs;               // long[] getStackProgramPtrs()
     DLLLOCAL static jmethodID methodQoreJavaApiSetOrigin;                         // void setOrigin(Object, long)
     DLLLOCAL static jmethodID methodQoreJavaApiGetOrigin;                         // long getOrigin(Object)
@@ -453,6 +454,7 @@ public:
     DLLLOCAL static jmethodID methodDriverManagerGetConnection;                   // Connection getConnection(String, Properties)
 
     DLLLOCAL static GlobalReference<jclass> classConnection;                      // java.sql.Connection
+    DLLLOCAL static jmethodID methodConnectionAbort;                              // void Connection.abort(Executor)
     DLLLOCAL static jmethodID methodConnectionClose;                              // void Connection.close()
     DLLLOCAL static jmethodID methodConnectionCommit;                             // void Connection.commit()
     DLLLOCAL static jmethodID methodConnectionRollback;                           // void Connection.rollback()
@@ -463,6 +465,7 @@ public:
     DLLLOCAL static jmethodID methodConnectionPrepareStatementArray;              // PreparedStatement prepareStatement(String, String[])
     DLLLOCAL static jmethodID methodConnectionSetAutoCommit;                      // void setAutoCommit(boolean)
     DLLLOCAL static jmethodID methodConnectionIsValid;                            // boolean isValid(int)
+    DLLLOCAL static jmethodID methodConnectionIsClosed;                           // boolean isClosed()
 
     DLLLOCAL static GlobalReference<jclass> classDatabaseMetaData;                // java.sql.DatabaseMetaData
     DLLLOCAL static jmethodID methodDatabaseMetaDataGetDatabaseMajorVersion;      // int getDatabaseMajorVersion()

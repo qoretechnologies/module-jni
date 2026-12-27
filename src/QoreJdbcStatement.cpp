@@ -669,8 +669,8 @@ int QoreJdbcStatement::reconnectLostConnection(Env& env, ExceptionSink* xsink) {
     // present
     conn->getDatasource()->connectionLost(xsink);
 
-    // Disconnect first
-    conn->close(env);
+    // Disconnect first; the connection was found lost
+    conn->close(env, true);
 
     // try to reconnect; xsink can already hold the lost-transaction error or statement cleanup errors, so the
     // reconnection reports into its own sink

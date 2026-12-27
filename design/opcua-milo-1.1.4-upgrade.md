@@ -5,6 +5,8 @@ migrated to Milo 1.1.4, a deterministic in-process test server is in place, and 
 regression baseline passes. Epic A Phases 1-4 (schema snapshot resolver, live introspection, value
 codec, NodeSet2 import) proceed next on the 1.1.4 base. This document remains the migration reference.
 
+Update 2026-12-27: the module ships Milo 1.1.8 (same 1.1 API); 1.1.4 below is the version of the migration.
+
 Tracking issues: qoretechnologies/qorus#312 (umbrella), #313 (Epic A), #314, #315.
 
 ## Why an upgrade

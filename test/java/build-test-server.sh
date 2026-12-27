@@ -1,7 +1,7 @@
 #!/bin/sh
 # build-test-server.sh Copyright 2026 Qore Technologies, s.r.o.
 # Rebuilds the OPC UA in-process test server jar used by OpcUaDataProvider.qtest.
-# Compiles against the Milo 1.1.4 jars bundled with the module.
+# Compiles against the Milo 1.1.8 jars bundled with the module.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)

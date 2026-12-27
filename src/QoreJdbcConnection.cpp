@@ -1052,13 +1052,43 @@ static int parse_no_process_defaults(const QoreValue& v, bool& on, ExceptionSink
     return -1;
 }
 
-int QoreJdbcConnection::close(Env& env) {
+void QoreJdbcConnection::discardTransaction(Env& env, jobject closing, bool lost) {
+    // one successful call is enough; with a driver that supports neither, the connection is only closed
+    for (bool abort : {lost, !lost}) {
+        try {
+            if (abort) {
+                LocalReference<jobject> executor = env.callStaticObjectMethod(Globals::classQoreJavaApi,
+                    Globals::methodQoreJavaApiGetDirectExecutor, nullptr);
+                jvalue arg{};
+                arg.l = executor;
+                env.callVoidMethod(closing, Globals::methodConnectionAbort, &arg);
+                // some drivers accept the call and do nothing
+                if (!env.callBooleanMethod(closing, Globals::methodConnectionIsClosed, nullptr)) {
+                    continue;
+                }
+            } else {
+                env.callVoidMethod(closing, Globals::methodConnectionRollback, nullptr);
+            }
+            return;
+        } catch (jni::Exception& e) {
+            e.ignore();
+        }
+    }
+}
+
+int QoreJdbcConnection::close(Env& env, bool lost) {
     if (!connection) {
         return 0;
     }
     JavaExceptionRethrowHelper erh;
+    // the transaction is ended and the connection closed on a cancelled thread too
+    QoreCancelDeferralHelper cancel_deferral;
     // Release our reference even if the JDBC driver's close() throws.
     GlobalReference<jobject> closing = std::move(connection);
+    // "transaction" is not reset: a lost connection is replaced with one in the same mode
+    if (transaction) {
+        discardTransaction(env, closing, lost);
+    }
     env.callVoidMethod(closing, Globals::methodConnectionClose, nullptr);
 
     return 0;

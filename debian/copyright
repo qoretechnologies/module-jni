@@ -656,20 +656,8 @@ Comment: com.zaxxer:SparseBitSet:1.3
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/SparseBitSet-1.3.jar.txt.
 
-Files: qlib/EmailDataProvider/jar/angus-activation-2.0.2.jar
-       vendor/poms/angus-activation-2.0.2.pom
-       vendor/sources/angus-activation-2.0.2-sources.jar
-Copyright: Copyright (c) 1997, 2023 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 2018 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 2021, 2023 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 2022, 2023 Oracle and/or its affiliates. All rights reserved.
-License: BSD-3-Clause
-Comment: org.eclipse.angus:angus-activation:2.0.2
- Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.2/angus-activation-2.0.2.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/angus-activation-2.0.2.jar.txt.
-
 Files: qlib/CamelDataProvider/jar/angus-activation-2.0.3.jar
+       qlib/EmailDataProvider/jar/angus-activation-2.0.3.jar
        qlib/TikaDataProvider/jar/angus-activation-2.0.3.jar
        vendor/poms/angus-activation-2.0.3.pom
        vendor/sources/angus-activation-2.0.3-sources.jar
@@ -680,12 +668,13 @@ Comment: org.eclipse.angus:angus-activation:2.0.3
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/angus-activation-2.0.3.jar.txt.
 
-Files: qlib/EmailDataProvider/jar/angus-mail-2.0.3.jar
-       vendor/poms/angus-mail-2.0.3.pom
-       vendor/sources/angus-mail-2.0.3-sources.jar
+Files: qlib/EmailDataProvider/jar/angus-mail-2.0.5.jar
+       vendor/poms/angus-mail-2.0.5.pom
+       vendor/sources/angus-mail-2.0.5-sources.jar
 Copyright: Copyright (C) 1989, 1991 Free Software Foundation, Inc.
            Copyright (c) 1997, 2023 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 1997, 2024 Oracle and/or its affiliates. All rights reserved.
+           Copyright (c) 1997, 2025 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2005, 2023 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2005, 2024 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2008, 2023 Oracle and/or its affiliates. All rights reserved.
@@ -706,10 +695,10 @@ Copyright: Copyright (C) 1989, 1991 Free Software Foundation, Inc.
            Copyright (c) 2021, 2024 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2022 Oracle and/or its affiliates. All rights reserved.
 License: BSD-3-Clause
-Comment: org.eclipse.angus:angus-mail:2.0.3
- Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.3/angus-mail-2.0.3.jar
+Comment: org.eclipse.angus:angus-mail:2.0.5
+ Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.5/angus-mail-2.0.5.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/angus-mail-2.0.3.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/angus-mail-2.0.5.jar.txt.
 
 Files: qlib/AvroDataProvider/jar/avro-1.12.0.jar
        vendor/poms/avro-1.12.0.pom
@@ -1789,22 +1778,8 @@ Comment: com.healthmarketscience.jackcess:jackcess:4.0.7
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jackcess-4.0.7.jar.txt.
 
-Files: qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.3.jar
-       vendor/poms/jakarta.activation-api-2.1.3.pom
-       vendor/sources/jakarta.activation-api-2.1.3-sources.jar
-Copyright: Copyright (c) 1997, 2021 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 1997, 2023 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 1997, 2024 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 2018 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 2021 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 2021, 2024 Oracle and/or its affiliates. All rights reserved.
-License: BSD-3-Clause
-Comment: jakarta.activation:jakarta.activation-api:2.1.3
- Upstream binary: https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.3/jakarta.activation-api-2.1.3.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jakarta.activation-api-2.1.3.jar.txt.
-
 Files: qlib/CamelDataProvider/jar/jakarta.activation-api-2.1.4.jar
+       qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.4.jar
        qlib/TikaDataProvider/jar/jakarta.activation-api-2.1.4.jar
        vendor/poms/jakarta.activation-api-2.1.4.pom
        vendor/sources/jakarta.activation-api-2.1.4-sources.jar
@@ -1829,23 +1804,23 @@ Comment: jakarta.jms:jakarta.jms-api:3.1.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jakarta.jms-api-3.1.0.jar.txt.
 
-Files: qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.3.jar
-       vendor/poms/jakarta.mail-api-2.1.3.pom
-       vendor/sources/jakarta.mail-api-2.1.3-sources.jar
+Files: qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.5.jar
+       vendor/poms/jakarta.mail-api-2.1.5.pom
+       vendor/sources/jakarta.mail-api-2.1.5-sources.jar
 Copyright: Copyright (C) 1989, 1991 Free Software Foundation, Inc.
            Copyright (c) 1997, 2021 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 1997, 2023 Oracle and/or its affiliates. All rights reserved.
-           Copyright (c) 1997, 2024 Oracle and/or its affiliates. All rights reserved.
+           Copyright (c) 1997, 2025 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2010, 2023 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2012, 2023 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2018, 2023 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2021 Oracle and/or its affiliates. All rights reserved.
            Copyright (c) 2021, 2023 Oracle and/or its affiliates. All rights reserved.
 License: BSD-3-Clause
-Comment: jakarta.mail:jakarta.mail-api:2.1.3
- Upstream binary: https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.3/jakarta.mail-api-2.1.3.jar
+Comment: jakarta.mail:jakarta.mail-api:2.1.5
+ Upstream binary: https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.5/jakarta.mail-api-2.1.5.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jakarta.mail-api-2.1.3.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/jakarta.mail-api-2.1.5.jar.txt.
 
 Files: qlib/CamelDataProvider/jar/jakarta.xml.bind-api-4.0.5.jar
        qlib/TikaDataProvider/jar/jakarta.xml.bind-api-4.0.5.jar
@@ -1955,16 +1930,16 @@ Comment: org.jsoup:jsoup:1.24.1
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jsoup-1.24.1.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/jspecify-1.0.0.jar
-       vendor/poms/jspecify-1.0.0.pom
-       vendor/sources/jspecify-1.0.0-sources.jar
+Files: qlib/OpcUaDataProvider/jar/jspecify-1.0.1.jar
+       vendor/poms/jspecify-1.0.1.pom
+       vendor/sources/jspecify-1.0.1-sources.jar
 Copyright: Copyright 2018-2020 The JSpecify Authors.
            Copyright 2022 The JSpecify Authors.
 License: Apache-2.0
-Comment: org.jspecify:jspecify:1.0.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar
+Comment: org.jspecify:jspecify:1.0.1
+ Upstream binary: https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/jspecify-1.0.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/jspecify-1.0.1.jar.txt.
 
 Files: qlib/TikaDataProvider/jar/juniversalchardet-2.5.2.jar
        vendor/poms/juniversalchardet-2.5.2.pom
@@ -2002,63 +1977,65 @@ Comment: org.apache.logging.log4j:log4j-to-slf4j:2.25.6
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/log4j-to-slf4j-2.25.6.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.4.jar
-       vendor/poms/milo-sdk-client-1.1.4.pom
-       vendor/sources/milo-sdk-client-1.1.4-sources.jar
+Files: qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.8.jar
+       vendor/poms/milo-sdk-client-1.1.8.pom
+       vendor/sources/milo-sdk-client-1.1.8-sources.jar
 Copyright: Copyright (c) 2024 the Eclipse Milo Authors
            Copyright (c) 2025 the Eclipse Milo Authors
            Copyright (c) 2026 the Eclipse Milo Authors
 License: EPL-2.0
-Comment: org.eclipse.milo:milo-sdk-client:1.1.4
- Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-client/1.1.4/milo-sdk-client-1.1.4.jar
+Comment: org.eclipse.milo:milo-sdk-client:1.1.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-client/1.1.8/milo-sdk-client-1.1.8.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/milo-sdk-client-1.1.4.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/milo-sdk-client-1.1.8.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/milo-sdk-core-1.1.4.jar
-       vendor/poms/milo-sdk-core-1.1.4.pom
-       vendor/sources/milo-sdk-core-1.1.4-sources.jar
+Files: qlib/OpcUaDataProvider/jar/milo-sdk-core-1.1.8.jar
+       vendor/poms/milo-sdk-core-1.1.8.pom
+       vendor/sources/milo-sdk-core-1.1.8-sources.jar
 Copyright: Copyright (c) 2024 the Eclipse Milo Authors
            Copyright (c) 2025 the Eclipse Milo Authors
 License: EPL-2.0
-Comment: org.eclipse.milo:milo-sdk-core:1.1.4
- Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-core/1.1.4/milo-sdk-core-1.1.4.jar
+Comment: org.eclipse.milo:milo-sdk-core:1.1.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-core/1.1.8/milo-sdk-core-1.1.8.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/milo-sdk-core-1.1.4.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/milo-sdk-core-1.1.8.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/milo-sdk-server-1.1.4.jar
-       vendor/poms/milo-sdk-server-1.1.4.pom
-       vendor/sources/milo-sdk-server-1.1.4-sources.jar
+Files: qlib/OpcUaDataProvider/jar/milo-sdk-server-1.1.8.jar
+       vendor/poms/milo-sdk-server-1.1.8.pom
+       vendor/sources/milo-sdk-server-1.1.8-sources.jar
 Copyright: Copyright (c) 2022 the Eclipse Milo Authors
            Copyright (c) 2024 the Eclipse Milo Authors
            Copyright (c) 2025 the Eclipse Milo Authors
+           Copyright (c) 2026 the Eclipse Milo Authors
 License: EPL-2.0
-Comment: org.eclipse.milo:milo-sdk-server:1.1.4
- Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-server/1.1.4/milo-sdk-server-1.1.4.jar
+Comment: org.eclipse.milo:milo-sdk-server:1.1.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-server/1.1.8/milo-sdk-server-1.1.8.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/milo-sdk-server-1.1.4.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/milo-sdk-server-1.1.8.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/milo-stack-core-1.1.4.jar
-       vendor/poms/milo-stack-core-1.1.4.pom
-       vendor/sources/milo-stack-core-1.1.4-sources.jar
+Files: qlib/OpcUaDataProvider/jar/milo-stack-core-1.1.8.jar
+       vendor/poms/milo-stack-core-1.1.8.pom
+       vendor/sources/milo-stack-core-1.1.8-sources.jar
 Copyright: Copyright (c) 2024 the Eclipse Milo Authors
            Copyright (c) 2025 the Eclipse Milo Authors
            Copyright (c) 2026 the Eclipse Milo Authors
 License: EPL-2.0
-Comment: org.eclipse.milo:milo-stack-core:1.1.4
- Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-stack-core/1.1.4/milo-stack-core-1.1.4.jar
+Comment: org.eclipse.milo:milo-stack-core:1.1.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-stack-core/1.1.8/milo-stack-core-1.1.8.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/milo-stack-core-1.1.4.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/milo-stack-core-1.1.8.jar.txt.
 
-Files: qlib/OpcUaDataProvider/jar/milo-transport-1.1.4.jar
-       vendor/poms/milo-transport-1.1.4.pom
-       vendor/sources/milo-transport-1.1.4-sources.jar
+Files: qlib/OpcUaDataProvider/jar/milo-transport-1.1.8.jar
+       vendor/poms/milo-transport-1.1.8.pom
+       vendor/sources/milo-transport-1.1.8-sources.jar
 Copyright: Copyright (c) 2024 the Eclipse Milo Authors
            Copyright (c) 2025 the Eclipse Milo Authors
+           Copyright (c) 2026 the Eclipse Milo Authors
 License: EPL-2.0
-Comment: org.eclipse.milo:milo-transport:1.1.4
- Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-transport/1.1.4/milo-transport-1.1.4.jar
+Comment: org.eclipse.milo:milo-transport:1.1.8
+ Upstream binary: https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-transport/1.1.8/milo-transport-1.1.8.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/milo-transport-1.1.4.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/milo-transport-1.1.8.jar.txt.
 
 Files: qlib/OpcUaDataProvider/jar/netty-buffer-4.1.142.Final.jar
        vendor/poms/netty-buffer-4.1.142.Final.pom

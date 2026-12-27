@@ -1,0 +1,155 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+
+%requires QUnit
+
+%exec-class RequestLocationErrorsTest
+
+#! Tests which errors of the options of a request location check_request_location() leaves to FileLocationHandler
+/** Each module that checks request locations has a copy of the function.  This test runs the source of each copy in a
+    Program of its own, with stand-ins for the sandbox manager, for get_location_options() and for the handlers, so it
+    needs neither Java nor a sandbox.
+*/
+class RequestLocationErrorsTest inherits QUnit::Test {
+    public {
+        #! the modules that have a copy of check_request_location()
+        const Modules = ("OdsDataProvider", "ExcelDataProvider", "WordDataProvider", "OpcUaDataProvider",
+            "KafkaDataProvider");
+
+        #! the errors of an option string that cannot be read; the location is judged without options
+        const ReaderErrors = ("PARSE-ERROR", "LOCATION-ERROR", "ENCODING-CONVERSION-ERROR");
+
+        #! other errors, which end the check
+        const OtherErrors = ("THREAD-CANCELLED", "PROGRAM-INTERRUPTED", "SANDBOX-TIMEOUT", "SANDBOX-MEMORY-LIMIT",
+            "STACK-LIMIT-EXCEEDED", "RUNTIME-TYPE-ERROR", "OTHER-ERROR");
+
+        #! the stand-ins, and a function that calls the check and returns its result as text
+        const StandIns = '
+%modern
+
+our bool lent;
+our bool caller_restricted;
+our *string options_err;
+our *hash<auto> options;
+our int options_calls;
+
+class TestSandboxManager {
+    static bool isLentToRestricted(int dom) {
+        return lent && (dom & DOM_FILESYSTEM);
+    }
+    static bool isCallerRestricted(int dom) {
+        return caller_restricted && (dom & DOM_FILESYSTEM);
+    }
+}
+
+*hash<auto> sub get_location_options(string location) {
+    ++options_calls;
+    if (options_err) {
+        throw options_err, "options of " + location;
+    }
+    return options;
+}
+
+class AbstractFileLocationHandler {
+    int getCallerDomains(string scheme, *hash<auto> opts) {
+        return scheme == "file" ? DOM_FILESYSTEM : 0;
+    }
+}
+
+class FileLocationHandler {
+    static AbstractFileLocationHandler getHandler(string scheme) {
+        if (scheme == "none") {
+            throw "SCHEME-ERROR", "no handler";
+        }
+        return new AbstractFileLocationHandler();
+    }
+}
+
+string sub check(string location, *string err, *hash<auto> opts, bool is_lent = True) {
+    options_err = err;
+    options = opts;
+    lent = is_lent;
+    caller_restricted = False;
+    options_calls = 0;
+    try {
+        check_request_location("provider", "field", location);
+    } catch (hash<ExceptionInfo> ex) {
+        return ex.err;
+    }
+    return "ok";
+}
+
+int sub get_options_calls() {
+    return options_calls;
+}
+';
+    }
+
+    private {
+        #! a Program for each module
+        hash<string, Program> programs;
+    }
+
+    constructor() : Test("RequestLocationErrors", "1.0", \ARGV) {
+        addTestCase("setup", \setupTest());
+        addTestCase("options that cannot be read", \readerErrorTest(), NOTHING, "setup");
+        addTestCase("other errors", \otherErrorTest(), NOTHING, "setup");
+        addTestCase("no error", \noErrorTest(), NOTHING, "setup");
+        set_return_value(main());
+    }
+
+    #! Creates a Program with the source of each copy
+    setupTest() {
+        foreach string mod in (Modules) {
+            string src = ReadOnlyFile::readTextFile(get_script_dir() + "/../qlib/" + mod + "/" + mod + ".qm");
+            int start = src.find("\nsub check_request_location(");
+            int end = start >= 0 ? src.find("\n}\n", start) : -1;
+            assertGt(start, end, mod + " has check_request_location()");
+            string func = replace(src.substr(start, end + 3 - start), "SandboxManager::", "TestSandboxManager::");
+            Program p(PO_NEW_STYLE);
+            p.parse(StandIns + func, mod);
+            programs{mod} = p;
+        }
+    }
+
+    #! The location is judged by its handler; FileLocationHandler refuses it when it is used
+    readerErrorTest() {
+        foreach hash<auto> i in (programs.pairIterator()) {
+            foreach string err in (ReaderErrors) {
+                string label = i.key + ": " + err;
+                assertEq("ok", i.value.callFunction("check", "test://x{a=b}", err), label);
+                assertEq(1, i.value.callFunction("get_options_calls"), label);
+                assertEq("PERMISSION-DENIED", i.value.callFunction("check", "file://x{a=b}", err), label);
+                assertEq("PERMISSION-DENIED", i.value.callFunction("check", "x{a=b}", err), label);
+                assertEq("PERMISSION-DENIED", i.value.callFunction("check", "none://x{a=b}", err), label);
+            }
+        }
+    }
+
+    #! The error is not replaced by a judgement of the location without its options
+    otherErrorTest() {
+        foreach hash<auto> i in (programs.pairIterator()) {
+            foreach string err in (OtherErrors) {
+                foreach string location in ("test://x{a=b}", "file://x{a=b}", "x{a=b}", "none://x{a=b}") {
+                    assertEq(err, i.value.callFunction("check", location, err), i.key + ": " + location);
+                }
+                # the options are not read for a provider that was not lent to restricted code
+                assertEq("ok", i.value.callFunction("check", "file://x{a=b}", err, NOTHING, False), i.key);
+                assertEq(0, i.value.callFunction("get_options_calls"), i.key);
+            }
+        }
+    }
+
+    #! Locations with and without options that can be read
+    noErrorTest() {
+        foreach hash<auto> i in (programs.pairIterator()) {
+            assertEq("ok", i.value.callFunction("check", "test://x"), i.key);
+            assertEq("PERMISSION-DENIED", i.value.callFunction("check", "test://x{a=b}", NOTHING, {"a": "b"}), i.key);
+            assertEq("PERMISSION-DENIED", i.value.callFunction("check", "file://x"), i.key);
+            assertEq("PERMISSION-DENIED", i.value.callFunction("check", "none://x"), i.key);
+        }
+    }
+}

@@ -26,12 +26,12 @@
 %requires qore >= 3.0
 %modern
 
-# import Eclipse Milo OPC UA SDK JARs (1.1.4): must be added to the global classloader
-%module-cmd(jni) global-add-relative-classpath ./jar/milo-sdk-client-1.1.4.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/milo-sdk-core-1.1.4.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/milo-sdk-server-1.1.4.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/milo-stack-core-1.1.4.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/milo-transport-1.1.4.jar
+# import Eclipse Milo OPC UA SDK JARs (1.1.8): must be added to the global classloader
+%module-cmd(jni) global-add-relative-classpath ./jar/milo-sdk-client-1.1.8.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/milo-sdk-core-1.1.8.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/milo-sdk-server-1.1.8.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/milo-stack-core-1.1.8.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/milo-transport-1.1.8.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/netty-buffer-4.1.142.Final.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/netty-channel-fsm-1.0.2.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/netty-codec-4.1.142.Final.jar
@@ -44,7 +44,7 @@
 %module-cmd(jni) global-add-relative-classpath ./jar/bcpkix-jdk18on-1.87.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/bcutil-jdk18on-1.87.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/strict-machine-1.0.0.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/jspecify-1.0.0.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/jspecify-1.0.1.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.18.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.18.jar
 # first-party OPC UA schema resolver (compiled from src/java/org/qore/dataprovider/opcua)
@@ -104,7 +104,7 @@
 # implements support for OPC UA connections
 %requires(reexport) ConnectionProvider
 # implements file/resource location handling for offline NodeSet2 import
-%requires FileLocationHandler
+%requires FileLocationHandler >= 3.13
 %requires Util
 module OpcUaDataProvider {
     version = "1.11.0";
@@ -651,6 +651,7 @@ OpcUaDataProvider opcua({
     - <b>Behavior change</b>: \c call-method is not made again if the connection was lost after the request was sent, as
       the server could carry out the method twice; the client connects again, and the error is raised.  See
       @ref opcuadataprovidercallmethod
+    - uses Eclipse Milo 1.1.8, which contains Guava 33.7.2 (CVE-2026-102554)
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
     - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken
@@ -798,18 +799,16 @@ sub check_request_location(string provider, string field, string location) {
     if (!SandboxManager::isLentToRestricted(DOM_FILESYSTEM)) {
         return;
     }
-    string scheme = (location =~ x/^(\w+):\/\//)[0] ?? "file";
+    # the scheme as FileLocationHandler reads it
+    string scheme = (location =~ x/^([A-Za-z0-9_][A-Za-z0-9_+.-]*):\/\//)[0] ?? "file";
     *hash<auto> opts;
-    if (*string opt_str = (location =~ x/((?:{).*(?:}))$/)[0]) {
-        try {
-            auto v = parse_to_qore_value(opt_str);
-            if (v.typeCode() == NT_HASH) {
-                opts = v;
-            } else if (v.strp()) {
-                opts = {v: True};
-            }
-        } catch (hash<ExceptionInfo> ex) {
-            # an option string that cannot be parsed is refused by FileLocationHandler when the location is used
+    try {
+        opts = get_location_options(location);
+    } catch (hash<ExceptionInfo> ex) {
+        # an option string that cannot be read is refused by FileLocationHandler with one of these errors when the
+        # location is used; any other exception, for example of a thread that is stopped, goes on
+        if (ex.err != "PARSE-ERROR" && ex.err != "LOCATION-ERROR" && ex.err != "ENCODING-CONVERSION-ERROR") {
+            rethrow;
         }
     }
     AbstractFileLocationHandler handler;

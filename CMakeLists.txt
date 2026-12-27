@@ -519,7 +519,7 @@ qore_jni_install_provider_jar(${ACCESS_JAR} AccessDataProvider)
 
 # Email data provider jar
 set(EMAIL_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-email.jar)
-set(EMAIL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.3.jar:${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/angus-mail-2.0.3.jar:${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.3.jar:${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/angus-activation-2.0.2.jar:${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/poi-scratchpad-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar)
+set(EMAIL_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.5.jar:${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/angus-mail-2.0.5.jar:${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.4.jar:${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/angus-activation-2.0.3.jar:${CMAKE_SOURCE_DIR}/qlib/EmailDataProvider/jar/poi-scratchpad-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar:${CMAKE_SOURCE_DIR}/qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar)
 set(EMAIL_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(EMAIL_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/email/)
 set(EMAIL_SOURCES
@@ -550,7 +550,7 @@ qore_jni_install_provider_jar(${EMAIL_JAR} EmailDataProvider)
 # OPC UA data provider jar (first-party schema resolver and server runtime compiled against the bundled Milo and
 # Netty jars; GenericServer serves an OS-assigned port through a Netty channel)
 set(OPCUA_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-opcua.jar)
-set(OPCUA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.4.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-core-1.1.4.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-server-1.1.4.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-stack-core-1.1.4.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-transport-1.1.4.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-buffer-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-codec-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-common-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-transport-4.1.142.Final.jar)
+set(OPCUA_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-core-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-sdk-server-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-stack-core-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/milo-transport-1.1.8.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-buffer-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-codec-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-common-4.1.142.Final.jar:${CMAKE_SOURCE_DIR}/qlib/OpcUaDataProvider/jar/netty-transport-4.1.142.Final.jar)
 set(OPCUA_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(OPCUA_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/opcua/)
 set(OPCUA_SOURCES

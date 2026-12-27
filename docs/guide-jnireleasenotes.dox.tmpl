@@ -18,12 +18,18 @@
       asked for is refused; set \c ssl.keystore.location and \c ssl.truststore.location, or \c security_policy \c None
       for a server without security; a connection uses the host and port of its URL, not those that the server names in
       its list of endpoints; \c call-method is not made again if the connection was lost after it was sent
+    - \c MqttDataProvider 3.0: each client with \c auto_reconnect has its own objects for the state of its connection;
+      before, the first such client made them for all clients of the process
+    - Fixed: the @ref jnijdbc_driverguide "jdbc driver" rolls back an open transaction before it closes a connection,
+      also after a failed commit or rollback and on a cancelled thread (see
+      @ref jdbc_transaction_boundaries "transaction boundaries")
     - Fixed: a string of up to six bytes that %Qore stores in the value itself is read correctly when it is bound to
       a statement of the \c jdbc driver, given as its \c lob-max-size or \c no-process-defaults option, or given as
       an entry of a @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" object
     - Fixed: if the system cannot start the native cleanup thread, the jni module reports a load error instead of
       terminating the process (<a href="https://github.com/qoretechnologies/qore/issues/9069">issue 9069</a>)
-
+    - fixed JdbcDataProvider to roll back an open transaction before it closes its connection, if the caller turned
+      auto-commit off for the connection
     - Fixed: \c copy() of an object that holds a Java object returned a copy with no Java object, whose first call
       of a Java method raised \c OBJECT-INCOMPATIBLE: an object of a Java class (also one that a static initializer
       gives to %Qore code while the %Qore class of its class is made), of a %Qore class that inherits a Java class
@@ -342,6 +348,8 @@
     - KafkaDataProvider uses the Kafka client 3.9.2 (CVE-2026-35554, CVE-2026-33558), snappy-java
       1.1.10.12 (CVE-2026-90559, CVE-2026-93451, CVE-2026-108106, CVE-2026-116590) and lz4-java 1.16.0
       (CVE-2025-66566) from its maintained successor \c at.yawk.lz4 (qore#9752)
+    - EmailDataProvider uses Angus Mail 2.0.5 (CVE-2025-7962) and Jakarta Mail API 2.1.5
+    - OpcUaDataProvider uses Eclipse Milo 1.1.8, which contains Guava 33.7.2 (CVE-2026-102554)
     - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,
       shared by every Program, are owned by the module (their module is \c "jni") instead of the module whose code
       used them first in the process, so that compiled modules that use them load in any order; see
@@ -402,6 +410,10 @@
       otherwise the client is not created, also if other entries are right; the servers in the information and debug
       messages of a connection are masked as a whole up to the last login in the list
       (<a href="https://github.com/qoretechnologies/qore/issues/9813">issue 9813</a>)
+
+    - fixed KafkaDataProvider: the Kafka client of a producer data provider is closed when the provider and its copies
+      are deleted; its thread and connections were kept until the process ended; the client of a producer or consumer
+      data provider is closed also when the last reference to it ends in a sandboxed %Program
 
     - when a KafkaDataProvider consumer stops because a record cannot be read or because there is not enough memory, the
       error gives the topic, the partition and the offset (see @ref jni_kafka_records).

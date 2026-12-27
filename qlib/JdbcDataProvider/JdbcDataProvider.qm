@@ -45,12 +45,15 @@
 %requires Util
 
 module JdbcDataProvider {
-    version = "1.1.1";
+    version = "1.2";
     desc = "user module providing a data provider API for JDBC database access";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JdbcConnectionCloser::init();
+
         # register connection schemes
         ConnectionSchemeCache::registerScheme("jdbc-dp", JdbcConnection::ConnectionScheme);
 
@@ -231,6 +234,12 @@ module JdbcDataProvider {
 */
 
 /** @page jdbcdataproviderreleasenotes JdbcDataProvider Release Notes
+
+    @section jdbcdataprovider_v1_2 JdbcDataProvider Module Version 1.2
+    - fixed JdbcDataProvider to roll back an open transaction before it closes its connection, if the caller turned
+      auto-commit off for the connection
+    - fixed JdbcDataProvider to close its connection also when the last reference to the data provider ends in code that
+      it was lent to and that a sandbox refuses uncontrolled APIs
 
     @section jdbcdataprovider_v1_1_1 JdbcDataProvider Module Version 1.1.1
     - the request and response types of the \c query and \c exec data providers have their fields; they were made with a

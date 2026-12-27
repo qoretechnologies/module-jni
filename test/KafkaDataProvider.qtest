@@ -14,6 +14,13 @@
 %requires ConnectionProvider
 %requires KafkaDataProvider
 %requires AsyncApi
+%requires jni
+
+%module-cmd(jni) import java.lang.Thread
+%module-cmd(jni) import java.lang.management.ManagementFactory
+%module-cmd(jni) import javax.management.ObjectName
+
+%include LentClientCloseTest.qc
 
 %exec-class KafkaDataProviderTest
 
@@ -51,6 +58,9 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("URL of a Kafka connection", \safeUrlTest());
         addTestCase("the servers of the option", \bootstrapServersTest());
         addTestCase("form of a Kafka server", \serverFormTest());
+        addTestCase("closed Kafka producers", \closedProducersTest());
+        addTestCase("closed Kafka consumers", \closedConsumersTest());
+        addTestCase("clients of lent Kafka providers", \lentClientsTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka record compression", \kafkaCompressionTest());
@@ -546,6 +556,260 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         assertEq("KafkaProducerDataProvider", prod.className(), "producer: " + label);
         KafkaConsumerDataProvider cons(conn, {"topics": "t"});
         assertEq("KafkaConsumerDataProvider", cons.className(), "consumer: " + label);
+    }
+
+    #! the client of a provider is closed also when code that the host lent it to has the last reference
+    lentClientsTest() {
+        KafkaConnection conn("test", "test", "kafka://127.0.0.1:1");
+        LentClientCloseTest::check(self, "producer", AbstractDataProvider sub () {
+            return new KafkaProducerDataProvider(conn);
+        }, int sub () {
+            return countKafkaThreads("kafka-producer-network-thread");
+        });
+        code create = AbstractDataProvider sub () {
+            return new KafkaConsumerDataProvider(conn, {"topics": ("topic",), "group.id": "group"});
+        };
+        code count = int sub () {
+            # Kafka registers each open client with the platform's MBean server
+            return ManagementFactory::getPlatformMBeanServer()
+                .queryNames(new ObjectName("kafka.consumer:type=app-info,id=*"), NOTHING).size();
+        };
+        LentClientCloseTest::check(self, "consumer", create, count);
+        LentClientCloseTest::check(self, "consumer, stopEvents()", create, count, "stopEvents");
+        # the code may not close the consumer, and its owner can still do it; or the code starts the
+        # consumer, whose polling thread then runs under the sandbox of the code
+        foreach string method in (("stopEvents", "observersReady")) {
+            foreach hash<auto> i in (LentClientCloseTest::ParseOptions.pairIterator()) {
+                foreach bool manager in ((False, True)) {
+                    foreach string way in (("stopEvents", "delete")) {
+                        string desc = sprintf("%s: %s%s: %s by the owner", method, i.key,
+                            manager ? " with a sandbox manager" : "", way);
+                        int before = count();
+                        KafkaConsumerDataProvider consumer = create();
+                        Program p(PO_NEW_STYLE | i.value);
+                        if (manager) {
+                            p.setSandboxManager(new SandboxManager());
+                        }
+                        p.parse(LentClientCloseTest::Src, "restricted");
+                        p.callFunction("take", consumer);
+                        try {
+                            p.callFunction("use", method);
+                        } catch (hash<ExceptionInfo> ex) {
+                            assertTrue(manager, desc);
+                            assertEq("INVALID-FUNCTION-ACCESS", ex.err, desc);
+                        }
+                        Queue done();
+                        background sub () {
+                            *hash<ExceptionInfo> err;
+                            try {
+                                if (way == "delete") {
+                                    delete consumer;
+                                } else {
+                                    consumer.stopEvents();
+                                }
+                            } catch (hash<ExceptionInfo> ex) {
+                                err = ex;
+                            }
+                            done.push(err.err ?? "ok");
+                        }();
+                        assertEq("ok", done.get(60s), desc);
+                        assertEq(before, count(), desc + ": the client is closed");
+                    }
+                }
+            }
+        }
+
+        # the polling thread cannot be started: no thread closes the consumer or reports its end, so the owner does it
+        foreach string way in (("stopEvents", "observersReady", "delete")) {
+            string desc = "no polling thread: " + way + " by the owner";
+            int before = count();
+            KafkaConsumerDataProvider consumer = create();
+            Program p(PO_NEW_STYLE);
+            SandboxManager sm();
+            sm.setMaxThreads(1);
+            p.setSandboxManager(sm);
+            p.parse(LentClientCloseTest::Src + "\nsub park(Queue started, Queue end) {
+    background sub () { started.push(True); end.get(); }();
+}", "limited");
+            p.callFunction("take", consumer);
+            Queue started();
+            Queue end();
+            on_exit end.push(True);
+            p.callFunction("park", started, end);
+            started.get(60s);
+            assertThrows("THREAD-CREATION-FAILURE", \p.callFunction(), ("use", "observersReady"), desc);
+            assertEq(before + 1, count(), desc + ": the client is open");
+            Queue done();
+            background sub () {
+                string rv = "ok";
+                try {
+                    if (way == "observersReady") {
+                        # the start that failed can be repeated, and starts the polling thread
+                        int threads = num_threads();
+                        consumer.observersReady();
+                        if (num_threads() != threads + 1) {
+                            throw "TEST-ERROR", "the polling thread was not started";
+                        }
+                        consumer.stopEvents();
+                    } else if (way == "stopEvents") {
+                        consumer.stopEvents();
+                    }
+                    delete consumer;
+                } catch (hash<ExceptionInfo> ex) {
+                    rv = ex.err + ": " + ex.desc;
+                }
+                done.push(rv);
+            }();
+            assertEq("ok", done.get(60s), desc);
+            assertEq(before, count(), desc + ": the client is closed");
+        }
+
+        # the class that closes the clients cannot be reached outside the module, also not by its name
+        assertEq("KafkaConnection", Class::forName("KafkaDataProvider::KafkaConnection").getName());
+        foreach string name in (("Priv::KafkaClientCloser", "KafkaClientCloser",
+            "KafkaDataProvider::Priv::KafkaClientCloser")) {
+            assertThrows("UNKNOWN-CLASS", sub () { Class::forName(name); });
+            assertThrows("UNKNOWN-CLASS", sub () { call_static_method(name, "init"); });
+            foreach int po in ((0, PO_LOCKDOWN & ~PO_NO_MODULES)) {
+                # a public class of the module is found
+                parseWithModule(po, "sub ok(KafkaConnection c) {}");
+                foreach string method in (("init", "close")) {
+                    assertThrows("PARSE-EXCEPTION", "cannot resolve call", sub () {
+                        parseWithModule(po, "sub reach() { " + name + "::" + method + "(); }");
+                    });
+                }
+            }
+        }
+    }
+
+    #! Parses code in a new Program with the given parse options that has the module
+    private static parseWithModule(int po, string src) {
+        Program p(PO_NEW_STYLE | po);
+        p.setScriptPath(get_script_path());
+        p.loadModule("KafkaDataProvider");
+        p.parse(src, "code");
+    }
+
+    #! Returns the number of threads of Kafka clients whose names start with the given text
+    private int countKafkaThreads(string name) {
+        int rv = 0;
+        foreach Thread thread in (Thread::getAllStackTraces().keySet().toArray()) {
+            if (thread.getName().equalPartial(name)) {
+                ++rv;
+            }
+        }
+        return rv;
+    }
+
+    closedProducersTest() {
+        # a producer starts its thread when it is created; no broker is needed
+        string name = "kafka-producer-network-thread";
+        KafkaConnection conn("test", "test", "kafka://127.0.0.1:1");
+        assertEq(0, countKafkaThreads(name), "no producer is open");
+
+        {
+            KafkaProducerDataProvider producer(conn);
+            assertEq(1, countKafkaThreads(name), "the producer has a thread");
+        }
+        assertEq(0, countKafkaThreads(name), "the producer is closed at the end of the block");
+
+        {
+            # the producer belongs to the copy as well
+            KafkaProducerDataProvider producer(conn);
+            KafkaProducerDataProvider producer2 = producer.copy();
+            delete producer;
+            assertEq(1, countKafkaThreads(name), "the producer is open as long as a copy of the provider");
+            delete producer2;
+            assertEq(0, countKafkaThreads(name), "the producer is closed with the last copy");
+        }
+
+        {
+            KafkaDataProvider parent(conn);
+            *AbstractDataProvider producer = parent.getChildProvider("producer");
+            delete parent;
+            assertEq(1, countKafkaThreads(name), "the producer is open after its parent is deleted");
+            delete producer;
+            assertEq(0, countKafkaThreads(name), "the producer of a parent provider is closed");
+        }
+
+        {
+            # the provider is refused after its parent class was initialized, and by the client itself
+            assertThrows("CONSTRUCTOR-ERROR", sub () { KafkaProducerDataProvider p(conn, {"unknown": 1}); });
+            assertThrows("JNI-ERROR", sub () { KafkaProducerDataProvider p(conn, {"acks": "invalid"}); });
+            assertEq(0, countKafkaThreads(name), "no thread is left after an error");
+        }
+
+        {
+            # a server that accepts the connection and never answers
+            Socket server();
+            server.bindINET("127.0.0.1", "0");
+            server.listen();
+            KafkaProducerDataProvider producer(new KafkaConnection("test", "test", "kafka://127.0.0.1:"
+                + server.getSocketInfo().port));
+            Socket client = server.accept(30s);
+            date start = now_us();
+            delete producer;
+            assertEq(0, countKafkaThreads(name), "the producer of a server that does not answer is closed");
+            assertLt(4s, now_us() - start, "closing the producer does not wait for an answer of the server");
+        }
+
+        {
+            # a thread that is cancelled closes its producer as well
+            Queue ready();
+            Queue go();
+            Queue done();
+            int tid = background sub () {
+                string err = "no exception";
+                try {
+                    KafkaProducerDataProvider producer(conn);
+                    ready.push(True);
+                    go.get();
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex.err;
+                }
+                # the provider was released at the end of the block above
+                done.push(err);
+            }();
+            assertTrue(ready.get(30s));
+            assertEq(1, countKafkaThreads(name));
+            cancel_thread(tid, "the test cancels the thread");
+            assertEq("THREAD-CANCELLED", done.get(30s));
+            assertEq(0, countKafkaThreads(name), "the producer of a cancelled thread is closed");
+        }
+    }
+
+    closedConsumersTest() {
+        KafkaConnection conn("test", "test", "kafka://127.0.0.1:1");
+        hash<auto> opts = {"topics": ("topic",), "group.id": "group"};
+        date start = now_us();
+        {
+            KafkaConsumerDataProvider consumer(conn, opts);
+        }
+        assertLt(20s, now_us() - start, "a consumer without a broker is closed without a long wait");
+        {
+            KafkaConsumerDataProvider consumer(conn, opts);
+            consumer.observersReady();
+            # the polling thread uses the provider, so it is not deleted at the end of the block
+            delete consumer;
+        }
+        assertLt(20s, now_us() - start, "a polling consumer without a broker is closed without a long wait");
+
+        {
+            # a server that accepts the connection and never answers sees the end of the connection
+            Socket server();
+            server.bindINET("127.0.0.1", "0");
+            server.listen();
+            KafkaConsumerDataProvider consumer(new KafkaConnection("test", "test", "kafka://127.0.0.1:"
+                + server.getSocketInfo().port), opts);
+            consumer.observersReady();
+            Socket client = server.accept(30s);
+            delete consumer;
+            assertThrows("SOCKET-CLOSED", sub () {
+                while (True) {
+                    client.recvBinary(1, 30s);
+                }
+            });
+        }
     }
 
     kafkaIntegrationTest() {

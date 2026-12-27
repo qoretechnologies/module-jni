@@ -2,7 +2,7 @@
 
     Generic, Qorus-agnostic OPC UA server runtime (Epic B1).
 
-    Builds a Milo 1.1.4 server address space from the schema snapshot contract used by the
+    Builds a Milo 1.1.8 server address space from the schema snapshot contract used by the
     OPC UA client provider. Runtime behavior is driven by an optional Qore callback dispatcher;
     the Java side remains generic and contains no Qorus references.
 

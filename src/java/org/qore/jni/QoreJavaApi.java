@@ -749,6 +749,14 @@ public class QoreJavaApi {
             + "external processes, uncontrolled APIs or embedded logic: " + names);
     }
 
+    /** Returns an executor that runs each task in the thread that submits it, before the call returns
+     *
+     * It is used for Connection.abort(), so that the connection is ended when the call returns.
+     */
+    static java.util.concurrent.Executor getDirectExecutor() {
+        return Runnable::run;
+    }
+
     /** Runs a JDBC connection attempt with cooperative Qore cancellation.
      *
      * The virtual thread makes Java socket connects and reads interruptible. The worker is always
