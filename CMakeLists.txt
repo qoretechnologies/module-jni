@@ -1852,6 +1852,9 @@ configure_jni_qlib_jar_compile(JdbcDataProvider ${JDBC_DP_JAR} qore-jdbc-dp-jar)
 configure_jni_qlib_jar_compile(CamelDataProvider ${CAMEL_JAR} qore-camel-jar)
 configure_jni_qlib_jar_compile(OpcUaDataProvider ${OPCUA_JAR} qore-opcua-jar)
 
+# the API metadata of each user module is installed in a directory of its own, as several of them have a file of the
+# same name (ConnectionUrlMasker.qc); a Qore that does not read the variable installs all files in one directory
+set(QORE_EXTERNAL_USER_MODULE_METADATA_LAYOUT per-module)
 qore_external_user_module("qlib/MqttDataProvider" "")
 qore_external_user_module("qlib/OpcUaDataProvider" "")
 qore_external_user_module("qlib/BusyLightDataProvider" "MqttDataProvider")
