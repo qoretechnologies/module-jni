@@ -117,8 +117,9 @@ class MqttHandlerRegistration {
       internals are read): a forced disconnect does not stop one that has not sent its CONNECT yet; it goes on later,
       and takes over or tears down a connect that started in the meantime, whose result Paho then never reports
 
-    The reflection objects are made once per process (getInstance()).  This class isolates the module's use of
-    Paho's internals.
+    Each client with \c auto_reconnect has an object of its own, which is made with its MqttReconnector and used for
+    all its reconnect cycles, as an object belongs to the sandbox of the code that it is made for: one for the whole
+    process would belong to the first client's.  This class isolates the module's use of Paho's internals.
 
     The bundled Paho client jar (\c org.eclipse.paho.mqttv5.client-1.2.5-qore1.jar) is patched (see
     \c third-party/paho-mqttv5-client in the module's source): a connect that starts while the client's callback
@@ -133,31 +134,14 @@ class MqttPahoComms {
     private:internal {
         object a_client_f;
         object comms_f;
-
-        #! The instance, made when it is first used
-        static *MqttPahoComms instance;
-        #! Serializes making the instance
-        static Mutex instance_lck();
     }
 
     #! Makes the reflection objects
     /** @throw an error of the reflection
     */
-    private constructor() {
+    constructor() {
         a_client_f = field("org/eclipse/paho/mqttv5/client/MqttClient", "aClient");
         comms_f = field("org/eclipse/paho/mqttv5/client/MqttAsyncClient", "comms");
-    }
-
-    #! Returns the instance, which is made when it is first used
-    /** @throw an error of the reflection
-    */
-    static MqttPahoComms getInstance() {
-        instance_lck.lock();
-        on_exit instance_lck.unlock();
-        if (!instance) {
-            instance = new MqttPahoComms();
-        }
-        return instance;
     }
 
     #! Returns the asynchronous client of a client
@@ -376,7 +360,7 @@ class MqttReconnector {
         *bool sync_result;
 
         #! The \c comms field of Paho's asynchronous client, which tells if a connect is in progress
-        MqttPahoComms paho = MqttPahoComms::getInstance();
+        MqttPahoComms paho();
 
         #! The number of connects of providers in progress
         int provider_connects = 0;

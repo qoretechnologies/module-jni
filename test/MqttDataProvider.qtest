@@ -114,6 +114,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
             \fakeBrokerReleaseRacesPahoCycleStartTest());
         addTestCase("fake broker: a release racing a reconnect attempt stops it", \fakeBrokerReleaseRacesAttemptTest());
         addTestCase("fake broker: a client with auto_reconnect reconnects", \fakeBrokerAutoReconnectTest());
+        addTestCase("fake broker: a client reconnects after the sandbox of an earlier client was stopped",
+            \fakeBrokerEarlierClientStoppedTest());
         addTestCase("the reconnect delay doubles up to the maximum delay", \reconnectDelayTest());
         addTestCase("fake broker: a release racing the result of a reconnect attempt disconnects the client",
             \fakeBrokerReleaseRacesAttemptResultTest());
@@ -2710,6 +2712,54 @@ components:
     private static setReconnectHook(object reconnector, *code hook) {
         Reflection::NormalMember m = Reflection::Class::getClass(reconnector).getNormalMember("reconnect_hook");
         m.setValue(reconnector, hook);
+    }
+
+    #! A client's reconnect cycle uses nothing of a client that a sandboxed Program made before it
+    /** The first client with \c auto_reconnect is made by a trusted Program that a sandbox governs for its limits and
+        interrupts, and that is stopped then; the client that the host makes after it connects again after a loss of
+        its connection
+    */
+    fakeBrokerEarlierClientStoppedTest() {
+        string client_id = "QoreTestEarlierStopped";
+        MqttFakeBroker broker(2);
+        SandboxManager sm();
+        sm.setNetworkDefaultPolicy(True);
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkBindDefaultPolicy(True);
+        sm.setUncontrolledApiPolicy(True);
+        # it governs the Program without restricting it
+        assertFalse(sm.restricts());
+        Program p(PO_NEW_STYLE, True);
+        p.loadModule("MqttDataProvider");
+        p.parse("object sub make(hash<auto> opts) { return new MqttDataProvider(opts); }", "mqtt-earlier-client");
+        p.setSandboxManager(sm);
+        # nothing listens on the port: the client is made when it is needed first, and is not connected
+        object earlier = p.callFunction("make", UnreachableOpts + {
+            "subscription_topic": "unused",
+            "client_id": client_id + "First",
+            "auto_reconnect": True,
+        });
+        object first = getReconnector(earlier);
+        MqttTestLogAppender log();
+        MqttDataProvider dp = makeReconnectProvider(broker, client_id, True, log);
+        object second = getReconnector(dp);
+        Reflection::NormalMember m = Reflection::Class::getClass(second).getNormalMember("paho");
+        assertNeq(m.getValue(first).uniqueHash(), m.getValue(second).uniqueHash(), "each client has its own object");
+        sm.requestInterrupt();
+        on_exit sm.clearInterrupt();
+        Queue events();
+        dp.registerObserver(new MqttConnectionEventsObserver(events));
+        dp.observersReady();
+        assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, events.get(30s).event_id);
+        broker.drop();
+        assertEq(MqttDataProvider::EVENT_MQTT_DISCONNECTED, events.get(30s).event_id);
+        hash<auto> ev = events.get(30s);
+        assertEq(MqttDataProvider::EVENT_MQTT_CONNECTED, ev.event_id, "the client connected again");
+        assertTrue(ev.data.reconnect);
+        dp.stopEvents();
+        joinReconnectThreads(client_id);
+        assertEq(0, broker.waitDone(), "the connections are done");
+        assertEq(0, log.count("MQTT: Error"), "no error is logged");
     }
 
     #! A release while the module's reconnect cycle starts an attempt stops the attempt, and the cycle's thread ends

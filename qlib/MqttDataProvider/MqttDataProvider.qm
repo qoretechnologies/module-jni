@@ -397,6 +397,8 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
 
+    - each client with \c auto_reconnect has its own objects for the state of its connection; before, the first such
+      client made them for all clients of the process
     - fixed a bug where a client with \c auto_reconnect that was released after its connection was lost (also in
       the handler of its disconnected event, during a reconnect attempt, or while the loss was handled on another
       thread) left the non-daemon \c "MQTT Reconnect" timer thread of the Paho client waiting forever, which kept the
