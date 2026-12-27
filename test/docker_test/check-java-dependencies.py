@@ -11,16 +11,17 @@
 The exceptions file (java-dependency-exceptions.json) records decisions, each with a reason: "advisories" that do not
 affect the module, and "kept" versions that are not updated.  An exception that matches nothing anymore is listed.
 
-Only the public coordinates of the libraries are sent.
+Only the public coordinates of the libraries are sent.  A redirect is only followed within the service.
 
 Exit status:
   0   no advisory; newer versions and unused exceptions are only listed
   1   an advisory for a shipped version, or a library that Maven Central does not know
   2   wrong usage, or a file of the module that cannot be read
-  69  a service could not be reached or did not answer correctly, and no advisory was found
+  69  a service could not be reached or did not answer correctly, and no advisory was found that is not accepted
 """
 
 import argparse
+import http.client
 import io
 import json
 import re
@@ -55,20 +56,40 @@ class NotFound(Exception):
     """The service has no such resource."""
 
 
+def clean(text, size=1000):
+    """Returns text from outside as one line without control characters, for the log."""
+    return "".join(i for i in " ".join(str(text).split()) if i.isprintable())[:size]
+
+
+class SameService(urllib.request.HTTPRedirectHandler):
+    """Follows redirects only within the service that was asked."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # urllib would read the body of the redirect without a limit; a closed one reads as empty
+        fp.close()
+        old, new = (urllib.parse.urlsplit(i) for i in (req.full_url, newurl))
+        if (old.scheme, old.netloc) != (new.scheme, new.netloc):
+            raise Unavailable(f"{req.full_url}: a redirect to another service")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(SameService)
+
+
 def fetch(url, timeout, data=None):
     headers = {"User-Agent": "java-dependency-check"}
     if data is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(data).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=timeout) as answer:
+        with OPENER.open(urllib.request.Request(url, data, headers), timeout=timeout) as answer:
             body = answer.read(MAX_ANSWER + 1)
     except urllib.error.HTTPError as err:
         err.close()
         if err.code == 404:
             raise NotFound(url) from None
         raise Unavailable(f"{url}: HTTP status {err.code}") from None
-    except (OSError, ValueError) as err:
+    except (OSError, ValueError, http.client.HTTPException) as err:
         raise Unavailable(f"{url}: {err}") from None
     if len(body) > MAX_ANSWER:
         raise Unavailable(f"{url}: the answer has more than {MAX_ANSWER} bytes")
@@ -80,7 +101,7 @@ def fetch_json(url, timeout, data=None):
         answer = json.loads(fetch(url, timeout, data))
     except NotFound:
         raise Unavailable(f"{url}: HTTP status 404") from None
-    except ValueError as err:
+    except (ValueError, RecursionError) as err:
         raise Unavailable(f"{url}: {err}") from None
     if not isinstance(answer, dict):
         raise Unavailable(f"{url}: not a JSON object")
@@ -94,7 +115,7 @@ def version_key(version):
 
 
 def is_release(version):
-    return bool(version) and version[0].isdigit() and not PRERELEASE.search(version)
+    return bool(re.fullmatch(r"[0-9][A-Za-z0-9._+-]{0,99}", version)) and not PRERELEASE.search(version)
 
 
 def flavor(version):
@@ -181,47 +202,77 @@ def load_exceptions(path):
     return data
 
 
-def find_advisories(libraries, url, timeout):
-    """Yields (name, version, id, aliases, severity, fixed versions, summary)."""
+def advisory_ids(keys, url, timeout, ids):
+    """Adds the IDs of the advisories for the given libraries to ids, also when a later answer is missing or wrong."""
+    # the control query is part of each request
+    pending = [(key, None) for key in [CONTROL, *keys]]
+    control = False
+    while pending:
+        answer = fetch_json(url + "/v1/querybatch", timeout, {"queries": [
+            {"package": {"ecosystem": "Maven", "name": name}, "version": version,
+             **({"page_token": t} if t else {})}
+            for (name, version), t in pending]})
+        results = answer.get("results")
+        if not isinstance(results, list) or len(results) != len(pending):
+            raise Unavailable(f"{url}: the answer has not one result for each query")
+        following = []
+        for (key, _), result in zip(pending, results):
+            result = result or {}
+            try:
+                for i in result.get("vulns") or ():
+                    if not isinstance(i["id"], str):
+                        raise TypeError("an ID is not a text")
+                    if key == CONTROL:
+                        control = True
+                    if key != CONTROL or key in keys:
+                        ids.setdefault(key, []).append(i["id"])
+                token = result.get("next_page_token")
+            except (AttributeError, KeyError, TypeError) as err:
+                raise Unavailable(f"{url}: a wrong answer for {':'.join(key)}: {err!r}") from None
+            if token:
+                following.append((key, token))
+        pending = following
+    if not control:
+        raise Unavailable(f"{url}: no advisory for {':'.join(CONTROL)}, which has known ones")
+
+
+def advisory_details(i, name, url, timeout):
+    """Returns (aliases, severity, fixed versions, summary), or None for a withdrawn advisory."""
+    info = fetch_json(f"{url}/v1/vulns/{urllib.parse.quote(i, safe='')}", timeout)
+    try:
+        if info.get("withdrawn"):
+            return None
+        fixed = {e["fixed"] for a in info.get("affected") or () if (a.get("package") or {}).get("name") == name
+                 for r in a.get("ranges") or () for e in r.get("events") or () if "fixed" in e}
+        return ([str(a) for a in info.get("aliases") or ()],
+                (info.get("database_specific") or {}).get("severity") or "unknown",
+                sorted(fixed, key=version_key), clean(info.get("summary") or "", 160))
+    except (AttributeError, KeyError, TypeError, ValueError) as err:
+        raise Unavailable(f"{url}: a wrong answer for {i}: {err!r}") from None
+
+
+def find_advisories(libraries, url, timeout, unavailable):
+    """Yields (name, version, id, aliases, severity, fixed versions, summary).
+
+    Each advisory that the service names is reported, also when its details or other answers are missing; what is
+    missing is added to the list unavailable.
+    """
     keys = sorted(libraries)
     ids = {}
     for start in range(0, len(keys), OSV_BATCH):
-        # the control query is part of each request
-        pending = [(key, None) for key in [CONTROL, *keys[start:start + OSV_BATCH]]]
-        control = False
-        while pending:
-            answer = fetch_json(url + "/v1/querybatch", timeout, {"queries": [
-                {"package": {"ecosystem": "Maven", "name": name}, "version": version,
-                 **({"page_token": t} if t else {})}
-                for (name, version), t in pending]})
-            results = answer.get("results")
-            if not isinstance(results, list) or len(results) != len(pending):
-                raise Unavailable(f"{url}: the answer has not one result for each query")
-            following = []
-            for (key, _), result in zip(pending, results):
-                result = result or {}
-                found = [i["id"] for i in result.get("vulns") or ()]
-                if key == CONTROL:
-                    control = control or bool(found)
-                if key != CONTROL or key in libraries:
-                    ids.setdefault(key, []).extend(found)
-                if result.get("next_page_token"):
-                    following.append((key, result["next_page_token"]))
-            pending = following
-        if not control:
-            raise Unavailable(f"{url}: no advisory for {':'.join(CONTROL)}, which has known ones")
-    details = {}
+        try:
+            advisory_ids(keys[start:start + OSV_BATCH], url, timeout, ids)
+        except Unavailable as err:
+            unavailable.append(str(err))
     for key in keys:
         for i in dict.fromkeys(ids.get(key, ())):
-            if i not in details:
-                details[i] = fetch_json(f"{url}/v1/vulns/{urllib.parse.quote(i, safe='')}", timeout)
-            info = details[i]
-            if info.get("withdrawn"):
-                continue
-            fixed = {e["fixed"] for a in info.get("affected", ()) if a.get("package", {}).get("name") == key[0]
-                     for r in a.get("ranges", ()) for e in r.get("events", ()) if "fixed" in e}
-            yield (*key, i, info.get("aliases", []), (info.get("database_specific") or {}).get("severity", "unknown"),
-                   sorted(fixed, key=version_key), " ".join(info.get("summary", "").split())[:160])
+            try:
+                details = advisory_details(i, key[0], url, timeout)
+            except Unavailable as err:
+                unavailable.append(str(err))
+                details = ([], "unknown", [], "its details are not available")
+            if details:
+                yield (*key, i, *details)
 
 
 def newest_release(name, version, url, timeout):
@@ -233,7 +284,7 @@ def newest_release(name, version, url, timeout):
         raise Unavailable(f"{path}: not a Maven metadata file")
     try:
         versions = [e.text or "" for e in ET.parse(io.BytesIO(body)).iterfind("versioning/versions/version")]
-    except ET.ParseError as err:
+    except (ET.ParseError, LookupError, ValueError) as err:
         raise Unavailable(f"{path}: {err}") from None
     versions = [i for i in versions if is_release(i) and flavor(i) == flavor(version)]
     if not versions:
@@ -248,7 +299,7 @@ def main():
     parser.add_argument("--exceptions", type=Path, default=here.with_name("java-dependency-exceptions.json"))
     parser.add_argument("--osv-url", default="https://api.osv.dev")
     parser.add_argument("--maven-url", default="https://repo.maven.apache.org/maven2")
-    parser.add_argument("--timeout", type=float, default=60, help="seconds for each request")
+    parser.add_argument("--timeout", type=float, default=60, help="seconds for the connection and for each read")
     args = parser.parse_args()
 
     libraries = shipped_libraries(args.root)
@@ -261,31 +312,32 @@ def main():
         if name not in versions:
             raise CheckError(f"{args.exceptions}: the module does not ship {name}")
         direct.setdefault(name, {None})
+    # the shipped versions; the version of a pom that is not shipped (a BOM) is only used for the build
+    direct = {name: versions.get(name) or {i for i in wanted if i} for name, wanted in direct.items()}
 
     failed = False
     unavailable = []
     unused = {json.dumps(e, sort_keys=True) for k in ("advisories", "kept") for e in exceptions.get(k, ())}
-    print(f"{len(libraries)} shipped libraries, {len(direct)} compared with Maven Central")
+    print(f"{len(libraries)} shipped libraries, {sum(map(bool, direct.values()))} compared with Maven Central, "
+          f"{sum(1 for name, i in direct.items() if i and name not in versions)} of them only used for the build")
 
-    try:
-        for name, version, i, aliases, severity, fixed, summary in find_advisories(
-                libraries, args.osv_url, args.timeout):
-            allowed = [e for e in exceptions.get("advisories", ())
-                       if e["id"] in (i, *aliases) and (e["coordinate"], e["version"]) == (name, version)]
-            unused -= {json.dumps(e, sort_keys=True) for e in allowed}
-            text = (f"{name} {version}: {' '.join([i, *aliases])} ({severity}), "
-                    f"fixed in {', '.join(fixed) or 'no version'}: {summary}")
-            if allowed:
-                print(f"accepted: {text}\n    reason: {allowed[0]['reason']}")
-            else:
-                failed = True
-                print(f"ADVISORY: {text}\n    in: {', '.join(sorted(libraries[name, version]))}")
-    except Unavailable as err:
-        unavailable.append(str(err))
+    for name, version, i, aliases, severity, fixed, summary in find_advisories(
+            libraries, args.osv_url, args.timeout, unavailable):
+        allowed = [e for e in exceptions.get("advisories", ())
+                   if e["id"] in (i, *aliases) and (e["coordinate"], e["version"]) == (name, version)]
+        unused -= {json.dumps(e, sort_keys=True) for e in allowed}
+        text = clean(f"{name} {version}: {' '.join([i, *aliases])} ({severity}), "
+                     f"fixed in {', '.join(fixed) or 'no known version'}: {summary}")
+        if allowed:
+            print(f"accepted: {text}\n    reason: {allowed[0]['reason']}")
+        else:
+            failed = True
+            print(f"ADVISORY: {text}\n    in: {', '.join(sorted(libraries[name, version]))}")
 
     for name, wanted in sorted(direct.items()):
-        # the shipped versions; the version of a pom that is not shipped is only used for the build
-        for version in sorted(versions.get(name) or {i for i in wanted if i}, key=version_key):
+        if not wanted:
+            print(f"not compared: {name} is not shipped and its pom.xml has no version")
+        for version in sorted(wanted, key=version_key):
             kept = [e for e in exceptions.get("kept", ()) if (e["coordinate"], e["version"]) == (name, version)]
             unused -= {json.dumps(e, sort_keys=True) for e in kept}
             if kept:
@@ -306,7 +358,7 @@ def main():
         for entry in sorted(unused):
             print(f"unused exception: {entry}")
     for text in unavailable:
-        print(f"unavailable: {text}", file=sys.stderr)
+        print(f"unavailable: {clean(text)}", file=sys.stderr)
     if failed:
         return 1
     return EX_UNAVAILABLE if unavailable else 0

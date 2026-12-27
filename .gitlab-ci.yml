@@ -25,6 +25,8 @@ module-tests:
       pipeline_variables: true
   # a schedule only compares the Java libraries with the public services (check-java-dependencies)
   rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
     - if: $CI_PIPELINE_SOURCE != "schedule"
 
 # Runs only in a pipeline schedule with this variable. It compares the Java libraries that the module ships with
@@ -55,6 +57,8 @@ check-java-dependencies:
   before_script: []
   # the scheduled comparison of the Java libraries does not report test results of a commit
   rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
     - if: $CI_PIPELINE_SOURCE != "schedule"
 
 github-pending:
