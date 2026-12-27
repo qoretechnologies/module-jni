@@ -1,0 +1,7 @@
+{
+  "direct": [
+    "org.apache.kafka:kafka-clients"
+  ],
+  "advisories": [],
+  "kept": []
+}
