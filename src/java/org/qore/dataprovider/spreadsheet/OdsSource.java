@@ -37,6 +37,8 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
+import org.qore.dataprovider.format.OdsSheetFill;
+
 /**
  * The worksheets (tables) of an OpenDocument Spreadsheet (.ods) workbook, read from memory as a stream
  *
@@ -67,9 +69,13 @@ final class OdsSource extends SheetSource {
     private int depth;
     // the number of the next row
     private long next_number;
-    // a non-empty row repeated more than once: the row and the copies still to return
+    // a row repeated more than once: the row and the copies still to return
     private ArrayList<Object> repeat_cells;
     private long repeat_left;
+    // contiguous empty rows starting from a run with >= OdsSheetFill.MIN_REPEAT repetitions, held in O(1) memory
+    // until either later content appears (SpreadsheetReader fills the gap) or the table ends (judged as sheet fill)
+    private long pending_empty_start;
+    private long pending_empty_count;
 
     /**
      * Opens the workbook in the given bytes
@@ -182,6 +188,8 @@ final class OdsSource extends SheetSource {
                     merged.clear();
                     repeat_cells = null;
                     repeat_left = 0;
+                    pending_empty_start = 0;
+                    pending_empty_count = 0;
                     return;
                 }
                 Xml.skipElement(xr);
@@ -228,8 +236,19 @@ final class OdsSource extends SheetSource {
                     Xml.skipElement(xr);
                 } else if (ev == XMLStreamConstants.END_ELEMENT) {
                     if (depth == 0) {
-                        // the end of the table
+                        // the end of the table: judge any pending trailing empty block together
+                        long pend_start = pending_empty_start;
+                        long pend_count = pending_empty_count;
                         closeSheet();
+                        if (pend_count > 0 && !OdsSheetFill.isTrailingSheetFill(pend_start, pend_count)) {
+                            ArrayList<Object> empty = new ArrayList<Object>();
+                            if (pend_count > 1) {
+                                repeat_cells = empty;
+                                repeat_left = pend_count - 1;
+                                next_number = pend_start + 1;
+                            }
+                            return new Row(pend_start, empty, null);
+                        }
                         return null;
                     }
                     --depth;
@@ -284,11 +303,34 @@ final class OdsSource extends SheetSource {
                 break;
             }
         }
-        next_number += repeated;
+        next_number = OdsSheetFill.addSaturating(next_number, repeated);
         if (cells.isEmpty() && formulas == null) {
-            // empty rows, repeated or not, are not returned
-            return null;
+            // empty rows are skipped when not requested; when requested, any empty block starting with at least
+            // OdsSheetFill.MIN_REPEAT repetitions is accumulated in O(1) memory and judged at the end of the table
+            // (so LibreOffice's long-run + final-single-row tail and split fills are dropped together, while interior
+            // gaps before later content are reconstructed by SpreadsheetReader)
+            if (!preserve_empty_rows) {
+                return null;
+            }
+            if (pending_empty_count > 0) {
+                pending_empty_count = OdsSheetFill.addSaturating(pending_empty_count, repeated);
+                return null;
+            }
+            if (repeated >= OdsSheetFill.MIN_REPEAT) {
+                pending_empty_start = number;
+                pending_empty_count = repeated;
+                return null;
+            }
+            if (repeated > 1) {
+                repeat_cells = cells;
+                repeat_left = repeated - 1;
+                next_number = number + 1;
+            }
+            return new Row(number, cells, null);
         }
+        // a non-empty row ends any pending empty block; SpreadsheetReader fills the interior gap up to number
+        pending_empty_start = 0;
+        pending_empty_count = 0;
         if (repeated > 1) {
             repeat_cells = cells;
             repeat_left = repeated - 1;
@@ -448,6 +490,8 @@ final class OdsSource extends SheetSource {
         }
         repeat_cells = null;
         repeat_left = 0;
+        pending_empty_start = 0;
+        pending_empty_count = 0;
     }
 
     @Override

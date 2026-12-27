@@ -191,15 +191,15 @@ final class OdsSink extends SheetSink {
         table_rows = 0;
     }
 
-    // ends the current table, if any; ODF requires a table to have a row
+    // Ends the current table, if any.  When no rows were written (table_rows == 0), no table:table-row is emitted,
+    // matching OdsWriter.finish(): although strict ODF 1.2 RELAX NG (Part 1, 9.1.2 table-rows-and-groups) requires
+    // oneOrMore table:table-row, emitting a placeholder empty row makes a zero-record headerless worksheet
+    // indistinguishable from one explicit blank record under preserve_empty_rows across both SpreadsheetReadDataProvider
+    // and OdsReadDataProvider (including unpatched readers).  LibreOffice 26.2.7.3 opens rowless tables cleanly
+    // (verified with soffice --headless --convert-to csv and --convert-to ods); not tested with Microsoft Excel.
     private void endTable() throws XMLStreamException {
         if (!in_table) {
             return;
-        }
-        if (table_rows == 0) {
-            xw.writeStartElement(OdsSource.NS_TABLE, "table-row");
-            xw.writeEmptyElement(OdsSource.NS_TABLE, "table-cell");
-            xw.writeEndElement();
         }
         xw.writeEndElement();
         in_table = false;
@@ -209,10 +209,14 @@ final class OdsSink extends SheetSink {
     void writeRow(Object[] values) throws XMLStreamException {
         ++table_rows;
         xw.writeStartElement(OdsSource.NS_TABLE, "table-row");
-        // trailing empty cells are not written
+        // trailing empty cells are not written, except an all-null row emits one empty table:table-cell so the row
+        // element satisfies ODF 1.2 (table-row requires oneOrMore table-cell)
         int end = values.length;
         while (end > 0 && values[end - 1] == null) {
             --end;
+        }
+        if (end == 0) {
+            xw.writeEmptyElement(OdsSource.NS_TABLE, "table-cell");
         }
         for (int i = 0; i < end; ++i) {
             Object v = values[i];

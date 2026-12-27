@@ -35,7 +35,7 @@
 %requires SpreadsheetJavaBridge
 
 module SpreadsheetDataProvider {
-    version = "1.3";
+    version = "1.4";
     desc = "user module providing a sandbox-safe data provider API for reading and writing Excel and OpenDocument "
         "spreadsheets in memory";
     author = "David Nichols <david@qore.org>";
@@ -358,7 +358,21 @@ foreach hash<auto> rec in (dp.searchRecords()) {
     that the worksheet does not store), and the rows after it are not read; with \c ignore_empty, empty rows are
     skipped and reading continues to the end of \c data_cells or the last row of the worksheet; with
     \c preserve_empty_rows, empty rows up to the last row that the worksheet stores (within \c data_cells) are
-    returned as records whose fields have no value (\c NOTHING), whether or not \c ignore_empty is set.
+    returned as records whose fields have no value (\c NOTHING), whether or not \c ignore_empty is set.  In an
+    \c .ods worksheet, a contiguous block of trailing empty rows at the end of the table starting with a row run of
+    at least \c 1024 repetitions and reaching a standard sheet boundary (\c 32768, \c 65536, or \c 1048576 rows, or
+    past \c 1048576, including LibreOffice's long-run plus final-single-row tail and split fills) is treated as
+    sheet-filling padding and not expanded; any empty run followed by later content, and any explicit trailing empty
+    rows before such a run (including short repeated runs of fewer than \c 1024 rows even when ending at \c 32768 or
+    \c 65536, and styled empty rows), are returned up to \c max_rows and \c data_cells.  When writing an \c .ods
+    worksheet with no rows, \c SpreadsheetWriteDataProvider omits \c <table:table-row> (matching
+    \c OdsWriteDataProvider); this goes beyond strict ODF 1.2 RELAX NG (\c table-rows-and-groups requires at least
+    one row) so that zero-record worksheets remain distinct from a single explicit blank record across both
+    \c SpreadsheetReadDataProvider and \c OdsReadDataProvider (verified to open in LibreOffice 26.2.7.3; not tested
+    with Microsoft Excel).  An \c .ods file written by an earlier \c SpreadsheetWriteDataProvider or saved as an
+    empty sheet by LibreOffice contains a single empty \c <table:table-row><table:table-cell/></table:table-row>
+    placeholder that cannot be distinguished from one explicit blank record, and therefore returns one empty record
+    when read with external \c headers and \c preserve_empty_rows.
 
     Column names: with \c header_names (or \c header_cells), the names are read from the header row, from its first
     column up to the first cell without a value; a header cell with only spaces is named by its column letters, and a
@@ -578,6 +592,13 @@ workbook may expand to when it is read; all parts read together may expand to fo
 */
 
 /** @page spreadsheetdataproviderreleasenotes SpreadsheetDataProvider Release Notes
+
+    @section spreadsheetdataprovider_v1_4 SpreadsheetDataProvider v1.4
+    - preserved trailing empty rows when reading \c .ods worksheets with \c preserve_empty_rows while skipping
+      trailing sheet-filling padding at standard sheet boundaries (\c 32768, \c 65536, \c 1048576, or past
+      \c 1048576), omitted \c <table:table-row> from zero-record \c .ods worksheets in
+      @ref SpreadsheetDataProvider::SpreadsheetWriteDataProvider "SpreadsheetWriteDataProvider", and emitted an empty
+      \c <table:table-cell/> for all-null rows
 
     @section spreadsheetdataprovider_v1_3 SpreadsheetDataProvider v1.3
     - added the \c source_row and \c merged_cells (\c first, \c fill_right, \c fill) read options for \c .xlsx,
