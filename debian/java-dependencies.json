@@ -2638,8 +2638,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.24.1/jsoup-1.24.1.jar"
       }
     },
-    "jspecify-1.0.0.jar": {
-      "coordinate": "org.jspecify:jspecify:1.0.0",
+    "jspecify-1.0.1.jar": {
+      "coordinate": "org.jspecify:jspecify:1.0.1",
       "licenses": [
         {
           "name": "The Apache License, Version 2.0",
@@ -2647,13 +2647,13 @@
         }
       ],
       "paths": [
-        "qlib/OpcUaDataProvider/jar/jspecify-1.0.0.jar"
+        "qlib/OpcUaDataProvider/jar/jspecify-1.0.1.jar"
       ],
-      "sha256": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+      "sha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66",
       "upstream": {
-        "sha256": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
-        "size": 3819,
-        "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar"
+        "sha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66",
+        "size": 3064,
+        "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar"
       }
     },
     "juniversalchardet-2.5.2.jar": {
@@ -2758,8 +2758,8 @@
         "url": "https://repo.maven.apache.org/maven2/at/yawk/lz4/lz4-java/1.16.0/lz4-java-1.16.0.jar"
       }
     },
-    "milo-sdk-client-1.1.4.jar": {
-      "coordinate": "org.eclipse.milo:milo-sdk-client:1.1.4",
+    "milo-sdk-client-1.1.8.jar": {
+      "coordinate": "org.eclipse.milo:milo-sdk-client:1.1.8",
       "licenses": [
         {
           "distribution": "repo",
@@ -2768,17 +2768,17 @@
         }
       ],
       "paths": [
-        "qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.4.jar"
+        "qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.8.jar"
       ],
-      "sha256": "8ac8054a62eb99bd25b7cbdb2dda7144ccb50c4ffc08b12f4f6b9d7cac872f5f",
+      "sha256": "b0edcc2f9dc76f9b4b6386627632368165fd2c4e8bf61a9c4e0c7793deadcf50",
       "upstream": {
-        "sha256": "8ac8054a62eb99bd25b7cbdb2dda7144ccb50c4ffc08b12f4f6b9d7cac872f5f",
-        "size": 1774786,
-        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-client/1.1.4/milo-sdk-client-1.1.4.jar"
+        "sha256": "b0edcc2f9dc76f9b4b6386627632368165fd2c4e8bf61a9c4e0c7793deadcf50",
+        "size": 1893789,
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-client/1.1.8/milo-sdk-client-1.1.8.jar"
       }
     },
-    "milo-sdk-core-1.1.4.jar": {
-      "coordinate": "org.eclipse.milo:milo-sdk-core:1.1.4",
+    "milo-sdk-core-1.1.8.jar": {
+      "coordinate": "org.eclipse.milo:milo-sdk-core:1.1.8",
       "licenses": [
         {
           "distribution": "repo",
@@ -2787,17 +2787,17 @@
         }
       ],
       "paths": [
-        "qlib/OpcUaDataProvider/jar/milo-sdk-core-1.1.4.jar"
+        "qlib/OpcUaDataProvider/jar/milo-sdk-core-1.1.8.jar"
       ],
-      "sha256": "0a91a3282d46d008953f2a09d7a76cacadd59ded6f66e0dbd8c066c32ddaf7ce",
+      "sha256": "e593105881c15b1f196d167e82e37dae52b9c5686a7d8db0a01007d8dd29a278",
       "upstream": {
-        "sha256": "0a91a3282d46d008953f2a09d7a76cacadd59ded6f66e0dbd8c066c32ddaf7ce",
-        "size": 200536,
-        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-core/1.1.4/milo-sdk-core-1.1.4.jar"
+        "sha256": "e593105881c15b1f196d167e82e37dae52b9c5686a7d8db0a01007d8dd29a278",
+        "size": 200696,
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-core/1.1.8/milo-sdk-core-1.1.8.jar"
       }
     },
-    "milo-sdk-server-1.1.4.jar": {
-      "coordinate": "org.eclipse.milo:milo-sdk-server:1.1.4",
+    "milo-sdk-server-1.1.8.jar": {
+      "coordinate": "org.eclipse.milo:milo-sdk-server:1.1.8",
       "licenses": [
         {
           "distribution": "repo",
@@ -2806,17 +2806,17 @@
         }
       ],
       "paths": [
-        "qlib/OpcUaDataProvider/jar/milo-sdk-server-1.1.4.jar"
+        "qlib/OpcUaDataProvider/jar/milo-sdk-server-1.1.8.jar"
       ],
-      "sha256": "9205ac17fa5454f0974276c6d84939dae9342065a753c21f7f41f4d4a1f32c51",
+      "sha256": "7e9990a2d33866ca4bb3eeab8d444db32b1667880611e4dfb387eda24593d12c",
       "upstream": {
-        "sha256": "9205ac17fa5454f0974276c6d84939dae9342065a753c21f7f41f4d4a1f32c51",
-        "size": 2352265,
-        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-server/1.1.4/milo-sdk-server-1.1.4.jar"
+        "sha256": "7e9990a2d33866ca4bb3eeab8d444db32b1667880611e4dfb387eda24593d12c",
+        "size": 2493428,
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-server/1.1.8/milo-sdk-server-1.1.8.jar"
       }
     },
-    "milo-stack-core-1.1.4.jar": {
-      "coordinate": "org.eclipse.milo:milo-stack-core:1.1.4",
+    "milo-stack-core-1.1.8.jar": {
+      "coordinate": "org.eclipse.milo:milo-stack-core:1.1.8",
       "licenses": [
         {
           "distribution": "repo",
@@ -2825,17 +2825,17 @@
         }
       ],
       "paths": [
-        "qlib/OpcUaDataProvider/jar/milo-stack-core-1.1.4.jar"
+        "qlib/OpcUaDataProvider/jar/milo-stack-core-1.1.8.jar"
       ],
-      "sha256": "e099d52e53c3d189f6274366badf298e06efb6cb3715380f246f60e1bc94d488",
+      "sha256": "a3a2e2bf3c89c2bb55550e1114a2e5b98766ef2374bf0ab6f5de080d583659a7",
       "upstream": {
-        "sha256": "e099d52e53c3d189f6274366badf298e06efb6cb3715380f246f60e1bc94d488",
-        "size": 4315074,
-        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-stack-core/1.1.4/milo-stack-core-1.1.4.jar"
+        "sha256": "a3a2e2bf3c89c2bb55550e1114a2e5b98766ef2374bf0ab6f5de080d583659a7",
+        "size": 4436077,
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-stack-core/1.1.8/milo-stack-core-1.1.8.jar"
       }
     },
-    "milo-transport-1.1.4.jar": {
-      "coordinate": "org.eclipse.milo:milo-transport:1.1.4",
+    "milo-transport-1.1.8.jar": {
+      "coordinate": "org.eclipse.milo:milo-transport:1.1.8",
       "licenses": [
         {
           "distribution": "repo",
@@ -2844,13 +2844,13 @@
         }
       ],
       "paths": [
-        "qlib/OpcUaDataProvider/jar/milo-transport-1.1.4.jar"
+        "qlib/OpcUaDataProvider/jar/milo-transport-1.1.8.jar"
       ],
-      "sha256": "6b97d11714a0b5cc90c2f18de9169417aad9803fd30f4673b299c8368bea39d3",
+      "sha256": "409f807b046b77b695d53a18df71fb4422db1bc9540f66429f2a4b5b58ffe3bf",
       "upstream": {
-        "sha256": "6b97d11714a0b5cc90c2f18de9169417aad9803fd30f4673b299c8368bea39d3",
-        "size": 102195,
-        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-transport/1.1.4/milo-transport-1.1.4.jar"
+        "sha256": "409f807b046b77b695d53a18df71fb4422db1bc9540f66429f2a4b5b58ffe3bf",
+        "size": 103398,
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-transport/1.1.8/milo-transport-1.1.8.jar"
       }
     },
     "netty-buffer-4.1.142.Final.jar": {
@@ -4610,10 +4610,10 @@
       "size": 24275,
       "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.24.1/jsoup-1.24.1.pom"
     },
-    "poms/jspecify-1.0.0.pom": {
-      "sha256": "cdab929a3b95211f43d2090c5e2d0dfe8465960e378bc32b35841dab324433a6",
-      "size": 1511,
-      "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.pom"
+    "poms/jspecify-1.0.1.pom": {
+      "sha256": "55b38bf1a7b1d8ea518cf2f4f3ae9aaa236e61bbf0b6bd31ffb49753a059dd5e",
+      "size": 1937,
+      "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.pom"
     },
     "poms/juniversalchardet-2.5.2.pom": {
       "sha256": "fc902760c2b6e9b72ef184917374cec123318ca1d4f60ea5f11773eb6e870191",
@@ -4685,30 +4685,30 @@
       "size": 68269,
       "url": "https://repo.maven.apache.org/maven2/at/yawk/lz4/lz4-java/1.16.0/lz4-java-1.16.0.pom"
     },
-    "poms/milo-sdk-client-1.1.4.pom": {
-      "sha256": "be7515a434033ca65649c82e3ebd8c532ea0d3a2d309958ad9a69cd342d66a4a",
+    "poms/milo-sdk-client-1.1.8.pom": {
+      "sha256": "18f2220363fceb04e766f7f75883bc10c4a6eafd98e7b63d2ef567ab1d0be568",
       "size": 2370,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-client/1.1.4/milo-sdk-client-1.1.4.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-client/1.1.8/milo-sdk-client-1.1.8.pom"
     },
-    "poms/milo-sdk-core-1.1.4.pom": {
-      "sha256": "ecbf663fe1acba2ed374e9c438a8823e960da0638381763bcb02eab80c3950a5",
+    "poms/milo-sdk-core-1.1.8.pom": {
+      "sha256": "e47386d4a6345657686490f1dfac15968126ff7edbc81377e4158954884b47bd",
       "size": 2616,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-core/1.1.4/milo-sdk-core-1.1.4.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-core/1.1.8/milo-sdk-core-1.1.8.pom"
     },
-    "poms/milo-sdk-server-1.1.4.pom": {
-      "sha256": "aa5c89583aca969c29c4893df1493b286de2acec5c0677047d3e6b95dbcef4d7",
+    "poms/milo-sdk-server-1.1.8.pom": {
+      "sha256": "7ae6f070dff268c9a04354b915fae46ad26315aec271d7dd3069f1c775102022",
       "size": 2623,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-server/1.1.4/milo-sdk-server-1.1.4.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-server/1.1.8/milo-sdk-server-1.1.8.pom"
     },
-    "poms/milo-stack-core-1.1.4.pom": {
-      "sha256": "14e8133f37812f468baf840dcb77284f84dc97074e62cb280ba0c60bb7a4296e",
-      "size": 5628,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-stack-core/1.1.4/milo-stack-core-1.1.4.pom"
+    "poms/milo-stack-core-1.1.8.pom": {
+      "sha256": "dfd3c83a9a08862c9878c55086405d10a7400b0a49f2bdfb08c8efaabca47a53",
+      "size": 5841,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-stack-core/1.1.8/milo-stack-core-1.1.8.pom"
     },
-    "poms/milo-transport-1.1.4.pom": {
-      "sha256": "800f8926737fea24bf12d138231cc01208f4f915c7d65161cadcbfaca9e1864c",
+    "poms/milo-transport-1.1.8.pom": {
+      "sha256": "651569abdaf4ba2652d2f1c578eae5ad95fea86c4cc4b46718bf4528aaabd40e",
       "size": 2420,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-transport/1.1.4/milo-transport-1.1.4.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-transport/1.1.8/milo-transport-1.1.8.pom"
     },
     "poms/netty-buffer-4.1.142.Final.pom": {
       "sha256": "541b850101592a57ecd5475ff493c03a2147d146ab7ec83bdd934fbb3526cd36",
@@ -5660,10 +5660,10 @@
       "size": 313223,
       "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.24.1/jsoup-1.24.1-sources.jar"
     },
-    "sources/jspecify-1.0.0-sources.jar": {
-      "sha256": "adf0898191d55937fb3192ba971826f4f294292c4a960740f3c27310e7b70296",
-      "size": 11996,
-      "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0-sources.jar"
+    "sources/jspecify-1.0.1-sources.jar": {
+      "sha256": "230c491aac6d2a2b7e66b68d4331b1d2626f1bf3a372c33bbe2b077297e46c45",
+      "size": 12012,
+      "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.1/jspecify-1.0.1-sources.jar"
     },
     "sources/juniversalchardet-2.5.2-sources.jar": {
       "sha256": "0534aaea89a9cf01e4b136811d332b9eef5d565e666e7f62d47343409b3cbf5a",
@@ -5740,30 +5740,30 @@
       "size": 123807,
       "url": "https://repo.maven.apache.org/maven2/at/yawk/lz4/lz4-java/1.16.0/lz4-java-1.16.0-sources.jar"
     },
-    "sources/milo-sdk-client-1.1.4-sources.jar": {
-      "sha256": "7c381bf16443c820238241422dab125743bb076cc27910321b10f2eb9db7a9ac",
-      "size": 1135209,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-client/1.1.4/milo-sdk-client-1.1.4-sources.jar"
+    "sources/milo-sdk-client-1.1.8-sources.jar": {
+      "sha256": "01485eb2fd34a074be29bb37234e60a5ea608a2f8002f1751fed0462d9c503ba",
+      "size": 1228880,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-client/1.1.8/milo-sdk-client-1.1.8-sources.jar"
     },
-    "sources/milo-sdk-core-1.1.4-sources.jar": {
-      "sha256": "fdc8215a3aafce9ec1fca20174c4c98f94f3a41961e430dede93e4c26b571b42",
-      "size": 100371,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-core/1.1.4/milo-sdk-core-1.1.4-sources.jar"
+    "sources/milo-sdk-core-1.1.8-sources.jar": {
+      "sha256": "d0d08973f41d2961ff3d0349752f1513ea263016feea63cdd6f369fd328bb2fe",
+      "size": 100444,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-core/1.1.8/milo-sdk-core-1.1.8-sources.jar"
     },
-    "sources/milo-sdk-server-1.1.4-sources.jar": {
-      "sha256": "b5c7c051a0cdf3b34ab7a63cf8a69698709134a99903a31c9968ba87cd8e6e2a",
-      "size": 1288933,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-server/1.1.4/milo-sdk-server-1.1.4-sources.jar"
+    "sources/milo-sdk-server-1.1.8-sources.jar": {
+      "sha256": "66d976aefbdaf249bac03943456cc3c8a183095ed9abc767832ad35b8a620926",
+      "size": 1372558,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-sdk-server/1.1.8/milo-sdk-server-1.1.8-sources.jar"
     },
-    "sources/milo-stack-core-1.1.4-sources.jar": {
-      "sha256": "ae3e0545c5ac1d33027cb554060d4f897d227d5e80cdd76fa256c32c86340a1a",
-      "size": 1045397,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-stack-core/1.1.4/milo-stack-core-1.1.4-sources.jar"
+    "sources/milo-stack-core-1.1.8-sources.jar": {
+      "sha256": "dfb95a716dd7d6f0cdcc56dc15cdfd42fe86ed28821c0ba6c057685efcd5e0a7",
+      "size": 1107124,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-stack-core/1.1.8/milo-stack-core-1.1.8-sources.jar"
     },
-    "sources/milo-transport-1.1.4-sources.jar": {
-      "sha256": "0e18d4414e1ffebc29094fbdc40260fa4922f8eb61e60ed5a5d7bb4b53141b45",
-      "size": 53513,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-transport/1.1.4/milo-transport-1.1.4-sources.jar"
+    "sources/milo-transport-1.1.8-sources.jar": {
+      "sha256": "3d31b6a25bebbd2a5117ed84e07376e16fd5c2bacb43ffb1b617cc94010340dd",
+      "size": 54269,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/milo/milo-transport/1.1.8/milo-transport-1.1.8-sources.jar"
     },
     "sources/netty-buffer-4.1.142.Final-sources.jar": {
       "sha256": "489a20e9a4463063892cc4ce9a0a23e9282c00ae8b5481c7525d5affe592eea6",

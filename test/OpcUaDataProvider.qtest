@@ -16,7 +16,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires OpcUaDataProvider
 
-# in-process Milo 1.1.4 OPC UA test server (rebuild with test/java/build-test-server.sh)
+# in-process Milo 1.1.8 OPC UA test server (rebuild with test/java/build-test-server.sh)
 %module-cmd(jni) add-relative-classpath ./opcua-test-server.jar
 %module-cmd(jni) import org.qore.opcua.test.QoreOpcUaTestServer
 %module-cmd(jni) import org.qore.dataprovider.opcua.SchemaResolver
@@ -1232,7 +1232,7 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         }
     }
 
-    #! Integration test against the in-process Milo 1.1.4 test server (regression baseline)
+    #! Integration test against the in-process Milo 1.1.8 test server (regression baseline)
     embeddedServerIntegrationTest() {
         auto server = new QoreOpcUaTestServer();
         server.start();

@@ -1,6 +1,6 @@
 /*  QoreOpcUaTestServer.java Copyright 2026 Qore Technologies, s.r.o.
 
-    Deterministic in-process OPC UA test server (Eclipse Milo 1.1.4) for the OpcUaDataProvider
+    Deterministic in-process OPC UA test server (Eclipse Milo 1.1.8) for the OpcUaDataProvider
     integration tests. Exposes a fixed custom namespace with typed variables (including a writable
     UInt16) so client read/write/browse/attribute behavior can be verified deterministically.
 
@@ -85,7 +85,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A minimal, deterministic Milo 1.1.4 OPC UA test server. */
+/** A minimal, deterministic Milo 1.1.8 OPC UA test server. */
 public class QoreOpcUaTestServer {
     /** Namespace URI for the custom test address space. */
     public static final String NAMESPACE_URI = "urn:qore:opcua:test";
