@@ -153,14 +153,14 @@ public class CamelProducerDataProvider inherits DataProvider::AbstractDataProvid
     /** @return the request type for this provider
     */
     private *AbstractDataProviderType getRequestTypeImpl() {
-        return new HashDataType("CamelProducerRequest", RequestFields);
+        return (new HashDataType("CamelProducerRequest")).addQoreFields(RequestFields);
     }
 
     #! Returns the description of a response message, if this object represents a response message
     /** @return the response type for this response message
     */
     private *AbstractDataProviderType getResponseTypeImpl() {
-        return new HashDataType("CamelProducerResponse", ResponseFields);
+        return (new HashDataType("CamelProducerResponse")).addQoreFields(ResponseFields);
     }
 }
 }
