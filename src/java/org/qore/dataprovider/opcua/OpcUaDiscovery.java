@@ -145,7 +145,9 @@ public final class OpcUaDiscovery implements AutoCloseable {
     /** Creates a client for the endpoint that the selector selects from the endpoints that the completed discovery
         gave.
 
-        <p>As {@code OpcUaClient.create(String, ...)} does after its discovery.</p>
+        <p>As {@code OpcUaClient.create(String, ...)} does after its discovery, but the client connects to the host and
+        port of the URL that was given for the discovery, also when the server names another address in its endpoints:
+        a server often names a host that only its own network knows.</p>
 
         @param selector selects the endpoint of the client
         @param config configures the client
@@ -165,11 +167,40 @@ public final class OpcUaDiscovery implements AutoCloseable {
             () -> new UaException(StatusCodes.Bad_ConfigurationError, "no endpoint selected"));
 
         OpcUaClientConfigBuilder builder = OpcUaClientConfig.builder();
-        builder.setEndpoint(endpoint);
+        builder.setEndpoint(withAddressOf(endpointUrl, endpoint));
         builder.setDiscoveryEndpoints(endpoints);
         builder.setSessionEndpointValidationEnabled(false);
         config.accept(builder);
         return OpcUaClient.create(builder.build(), transportConfig);
+    }
+
+    /** Returns an endpoint of the server with the host and port of the given URL.
+
+        <p>The path of the endpoint stays, as a server can have several ones. An endpoint without a usable URL gets
+        the given URL.</p>
+
+        @param url the URL that the client was given
+        @param endpoint an endpoint that the server names
+        @return the endpoint for the connection
+        @throws UaException the URL has no host
+    */
+    public static EndpointDescription withAddressOf(String url, EndpointDescription endpoint) throws UaException {
+        String host = EndpointUtil.getHost(url);
+        if (host == null) {
+            throw new UaException(StatusCodes.Bad_TcpEndpointUrlInvalid, "the URL of the server has no host");
+        }
+        int port = EndpointUtil.getPort(url);
+        if (endpoint.getEndpointUrl() != null) {
+            EndpointDescription rv = EndpointUtil.updateUrl(endpoint, host, port);
+            String updated = rv.getEndpointUrl();
+            // a URL that is not understood is not updated
+            if (host.equals(EndpointUtil.getHost(updated)) && port == EndpointUtil.getPort(updated)) {
+                return rv;
+            }
+        }
+        return new EndpointDescription(url, endpoint.getServer(), endpoint.getServerCertificate(),
+            endpoint.getSecurityMode(), endpoint.getSecurityPolicyUri(), endpoint.getUserIdentityTokens(),
+            endpoint.getTransportProfileUri(), endpoint.getSecurityLevel());
     }
 
     private CompletableFuture<List<EndpointDescription>> attempt(String url, OpcTcpClientTransportConfig config) {

@@ -22,7 +22,15 @@
 %module-cmd(jni) import org.qore.dataprovider.opcua.SchemaResolver
 %module-cmd(jni) import org.qore.dataprovider.opcua.NodeSet2Importer
 %module-cmd(jni) import org.qore.dataprovider.opcua.GenericServer
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.StatusCodes
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.UaException
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.UaServiceFaultException
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.DateTime
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.StatusCode
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.unsigned.UInteger
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.ResponseHeader
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.ServiceFault
+%module-cmd(jni) import java.nio.channels.ClosedChannelException
 %module-cmd(jni) import java.util.concurrent.CompletableFuture
 %module-cmd(jni) import java.util.concurrent.TimeoutException
 
@@ -81,6 +89,9 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
         addTestCase("status mapping", \statusMappingTest());
         addTestCase("write type conversion", \writeTypeConversionTest());
         addTestCase("connection detection", \connectionDetectionTest());
+        addTestCase("a method call whose answer is lost is not made again", \lostAnswerTest());
+        addTestCase("a method call is made again only if the server cannot have carried it out",
+            \repeatedMethodCallTest());
         addTestCase("embedded servers reserve independent ports", \embeddedServerPortsTest());
         addTestCase("embedded server integration", \embeddedServerIntegrationTest());
         addTestCase("a ByteString value is read as a binary", \byteStringValueTest());
@@ -989,6 +1000,211 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             "BadTypeMismatch is not a connection loss");
         assertFalse(AbstractFunctionalOpcUaDataProvider::isConnectionStatusName("Good"),
             "Good is not a connection loss");
+
+        # a request that finds the connection closed has an error without a status code
+        auto server = new QoreOpcUaTestServer();
+        on_exit server.stop();
+        server.start();
+        hash<auto> opts = {"url": server.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()};
+        hash<auto> request = {"action": "read-value", "node_id": "ns=2;s=Int32Var"};
+        {
+            OpcUaTestFailingProvider prov(opts, new ClosedChannelException());
+            assertEq(42, prov.doRequest(request).value, "closed channel: connected again");
+            assertEq(2, prov.requests, "closed channel: two attempts");
+        }
+        {
+            OpcUaTestFailingProvider prov(opts + {"auto_reconnect": False}, new ClosedChannelException());
+            assertThrows("JNI-ERROR", "ClosedChannelException", \prov.doRequest(), request);
+            assertEq(1, prov.requests, "closed channel without auto_reconnect: one attempt");
+        }
+        {
+            OpcUaTestFailingProvider prov(opts, new TimeoutException("test"));
+            assertThrows("JNI-ERROR", "TimeoutException", \prov.doRequest(), request);
+            assertEq(1, prov.requests, "another error: one attempt");
+        }
+    }
+
+    #! The server carries out the method, and the connection is closed before the client gets the answer
+    lostAnswerTest() {
+        OpcUaServerRuntime runtime = methodRuntime("lost-answer");
+        on_exit runtime.stop();
+        OpcUaTestRelay relay(runtime);
+        on_exit relay.stop();
+        code<int()> calls = int sub () { return generic_server_callback_counts.call ?? 0; };
+        hash<auto> opts = {"url": relay.url, "security_policy": "None", "monitored_nodes": ()};
+        hash<auto> request = methodRequest(runtime);
+
+        {
+            OpcUaDataProvider prov(opts);
+            assertEq(5, prov.doRequest(request).output_arguments[0], "the method can be called through the relay");
+            assertEq(1, calls(), "one call");
+
+            # the answer to the next call is not passed on
+            relay.cut = bool sub () { return calls() == 2; };
+            int connections = relay.connections;
+            *hash<ExceptionInfo> error;
+            try {
+                prov.doRequest(request);
+            } catch (hash<ExceptionInfo> ex) {
+                error = ex;
+            }
+            assertEq(2, calls(), "the method was carried out once");
+            assertEq("JNI-ERROR", error.err, "the caller gets the error");
+            assertRegex("the server may have carried out the method$", error.desc, "the error says what is not known");
+            assertEq(1, relay.cuts, "one answer was lost");
+            assertGt(connections, relay.connections, "the client is connected again");
+            connections = relay.connections;
+
+            assertEq(5, prov.doRequest(request).output_arguments[0], "the next call");
+            assertEq(3, calls(), "the next call is carried out once");
+            assertEq(connections, relay.connections, "the next call needs no new connection");
+
+            # a request that only reads is made again
+            *string node_id = (map $1.node_id, runtime.getSchemaSnapshot().endpoints,
+                $1.endpoint_id == "temperature")[0];
+            int reads = generic_server_callback_counts.read ?? 0;
+            relay.cut = bool sub () { return (generic_server_callback_counts.read ?? 0) == reads + 1; };
+            assertEq(21, prov.doRequest({"action": "read-value", "node_id": node_id}).value, "the value is read");
+            assertEq(reads + 2, generic_server_callback_counts.read, "the value was read again");
+            assertEq(2, relay.cuts, "the first answer was lost");
+        }
+
+        {
+            # without auto_reconnect, the error is the same
+            OpcUaDataProvider prov(opts + {"auto_reconnect": False});
+            relay.cut = bool sub () { return calls() == 4; };
+            assertThrows("JNI-ERROR", "the server may have carried out the method", \prov.doRequest(), request);
+            assertEq(4, calls(), "without auto_reconnect: the method was carried out once");
+            assertEq(3, relay.cuts, "without auto_reconnect: one answer was lost");
+        }
+
+        {
+            # the caller gets the error of the call also if the client cannot connect again
+            OpcUaDataProvider prov(opts + {"connect_timeout": 2000});
+            relay.cut = bool sub () {
+                if (calls() != 5) {
+                    return False;
+                }
+                relay.refuse = True;
+                return True;
+            };
+            assertThrows("JNI-ERROR", "the server may have carried out the method", \prov.doRequest(), request);
+            assertEq(5, calls(), "no new connection: the method was carried out once");
+            relay.refuse = False;
+            assertEq(5, prov.doRequest(request).output_arguments[0], "the next call connects");
+            assertEq(6, calls(), "the next call is carried out once");
+        }
+    }
+
+    #! Which errors of the first attempt lead to a second one
+    repeatedMethodCallTest() {
+        OpcUaServerRuntime runtime = methodRuntime("repeated-call");
+        on_exit runtime.stop();
+        hash<auto> opts = {"url": runtime.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()};
+        hash<auto> request = methodRequest(runtime);
+        *string node_id = (map $1.node_id, runtime.getSchemaSnapshot().endpoints, $1.endpoint_id == "temperature")[0];
+
+        code<object(int)> fault = object sub (int code) {
+            return new UaServiceFaultException(new ServiceFault(new ResponseHeader(DateTime::now(),
+                UInteger::valueOf(1), new StatusCode(code), NOTHING, NOTHING, NOTHING)));
+        };
+        code<object(int)> error = object sub (int code) {
+            return new UaException(code);
+        };
+
+        foreach hash<auto> row in ((
+            # the server cannot have carried out the method
+            {"label": "closed channel", "error": new ClosedChannelException(), "again": True},
+            {"label": "no connection", "error": error(StatusCodes::Bad_ConnectionRejected), "again": True},
+            {"label": "refused session", "error": fault(StatusCodes::Bad_SessionIdInvalid), "again": True},
+            {"label": "session not activated", "error": fault(StatusCodes::Bad_SessionNotActivated), "again": True},
+            {"label": "refused channel", "error": fault(StatusCodes::Bad_SecureChannelIdInvalid), "again": True},
+            # the server can have carried out the method
+            {"label": "closed connection", "error": error(StatusCodes::Bad_ConnectionClosed), "again": False},
+            {"label": "closed session", "error": fault(StatusCodes::Bad_SessionClosed), "again": False},
+            {"label": "closed secure channel", "error": error(StatusCodes::Bad_SecureChannelClosed), "again": False},
+            {"label": "no answer to the request: session", "error": error(StatusCodes::Bad_SessionIdInvalid),
+                "again": False},
+            {"label": "no answer to the request: channel", "error": error(StatusCodes::Bad_SecureChannelIdInvalid),
+                "again": False},
+            {"label": "another status around the error",
+                "error": new UaException(StatusCodes::Bad_UnexpectedError, new ClosedChannelException()),
+                "again": False},
+        )) {
+            generic_server_callback_counts = {};
+            {
+                OpcUaTestFailingProvider prov(opts, row.error);
+                if (row.again) {
+                    assertEq(5, prov.doRequest(request).output_arguments[0], row.label + ": result");
+                } else {
+                    assertThrows("JNI-ERROR", "the server may have carried out the method", \prov.doRequest(),
+                        request, row.label);
+                }
+                assertEq(row.again ? 2 : 1, prov.requests, row.label + ": attempts");
+                assertEq(row.again ? 1 : 0, generic_server_callback_counts.call ?? 0, row.label + ": calls");
+            }
+            {
+                # each of them leads to a second attempt of a request that only reads
+                OpcUaTestFailingProvider prov(opts, row.error);
+                assertEq(21, prov.doRequest({"action": "read-value", "node_id": node_id}).value,
+                    row.label + ": value");
+                assertEq(2, prov.requests, row.label + ": attempts to read");
+            }
+        }
+
+        # a request without an answer in time: the connection is not lost, so there is no second attempt of any request
+        foreach object timeout in ((error(StatusCodes::Bad_Timeout), fault(StatusCodes::Bad_Timeout),
+            new UaException(StatusCodes::Bad_UnexpectedError, error(StatusCodes::Bad_Timeout)))) {
+            string label = sprintf("timeout %d", $#);
+            OpcUaTestFailingProvider prov(opts, timeout);
+            assertThrows("JNI-ERROR", "no answer was received in time, so the server may have carried out the method",
+                \prov.doRequest(), request, label);
+            assertEq(1, prov.requests, label + ": attempts");
+            prov = new OpcUaTestFailingProvider(opts, timeout);
+            try {
+                prov.doRequest({"action": "read-value", "node_id": node_id});
+                assertTrue(False, label + ": the error of a request that only reads is raised");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq("JNI-ERROR", ex.err, label + ": read");
+                assertNRegex("may have carried out", ex.desc, label + ": read: description");
+            }
+            assertEq(1, prov.requests, label + ": attempts to read");
+        }
+
+        # an error that is no lost connection says nothing about the method
+        OpcUaTestFailingProvider prov(opts, error(StatusCodes::Bad_NodeIdUnknown));
+        try {
+            prov.doRequest(request);
+            assertTrue(False, "the error is raised");
+        } catch (hash<ExceptionInfo> ex) {
+            assertEq("JNI-ERROR", ex.err, "another error");
+            assertNRegex("may have carried out", ex.desc, "another error: description");
+        }
+        assertEq(1, prov.requests, "another error: one attempt");
+    }
+
+    #! Returns a started server with the method "add", whose calls are counted
+    private OpcUaServerRuntime methodRuntime(string name) {
+        generic_server_callback_counts = {};
+        string ns = "urn:qore:opcua:" + name;
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "namespace_uri": ns,
+            "schema": genericServerRuntimeSchema(ns),
+        }, \genericServerRuntimeCallback());
+        runtime.start();
+        return runtime;
+    }
+
+    #! Returns the request to call the method "add" with 2 and 3
+    private static hash<auto> methodRequest(OpcUaServerRuntime runtime) {
+        hash<auto> method = (map $1, runtime.getSchemaSnapshot().endpoints, $1.endpoint_id == "add")[0];
+        return {
+            "action": "call-method",
+            "object_id": method.object_node_id,
+            "method_id": method.node_id,
+            "arguments": (2, 3),
+        };
     }
 
     #! The OS assigns each fixture a port that remains reserved until shutdown, even before startup
@@ -3225,8 +3441,8 @@ hash<auto> sub sandboxRuntimeSchema() {
 
     #! A data provider's connect that fails with a TCP connect timeout in its causes ends at the connect timeout, and
     #! the client is released (qore#9331)
-    /** The server's discovery endpoint answers, but the endpoint that it advertises (on another loopback address) has
-        a listener whose accept queue is full, so that the client's TCP connect times out; the connect then fails
+    /** The listener that the provider connects to passes the discovery on to the server, but its accept queue is full
+        from then on, so that the TCP connect of the client's session times out; the connect then fails
         with that timeout in its causes, which the provider's wait took for a wait that had not completed, and waited
         again without end at full CPU. With a \c connect_timeout shorter than the client's connect, the test checks
         that the call is bounded by the deadline of the option (\c OPCUA-TIMEOUT-ERROR), and that the client of a
@@ -3234,33 +3450,70 @@ hash<auto> sub sandboxRuntimeSchema() {
         for a failed operation with a timeout in its causes is checked by awaitFutureFailedTest()
     */
     connectTimeoutCauseTest() {
-        checkOtherLoopbackAddress();
         OpcUaServerRuntime runtime({
             "port": 0,
             "bind_address": "127.0.0.1",
-            "hostname": "127.0.0.2",
             "schema": genericServerRuntimeSchema("urn:qore:opcua:9331:connect-timeout"),
         }, NOTHING);
         on_exit runtime.stop();
         runtime.start();
-        int port = runtime.getPort();
-        assertEq(sprintf("opc.tcp://127.0.0.2:%d/qore", port), runtime.getEndpointUrl(),
-            "the server advertises the other loopback address");
 
-        # a listener on the advertised address whose accept queue is full: the SYN of each further connect is
-        # dropped, so that a connect times out
         Socket listener();
-        listener.bind(sprintf("127.0.0.2:%d", port), True);
-        *list<Socket> queued = fillAcceptQueue(listener, sprintf("127.0.0.2:%d", port));
-        if (!queued) {
-            return;
+        listener.bindINET("127.0.0.1", "0", True);
+        int port = listener.getSocketInfo().port;
+        string addr = sprintf("127.0.0.1:%d", port);
+        listener.listen(0);
+        # the results of the thread of the listener
+        Queue front();
+        # tells the thread of the listener that the first call has returned
+        Queue first_done();
+        Counter front_done(1);
+        bool stopping;
+        background sub () {
+            on_exit front_done.dec();
+            try {
+                Socket s = listener.accept(60s);
+                # the accept queue is full before the client gets the endpoints: the SYN of each further connect is
+                # dropped, so that a connect times out
+                *list<Socket> queued = fillAcceptQueue(listener, addr);
+                front.push(queued ? relayDiscovery(s, runtime.getPort()) : "the accept queue does not fill");
+                first_done.get();
+                map $1.close(), queued;
+                while (True) {
+                    s = listener.accept(60s);
+                    if (stopping) {
+                        break;
+                    }
+                    try {
+                        failOpcUaHello(s);
+                    } catch (hash<ExceptionInfo> ex) {
+                        # a connection of the full accept queue, which is closed
+                    }
+                }
+            } catch (hash<ExceptionInfo> ex) {
+                front.push(sprintf("%s: %s", ex.err, ex.desc));
+            }
+        }();
+        on_exit {
+            stopping = True;
+            # if the test ends before the first call has returned
+            first_done.push(True);
+            try {
+                Socket wake();
+                wake.connect(addr, 5s);
+            } catch () {
+                # the listener has stopped
+            }
+            front_done.waitForZero(60s);
+            listener.close();
         }
 
         Queue results();
         OpcUaTestConnectProvider p({
-            "url": sprintf("opc.tcp://127.0.0.1:%d/qore", port),
+            "url": sprintf("opc.tcp://%s/qore", addr),
             "security_policy": "None",
-            "connect_timeout": 2000,
+            "connect_timeout": 4000,
+            "auto_reconnect": False,
         });
         code connect = sub () {
             background sub () {
@@ -3281,22 +3534,59 @@ hash<auto> sub sandboxRuntimeSchema() {
         # the connect timeout, and the disconnect of the client, which is bounded by it as well
         assertLt(10s, h.elapsed, "the connect timeout bounds the call");
 
-        # a client whose connect failed is released: the next call connects a new client and times out as well
+        assertEq("discovery answered", front.get(30s), "the server has given its endpoints");
+
+        # a client whose connect failed is released: the next call connects a new client, which the listener answers
+        # with an error message now
+        first_done.push(True);
         connect();
         h = results.get(30s);
-        assertRegex("^OPCUA-TIMEOUT-ERROR: OPC UA connect to .* timed out", h.result,
-            "the next call connects a new client");
+        assertRegex("Bad_UnexpectedError", h.result, "the next call connects a new client");
     }
 
-    #! Skips the test if the other loopback address 127.0.0.2 cannot be bound, as on macOS without an alias of lo0
-    private checkOtherLoopbackAddress() {
-        Socket s();
-        try {
-            s.bind("127.0.0.2:0", True);
-        } catch (hash<ExceptionInfo> ex) {
-            testSkip(sprintf("the loopback address 127.0.0.2 cannot be bound: %s: %s", ex.err, ex.desc));
+    #! Passes the messages of a discovery client on to the server and its answers back, until the client closes
+    /** Each message of the client but the last one, which closes the channel, has one answer
+
+        @return \c "discovery answered" if the server has answered a request of the client
+    */
+    private static string relayDiscovery(Socket client, int port) {
+        on_exit client.close();
+        Socket server();
+        server.connect(sprintf("127.0.0.1:%d", port), 30s);
+        on_exit server.close();
+        string rv = "no request";
+        while (True) {
+            binary msg;
+            try {
+                msg = readOpcUaMessage(client);
+            } catch (hash<ExceptionInfo> ex) {
+                # the client has closed the connection
+                break;
+            }
+            string type = msg.substr(0, 3).toString();
+            server.send(msg);
+            if (type == "CLO") {
+                break;
+            }
+            binary answer;
+            do {
+                answer = readOpcUaMessage(server);
+                client.send(answer);
+                # "C" is a chunk that others follow
+            } while (answer.substr(3, 1).toString() == "C");
+            if (type == "MSG") {
+                rv = "discovery answered";
+            }
         }
-        s.close();
+        return rv;
+    }
+
+    #! Returns the next chunk of an OPC UA message: the type (4 bytes), the size (4 bytes, little-endian) and the rest
+    static binary readOpcUaMessage(Socket s, timeout t = 30s) {
+        binary header = s.recvBinary(8, t);
+        int size = get_byte(header, 4) | (get_byte(header, 5) << 8) | (get_byte(header, 6) << 16)
+            | (get_byte(header, 7) << 24);
+        return header + s.recvBinary(size - 8, t);
     }
 
     #! A \c connect_timeout that is not positive is the default of 10 seconds for the connect, the discovery and the
@@ -3338,25 +3628,23 @@ hash<auto> sub sandboxRuntimeSchema() {
     #! another call set in the meantime (qore#9331)
     /** Two calls that both find the provider without a client each create one; before, the call whose connect failed
         disconnected and released the client of the provider, which was the other call's, and left its own client.
-        The server advertises an endpoint on another loopback address, where a listener holds the first two
-        connections that it accepts, and answers each later one with an OPC UA error message, so that the test
-        decides when each connect fails; the client can try again after an error message, whose connection is
+        The listener that the provider connects to passes the discovery of the first two calls on to the server, holds
+        the connection that follows each of them, and answers each later one with an OPC UA error message, so that the
+        test decides when each connect fails; the client can try again after an error message, whose connection is
         answered with an error message as well
     */
     failedConnectKeepsOtherClientTest() {
-        checkOtherLoopbackAddress();
         OpcUaServerRuntime runtime({
             "port": 0,
             "bind_address": "127.0.0.1",
-            "hostname": "127.0.0.2",
             "schema": genericServerRuntimeSchema("urn:qore:opcua:9331:failed-connect"),
         }, NOTHING);
         on_exit runtime.stop();
         runtime.start();
-        int port = runtime.getPort();
 
         Socket listener();
-        listener.bind(sprintf("127.0.0.2:%d", port), True);
+        listener.bindINET("127.0.0.1", "0", True);
+        int port = listener.getSocketInfo().port;
         listener.listen();
         # the connections that the listener holds, in the order that it accepts them
         Queue held();
@@ -3371,8 +3659,11 @@ hash<auto> sub sandboxRuntimeSchema() {
                     if (stopping) {
                         break;
                     }
-                    if (count < 2) {
-                        ++count;
+                    ++count;
+                    if (count == 1 || count == 3) {
+                        # the discovery of a call, which makes its next connection after the answer
+                        relayDiscovery(s, runtime.getPort());
+                    } else if (count < 5) {
                         held.push(s);
                     } else {
                         # a later connect fails at once: the client's Hello message is answered with an error
@@ -3387,7 +3678,7 @@ hash<auto> sub sandboxRuntimeSchema() {
             stopping = True;
             try {
                 Socket wake();
-                wake.connect(sprintf("127.0.0.2:%d", port), 5s);
+                wake.connect(sprintf("127.0.0.1:%d", port), 5s);
             } catch () {
                 # the listener has stopped
             }
@@ -3418,12 +3709,12 @@ hash<auto> sub sandboxRuntimeSchema() {
         # the first call sets its client and connects; the listener holds its connection
         connect("first", sub () { p.connect(); });
         auto first = held.get(60s);
-        assertTrue(first instanceof Socket, "the first call connects to the advertised endpoint");
+        assertTrue(first instanceof Socket, "the first call connects after its discovery");
         # a second call that did not see the first call's client sets its own and connects; the listener holds its
         # connection as well
         connect("second", sub () { p.connectNew(); });
         auto second = held.get(60s);
-        assertTrue(second instanceof Socket, "the second call connects to the advertised endpoint");
+        assertTrue(second instanceof Socket, "the second call connects after its discovery");
 
         # the first call's connect fails
         failOpcUaHello(first);
@@ -3948,6 +4239,137 @@ class OpcUaTestLogAppender inherits LoggerAppenderWithLayout {
         lck.lock();
         on_exit lck.unlock();
         return (select messages, $1.equalPartial(prefix)).size();
+    }
+}
+
+#! Passes the messages of clients to a server and its answers back; it can close a connection instead of an answer
+/** Its reads have no time limit; they end when the client or the server closes the connection
+*/
+class OpcUaTestRelay {
+    public {
+        #! The URL for the client
+        string url;
+
+        #! If set, called after each answer of the server: with True, the answer is not passed on, and the connection
+        #! is closed; it is then removed
+        *code<bool()> cut;
+
+        #! The number of answers that were not passed on
+        int cuts = 0;
+
+        #! The number of connections that were passed on
+        int connections = 0;
+
+        #! If True, new connections are closed at once
+        bool refuse = False;
+    }
+
+    private {
+        Socket listener();
+        int port;
+        int server_port;
+        bool stopped = False;
+        Counter threads();
+        Mutex lck();
+    }
+
+    constructor(OpcUaServerRuntime runtime) {
+        server_port = runtime.getPort();
+        listener.bindINET("127.0.0.1", 0, True);
+        listener.listen();
+        port = listener.getSocketInfo().port;
+        url = replace(runtime.getEndpointUrl(), ":" + server_port, ":" + port);
+        threads.inc();
+        background acceptThread();
+    }
+
+    #! The clients must be closed before
+    stop() {
+        stopped = True;
+        {
+            Socket wake();
+            wake.connect(sprintf("127.0.0.1:%d", port), 30s);
+        }
+        threads.waitForZero();
+        listener.close();
+    }
+
+    private acceptThread() {
+        on_exit threads.dec();
+        while (True) {
+            Socket client = listener.accept();
+            if (stopped) {
+                break;
+            }
+            if (refuse) {
+                client.close();
+                continue;
+            }
+            threads.inc();
+            background relayThread(client);
+        }
+    }
+
+    private relayThread(Socket client) {
+        on_exit threads.dec();
+        on_exit client.close();
+        Socket server();
+        on_exit server.close();
+        try {
+            server.connect(sprintf("127.0.0.1:%d", server_port), 30s);
+            {
+                AutoLock al(lck);
+                ++connections;
+            }
+            while (True) {
+                binary msg = OpcUaDataProviderTest::readOpcUaMessage(client, -1);
+                server.send(msg);
+                if (msg.substr(0, 3).toString() == "CLO") {
+                    break;
+                }
+                list<binary> answer = ();
+                do {
+                    answer += OpcUaDataProviderTest::readOpcUaMessage(server, -1);
+                    # "C" is a chunk that others follow
+                } while (answer.last().substr(3, 1).toString() == "C");
+                {
+                    AutoLock al(lck);
+                    if (cut && cut()) {
+                        remove cut;
+                        ++cuts;
+                        break;
+                    }
+                }
+                map client.send($1), answer;
+            }
+        } catch (hash<ExceptionInfo> ex) {
+            # the client or the server has closed the connection
+        }
+    }
+}
+
+#! The first request fails with the given Java exception
+class OpcUaTestFailingProvider inherits OpcUaDataProvider {
+    public {
+        #! The number of attempts
+        int requests = 0;
+    }
+
+    private {
+        auto error;
+    }
+
+    constructor(hash<auto> opts, auto error) : OpcUaDataProvider(opts) {
+        self.error = error;
+    }
+
+    private auto doRequestIntern(auto req) {
+        if (!requests++) {
+            CompletableFuture f();
+            f.completeExceptionally(error);
+            f.get();
+        }
+        return OpcUaDataProvider::doRequestIntern(req);
     }
 }
 

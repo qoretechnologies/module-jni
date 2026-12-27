@@ -554,7 +554,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         });
 
         #! OPC UA symbolic status names that indicate a lost/invalid connection or session
-        /** Used by @ref isConnectionException() to decide whether a failed operation should trigger
+        /** Used by @ref getConnectionError() to decide whether a failed operation should trigger
             an automatic reconnect; based on the exception's OPC UA status code rather than fragile
             text matching.
         */
@@ -572,6 +572,16 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             "BadSecureChannelIdInvalid": True,
             "BadCommunicationError": True,
             "BadTcpInternalError": True,
+        };
+
+        #! Status names of a service fault with which the server refuses a request before it is carried out
+        /** \c BadSessionClosed is not one of them: a server also gives it to the requests that it was working on when
+            the session was closed
+        */
+        const RefusedStatusNames = {
+            "BadSessionIdInvalid": True,
+            "BadSessionNotActivated": True,
+            "BadSecureChannelIdInvalid": True,
         };
     }
 
@@ -837,23 +847,57 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         return statusFields(status_code_obj) + {"node_id": node_id};
     }
 
-    #! Returns @ref True if the given exception indicates a lost or invalid OPC UA connection/session
+    #! Returns what an exception says about a request whose connection or session was lost
     /** Walks the Java exception cause chain and inspects OPC UA status codes (via
         @ref OpcUaStatusMapping) rather than matching exception text, so detection does not depend on
-        locale or message formatting. Used to decide whether to auto-reconnect.
+        locale or message formatting.  Used to decide whether to connect again and whether to make the request
+        again.
+
+        The server can't have carried out the request in these cases:
+        - a \c ClosedChannelException, which has no status code: the connection was closed already, but not yet known as
+          closed to the session; the request was not sent completely
+        - \c BadConnectionRejected: no connection was made
+        - a service fault, which is the answer to this request, with one of the @ref RefusedStatusNames
+
+        In all other cases the request may have been carried out, and only its answer was lost: \c BadConnectionClosed,
+        for example, ends each request that waits for its answer when the connection is lost.  This is also so with
+        \c BadTimeout, with which the client library ends a request that has no answer in time; the connection is not
+        lost then.
 
         @param ex the Qore exception raised by a failed OPC UA operation
+
+        @return a hash with the following keys, which are @ref True or not present:
+        - \c lost: the connection or the session was lost
+        - \c refused: with \c lost, the server can't have carried out the request
+        - \c timeout: the request had no answer in time
+
+        @since OpcUaDataProvider 1.11.0
     */
-    private static bool isConnectionException(hash<ExceptionInfo> ex) {
+    private static hash<string, bool> getConnectionError(hash<ExceptionInfo> ex) {
         auto t = ex.arg;
         int depth = 0;
+        # an error with another status around the loss says nothing certain about the request
+        bool other_status = False;
+        bool timeout = False;
         # bound the walk to avoid pathological/cyclic cause chains
         while (t instanceof object && depth < 16) {
+            if (t instanceof ClosedChannelException) {
+                return {"lost": True} + (other_status ? {} : {"refused": True});
+            }
             if (t.hasCallableMethod("getStatusCode")) {
                 try {
                     auto sc = t.getStatusCode();
-                    if (sc && isConnectionStatusName(OpcUaStatusMapping::getFromStatusCode(sc).symbolic_name)) {
-                        return True;
+                    if (sc) {
+                        string name = OpcUaStatusMapping::getFromStatusCode(sc).symbolic_name;
+                        if (isConnectionStatusName(name)) {
+                            bool refused = !other_status && (name == "BadConnectionRejected"
+                                || (t instanceof UaServiceFaultException && RefusedStatusNames{name}));
+                            return {"lost": True} + (refused ? {"refused": True} : {});
+                        }
+                        other_status = True;
+                        if (name == "BadTimeout") {
+                            timeout = True;
+                        }
                     }
                 } catch (hash<ExceptionInfo> inner) {
                     # not all objects exposing getStatusCode() return an OPC UA StatusCode; ignore
@@ -869,11 +913,11 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             t = cause;
             ++depth;
         }
-        return False;
+        return timeout ? {"timeout": True} : {};
     }
 
     #! Returns @ref True if the given OPC UA symbolic status name indicates a connection/session loss
-    /** Pure decision function (no Java dependency) used by @ref isConnectionException().
+    /** Pure decision function (no Java dependency) used by @ref getConnectionError().
     */
     static bool isConnectionStatusName(string symbolic_name) {
         return ConnectionStatusNames{symbolic_name} ?? False;
@@ -1348,6 +1392,11 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     }
 
     #! Processes API requests with auto-reconnect on connection failure
+    /** A request whose connection was lost is made again on a new connection.  \c call-method, the only request that
+        can change something on the server, is made again only if the server can't have carried it out (see
+        @ref getConnectionError()); otherwise the client connects again for the next request, and the error is raised,
+        as the method could be carried out twice.
+    */
     private auto doRequestImpl(auto req, *hash<auto> request_options) {
         ensureConnected();
         bool auto_reconnect = opcOpts().auto_reconnect ?? True;
@@ -1358,14 +1407,29 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             } catch (hash<ExceptionInfo> ex) {
                 # retry on connection errors if auto_reconnect is enabled; detection is based on the
                 # OPC UA status code in the exception chain, not fragile text matching
-                if (attempt == 0 && auto_reconnect && isConnectionException(ex)) {
-                    reconnect();
-                    continue;
+                hash<string, bool> state = getConnectionError(ex);
+                bool maybe_carried_out = req.action == REQUEST_CALL_METHOD
+                    && (state.timeout || (state.lost && !state.refused));
+                if (attempt == 0 && auto_reconnect && state.lost) {
+                    if (!maybe_carried_out) {
+                        reconnect();
+                        continue;
+                    }
+                    try {
+                        reconnect();
+                    } catch (hash<ExceptionInfo> ex1) {
+                        # the next request connects again; the caller gets the error of the method call
+                        LoggerWrapper::error("OPC UA: Error connecting again after a method call: %s: %s", ex1.err,
+                            ex1.desc);
+                    }
                 }
                 if (ex.arg instanceof object && ex.arg.hasCallableMethod("toString")) {
                     LoggerWrapper::error("OPC UA: Error in request %y: %s", req.action,
                         ex.arg.toString());
-                    rethrow ex.err, sprintf("%s: %s", ex.desc, ex.arg.toString()), ex.arg;
+                    rethrow ex.err, sprintf("%s: %s%s", ex.desc, ex.arg.toString(), maybe_carried_out
+                        ? sprintf("; %s, so the server may have carried out the method", state.lost
+                            ? "the connection was lost before the answer was received"
+                            : "no answer was received in time") : ""), ex.arg;
                 }
                 rethrow;
             }

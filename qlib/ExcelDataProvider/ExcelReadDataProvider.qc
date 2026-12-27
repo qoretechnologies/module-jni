@@ -473,7 +473,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
             }
             i = copts.stream;
             name = sprintf("excel-stream=%s", i.uniqueHash());
-        } else if (copts.data) {
+        } else if (exists copts.data) {
             # Handle binary data input
             data = binary(copts.data);
             name = sprintf("excel-data=%s", self.uniqueHash());
@@ -893,6 +893,9 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         @param search_options the search options after processing by validateSearchOptions()
     */
     private AbstractDataProviderRecordIterator searchRecordsImpl(*hash<auto> where_cond, *hash<auto> search_options) {
+        if (dummy) {
+            return new DefaultRecordIterator(new ListIterator(), where_cond, search_options, {});
+        }
         ExcelIterator it = getIterator();
         ExcelSearchIterator rows(it);
         return new DefaultRecordIterator(rows, where_cond, search_options,

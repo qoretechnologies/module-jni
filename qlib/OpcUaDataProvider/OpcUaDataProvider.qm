@@ -59,6 +59,7 @@
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.AttributeId
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.NodeIds
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.StatusCodes
+%module-cmd(jni) import org.eclipse.milo.opcua.stack.core.UaServiceFaultException
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.security.SecurityPolicy
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.ByteString
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.DataValue
@@ -92,6 +93,7 @@
 %module-cmd(jni) import org.qore.dataprovider.opcua.SchemaResolver
 %module-cmd(jni) import org.qore.dataprovider.opcua.ValueCodec
 %module-cmd(jni) import java.lang.reflect.Method
+%module-cmd(jni) import java.nio.channels.ClosedChannelException
 %module-cmd(jni) import java.security.KeyStore
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import java.util.List
@@ -532,12 +534,40 @@ OpcUaDataProvider opcua({
     \c ssl_verify_cert \c False accepts every certificate, so that the server is not known; without this option and
     without a trust store, the process-wide TLS verification mode applies (see set_global_tls_verify_mode()).
 
+    @par The Address of the Connection
+    The client connects to the host and port of the URL.  A server names its address in its list of endpoints, and
+    often a host that only its own network knows; the client takes the security and the path of the endpoint from the
+    list, but not the host and the port.  With a port forward, the certificate of the server must therefore name the host
+    of the URL, if the client verifies it (see @ref opcuadataprovidersecurity).
+
     @par Connections Without Protection
     A connection without any protection is made only if \c security_policy is set to \c None.  Everything on it can be
     read and changed on the way, and the server is not known.  The password of a login is encrypted only if the server
     asks for it, for a certificate that nobody has verified; with \c ssl.truststore.location or \c ssl_verify_cert
     \c True, it is sent only with encryption and only for a verified certificate.  If neither is set and the process
     verifies certificates by default, a warning is logged when a client with a login is created.
+
+    @section opcuadataprovidercallmethod Method Calls and Lost Connections
+
+    With \c auto_reconnect (the default), a request whose connection was lost is made again on a new connection.  All
+    requests but \c call-method only read, so this has no effect on the server.  \c call-method is made again only if
+    the server can't have carried out the method: no connection could be made, the request was not sent completely, or
+    the server refused the session or the secure channel of the request.
+
+    Otherwise the client connects again, and \c call-method raises the error.  What a caller knows after an error:
+    - the error says that the server may have carried out the method: the connection was lost before the answer was
+      received, or the answer did not arrive in time; in the second case, the method may still be running.  The caller
+      must find out on the server whether the method was carried out, for example with a value that the method changes,
+      before it calls the method again; a method that has the same effect when it is carried out twice can be called
+      again at once
+    - \c OPCUA-TIMEOUT-ERROR, or an error of a cancelled thread, such as \c PROGRAM-INTERRUPTED or
+      \c THREAD-CANCELLED: the client stopped waiting for the answer; here, too, the method may have been carried out,
+      or it may still be running
+    - with another error, or with a status in the answer that is not good, the server has answered or the method was not
+      called
+
+    The messages \c write-value and \c write-values are never sent again by the client; after a lost connection or a
+    timeout, a value may have been written.
 
     @section opcuadataproviderexamples OPC UA Data Provider Examples
 
@@ -614,6 +644,13 @@ OpcUaDataProvider opcua({
       is an unknown \c auth_type, for which the client made an anonymous login before, and a login without a user name
     - the \c connected event gives the security policy and the mode of the connection, not the ones in the options
     - removed the connection scheme \c opcuahttps, with which no connection could be made
+    - a connection uses the host and port of its URL; before, it went to the address that the server names in its list
+      of endpoints, so that no connection was made if the client does not reach the server at this address, as with a
+      port forward
+    - with \c auto_reconnect, a request also connects again if the connection was closed before the request was written
+    - <b>Behavior change</b>: \c call-method is not made again if the connection was lost after the request was sent, as
+      the server could carry out the method twice; the client connects again, and the error is raised.  See
+      @ref opcuadataprovidercallmethod
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
     - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken
