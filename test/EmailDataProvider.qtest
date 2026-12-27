@@ -35,10 +35,10 @@
 
 # Add classpaths BEFORE module load to share classloader context
 %module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-email.jar
-%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.3.jar
-%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/angus-mail-2.0.3.jar
-%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.3.jar
-%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/angus-activation-2.0.2.jar
+%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.5.jar
+%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/angus-mail-2.0.5.jar
+%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.4.jar
+%module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/angus-activation-2.0.3.jar
 %module-cmd(jni) add-relative-classpath ../qlib/EmailDataProvider/jar/poi-scratchpad-5.5.0.jar
 
 # POI JARs (needed for MsgIterator / HSMF and EmailTestHelper)

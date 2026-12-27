@@ -44,25 +44,6 @@
         "url": "https://repo.maven.apache.org/maven2/com/zaxxer/SparseBitSet/1.3/SparseBitSet-1.3.jar"
       }
     },
-    "angus-activation-2.0.2.jar": {
-      "coordinate": "org.eclipse.angus:angus-activation:2.0.2",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "EDL 1.0",
-          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
-        }
-      ],
-      "paths": [
-        "qlib/EmailDataProvider/jar/angus-activation-2.0.2.jar"
-      ],
-      "sha256": "6dd3bcffc22bce83b07376a0e2e094e4964a3195d4118fb43e380ef35436cc1e",
-      "upstream": {
-        "sha256": "6dd3bcffc22bce83b07376a0e2e094e4964a3195d4118fb43e380ef35436cc1e",
-        "size": 27050,
-        "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.2/angus-activation-2.0.2.jar"
-      }
-    },
     "angus-activation-2.0.3.jar": {
       "coordinate": "org.eclipse.angus:angus-activation:2.0.3",
       "licenses": [
@@ -74,6 +55,7 @@
       ],
       "paths": [
         "qlib/CamelDataProvider/jar/angus-activation-2.0.3.jar",
+        "qlib/EmailDataProvider/jar/angus-activation-2.0.3.jar",
         "qlib/TikaDataProvider/jar/angus-activation-2.0.3.jar"
       ],
       "sha256": "a6bd35c538cf90fff941ad6258c40c08fca0b5c9c3f536c657114f27ce0527a7",
@@ -83,8 +65,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.3/angus-activation-2.0.3.jar"
       }
     },
-    "angus-mail-2.0.3.jar": {
-      "coordinate": "org.eclipse.angus:angus-mail:2.0.3",
+    "angus-mail-2.0.5.jar": {
+      "coordinate": "org.eclipse.angus:angus-mail:2.0.5",
       "licenses": [
         {
           "distribution": "repo",
@@ -103,13 +85,13 @@
         }
       ],
       "paths": [
-        "qlib/EmailDataProvider/jar/angus-mail-2.0.3.jar"
+        "qlib/EmailDataProvider/jar/angus-mail-2.0.5.jar"
       ],
-      "sha256": "6b5b6fc2ba633c53733d829c56cae51d343fb1eadee3e17b8eea01a49edc72d3",
+      "sha256": "b4d8c30d35f455def6c7a05fe595a1e62ea2b80cac3efec1e9ccf4118b23168a",
       "upstream": {
-        "sha256": "6b5b6fc2ba633c53733d829c56cae51d343fb1eadee3e17b8eea01a49edc72d3",
-        "size": 498535,
-        "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.3/angus-mail-2.0.3.jar"
+        "sha256": "b4d8c30d35f455def6c7a05fe595a1e62ea2b80cac3efec1e9ccf4118b23168a",
+        "size": 501288,
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.5/angus-mail-2.0.5.jar"
       }
     },
     "avro-1.12.0.jar": {
@@ -2239,25 +2221,6 @@
         "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.23.1/jackson-datatype-jsr310-2.23.1.jar"
       }
     },
-    "jakarta.activation-api-2.1.3.jar": {
-      "coordinate": "jakarta.activation:jakarta.activation-api:2.1.3",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "EDL 1.0",
-          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
-        }
-      ],
-      "paths": [
-        "qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.3.jar"
-      ],
-      "sha256": "01b176d718a169263e78290691fc479977186bcc6b333487325084d6586f4627",
-      "upstream": {
-        "sha256": "01b176d718a169263e78290691fc479977186bcc6b333487325084d6586f4627",
-        "size": 66514,
-        "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.3/jakarta.activation-api-2.1.3.jar"
-      }
-    },
     "jakarta.activation-api-2.1.4.jar": {
       "coordinate": "jakarta.activation:jakarta.activation-api:2.1.4",
       "licenses": [
@@ -2269,6 +2232,7 @@
       ],
       "paths": [
         "qlib/CamelDataProvider/jar/jakarta.activation-api-2.1.4.jar",
+        "qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.4.jar",
         "qlib/TikaDataProvider/jar/jakarta.activation-api-2.1.4.jar"
       ],
       "sha256": "c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004",
@@ -2302,8 +2266,8 @@
         "url": "https://repo.maven.apache.org/maven2/jakarta/jms/jakarta.jms-api/3.1.0/jakarta.jms-api-3.1.0.jar"
       }
     },
-    "jakarta.mail-api-2.1.3.jar": {
-      "coordinate": "jakarta.mail:jakarta.mail-api:2.1.3",
+    "jakarta.mail-api-2.1.5.jar": {
+      "coordinate": "jakarta.mail:jakarta.mail-api:2.1.5",
       "licenses": [
         {
           "distribution": "repo",
@@ -2322,13 +2286,13 @@
         }
       ],
       "paths": [
-        "qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.3.jar"
+        "qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.5.jar"
       ],
-      "sha256": "8051b58d75f982f9a5b963b3765426e824b2a64865ef0af17205e455b98db05c",
+      "sha256": "aa493753acb7a8c45ba8f4c9cf1230a74e20237056dd5b5c8bc86c583e8cfa0e",
       "upstream": {
-        "sha256": "8051b58d75f982f9a5b963b3765426e824b2a64865ef0af17205e455b98db05c",
-        "size": 236454,
-        "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.3/jakarta.mail-api-2.1.3.jar"
+        "sha256": "aa493753acb7a8c45ba8f4c9cf1230a74e20237056dd5b5c8bc86c583e8cfa0e",
+        "size": 237267,
+        "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.5/jakarta.mail-api-2.1.5.jar"
       }
     },
     "jakarta.xml.bind-api-4.0.5.jar": {
@@ -3981,20 +3945,15 @@
       "size": 4772,
       "url": "https://repo.maven.apache.org/maven2/com/zaxxer/SparseBitSet/1.3/SparseBitSet-1.3.pom"
     },
-    "poms/angus-activation-2.0.2.pom": {
-      "sha256": "75e5621a7dc858c996ee70c6b4d884d901d187836ce6c67120caf9547e6fc571",
-      "size": 3990,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.2/angus-activation-2.0.2.pom"
-    },
     "poms/angus-activation-2.0.3.pom": {
       "sha256": "35c9e16209b2721261354e8aea971626648ad9d4201d221bd96901d900372da0",
       "size": 3990,
       "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.3/angus-activation-2.0.3.pom"
     },
-    "poms/angus-mail-2.0.3.pom": {
-      "sha256": "dbf3a31ca61225a6a91b2832d5c131a187a037ec0761adb19e08362e36a7ad8b",
+    "poms/angus-mail-2.0.5.pom": {
+      "sha256": "b2fb76a9ea807b355b8ffa634de84adefac2f279cf60d58cb59c6a6c114c55af",
       "size": 8005,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.3/angus-mail-2.0.3.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.5/angus-mail-2.0.5.pom"
     },
     "poms/avro-1.12.0.pom": {
       "sha256": "bf8a0903b9ea69e69bc16a336d68b13c90cb8d8418dfaec35425553c8b5753d6",
@@ -4546,11 +4505,6 @@
       "size": 5350,
       "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.23.1/jackson-datatype-jsr310-2.23.1.pom"
     },
-    "poms/jakarta.activation-api-2.1.3.pom": {
-      "sha256": "b2549940c17b6865a34f6135b7722ed8cbfef6d0b6c0db372c30f0346bc8cd58",
-      "size": 18513,
-      "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.3/jakarta.activation-api-2.1.3.pom"
-    },
     "poms/jakarta.activation-api-2.1.4.pom": {
       "sha256": "7577970dc09f1131a4a42769e1771ed062f08d22f40da3041ff3e16d5b2fdea8",
       "size": 18513,
@@ -4561,10 +4515,10 @@
       "size": 9690,
       "url": "https://repo.maven.apache.org/maven2/jakarta/jms/jakarta.jms-api/3.1.0/jakarta.jms-api-3.1.0.pom"
     },
-    "poms/jakarta.mail-api-2.1.3.pom": {
-      "sha256": "febe763ec10a817321ecb15da86cb1fbc995c7e352e1c113f0fd357e4bb57980",
+    "poms/jakarta.mail-api-2.1.5.pom": {
+      "sha256": "f03bcb59bb77e1a0099c89063d9d09a6bb4d50d56997a4d5ee1bf58e3864ef43",
       "size": 22102,
-      "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.3/jakarta.mail-api-2.1.3.pom"
+      "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.5/jakarta.mail-api-2.1.5.pom"
     },
     "poms/jakarta.xml.bind-api-4.0.5.pom": {
       "sha256": "596f65494651b79eb589b2f579a5686fabcd5cbb68f2c928c1cf360341d68c16",
@@ -5031,20 +4985,15 @@
       "size": 25711,
       "url": "https://repo.maven.apache.org/maven2/com/zaxxer/SparseBitSet/1.3/SparseBitSet-1.3-sources.jar"
     },
-    "sources/angus-activation-2.0.2-sources.jar": {
-      "sha256": "f8f6d9d9f546f610b566d8122ea9bdf6eb8f0af7357bfd2182bd582e04336e41",
-      "size": 21863,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.2/angus-activation-2.0.2-sources.jar"
-    },
     "sources/angus-activation-2.0.3-sources.jar": {
       "sha256": "14f863e0d6536e104263ac35f759fa3098bf7c617b66add58a7b8a24e0d58cee",
       "size": 21966,
       "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.3/angus-activation-2.0.3-sources.jar"
     },
-    "sources/angus-mail-2.0.3-sources.jar": {
-      "sha256": "5874736dbc5adbc79b8750cfd76a6e79818fae6f1d098fa7cd52914293b7fcce",
-      "size": 487943,
-      "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.3/angus-mail-2.0.3-sources.jar"
+    "sources/angus-mail-2.0.5-sources.jar": {
+      "sha256": "1b5608273dfc8dd94b2d6b6e8e07c0724987b2544267cd092a51155b2575dd33",
+      "size": 490630,
+      "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.5/angus-mail-2.0.5-sources.jar"
     },
     "sources/avro-1.12.0-sources.jar": {
       "sha256": "849c191df0725e414f0b987e3e3fa7fd8841887b8456b649376b6fada4ca3fae",
@@ -5596,11 +5545,6 @@
       "size": 98469,
       "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.23.1/jackson-datatype-jsr310-2.23.1-sources.jar"
     },
-    "sources/jakarta.activation-api-2.1.3-sources.jar": {
-      "sha256": "954abd2c15376fe6a78cf1cad259988e51d689e74ea0eeb5c01894786bc92662",
-      "size": 59454,
-      "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.3/jakarta.activation-api-2.1.3-sources.jar"
-    },
     "sources/jakarta.activation-api-2.1.4-sources.jar": {
       "sha256": "2aa5a3ba55059b778a3b467269404d7ac3b9485ed4a23ad26d2e63aa769ec35f",
       "size": 59891,
@@ -5611,10 +5555,10 @@
       "size": 183100,
       "url": "https://repo.maven.apache.org/maven2/jakarta/jms/jakarta.jms-api/3.1.0/jakarta.jms-api-3.1.0-sources.jar"
     },
-    "sources/jakarta.mail-api-2.1.3-sources.jar": {
-      "sha256": "4aa4126af93955efbd0d90b74099e37c7846cffa60443590d55fb76eeeaee1d7",
-      "size": 300385,
-      "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.3/jakarta.mail-api-2.1.3-sources.jar"
+    "sources/jakarta.mail-api-2.1.5-sources.jar": {
+      "sha256": "1deda3bda890b39c96f8c6af3d144fb71d45a103db749091bc725679336c4107",
+      "size": 300999,
+      "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.5/jakarta.mail-api-2.1.5-sources.jar"
     },
     "sources/jakarta.xml.bind-api-4.0.5-sources.jar": {
       "sha256": "5bcf811e6719582ab2be21c84bc48f963ba377dfe1dae5ecb2673c1efa00e422",

@@ -69,10 +69,10 @@ c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004  qlib/CamelData
 40e6be27d583d884183ca466cd20203112691f2a075a650e9e8d5c2e51aa5f49  qlib/CamelDataProvider/jar/slf4j-nop-2.0.18.jar
 e6682acf1ace77508ef13649cbf4f8d09d2cf5457bdb61d25ffb6ac0233d78dd  qlib/CamelDataProvider/jar/snakeyaml-2.5.jar
 d6343e5945d87266ca4e8974a0a2a876e1bd147a00fb65ed3f2e1a3a00f3a82a  qlib/CamelDataProvider/jar/txw2-4.0.9.jar
-6dd3bcffc22bce83b07376a0e2e094e4964a3195d4118fb43e380ef35436cc1e  qlib/EmailDataProvider/jar/angus-activation-2.0.2.jar
-6b5b6fc2ba633c53733d829c56cae51d343fb1eadee3e17b8eea01a49edc72d3  qlib/EmailDataProvider/jar/angus-mail-2.0.3.jar
-01b176d718a169263e78290691fc479977186bcc6b333487325084d6586f4627  qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.3.jar
-8051b58d75f982f9a5b963b3765426e824b2a64865ef0af17205e455b98db05c  qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.3.jar
+a6bd35c538cf90fff941ad6258c40c08fca0b5c9c3f536c657114f27ce0527a7  qlib/EmailDataProvider/jar/angus-activation-2.0.3.jar
+b4d8c30d35f455def6c7a05fe595a1e62ea2b80cac3efec1e9ccf4118b23168a  qlib/EmailDataProvider/jar/angus-mail-2.0.5.jar
+c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004  qlib/EmailDataProvider/jar/jakarta.activation-api-2.1.4.jar
+aa493753acb7a8c45ba8f4c9cf1230a74e20237056dd5b5c8bc86c583e8cfa0e  qlib/EmailDataProvider/jar/jakarta.mail-api-2.1.5.jar
 2899a2c1f5f16f34b67982b5ad145739adbf6371e370d0472f169644b2ae4d83  qlib/EmailDataProvider/jar/poi-scratchpad-5.5.0.jar
 f76b85adb0c00721ae267b7cfde4da7f71d3121cc2160c9fc00c0c89f8c53c8a  qlib/ExcelDataProvider/jar/SparseBitSet-1.3.jar
 5c3881e4f556855e9c532927ee0c9dfde94cc66760d5805c031a59887070af5f  qlib/ExcelDataProvider/jar/commons-codec-1.19.0.jar
