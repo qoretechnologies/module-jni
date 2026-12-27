@@ -1,14 +1,23 @@
 #!/usr/bin/env qore
 # Copyright 2026 Qore Technologies, s.r.o.
 %modern
+%prepend-module-path "${SCRIPT_DIR}/../../build"
+%ifndef LOG4Q_TEST_AOT
+%prepend-module-path "${SCRIPT_DIR}/../../qlib"
+%endif
 %requires QUnit
+%requires Logger
+%requires Log4q
+%requires jni
+%module-cmd(jni) import org.qore.log4q.test.Log4qFixture
 %exec-class Main
 
-#! Log4q registrations that are still attached when the process ends (qore#8888)
-/** Each case runs shutdown-child.q in a child process, which keeps a registration until the process ends.  Qore deletes
-    the script's Program, then the modules; a registration that a module keeps is released after the statics of Log4q
-    (its capabilities) and after the Program that owns its Java class, when nothing can close it any more: its
-    destructor must neither raise an exception nor crash.
+#! Log4q registrations that are still attached when the process ends (qore#8888, qore#9368)
+/** Each shutdown case runs shutdown-child.q in a child process, which keeps a registration until the process ends.
+    Qore deletes the script's Program, then the modules; a registration that a module keeps is released after the
+    statics of Log4q (its capabilities) and after the Program that owns its Java class, when nothing can close it any
+    more: its destructor must neither raise an exception nor crash, and Java-thread logging during the shutdown
+    window must be refused cleanly without touching freed Program state or creating a new global context Program.
 */
 class Main inherits QUnit::Test {
     constructor() : QUnit::Test("Log4q registrations at shutdown", "1.0", \ARGV) {
@@ -17,6 +26,18 @@ class Main inherits QUnit::Test {
         addTestCase("a global variable keeps the registration", \globalVar());
         addTestCase("a global variable keeps the registration, and the script calls exit()", \exitCall());
         addTestCase("a sandboxed Program keeps the registration", \sandboxedProgram());
+        addTestCase("Java thread logs during shutdown with registration in module loaded before Log4q (qore#9368)",
+            \moduleFirstShutdownLog());
+        addTestCase("Java thread logs during shutdown with registration in module loaded after Log4q (qore#9368)",
+            \moduleLastShutdownLog());
+        addTestCase("Java thread logs during shutdown with sandboxed registration in module (qore#9368)",
+            \sandboxedModuleShutdownLog());
+        addTestCase("Java thread logs after owning child Program is destroyed (qore#9368)",
+            \childProgramDestroyed());
+        addTestCase("Java thread logs after owning sandboxed child Program is destroyed (qore#9368)",
+            \sandboxedChildProgramDestroyed());
+        addTestCase("Java thread logs at shutdown-gate-closing hook (qore#9368)",
+            \moduleGateClosingShutdownLog());
         set_return_value(main());
     }
 
@@ -40,6 +61,105 @@ class Main inherits QUnit::Test {
 
     private sandboxedProgram() {
         checkChild("sandboxed", False);
+    }
+
+    private moduleFirstShutdownLog() {
+        checkShutdownWindowLog("module-log", True);
+    }
+
+    private moduleGateClosingShutdownLog() {
+        checkShutdownWindowLog("module-log-gate-closing", True);
+    }
+
+    private moduleLastShutdownLog() {
+        checkShutdownWindowLog("module-log", False);
+    }
+
+    private sandboxedModuleShutdownLog() {
+        checkShutdownWindowLog("sandboxed-module-log", False);
+    }
+
+    private childProgramDestroyed() {
+        checkChildProgramDestroyed(False);
+    }
+
+    private sandboxedChildProgramDestroyed() {
+        checkChildProgramDestroyed(True);
+    }
+
+    #! Verifies Java-thread logging after the child Program that owns the logger is destroyed (qore#9368)
+    private checkChildProgramDestroyed(bool sandboxed) {
+        Log4qFixture fixture();
+        on_exit fixture.close();
+        *Log4qRegistration registration;
+        {
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            if (sandboxed) {
+                SandboxManager sm();
+                sm.setFilesystemDefaultPolicy(False);
+                sm.setNetworkDefaultPolicy(False);
+                sm.setUncontrolledApiPolicy(False);
+                p.setSandboxManager(sm);
+            }
+            p.loadModule("jni");
+            p.parse("%requires Logger
+%requires Log4q
+class ChildLogger inherits Qore::Logger::Logger {
+    constructor() : Qore::Logger::Logger(\"child\", \"TRACE\") {
+    }
+    logEvent(LoggerEvent ev) {
+    }
+}
+Log4qRegistration sub make_registration(object obj) {
+    return new Log4qRegistration(new ChildLogger(), obj);
+}
+", sandboxed ? "sandboxed-child-destroyed" : "child-destroyed");
+            registration = p.callFunction("make_registration", fixture.newAppender());
+        }
+        on_exit registration.close();
+        assertEq(1, fixture.count());
+        string report = fixture.fromJavaThreadAndCaptureError();
+        assertRegex("Could not deliver a Log4j event to Qore", report, report);
+        assertRegex("PROGRAM-ERROR", report, report);
+        registration.close();
+        assertEq(0, fixture.count());
+    }
+
+    #! runs shutdown-child.q with a shutdown-window Java logging probe (qore#9368)
+    private checkShutdownWindowLog(string child_case, bool holder_first) {
+        list<string> args = map $1, QORE_ARGV[1..], $1 =~ /^--exec-mode=/;
+        if (holder_first) {
+            push args, "-DHOLDER_FIRST";
+        }
+%ifdef LOG4Q_TEST_AOT
+        push args, "-DLOG4Q_TEST_AOT";
+%endif
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_DBG_CONTEXT_PROGRAM_REPORT=1 %s -b --enable-debug %s %s %s 2>&1", shellQuote(QORE_ARGV[0]),
+            (map shellQuote($1), args).join(" "), shellQuote(get_script_dir() + "/shutdown-child.q"),
+            shellQuote(child_case));
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("rc %d\n%s\n", rc, out);
+        }
+        assertEq(0, rc, out);
+%ifdef LOG4Q_TEST_AOT
+        assertRegex("(^|\n)module: [^\n]*/qlib-qmod/Log4q/Log4q\\.qmod\n", out, out);
+%else
+        assertRegex("(^|\n)module: [^\n]*/qlib/Log4q/Log4q\\.qm\n", out, out);
+%endif
+        assertRegex("(^|\n)attached: 1\n", out, out);
+        assertRegex("(^|\n)end\n", out, out);
+        assertFalse(out =~ /unhandled QORE/, out);
+        assertFalse(out =~ /jni-dbg: the shutdown window hook/, out);
+        if (out !~ /(^|\n)debug: True\n/) {
+            assertRegex("(^|\n)debug: False\n", out, out);
+            testSkip("the jni module's debug diagnostics require a debug build");
+        }
+        assertRegex("(^|\n)probe: ok: [^\n]*Could not deliver a Log4j event to Qore[^\n]*"
+            "could not execute Qore callback; the Qore library or JNI module has been shut down", out, out);
+        assertRegex("(^|\n)jni-dbg: global context Programs created: 1 deleted: 1\n", out, out);
     }
 
     #! runs shutdown-child.q with \a child_case and checks that it ends without an error

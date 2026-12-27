@@ -2910,7 +2910,8 @@ int QoreJdbcStatement::bindParamSingleValue(Env& env, int column, QoreValue arg,
 
         case NT_STRING: {
             // the string can be in any encoding, and have NUL characters
-            LocalReference<jstring> jstr = env.newString(*arg.get<const QoreStringNode>());
+            QoreStringValueHelper str(arg);
+            LocalReference<jstring> jstr = env.newString(**str);
             jargs[1].l = jstr;
             env.callVoidMethod(stmt, Globals::methodPreparedStatementSetString, &jargs[0]);
             break;

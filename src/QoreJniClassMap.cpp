@@ -2304,11 +2304,13 @@ void jni_get_exception_text(ExceptionSink& xsink, std::string& err, std::string&
     try {
         QoreValue v = xsink.getExceptionErr();
         if (v.getType() == NT_STRING) {
-            err = v.get<const QoreStringNode>()->c_str();
+            QoreStringValueHelper str(v);
+            err = str->c_str();
         }
         v = xsink.getExceptionDesc();
         if (v.getType() == NT_STRING) {
-            desc = v.get<const QoreStringNode>()->c_str();
+            QoreStringValueHelper str(v);
+            desc = str->c_str();
         }
     } catch (...) {
         // the text could not be allocated: the error is described as unknown

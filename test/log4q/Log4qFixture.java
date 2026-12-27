@@ -108,6 +108,60 @@ public final class Log4qFixture implements AutoCloseable {
         }
     }
 
+    /** Runs fromJavaThread() while capturing Log4j status errors reported during the delivery. */
+    public String fromJavaThreadAndCaptureError() throws InterruptedException {
+        StringBuilder report = new StringBuilder();
+        StatusListener listener = new StatusListener() {
+            @Override public Level getStatusLevel() { return Level.ERROR; }
+            @Override public void close() {}
+            @Override public void log(StatusData data) { report.append(data.getFormattedStatus()); }
+        };
+        StatusLogger status = StatusLogger.getLogger();
+        status.registerListener(listener);
+        try {
+            fromJavaThread();
+        } finally {
+            status.removeListener(listener);
+        }
+        return report.toString();
+    }
+
+    /** Returns a Runnable that releases a waiting Java daemon thread to log an event during the jni module's
+     * shutdown window (see Jni::dbg_jni_set_shutdown_window_hook()) and prints the result on stderr. */
+    public Runnable shutdownWindowProbe() {
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        String[] result = new String[] { "no result from the Java thread" };
+        Thread thread = new Thread(() -> {
+            try {
+                go.await();
+            } catch (InterruptedException e) {
+                result[0] = "interrupted";
+                return;
+            }
+            try {
+                String report = fromJavaThreadAndCaptureError();
+                result[0] = "ok: " + report.replace('\r', ' ').replace('\n', ' ').trim();
+            } catch (Throwable t) {
+                result[0] = t.getClass().getName() + ": " + t.getMessage();
+            }
+        }, "log4q-shutdown-probe");
+        thread.setDaemon(true);
+        thread.start();
+        return () -> {
+            go.countDown();
+            try {
+                thread.join(10000);
+                if (thread.isAlive()) {
+                    result[0] = "timed out waiting for Java logging thread";
+                }
+            } catch (InterruptedException e) {
+                result[0] = "interrupted while waiting";
+            }
+            System.err.println("probe: " + result[0]);
+            System.err.flush();
+        };
+    }
+
     @Override public void close() {
         context.stop();
     }

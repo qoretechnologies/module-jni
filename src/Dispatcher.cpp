@@ -140,21 +140,25 @@ static jclass jni_boxed_return_class(Env& env, jclass rtype) {
 }
 
 jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jobjectArray jargs) {
-    if (q_libqore_shutdown() || Globals::isShuttingDown()) {
-        jni_throw_runtime_exception(*env, "could not execute Qore callback; the "
-            "Qore library or JNI module has been shut down");
-        return nullptr;
-    }
-
     // attaches a Java thread to Qore for the call, and detaches it at the end only if it was attached here: a
     // callback on a Java thread can make a Java call that calls back into Qore on the same thread, and the inner
-    // callback must leave the thread attached for the outer one
+    // callback must leave the thread attached for the outer one.  Hold the shutdown gate across the attach so that
+    // qore_cleanup() does not start tearing down Qore between the shutdown check and attaching the thread (qore#9368);
+    // the gate is released before entering a Program or running Qore code.
     QoreThreadAttachHelper attach_helper;
-    try {
-        attach_helper.attach();
-    } catch (Exception& e) {
-        jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
-        return nullptr;
+    {
+        std::shared_lock<std::shared_mutex> gate;
+        if (!Globals::enterShutdownGate(gate)) {
+            jni_throw_runtime_exception(*env, "could not execute Qore callback; the "
+                "Qore library or JNI module has been shut down");
+            return nullptr;
+        }
+        try {
+            attach_helper.attach();
+        } catch (Exception& e) {
+            jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
+            return nullptr;
+        }
     }
 
     QoreJniStackLocationHelper slh;
@@ -230,6 +234,14 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
             ReferenceHolder<> val(&xsink);
             Array::getList(val, env, jargs, env.getObjectClass(jargs), pgm);
             args->push(val.release(), &xsink);
+        }
+
+        // Narrow the window between releasing the shutdown gate above and invoking the callback (cleanup can start
+        // right after this check).
+        if (q_libqore_shutdown() || Globals::isShuttingDown()) {
+            jni_throw_runtime_exception(*env, "could not execute Qore callback; the "
+                "Qore library or JNI module has been shut down");
+            return nullptr;
         }
 
         ValueHolder qv(callback->execValue(*args, &xsink), &xsink);

@@ -1,0 +1,130 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# A string of up to six bytes can be stored in the value itself, without a string object.  The module reads such a
+# string as any other one where it takes a value from Qore code.  Only a debug build of the Qore library can make sure
+# that a string is stored this way (dbg_make_short_string()).
+
+%modern
+%requires qore >= 3.0
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires jni
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import org.qore.jni.test.Utf8Driver
+%exec-class JniShortStringsTest
+
+class JniShortStringsTest inherits QUnit::Test {
+    private {
+        #! strings of zero to six bytes
+        const Strings = ("", "a", "12", "abc", "ř€", "abcdef", "😀b");
+    }
+
+    constructor() : Test("JniShortStringsTest", "1.0", \ARGV) {
+        addTestCase("a bound string", \bindTest());
+        addTestCase("the lob-max-size option", \lobMaxSizeTest());
+        addTestCase("the no-process-defaults option", \noProcessDefaultsTest());
+        addTestCase("the entries of a CreatorClasspath", \creatorClasspathTest());
+        addTestCase("the arguments of the debug functions of the module", \debugFunctionTest());
+        set_return_value(main());
+    }
+
+    #! returns the string stored in the value itself
+    private string short(string str) {
+        if (!exists_function("dbg_make_short_string")) {
+            testSkip("the test needs a debug build of the Qore library");
+        }
+        return call_function("dbg_make_short_string", str);
+    }
+
+    private Datasource datasource() {
+        Utf8Driver::install();
+        Utf8Driver::labels = ("value",);
+        Datasource ds("jdbc", "user", "pass", "qore-utf8:db");
+        ds.open();
+        return ds;
+    }
+
+    bindTest() {
+        short("");
+        Datasource ds = datasource();
+        on_exit ds.rollback();
+        foreach string str in (Strings) {
+            assertEq({"value": str}, ds.selectRow("select %v", short(str)), sprintf("%y", str));
+        }
+        # several at once, with a longer string between them
+        Utf8Driver::labels = ("a", "b", "c");
+        assertEq({"a": "x", "b": "a longer string", "c": "yz"},
+            ds.selectRow("select %v, %v, %v", short("x"), "a longer string", short("yz")));
+    }
+
+    lobMaxSizeTest() {
+        short("");
+        Datasource ds = datasource();
+        on_exit ds.rollback();
+        ds.setOption("lob-max-size", short("9"));
+        assertEq(9, ds.getOption("lob-max-size"));
+        ds.setOption("lob-max-size", short("123456"));
+        assertEq(123456, ds.getOption("lob-max-size"));
+        foreach string str in (("", "0", "2G", "-5", " 5")) {
+            assertThrows("JDBC-OPTION-ERROR", sprintf("positive integer.* '%s'$", str), \ds.setOption(),
+                ("lob-max-size", short(str)), sprintf("%y", str));
+        }
+        assertEq(123456, ds.getOption("lob-max-size"));
+    }
+
+    noProcessDefaultsTest() {
+        short("");
+        Datasource ds = datasource();
+        on_exit ds.rollback();
+        foreach string str in (("true", "YES", "on", "1", " 1 ")) {
+            ds.setOption("no-process-defaults", False);
+            ds.setOption("no-process-defaults", short(str));
+            assertTrue(ds.getOption("no-process-defaults"), sprintf("%y", str));
+        }
+        foreach string str in (("false", "No", "off", "0", " 0 ")) {
+            ds.setOption("no-process-defaults", True);
+            ds.setOption("no-process-defaults", short(str));
+            assertFalse(ds.getOption("no-process-defaults"), sprintf("%y", str));
+        }
+        foreach string str in (("", "maybe", "2", "tru")) {
+            assertThrows("JDBC-OPTION-ERROR", "must be a boolean or one of the texts", \ds.setOption(),
+                ("no-process-defaults", short(str)), sprintf("%y", str));
+        }
+        # an error changes nothing
+        assertFalse(ds.getOption("no-process-defaults"));
+    }
+
+    creatorClasspathTest() {
+        list<string> entries = map short($1), ("a.jar", "", "b", "abcdef");
+        Jni::org::qore::jni::CreatorClasspath cp(entries);
+        foreach string str in (("a.jar", "b", "abcdef")) {
+            assertTrue(cp.covers(short(str)), str);
+        }
+        assertFalse(cp.covers(short("c")));
+        assertTrue(cp.equals(entries));
+        assertTrue(cp.equals(("a.jar", "b", "abcdef")), "strings that are string objects");
+        assertFalse(cp.equals((short("b"), short("a.jar"), short("abcdef"))), "another order");
+        assertFalse(cp.equals((short("a.jar"), short("b"), short("abcdeg"))), "another entry");
+        assertFalse(cp.equals((short("a.jar"), short("b"))), "an entry less");
+        # an entry with a NUL character is refused
+        assertThrows("JNI-ERROR", sub () { new Jni::org::qore::jni::CreatorClasspath(short("a\0b")); });
+    }
+
+    debugFunctionTest() {
+        short("");
+        if (!exists_function("Jni::org::qore::jni::dbg_jni_live_count")) {
+            testSkip("the test needs a debug build of the jni module");
+        }
+        assertEq(call_function("Jni::org::qore::jni::dbg_jni_live_count", "class"),
+            call_function("Jni::org::qore::jni::dbg_jni_live_count", short("class")));
+        assertGt(0, call_function("Jni::org::qore::jni::dbg_jni_live_count", short("class")));
+        # an unknown name is reported as it is given
+        assertThrows("DBG-JNI-FAIL-POINT-ERROR", "unknown point 'none'", \call_function(),
+            ("Jni::org::qore::jni::dbg_jni_fail_point", short("none")));
+        # no argument: the fail point is removed
+        call_function("Jni::org::qore::jni::dbg_jni_fail_point");
+    }
+}

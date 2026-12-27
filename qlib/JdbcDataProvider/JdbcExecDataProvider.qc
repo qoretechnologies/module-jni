@@ -147,14 +147,14 @@ public class JdbcExecDataProvider inherits DataProvider::AbstractDataProvider {
     /** @return the request type for this provider
     */
     private *AbstractDataProviderType getRequestTypeImpl() {
-        return new HashDataType("JdbcExecRequest", RequestFields);
+        return (new HashDataType("JdbcExecRequest")).addQoreFields(RequestFields);
     }
 
     #! Returns the description of a response message, if this object represents a response message
     /** @return the response type for this response message
     */
     private *AbstractDataProviderType getResponseTypeImpl() {
-        return new HashDataType("JdbcExecResponse", ResponseFields);
+        return (new HashDataType("JdbcExecResponse")).addQoreFields(ResponseFields);
     }
 }
 }

@@ -55,6 +55,7 @@ public class CamelDataProviderTest inherits QUnit::Test {
         addTestCase("file endpoint defaults and URI options", \testFileOptions());
         addTestCase("context lifecycle", \testContextLifecycle());
         addTestCase("send via direct", \testSendViaDirect());
+        addTestCase("request and response types", \testTypes());
         addTestCase("routes list", \testRoutesList());
         addTestCase("endpoint credentials masked in errors", \testErrorsMasked());
         addTestCase("endpoint credentials masked in routes", \testRoutesMasked());
@@ -110,6 +111,26 @@ public class CamelDataProviderTest inherits QUnit::Test {
             "body": "Hello Camel",
         });
         assertTrue(result instanceof hash);
+    }
+
+    #! the types of the producer have their fields, and requests are checked with them (qore#10125)
+    private testTypes() {
+        CamelDataProvider dp();
+        on_exit delete dp;
+        AbstractDataProvider producer = dp.getChildProvider("producer");
+        assertEq(("endpoint", "body", "headers"), keys producer.getRequestType().getFields());
+        assertEq(("body", "headers"), keys producer.getResponseType().getFields());
+
+        hash<auto> result = producer.doRequest({
+            "endpoint": "seda:t10125",
+            "body": "Hello Camel",
+            "headers": {"invented": "1"},
+        });
+        assertEq("Hello Camel", result.body);
+        assertEq("1", result.headers.invented);
+        assertEq(result, producer.getResponseType().acceptsValue(result));
+        assertThrows("TYPE-VALUE-ERROR", \producer.doRequest(),
+            {"endpoint": "seda:t10125", "body": "b", "headers": "invented"});
     }
 
     private testRoutesList() {

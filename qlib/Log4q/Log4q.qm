@@ -333,7 +333,9 @@ public namespace Log4q {
         /** A subclass that overrides close() does not keep the registration attached: the destructor closes it
             without calling close(), so a subclass that adds its own cleanup to close() must also do it in its own
             destructor.  A registration released after Qore has deleted the module at shutdown (one that a module
-            keeps) is not closed: the jni module's shutdown releases it.
+            keeps) is not closed: the jni module's shutdown releases it, and any Java log events that arrive after
+            the owning Program is gone or during shutdown are refused without touching freed Program state and
+            reported to the appender's Log4j error handler.
         */
         destructor() {
             closeAttachment();

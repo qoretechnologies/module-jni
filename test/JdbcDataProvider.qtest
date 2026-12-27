@@ -76,6 +76,7 @@ public class JdbcDataProviderTest inherits QUnit::Test {
         addTestCase("query provider", \testQueryProvider());
         addTestCase("tables provider", \testTablesProvider());
         addTestCase("table provider info", \testTableProviderInfo());
+        addTestCase("request and response types", \testTypes());
         addTestCase("query executor: update counts of all statements", \testQueryExecutorCounts());
         addTestCase("query executor: errors of later statements", \testQueryExecutorErrors());
         addTestCase("query executor: a query returns one result set", \testQueryExecutorOneResultSet());
@@ -107,6 +108,30 @@ public class JdbcDataProviderTest inherits QUnit::Test {
                 "url": "jdbc:postgresql://localhost/test",
             });
         });
+    }
+
+    #! the types of the query and exec providers have their fields, and requests are checked with them (qore#10125)
+    private testTypes() {
+        JdbcTransactionDriver::reset();
+        JdbcQueryExecutor executor(JdbcTransactionDriver::open());
+
+        AbstractDataProvider dp = new JdbcQueryDataProvider(executor);
+        assertEq(("sql", "args"), keys dp.getRequestType().getFields());
+        assertEq(("rows", "row_count"), keys dp.getResponseType().getFields());
+        hash<auto> result = dp.doRequest({"sql": "multi:rs=a:1,2"});
+        assertEq({"rows": ({"a": 1}, {"a": 2}), "row_count": 2}, result);
+        assertEq(result, dp.getResponseType().acceptsValue(result));
+        assertEq(2, dp.doRequest({"sql": "multi:rs=a:1,2", "args": (1,)}).row_count);
+        assertThrows("TYPE-VALUE-ERROR", \dp.doRequest(), {"sql": "multi:rs=a:1", "args": "invented"});
+
+        dp = new JdbcExecDataProvider(executor);
+        assertEq(("sql", "args"), keys dp.getRequestType().getFields());
+        assertEq(("affected_rows", "success"), keys dp.getResponseType().getFields());
+        result = dp.doRequest({"sql": "multi:count=2;count=3"});
+        assertEq({"affected_rows": 5, "success": True}, result);
+        assertEq(result, dp.getResponseType().acceptsValue(result));
+        assertEq(5, dp.doRequest({"sql": "multi:count=2;count=3", "args": (1,)}).affected_rows);
+        assertThrows("TYPE-VALUE-ERROR", \dp.doRequest(), {"sql": "multi:count=1", "args": "invented"});
     }
 
     #! statements with scripted results ("multi:" SQL; see JdbcTransactionDriver); like the SQL Server driver, the

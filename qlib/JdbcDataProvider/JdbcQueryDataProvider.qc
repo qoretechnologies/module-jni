@@ -146,14 +146,14 @@ public class JdbcQueryDataProvider inherits DataProvider::AbstractDataProvider {
     /** @return the request type for this provider
     */
     private *AbstractDataProviderType getRequestTypeImpl() {
-        return new HashDataType("JdbcQueryRequest", RequestFields);
+        return (new HashDataType("JdbcQueryRequest")).addQoreFields(RequestFields);
     }
 
     #! Returns the description of a response message, if this object represents a response message
     /** @return the response type for this response message
     */
     private *AbstractDataProviderType getResponseTypeImpl() {
-        return new HashDataType("JdbcQueryResponse", ResponseFields);
+        return (new HashDataType("JdbcQueryResponse")).addQoreFields(ResponseFields);
     }
 }
 }
