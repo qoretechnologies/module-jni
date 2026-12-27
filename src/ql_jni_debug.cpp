@@ -57,7 +57,31 @@
 #include <thread>
 #include <cstring>
 #include <cstdio>
+#include <cassert>
 #include <cstdlib>
+
+//! A string argument of a debug function; no string if the argument is missing or has another type
+/** A string of up to six bytes can be stored in the value itself, without a node
+*/
+class DbgJniStringArg {
+public:
+    DLLLOCAL DbgJniStringArg(const QoreValue v) : str(v), is_string(v.getType() == NT_STRING) {
+    }
+
+    DLLLOCAL const QoreStringNode* operator->() {
+        assert(is_string);
+        return *str;
+    }
+
+    //! returns nullptr if there is no string
+    DLLLOCAL operator const QoreStringNode*() {
+        return is_string ? *str : nullptr;
+    }
+
+private:
+    QoreStringNodeValueHelper str;
+    bool is_string;
+};
 
 //! Returns the number of Programs holding entries in the module root namespace cache
 /** The cache is keyed by the raw QoreProgram pointer, so an entry that outlives its Program is a
@@ -78,7 +102,7 @@ static QoreValue f_dbg_jni_module_root_ns_cache_size(const QoreListNode* args, R
 static QoreValue f_dbg_jni_type_name_names_unbound_pending(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
 #ifdef _QORE_HAS_PENDING_CLASS_TYPE
-    const QoreStringNode* name = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg name(get_param_value(args, 0));
     TempEncodingHelper str(name, QCS_UTF8, xsink);
     if (*xsink) {
         return QoreValue();
@@ -169,7 +193,8 @@ static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeCon
     QoreValue point_arg = get_param_value(args, 1);
     DbgJniGatePoint point = DbgJniGatePoint::Lookup;
     if (point_arg.getType() == NT_STRING) {
-        const char* p = point_arg.get<const QoreStringNode>()->c_str();
+        DbgJniStringArg point_str(point_arg);
+        const char* p = point_str->c_str();
         if (!strcmp(p, "entry")) {
             point = DbgJniGatePoint::Entry;
         } else if (!strcmp(p, "create")) {
@@ -241,7 +266,7 @@ static QoreValue f_dbg_jni_import_into_program(const QoreListNode* args, Runtime
     if (!pgm) {
         return QoreValue();
     }
-    const QoreStringNode* import = get_param_value(args, 1).get<const QoreStringNode>();
+    DbgJniStringArg import(get_param_value(args, 1));
     TempEncodingHelper str(import, QCS_UTF8, xsink);
     if (*xsink) {
         return QoreValue();
@@ -261,7 +286,7 @@ static QoreValue f_dbg_jni_get_class_ptr(const QoreListNode* args, RuntimeConfig
     if (!pgm) {
         return QoreValue();
     }
-    const QoreStringNode* path = get_param_value(args, 1).get<const QoreStringNode>();
+    DbgJniStringArg path(get_param_value(args, 1));
     TempEncodingHelper str(path, QCS_UTF8, xsink);
     if (*xsink) {
         return QoreValue();
@@ -289,7 +314,7 @@ static QoreValue f_dbg_jni_get_class_flags(const QoreListNode* args, RuntimeConf
     if (!pgm) {
         return QoreValue();
     }
-    const QoreStringNode* path = get_param_value(args, 1).get<const QoreStringNode>();
+    DbgJniStringArg path(get_param_value(args, 1));
     TempEncodingHelper str(path, QCS_UTF8, xsink);
     if (*xsink) {
         return QoreValue();
@@ -410,7 +435,7 @@ std::atomic<bool> dbg_jni_find_class_fail_set{false};
     test/jni-native-exception.qtest.  DEBUG builds only.
 */
 static QoreValue f_dbg_jni_fail_find_class(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
-    const QoreStringNode* name = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg name(get_param_value(args, 0));
     std::lock_guard<std::mutex> guard(find_class_fail_lock);
     if (name) {
         find_class_fail_name.assign(name->c_str(), name->size());
@@ -461,7 +486,7 @@ static thread_local DbgJniNativeThrow native_throw = DbgJniNativeThrow::None;
     only.
 */
 static QoreValue f_dbg_jni_native_throw(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
-    const QoreStringNode* kind = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg kind(get_param_value(args, 0));
     if (!kind) {
         native_throw = DbgJniNativeThrow::None;
         return QoreValue();
@@ -673,7 +698,7 @@ QoreStringNode* dbg_jni_set_env_fail_point() {
     test/jni-cpp-exception-escape.qtest.  DEBUG builds only.
 */
 static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
-    const QoreStringNode* point = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg point(get_param_value(args, 0));
     if (!point) {
         std::lock_guard<std::mutex> guard(fail_point_lock);
         dbg_jni_fail_point_set.store(false, std::memory_order_release);
@@ -685,7 +710,7 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "skip %lld is negative", static_cast<long long>(skip));
         return QoreValue();
     }
-    const QoreStringNode* then = get_param_value(args, 2).get<const QoreStringNode>();
+    DbgJniStringArg then(get_param_value(args, 2));
     if (int rc = dbg_jni_set_fail_point(point->c_str(), skip, then ? then->c_str() : nullptr)) {
         xsink->raiseException("DBG-JNI-FAIL-POINT-ERROR", "unknown point '%s'; expecting \"attach\", "
             "\"program-data\", \"program-copy\", \"native-cleanup-start\", \"native-cleanup-start-oom\", "
@@ -794,7 +819,7 @@ std::atomic<int64> dbg_jni_jdbc_column_lists{0};
     Jni::org::qore::jni::CreatorClasspath objects; qore#8872).  DEBUG builds only.
 */
 static QoreValue f_dbg_jni_live_count(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
-    const QoreStringNode* kind = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg kind(get_param_value(args, 0));
     if (!strcmp(kind->c_str(), "class")) {
         return DbgJniLiveCount<jni::JniQoreClass>::get();
     }
@@ -1411,7 +1436,7 @@ static void dbg_jni_run_class_gate(const std::string& key) {
 //! are added (qore#7703)
 static QoreValue f_dbg_jni_arm_class_build_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     std::lock_guard<std::mutex> lock(class_build_gate_lock);
     class_build_gates[jpath->c_str()] = ClassBuildGate();
     dbg_jni_class_build_gate_set.store(true, std::memory_order_release);
@@ -1422,7 +1447,7 @@ static QoreValue f_dbg_jni_arm_class_build_gate(const QoreListNode* args, Runtim
 //! elapses first
 static QoreValue f_dbg_jni_wait_class_build_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
     std::string name(jpath->c_str());
     std::unique_lock<std::mutex> lock(class_build_gate_lock);
@@ -1438,7 +1463,7 @@ static QoreValue f_dbg_jni_wait_class_build_gate(const QoreListNode* args, Runti
 //! Releases the thread held by the gate of the given class
 static QoreValue f_dbg_jni_release_class_build_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     std::lock_guard<std::mutex> lock(class_build_gate_lock);
     auto i = class_build_gates.find(jpath->c_str());
     if (i != class_build_gates.end()) {
@@ -1470,7 +1495,7 @@ void dbg_jni_class_create_waiting(const char* jpath) {
 //! such waits so far; returns 0 if \a timeout_ms (if not negative) elapses first
 static QoreValue f_dbg_jni_wait_class_create_waiter(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
     std::string name(jpath->c_str());
     std::unique_lock<std::mutex> lock(class_build_gate_lock);
@@ -1498,7 +1523,7 @@ static QoreValue f_dbg_jni_sync_class_map_lock(const QoreListNode* args, Runtime
 //! thread, with no lock held (qore#8135)
 static QoreValue f_dbg_jni_arm_class_wake_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     std::lock_guard<std::mutex> lock(class_build_gate_lock);
     class_build_gates[dbg_jni_wake_gate_key(jpath->c_str())] = ClassBuildGate();
     dbg_jni_class_build_gate_set.store(true, std::memory_order_release);
@@ -1509,7 +1534,7 @@ static QoreValue f_dbg_jni_arm_class_wake_gate(const QoreListNode* args, Runtime
 //! negative) elapses first
 static QoreValue f_dbg_jni_wait_class_wake_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
     std::string name = dbg_jni_wake_gate_key(jpath->c_str());
     std::unique_lock<std::mutex> lock(class_build_gate_lock);
@@ -1525,7 +1550,7 @@ static QoreValue f_dbg_jni_wait_class_wake_gate(const QoreListNode* args, Runtim
 //! Releases the thread held by the wake gate of the given class
 static QoreValue f_dbg_jni_release_class_wake_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     std::lock_guard<std::mutex> lock(class_build_gate_lock);
     auto i = class_build_gates.find(dbg_jni_wake_gate_key(jpath->c_str()));
     if (i != class_build_gates.end()) {
@@ -1618,7 +1643,7 @@ void dbg_jni_run_class_publish_gate(const char* jpath) {
 //! published (qore#7703)
 static QoreValue f_dbg_jni_arm_class_publish_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     std::lock_guard<std::mutex> lock(class_build_gate_lock);
     class_build_gates[dbg_jni_publish_gate_key(jpath->c_str())] = ClassBuildGate();
     dbg_jni_class_build_gate_set.store(true, std::memory_order_release);
@@ -1629,7 +1654,7 @@ static QoreValue f_dbg_jni_arm_class_publish_gate(const QoreListNode* args, Runt
 //! first (a hang guard: the test fails)
 static QoreValue f_dbg_jni_wait_class_publish_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     int64 timeout_ms = get_param_value(args, 1).getAsBigInt();
     std::string name = dbg_jni_publish_gate_key(jpath->c_str());
     std::unique_lock<std::mutex> lock(class_build_gate_lock);
@@ -1646,7 +1671,7 @@ static QoreValue f_dbg_jni_wait_class_publish_gate(const QoreListNode* args, Run
 //! Releases the thread held by the publication gate of the given class
 static QoreValue f_dbg_jni_release_class_publish_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     std::lock_guard<std::mutex> lock(class_build_gate_lock);
     auto i = class_build_gates.find(dbg_jni_publish_gate_key(jpath->c_str()));
     if (i != class_build_gates.end()) {
@@ -1659,7 +1684,7 @@ static QoreValue f_dbg_jni_release_class_publish_gate(const QoreListNode* args, 
 //! Returns the state of the class with the given internal name in the global class map, or in the current
 //! Program's if \a program is True: "none", "in-progress", "unusable" (qore#8872) or "created" (qore#7703)
 static QoreValue f_dbg_jni_class_state(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     bool program = get_param_value(args, 1).getAsBool();
     return new QoreStringNode(jni::qjcm.dbgClassState(jpath->c_str(), program ? getProgram() : nullptr));
 }
@@ -1668,7 +1693,7 @@ static QoreValue f_dbg_jni_class_state(const QoreListNode* args, RuntimeConfig& 
 //! or in the current Program's if \a program is True: "none", "unbound" or "bound" (qore#7703)
 static QoreValue f_dbg_jni_pending_class_state(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     bool program = get_param_value(args, 1).getAsBool();
     return new QoreStringNode(jni::qjcm.dbgPendingClassState(jpath->c_str(), program ? getProgram() : nullptr));
 }
@@ -1690,7 +1715,7 @@ static const QoreClass* dbg_jni_find_class(const QoreStringNode* path, Exception
 
 //! Returns the API hash of the class with the given path in the current Program, as a hex string (qore#7703)
 static QoreValue f_dbg_jni_get_class_hash(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
-    const QoreClass* cls = dbg_jni_find_class(get_param_value(args, 0).get<const QoreStringNode>(), xsink);
+    const QoreClass* cls = dbg_jni_find_class(DbgJniStringArg(get_param_value(args, 0)), xsink);
     if (!cls) {
         return QoreValue();
     }
@@ -1704,11 +1729,11 @@ static QoreValue f_dbg_jni_get_class_hash(const QoreListNode* args, RuntimeConfi
 //! otherwise "other" (qore#7703)
 static QoreValue f_dbg_jni_class_member_kind(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreClass* cls = dbg_jni_find_class(get_param_value(args, 0).get<const QoreStringNode>(), xsink);
+    const QoreClass* cls = dbg_jni_find_class(DbgJniStringArg(get_param_value(args, 0)), xsink);
     if (!cls) {
         return QoreValue();
     }
-    const QoreStringNode* name = get_param_value(args, 1).get<const QoreStringNode>();
+    DbgJniStringArg name(get_param_value(args, 1));
     return new QoreStringNode(cls->findConstant(name->c_str()) ? "constant" : "other");
 }
 
@@ -1942,7 +1967,7 @@ void dbg_jni_abstract_resolve_leave(const QoreClass& qc, bool copy) noexcept {
 //! most resolutions in progress at once (qore#7993)
 static QoreValue f_dbg_jni_arm_abstract_resolve_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
-    const QoreStringNode* jpath = get_param_value(args, 0).get<const QoreStringNode>();
+    DbgJniStringArg jpath(get_param_value(args, 0));
     std::lock_guard<std::mutex> lock(ar_lock);
     if (ar_gate_entered && !ar_gate_released) {
         return xsink->raiseException("DBG-JNI-HOOK-ERROR", "the gate holds a thread");
