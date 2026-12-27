@@ -14,6 +14,10 @@
 #   QORE_TREE_TESTED_SHA   its commit
 # and every other job of the pipeline ends at once with success (tree-tested-skip.sh).
 #
+# Only the pipeline of a push counts, as only that one is sure to have run every test: a scheduled pipeline has no test
+# (check-java-dependencies), and a manual one can leave out jobs.  A pipeline that a trigger job started is not in the
+# answer; its result is part of the push pipeline's.
+#
 # It fails open: when the tree has no successful pipeline, or the pipelines cannot be read (no token, an API error),
 # tree-tested.env names no pipeline and the whole pipeline runs, as without this job.  The pipelines are read with the
 # job token, or with QORE_CI_READ_API_TOKEN (a read_api token, a masked CI variable) where the job token is refused.
@@ -41,7 +45,7 @@ set +x
 # a response is written only when its request succeeded, so that the partial output of a failed request is never
 # read as a pipeline list
 pipelines() {
-    url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/pipelines?sha=$1&status=success&per_page=20"
+    url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/pipelines?sha=$1&status=success&source=push&per_page=20"
     if [ -n "${CI_JOB_TOKEN:-}" ] \
         && body=$(curl -sf --max-time 30 --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "$url"); then
         printf '%s' "$body"
