@@ -354,7 +354,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
     private closeResources() {
         if (consumer) {
             try {
-                consumer.close();
+                Priv::JavaObjectCloser::close(consumer);
             } catch () {
                 # ignore
             }
@@ -362,7 +362,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         }
         if (listener_session) {
             try {
-                listener_session.close();
+                Priv::JavaObjectCloser::close(listener_session);
             } catch () {
                 # ignore
             }
@@ -370,7 +370,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         }
         if (listener_conn) {
             try {
-                listener_conn.close();
+                Priv::JavaObjectCloser::close(listener_conn);
             } catch () {
                 # ignore
             }

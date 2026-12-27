@@ -415,9 +415,16 @@ module WordDataProvider {
       Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
 
     @section WordDataProvider_v1_2 WordDataProvider Module Version 1.2
-    - a @ref WordDataProvider::WordWriteDataProvider "WordWriteDataProvider" that is released without a record does not
-      write its file or stream any more; \c commit() still writes a file without records
+    - a @ref WordDataProvider::WordWriteDataProvider "WordWriteDataProvider" writes its file or stream only with
+      \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
+      its file or stream as it was
       (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
+      \c finishCreate(), the release raises \c WORD-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
+      give up the records
+    - the location of an output file is checked when the provider is created, with the access and the directory of the code
+      that creates it, and is opened with them when the data are written; if writing fails, the location does not get a
+      part of the data as complete data
 
     @section WordDataProvider_v1_1 WordDataProvider Module Version 1.1
     - enabled DPQL search expressions for WordReadDataProvider

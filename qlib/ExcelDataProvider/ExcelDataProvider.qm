@@ -63,6 +63,9 @@ module ExcelDataProvider {
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init();
+
         # register the data provider factories
         DataProvider::registerFactory(new ExcelReadDataProviderFactory());
         DataProvider::registerFactory(new ExcelWriteDataProviderFactory());
@@ -741,13 +744,22 @@ module ExcelDataProvider {
     - an \c .xlsx workbook with a document type declaration, which the format does not allow, is refused
 
     @section ExcelDataProvider_v1_6 ExcelDataProvider v1.6
-    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" that is released
-      without a record does not write its file or stream any more; \c commit() still writes a file without records
+    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" writes its file or stream only with
+      \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
+      its file or stream as it was
       (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
+      \c finishCreate(), the release raises \c EXCEL-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
+      give up the records
+    - the location of an output file is checked when the provider is created, with the access and the directory of the code
+      that creates it, and is opened with them when the data are written; if writing fails, the location does not get a
+      part of the data as complete data
 
     @section ExcelDataProvider_v1_5 ExcelDataProvider v1.5
     - Searches on an @ref ExcelDataProvider::ExcelReadDataProvider without input return no records, while
       an explicitly supplied empty workbook still raises a read error (qore#10049).
+    - A provider's file and readers are closed, and their temporary files are deleted, also when the last reference to
+      the provider ends in code that it was lent to and that a sandbox refuses uncontrolled APIs.
 
     @section ExcelDataProvider_v1_4 ExcelDataProvider v1.4
     - a path-based @ref ExcelDataProvider::ExcelReadDataProvider can be searched first in a different thread

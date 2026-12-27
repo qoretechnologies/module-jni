@@ -109,7 +109,7 @@ public class OdsWorksheetReadDataProvider inherits DataProvider::AbstractDataPro
     #! Releases the workbook file, if any
     destructor() {
         if (file) {
-            file.close();
+            Priv::JavaObjectCloser::close(file);
         }
     }
 

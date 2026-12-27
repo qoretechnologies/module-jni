@@ -1410,56 +1410,88 @@ class MqttSharedClient {
         # (qore#9471)
         if (reconnector) {
             try {
-                reconnector.close();
+                Priv::JavaObjectCloser::close(reconnector);
             } catch (hash<ExceptionInfo> ex) {
                 MqttSharedClient::logReleaseError(client, l, "stopping the automatic reconnect of the client", ex);
             }
         }
+        # a thread that disconnects the client releases it
+        hash<auto> result;
+        on_exit if (!result.handed_over) {
+            delete client;
+        }
+        result = Priv::JavaObjectCloser::close(client, l);
+        # the logger is code from outside this module: it is called here, not where the client is closed
+        if (result.thread_err && l) {
+            l.error("MQTT: Error disconnecting from %y: the client cannot be disconnected on its callback thread, and "
+                "no thread could be started to disconnect it: %s: %s", result.uri, result.thread_err.err,
+                result.thread_err.desc);
+        }
+        if (result.err) {
+            throw result.err.err, result.err.desc, result.err.arg;
+        }
+        if (result.disconnected && l) {
+            l.debug("MQTT: Disconnected from %y", result.uri);
+        }
+    }
+
+    #! Disconnects a client that is connected, and closes it otherwise
+    /** The operation of Priv::JavaObjectCloser, which calls it also when sandboxed code that a provider was lent to
+        releases the client; the logger is not called here
+
+        @param c the client
+        @param l the logger for the thread that disconnects the client if this thread cannot
+
+        @return a hash with the following keys:
+        - \c uri: the URI of the server with its credentials masked, if the client was connected
+        - \c disconnected: @ref True if the client was disconnected
+        - \c handed_over: @ref True if a thread of its own disconnects and releases the client
+        - \c err: the error of the disconnect, if any
+        - \c thread_err: the error of the start of the thread, if any
+    */
+    static hash<auto> closeClient(MqttClient c, *LoggerInterface l) {
         bool connected;
         try {
-            connected = client.isConnected();
+            connected = c.isConnected();
         } catch (hash<ExceptionInfo> ex) {
             # the client is closed below
         }
         if (!connected) {
             # not connected: a reconnect attempt that is being made, if any, is aborted; each step is made also if
             # another one failed
-            on_exit delete client;
             try {
-                client.disconnectForcibly(0, 0, False);
+                c.disconnectForcibly(0, 0, False);
             } catch (hash<ExceptionInfo> ex) {
                 # the client is not connecting
             }
             try {
-                client.close();
+                c.close();
             } catch (hash<ExceptionInfo> ex) {
                 # the client could not be closed; it is released
             }
-            return;
+            return {};
         }
+        hash<auto> rv = {};
         try {
-            MqttSharedClient::disconnectClient(client, l);
+            rv.uri = Priv::ConnectionUrlMasker::maskUrl(c.getServerURI());
+            c.disconnect();
+            rv.disconnected = True;
         } catch (hash<ExceptionInfo> ex) {
             if (ex.arg instanceof MqttException && cast<MqttException>(ex.arg).getReasonCode() == 32107) {
                 # on the callback thread: a Java thread disconnects the client and releases it (not a Qore background
                 # thread: the module loads in Programs that may not start threads, PO_NO_THREAD_CONTROL)
                 try {
-                    MqttSharedClient::disconnectInThread(client, l);
-                    return;
+                    MqttSharedClient::disconnectInThread(c, l);
+                    rv.handed_over = True;
+                    return rv;
                 } catch (hash<ExceptionInfo> ex1) {
                     # the client is left connected: its threads run until the process ends
-                    if (l) {
-                        l.error("MQTT: Error disconnecting from %y: the client cannot be disconnected on its callback "
-                            "thread, and no thread could be started to disconnect it: %s: %s",
-                            Priv::ConnectionUrlMasker::maskUrl(client.getServerURI()),
-                            ex1.err, ex1.desc);
-                    }
+                    rv.thread_err = ex1;
                 }
             }
-            delete client;
-            rethrow;
+            rv.err = ex;
         }
-        delete client;
+        return rv;
     }
 
     #! Logs an error of the release of the client; an error of the logger is not raised
@@ -1487,7 +1519,7 @@ class MqttSharedClient {
                 # the logger is released when the thread is done, not when Java collects the thread
                 on_exit remove bl;
                 try {
-                    MqttSharedClient::disconnectClient(c, bl, True);
+                    MqttSharedClient::disconnectClient(c, bl);
                 } catch (hash<ExceptionInfo> ex) {
                     # the thread has no caller: an error of the logger is not raised
                 }
@@ -1496,32 +1528,22 @@ class MqttSharedClient {
         t.start();
     }
 
-    #! Disconnects the client and logs it
+    #! Disconnects the client, logs the result and releases the client; called in a thread of its own
     /** @param c the client
         @param l the logger for the disconnect message
-        @param release if the client is released when it is disconnected, in a thread of its own, where an error is
-        logged
     */
-    private:internal static disconnectClient(MqttClient c, *LoggerInterface l, *bool release) {
-        if (release) {
-            on_exit delete c;
-            *string uri;
-            try {
-                uri = Priv::ConnectionUrlMasker::maskUrl(c.getServerURI());
-                c.disconnect();
-            } catch (hash<ExceptionInfo> ex) {
-                if (l) {
-                    l.error("MQTT: Error disconnecting from %y: %s: %s", uri, ex.err, ex.desc);
-                }
-                return;
-            }
+    private:internal static disconnectClient(MqttClient c, *LoggerInterface l) {
+        on_exit delete c;
+        *string uri;
+        try {
+            uri = Priv::ConnectionUrlMasker::maskUrl(c.getServerURI());
+            c.disconnect();
+        } catch (hash<ExceptionInfo> ex) {
             if (l) {
-                l.debug("MQTT: Disconnected from %y", uri);
+                l.error("MQTT: Error disconnecting from %y: %s: %s", uri, ex.err, ex.desc);
             }
             return;
         }
-        string uri = Priv::ConnectionUrlMasker::maskUrl(c.getServerURI());
-        c.disconnect();
         if (l) {
             l.debug("MQTT: Disconnected from %y", uri);
         }
@@ -1649,5 +1671,20 @@ class MqttSharedClient {
             reconnector.setLogger(logger);
         }
     }
+}
+}
+
+namespace Priv {
+#! Closes a client or the automatic reconnect of a client; the operation of JavaObjectCloser in this module
+/** @param obj the client or its MqttReconnector
+    @param arg the logger for the close of a client, if any
+
+    @return the result of MqttSharedClient::closeClient() for a client
+*/
+auto sub close_mqtt_object(object obj, auto arg) {
+    if (obj instanceof MqttClient) {
+        return MqttSharedClient::closeClient(obj, arg);
+    }
+    obj.close();
 }
 }

@@ -37,6 +37,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
+%requires FileLocationHandler
 %requires Util
 %requires FsUtil
 %requires DataProvider

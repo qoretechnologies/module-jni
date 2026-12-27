@@ -53,8 +53,7 @@ public class OpcUaConnectionWrapper {
     */
     destructor() {
         try {
-            AbstractOpcUaDataProvider::awaitFutureWithDeadline(client.disconnectAsync(), disconnect_timeout,
-                "OPC UA disconnect");
+            Priv::JavaObjectCloser::close(client, disconnect_timeout);
         } catch (hash<ExceptionInfo> ex) {
             # the client is released in any case
         }
@@ -64,5 +63,20 @@ public class OpcUaConnectionWrapper {
     auto methodGate(string method, ...) {
         return call_object_method_args(client, method, argv);
     }
+}
+}
+
+namespace Priv {
+#! Stops a server or disconnects a client; the operation of JavaObjectCloser in this module
+/** @param obj the server or client
+    @param timeout_ms the deadline in milliseconds of the disconnect of a client
+*/
+nothing sub close_opcua_object(object obj, *int timeout_ms) {
+    if (obj instanceof GenericServer) {
+        obj.stop();
+        return;
+    }
+    AbstractOpcUaDataProvider::awaitFutureWithDeadline(obj.disconnectAsync(), timeout_ms ?? 10000,
+        "OPC UA disconnect");
 }
 }

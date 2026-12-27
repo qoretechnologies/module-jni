@@ -24,6 +24,8 @@
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import java.util.logging.Level
 
+%include LentClientCloseTest.qc
+
 %exec-class MqttDataProviderTest
 
 public class MqttDataProviderTest inherits QUnit::Test {
@@ -192,6 +194,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("fake broker: an error of the reconnect cycle of a client that only publishes is logged",
             \fakeBrokerPublishOnlyCycleErrorTest());
 
+        addTestCase("a provider that was lent to restricted code is deleted", \closeLentTest());
+
         try {
             setupConnection();
         } catch (hash<ExceptionInfo> ex) {
@@ -208,6 +212,35 @@ public class MqttDataProviderTest inherits QUnit::Test {
 
         # Return for compatibility with test harness that checks return value.
         set_return_value(main());
+    }
+
+    #! the client is disconnected if the last reference to the provider ends in code that it was lent to
+    closeLentTest() {
+        # the restrictions x with and without a sandbox manager x the ways in which the last reference ends
+        MqttFakeBroker broker(LentClientCloseTest::ParseOptions.size() * 2 * LentClientCloseTest::Ways.size());
+        on_exit broker.waitDone();
+        bool connected = False;
+        int checked = 0;
+        LentClientCloseTest::check(self, "client", AbstractDataProvider sub () {
+            MqttDataProvider dp({"url": broker.url, "client_id": "lent", "subscription_topic": "t"});
+            dp.registerObserver(new LentObserver());
+            dp.observersReady();
+            broker.waitFor("SUBSCRIBE");
+            connected = True;
+            return dp;
+        }, int sub () {
+            # called before the provider is made, while its client is connected and after the provider is deleted
+            if (connected && broker.getConnections() == checked) {
+                try {
+                    broker.waitFor("DISCONNECT");
+                    connected = False;
+                } catch (hash<ExceptionInfo> ex) {
+                    assertEq("QUEUE-TIMEOUT", ex.err);
+                }
+            }
+            checked = broker.getConnections();
+            return connected ? 1 : 0;
+        });
     }
 
     eventDataTypeFieldTest() {
@@ -4583,6 +4616,12 @@ components:
             sprintf("%s option should allow file data", name));
         assertTrue(opt.type[0].getTag(DTT_FromLocation) ?? False,
             sprintf("%s option should allow locations", name));
+    }
+}
+
+#! An observer, which makes a provider connect its client
+class LentObserver inherits Observer {
+    update(string event_id, hash<auto> data_) {
     }
 }
 

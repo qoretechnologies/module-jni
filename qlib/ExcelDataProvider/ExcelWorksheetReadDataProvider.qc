@@ -109,10 +109,10 @@ public class ExcelWorksheetReadDataProvider inherits DataProvider::AbstractDataP
     #! Releases the workbook file, if any
     destructor() {
         on_exit if (file) {
-            file.close();
+            Priv::JavaObjectCloser::close(file);
         }
         if (i) {
-            i.close();
+            Priv::JavaObjectCloser::close(i);
         }
     }
 

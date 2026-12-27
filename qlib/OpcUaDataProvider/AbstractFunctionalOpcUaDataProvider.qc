@@ -684,8 +684,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         if (opcClient()) {
             try {
                 # bounded so a dead server cannot hang stop()/teardown
-                awaitFutureWithDeadline(opcClient().disconnectAsync(), getConnectTimeout(opcOpts().connect_timeout),
-                    sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
+                Priv::JavaObjectCloser::close(opcClient(), getConnectTimeout(opcOpts().connect_timeout));
                 debug("OPC UA: Disconnected from %y", Priv::ConnectionUrlMasker::maskUrl(url));
             } catch () {
                 # ignore all disconnect errors during stop/destructor

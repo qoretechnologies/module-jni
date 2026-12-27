@@ -143,7 +143,7 @@ public class JmsSessionPool {
         AutoLock al(m);
         if (closed) {
             try {
-                session.close();
+                Priv::JavaObjectCloser::close(session);
             } catch () {
                 # ignore
             }
@@ -159,7 +159,7 @@ public class JmsSessionPool {
         closed = True;
         foreach Session session in (available) {
             try {
-                session.close();
+                Priv::JavaObjectCloser::close(session);
             } catch () {
                 # ignore
             }

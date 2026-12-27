@@ -276,7 +276,7 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         }
         if (jms_conn) {
             try {
-                jms_conn.close();
+                Priv::JavaObjectCloser::close(jms_conn);
             } catch () {
                 # ignore
             }

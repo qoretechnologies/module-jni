@@ -29,7 +29,7 @@
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
 %requires DocumentInputLimits
-%requires FileLocationHandler
+%requires FileLocationHandler >= 3.6
 %requires Util
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-odp.jar
@@ -458,9 +458,16 @@ OdpReadDataProvider dp("input.odp", {"max_size": 1024 * 1024, "max_uncompressed_
       - a damaged document raises \c ODF-FORMAT-ERROR where it is damaged, which can be after some records
 
     @section OdpDataProvider_v1_2 OdpDataProvider Module Version 1.2
-    - a @ref OdpDataProvider::OdpWriteDataProvider "OdpWriteDataProvider" that is released without a record does not
-      write its file or stream any more; \c commit() still writes a file without records
+    - a @ref OdpDataProvider::OdpWriteDataProvider "OdpWriteDataProvider" writes its file or stream only with
+      \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
+      its file or stream as it was
       (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
+      \c finishCreate(), the release raises \c ODP-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
+      give up the records
+    - the location of an output file is checked when the provider is created, with the access and the directory of the code
+      that creates it, and is opened with them when the data are written; if writing fails, the location does not get a
+      part of the data as complete data
 
     @section OdpDataProvider_v1_1 OdpDataProvider Module Version 1.1
     - enabled DPQL search expressions for OdpReadDataProvider

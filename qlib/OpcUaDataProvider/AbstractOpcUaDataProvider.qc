@@ -182,8 +182,7 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             try {
                 # bound the disconnect so a dead server cannot hang object teardown (e.g. monitor
                 # thread stop or connection replacement); errors are ignored below
-                awaitFutureWithDeadline(client.disconnectAsync(), getConnectTimeout(copts.connect_timeout),
-                    sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
+                Priv::JavaObjectCloser::close(client, getConnectTimeout(copts.connect_timeout));
                 debug("OPC UA: Disconnected from %y", Priv::ConnectionUrlMasker::maskUrl(url));
             } catch (hash<ExceptionInfo> ex) {
                 # ignore disconnect errors in destructor

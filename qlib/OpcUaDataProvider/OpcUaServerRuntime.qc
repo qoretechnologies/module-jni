@@ -58,9 +58,11 @@ public class OpcUaServerRuntime {
     }
 
     destructor() {
-        try {
-            stop();
-        } catch () {
+        if (server) {
+            try {
+                Priv::JavaObjectCloser::close(server);
+            } catch () {
+            }
         }
         delete server;
     }

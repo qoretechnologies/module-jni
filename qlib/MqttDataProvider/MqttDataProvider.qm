@@ -48,6 +48,9 @@ module MqttDataProvider {
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init(\Priv::close_mqtt_object());
+
         # register connection schemes
         ConnectionSchemeCache::registerScheme("mqttssl", MqttConnection::ConnectionScheme);
         ConnectionSchemeCache::registerScheme("mqtttcp", MqttConnection::ConnectionScheme);
@@ -542,6 +545,8 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       \c server_uris option with their credentials masked, also for a BusyLight connection; they gave them as they
       are before
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
+    - the client of a provider is disconnected also when the last reference to the provider ends in code that it was
+      lent to and that a sandbox refuses uncontrolled APIs
 
     @section MqttDataProvider_v2_0 MqttDataProvider v2.0
     - added support for the data provider action catalog API

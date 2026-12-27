@@ -74,6 +74,9 @@ module OdsDataProvider {
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init();
+
         # register the data provider factories
         DataProvider::registerFactory(new OdsReadDataProviderFactory());
         DataProvider::registerFactory(new OdsWriteDataProviderFactory());
@@ -546,9 +549,16 @@ module OdsDataProvider {
     - a spreadsheet with a document type declaration, which the format does not allow, is refused
 
     @section OdsDataProvider_v1_4 OdsDataProvider Module Version 1.4
-    - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" that is released without a record does not
-      write its file or stream any more; \c commit() still writes a file without records
+    - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" writes its file or stream only with
+      \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
+      its file or stream as it was
       (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
+      \c finishCreate(), the release raises \c ODS-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
+      give up the records
+    - the location of an output file is checked when the provider is created, with the access and the directory of the code
+      that creates it, and is opened with them when the data are written; if writing fails, the location does not get a
+      part of the data as complete data
 
     @section OdsDataProvider_v1_3 OdsDataProvider Module Version 1.3
     - skipped trailing sheet-filling empty row padding at standard sheet boundaries (\c 32768, \c 65536, \c 1048576,
@@ -561,6 +571,8 @@ module OdsDataProvider {
       (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
     - uses Bouncy Castle 1.87 and org.json 20261213, which have security fixes
       (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
+    - the file of a provider is closed, and its temporary files are deleted, also when the last reference to the
+      provider ends in code that it was lent to and that a sandbox refuses uncontrolled APIs
 
     @section OdsDataProvider_v1_1 OdsDataProvider Module Version 1.1
     - added the opt-in \c source_row read option (default \c False) to include each record's physical 1-based sheet

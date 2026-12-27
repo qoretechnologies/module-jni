@@ -33,7 +33,19 @@
 %module-cmd(jni) import java.util.concurrent.CompletableFuture
 %module-cmd(jni) import java.util.concurrent.TimeoutException
 
+%include LentClientCloseTest.qc
+
 %exec-class OpcUaDataProviderTest
+
+#! A provider that connects when the test says so
+class ConnectedOpcUaDataProvider inherits OpcUaDataProvider {
+    constructor(hash<auto> options) : OpcUaDataProvider(options) {
+    }
+
+    connect() {
+        ensureConnected();
+    }
+}
 
 public class OpcUaDataProviderTest inherits QUnit::Test {
     private {
@@ -170,9 +182,49 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
 
         # Absent optional fixtures skip; configured setup failures must fail the suite.
         setupConnection();
+        addTestCase("a provider that was lent to restricted code is deleted", \closeLentTest());
 
         # Return for compatibility with test harness that checks return value.
         set_return_value(main());
+    }
+
+    #! the session is closed if the last reference to the provider ends in code that it was lent to
+    closeLentTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": {
+                "contract_version": 1,
+                "source": "test",
+                "namespaces": {"1": "urn:test"},
+                "root_node_id": "ns=1;s=Line",
+                "root_browse_path": "/1:Line",
+                "endpoints": (
+                    {
+                        "endpoint_id": "temperature",
+                        "browse_name": "1:Temperature",
+                        "browse_path": "/1:Line/1:Temperature",
+                        "kind": "variable",
+                        "data_type": "Int32",
+                        "value_rank": -1,
+                        "writable": True,
+                        "value": 21,
+                    },
+                ),
+            },
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        LentClientCloseTest::check(self, "session", AbstractDataProvider sub () {
+            ConnectedOpcUaDataProvider dp({
+                "url": runtime.getEndpointUrl(),
+                "security_policy": "None",
+                "auto_reconnect": False,
+            });
+            dp.connect();
+            return dp;
+        }, int sub () {
+            return runtime.getSessionCount();
+        });
     }
 
     dataChangeEventDataTypeFieldTest() {

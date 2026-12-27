@@ -620,7 +620,7 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
     #! Deletes the document file once the worksheet providers using it are also destroyed
     destructor() {
         if (file) {
-            file.close();
+            Priv::JavaObjectCloser::close(file);
         }
     }
 

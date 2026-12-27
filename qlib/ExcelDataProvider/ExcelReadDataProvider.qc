@@ -660,7 +660,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
     #! Deletes the workbook file once the worksheet providers using it are also destroyed
     destructor() {
         if (file) {
-            file.close();
+            Priv::JavaObjectCloser::close(file);
         }
     }
 
@@ -950,7 +950,7 @@ class ExcelSearchIterator inherits AbstractIterator {
     }
 
     destructor() {
-        reader.close();
+        Priv::JavaObjectCloser::close(reader);
     }
 
     bool next() {

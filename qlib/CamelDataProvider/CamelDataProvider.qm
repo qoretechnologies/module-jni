@@ -104,6 +104,9 @@ module CamelDataProvider {
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init(\Priv::close_camel_object());
+
         # register connection schemes
         ConnectionSchemeCache::registerScheme("camel", CamelConnection::ConnectionScheme);
 
@@ -227,6 +230,8 @@ module CamelDataProvider {
     - the request and response types of the \c producer data provider have their fields; they were made with a plain
       hash, which was taken as unknown options, so a request was not checked against the fields and the forms had none
       (<a href="https://github.com/qoretechnologies/qore/issues/10125">issue 10125</a>)
+    - the Camel context of a provider is stopped also when the last reference to the provider ends in code that it was
+      lent to and that a sandbox refuses uncontrolled APIs
 
     @section cameldataprovider_v1_1 CamelDataProvider Module Version 1.1
     - uses Apache Camel 4.22.3 LTS and retains the file producer default of \c forceWrites=true

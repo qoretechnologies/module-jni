@@ -34,11 +34,14 @@
 %requires ConnectionProvider
 %requires jni
 %requires CamelDataProvider
+%requires reflection
 
 # the Java context of the module, to add routes to
 %module-cmd(jni) import org.qore.dataprovider.camel.QoreCamelContext
 
 %module-cmd(jni) import org.qore.dataprovider.camel.CamelTestHelper
+
+%include LentClientCloseTest.qc
 
 %exec-class CamelDataProviderTest
 
@@ -59,8 +62,32 @@ public class CamelDataProviderTest inherits QUnit::Test {
         addTestCase("routes list", \testRoutesList());
         addTestCase("endpoint credentials masked in errors", \testErrorsMasked());
         addTestCase("endpoint credentials masked in routes", \testRoutesMasked());
+        addTestCase("a provider that was lent to restricted code is deleted", \closeLentTest());
 
         set_return_value(main());
+    }
+
+    #! the Camel context is closed if the last reference to the provider ends in code that it was lent to
+    closeLentTest() {
+        # the context of the last provider; it has no Camel context any more once it is closed
+        *QoreCamelContext ctx;
+        NormalMember member = Class::forName("CamelDataProvider").getNormalMember("ctx");
+        LentClientCloseTest::check(self, "context", AbstractDataProvider sub () {
+            CamelDataProvider dp();
+            ctx = member.getValue(dp);
+            assertTrue(ctx.isStarted());
+            return dp;
+        }, int sub () {
+            if (!ctx) {
+                return 0;
+            }
+            try {
+                return ctx.isStarted() ? 1 : 0;
+            } catch (hash<ExceptionInfo> ex) {
+                assertRegex("NullPointerException", ex.desc);
+                return 0;
+            }
+        });
     }
 
     private testFileOptions() {

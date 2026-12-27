@@ -29,6 +29,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
+%requires FileLocationHandler
 %requires Util
 %requires DataProvider
 %requires json
@@ -81,6 +82,7 @@
 %requires ValueMask
 
 %include write-provider-release.ql
+%include LentClientCloseTest.qc
 
 %exec-class OdsDataProviderTest
 
@@ -319,7 +321,25 @@ public class OdsDataProviderTest inherits QUnit::Test {
         addTestCase("read: source_row with type_sample_rows excludes source_row during sampling (J5)",
             \testSourceRowTypeSampling());
         addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
+        addTestCase("a provider that was lent to restricted code is deleted", \closeLentTest());
         set_return_value(main());
+    }
+
+    #! the file of a provider is closed if the last reference to the provider ends in code that it was lent to
+    closeLentTest() {
+        binary data = ReadOnlyFile::readBinaryFile(get_script_dir() + "/ods-test-data/data-types.ods");
+        # the temporary files that the Java class makes for its data exist until it is closed
+        code count = int sub () {
+            return elements getTempFiles("qore-odsfile-");
+        };
+        LentClientCloseTest::check(self, "file", AbstractDataProvider sub () {
+            OdsReadDataProvider dp({"data": data, "header_names": True});
+            dp.getChildProviderNames();
+            return dp;
+        }, count);
+        LentClientCloseTest::check(self, "worksheet", AbstractDataProvider sub () {
+            return new OdsWorksheetReadDataProvider({"data": data, "header_names": True});
+        }, count);
     }
 
     testSetup() {

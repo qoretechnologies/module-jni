@@ -115,6 +115,9 @@ module OpcUaDataProvider {
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init(\Priv::close_opcua_object());
+
         # register connection schemes
         ConnectionSchemeCache::registerScheme("opcua", OpcUaConnection::ConnectionScheme);
         ConnectionSchemeCache::registerScheme("opcuatcp", OpcUaConnection::ConnectionScheme);
@@ -667,6 +670,8 @@ OpcUaDataProvider opcua({
       (<a href="https://github.com/qoretechnologies/qore/issues/10252">issue 10252</a>); documents and XML have the
       limits of that module
     - uses Eclipse Milo 1.1.8, which contains Guava 33.7.2 (CVE-2026-102554)
+    - the client of a provider is disconnected, and a server is stopped, also when the last reference ends in code that
+      the object was lent to and that a sandbox refuses uncontrolled APIs
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
     - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken

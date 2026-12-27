@@ -35,9 +35,10 @@
     - Fixed: a string of up to six bytes that %Qore stores in the value itself is read correctly when it is bound to
       a statement of the \c jdbc driver, given as its \c lob-max-size or \c no-process-defaults option, or given as
       an entry of a @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" object
-    - Fixed: a write data provider for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF or Word files that is
-      released without a record does not write its file or stream any more, so a provider that is made only to get
-      information about it does not replace a file; \c commit() and \c finishCreate() still write a file without records
+    - <b>Behavior change</b>: a write data provider for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF or Word files
+      writes its file or stream only with \c commit() or \c finishCreate().  A provider that is released before leaves the
+      file or stream as it was, and raises an exception if records were created with it and not given up with
+      \c rollback().  The location of the file is checked and bound when the provider is created
       (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
     - The @ref avrodataproviderintro "AvroDataProvider", @ref odpdataproviderintro "OdpDataProvider" and
       @ref odtdataproviderintro "OdtDataProvider" modules have limits for the size of the documents that they read: a
@@ -449,6 +450,9 @@
     - fixed KafkaDataProvider: the Kafka client of a producer data provider is closed when the provider and its copies
       are deleted; its thread and connections were kept until the process ended; the client of a producer or consumer
       data provider is closed also when the last reference to it ends in a sandboxed %Program
+    - fixed the CamelDataProvider, ExcelDataProvider, JakartaJmsDataProvider, JdbcDataProvider, MqttDataProvider,
+      OdsDataProvider and OpcUaDataProvider modules: the client, session or file of a data provider is closed also when
+      the last reference to the provider ends in a sandboxed %Program that it was lent to
 
     - when a KafkaDataProvider consumer stops because a record cannot be read or because there is not enough memory, the
       error gives the topic, the partition and the offset (see @ref jni_kafka_records).

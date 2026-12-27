@@ -70,8 +70,7 @@ public class CamelDataProvider inherits DataProvider::AbstractDataProvider {
 
     #! Destructor: stops and closes the Camel context
     destructor() {
-        ctx.stop();
-        ctx.close();
+        Priv::JavaObjectCloser::close(ctx);
     }
 
     string getName() {
@@ -103,5 +102,13 @@ public class CamelDataProvider inherits DataProvider::AbstractDataProvider {
                 return new CamelRoutesDataProvider(ctx);
         }
     }
+}
+}
+
+namespace Priv {
+#! Stops and closes a Camel context; the operation of JavaObjectCloser in this module
+nothing sub close_camel_object(object obj, auto arg) {
+    obj.stop();
+    obj.close();
 }
 }
