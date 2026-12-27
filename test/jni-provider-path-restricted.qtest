@@ -228,6 +228,9 @@ components:
         #! the scheme of a location that uses no functional domain of the caller
         const TestScheme = "provpathtest";
 
+        #! the same with other characters that FileLocationHandler accepts in a scheme
+        const TestSchemes = (TestScheme, "provpath.test+1", "provpath-test");
+
         #! the refusal of a connection whose classpath member differs from the one recorded when it was created
         const ClasspathChanged = "^CONNECTION-OPTION-ERROR: connection \"c\": the classpath member "
             "'(opts\\.classpath|orig_opts\\.provider_classpath)' differs from the one recorded when the connection "
@@ -662,7 +665,7 @@ string sub kafka_own_client_config(object conn) {
             w.createRecord({"name": "row"});
             w.commit();
         }
-        FileLocationHandler::registerHandler(TestScheme, new ProviderPathTestLocation(ods));
+        map FileLocationHandler::registerHandler($1, new ProviderPathTestLocation(ods)), TestSchemes;
         foreach hash<auto> r in (Restrictions) {
             restricted{r.label} = getProgram(r.opts);
         }
@@ -1625,8 +1628,10 @@ auto sub attack(object o) { return XKafka::f(o); }
             # an Access database given as data is read through a temporary file of the module
             assertEq(sprintf("ok: %y", AccessNames), p.callFunction("access_data", db), l + "access data");
             # a location of a handler that uses no domain of the caller, and data in the request
-            assertEq(sprintf("ok: %y", SheetList), p.callFunction("request", lister, {"path": TestScheme + "://x"}),
-                l + "lent ods list-worksheets with another scheme");
+            foreach string scheme in (TestSchemes) {
+                assertEq(sprintf("ok: %y", SheetList), p.callFunction("request", lister, {"path": scheme + "://x"}),
+                    l + "lent ods list-worksheets with the scheme " + scheme);
+            }
             assertEq(sprintf("ok: %y", SheetList), p.callFunction("request", lister,
                 {"data": ReadOnlyFile::readBinaryFile(ods)}), l + "lent ods list-worksheets with data");
             # a conn location without options is resolved by its connection's policy: the connection is unknown
