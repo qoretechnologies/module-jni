@@ -57,7 +57,7 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
-    version = "1.4";
+    version = "1.5";
     desc = "user module providing a data provider API for reading and writing Excel spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -734,6 +734,10 @@ module ExcelDataProvider {
 */
 
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
+
+    @section ExcelDataProvider_v1_5 ExcelDataProvider v1.5
+    - Searches on an @ref ExcelDataProvider::ExcelReadDataProvider without input return no records, while
+      an explicitly supplied empty workbook still raises a read error (qore#10049).
 
     @section ExcelDataProvider_v1_4 ExcelDataProvider v1.4
     - a path-based @ref ExcelDataProvider::ExcelReadDataProvider can be searched first in a different thread
