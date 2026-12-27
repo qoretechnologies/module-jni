@@ -556,11 +556,13 @@ OpcUaDataProvider opcua({
 
     Otherwise the client connects again, and \c call-method raises the error.  What a caller knows after an error:
     - the error says that the server may have carried out the method: the connection was lost before the answer was
-      received.  The caller must find out on the server whether the method was carried out, for example with a value
-      that the method changes, before it calls the method again; a method that has the same effect when it is carried
-      out twice can be called again at once
-    - \c OPCUA-TIMEOUT-ERROR: the answer did not arrive in time; here, too, the method may have been carried out, or it
-      may still be running
+      received, or the answer did not arrive in time; in the second case, the method may still be running.  The caller
+      must find out on the server whether the method was carried out, for example with a value that the method changes,
+      before it calls the method again; a method that has the same effect when it is carried out twice can be called
+      again at once
+    - \c OPCUA-TIMEOUT-ERROR, or an error of a cancelled thread, such as \c PROGRAM-INTERRUPTED or
+      \c THREAD-CANCELLED: the client stopped waiting for the answer; here, too, the method may have been carried out,
+      or it may still be running
     - with another error, or with a status in the answer that is not good, the server has answered or the method was not
       called
 

@@ -1152,6 +1152,25 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             }
         }
 
+        # a request without an answer in time: the connection is not lost, so there is no second attempt of any request
+        foreach object timeout in ((error(StatusCodes::Bad_Timeout), fault(StatusCodes::Bad_Timeout),
+            new UaException(StatusCodes::Bad_UnexpectedError, error(StatusCodes::Bad_Timeout)))) {
+            string label = sprintf("timeout %d", $#);
+            OpcUaTestFailingProvider prov(opts, timeout);
+            assertThrows("JNI-ERROR", "no answer was received in time, so the server may have carried out the method",
+                \prov.doRequest(), request, label);
+            assertEq(1, prov.requests, label + ": attempts");
+            prov = new OpcUaTestFailingProvider(opts, timeout);
+            try {
+                prov.doRequest({"action": "read-value", "node_id": node_id});
+                assertTrue(False, label + ": the error of a request that only reads is raised");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq("JNI-ERROR", ex.err, label + ": read");
+                assertNRegex("may have carried out", ex.desc, label + ": read: description");
+            }
+            assertEq(1, prov.requests, label + ": attempts to read");
+        }
+
         # an error that is no lost connection says nothing about the method
         OpcUaTestFailingProvider prov(opts, error(StatusCodes::Bad_NodeIdUnknown));
         try {

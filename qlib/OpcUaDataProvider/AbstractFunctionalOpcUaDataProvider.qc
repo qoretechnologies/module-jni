@@ -860,24 +860,29 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         - a service fault, which is the answer to this request, with one of the @ref RefusedStatusNames
 
         In all other cases the request may have been carried out, and only its answer was lost: \c BadConnectionClosed,
-        for example, ends each request that waits for its answer when the connection is lost.
+        for example, ends each request that waits for its answer when the connection is lost.  This is also so with
+        \c BadTimeout, with which the client library ends a request that has no answer in time; the connection is not
+        lost then.
 
         @param ex the Qore exception raised by a failed OPC UA operation
 
-        @return @ref nothing if the exception is no loss of the connection or session, otherwise a hash with the key
-        \c refused, which is @ref True only if the server can't have carried out the request
+        @return a hash with the following keys, which are @ref True or not present:
+        - \c lost: the connection or the session was lost
+        - \c refused: with \c lost, the server can't have carried out the request
+        - \c timeout: the request had no answer in time
 
         @since OpcUaDataProvider 1.11.0
     */
-    private static *hash<string, bool> getConnectionError(hash<ExceptionInfo> ex) {
+    private static hash<string, bool> getConnectionError(hash<ExceptionInfo> ex) {
         auto t = ex.arg;
         int depth = 0;
         # an error with another status around the loss says nothing certain about the request
         bool other_status = False;
+        bool timeout = False;
         # bound the walk to avoid pathological/cyclic cause chains
         while (t instanceof object && depth < 16) {
             if (t instanceof ClosedChannelException) {
-                return {"refused": !other_status};
+                return {"lost": True} + (other_status ? {} : {"refused": True});
             }
             if (t.hasCallableMethod("getStatusCode")) {
                 try {
@@ -885,12 +890,14 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                     if (sc) {
                         string name = OpcUaStatusMapping::getFromStatusCode(sc).symbolic_name;
                         if (isConnectionStatusName(name)) {
-                            return {
-                                "refused": !other_status && (name == "BadConnectionRejected"
-                                    || (t instanceof UaServiceFaultException && RefusedStatusNames{name})),
-                            };
+                            bool refused = !other_status && (name == "BadConnectionRejected"
+                                || (t instanceof UaServiceFaultException && RefusedStatusNames{name}));
+                            return {"lost": True} + (refused ? {"refused": True} : {});
                         }
                         other_status = True;
+                        if (name == "BadTimeout") {
+                            timeout = True;
+                        }
                     }
                 } catch (hash<ExceptionInfo> inner) {
                     # not all objects exposing getStatusCode() return an OPC UA StatusCode; ignore
@@ -906,7 +913,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             t = cause;
             ++depth;
         }
-        return NOTHING;
+        return timeout ? {"timeout": True} : {};
     }
 
     #! Returns @ref True if the given OPC UA symbolic status name indicates a connection/session loss
@@ -1400,9 +1407,10 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
             } catch (hash<ExceptionInfo> ex) {
                 # retry on connection errors if auto_reconnect is enabled; detection is based on the
                 # OPC UA status code in the exception chain, not fragile text matching
-                *hash<string, bool> lost = getConnectionError(ex);
-                bool maybe_carried_out = req.action == REQUEST_CALL_METHOD && lost && !lost.refused;
-                if (attempt == 0 && auto_reconnect && lost) {
+                hash<string, bool> state = getConnectionError(ex);
+                bool maybe_carried_out = req.action == REQUEST_CALL_METHOD
+                    && (state.timeout || (state.lost && !state.refused));
+                if (attempt == 0 && auto_reconnect && state.lost) {
                     if (!maybe_carried_out) {
                         reconnect();
                         continue;
@@ -1419,8 +1427,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
                     LoggerWrapper::error("OPC UA: Error in request %y: %s", req.action,
                         ex.arg.toString());
                     rethrow ex.err, sprintf("%s: %s%s", ex.desc, ex.arg.toString(), maybe_carried_out
-                        ? "; the connection was lost before the answer was received, so the server may have carried "
-                            "out the method" : ""), ex.arg;
+                        ? sprintf("; %s, so the server may have carried out the method", state.lost
+                            ? "the connection was lost before the answer was received"
+                            : "no answer was received in time") : ""), ex.arg;
                 }
                 rethrow;
             }
