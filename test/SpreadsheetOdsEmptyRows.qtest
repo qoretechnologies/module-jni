@@ -3,7 +3,6 @@
 # Copyright (C) 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
 
-%modern
 %no-child-restrictions
 
 %prepend-module-path "${SCRIPT_DIR}/../build"
@@ -790,6 +789,21 @@ public class SpreadsheetOdsEmptyRowsTest inherits QUnit::Test {
                 sprintf("odsread (merged_cells=%s): record 2003 preserves covered cell value 'hid'", mc));
             assertEq("bot", ods_cov[2003].a);
         }
+
+        # 6. Malformed table:number-rows-repeated falls back to 1 in odsread (matching number-columns-repeated)
+        binary malformed_rep = buildOdsFromTableXml(
+            "<table:table table:name=\"Sheet1\">"
+            + "<table:table-column/>"
+            + "<table:table-row table:number-rows-repeated=\"not-a-number\">"
+            + "<table:table-cell office:value-type=\"string\"><text:p>ok</text:p></table:table-cell>"
+            + "</table:table-row>"
+            + "</table:table>");
+        list<hash<auto>> ods_mal = readOds(malformed_rep, {
+            "headers": ("k",),
+            "preserve_empty_rows": True,
+        });
+        assertEq(1, ods_mal.size(), "odsread: malformed number-rows-repeated falls back to 1");
+        assertEq("ok", ods_mal[0].k);
     }
 
     testLargeRepeatBoundsAndCancel() {

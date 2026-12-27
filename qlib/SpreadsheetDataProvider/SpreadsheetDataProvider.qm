@@ -366,8 +366,8 @@ foreach hash<auto> rec in (dp.searchRecords()) {
     rows before such a run (including short repeated runs of fewer than \c 1024 rows even when ending at \c 32768 or
     \c 65536, and styled empty rows), are returned up to \c max_rows and \c data_cells.  When writing an \c .ods
     worksheet with no rows, \c SpreadsheetWriteDataProvider omits \c <table:table-row> (matching
-    \c OdsWriteDataProvider); this goes beyond strict ODF 1.2 RELAX NG (\c table-rows-and-groups requires at least
-    one row) so that zero-record worksheets remain distinct from a single explicit blank record across both
+    \c OdsWriteDataProvider); this does not conform to strict ODF 1.2 RELAX NG (\c table-rows-and-groups requires at
+    least one row), so that zero-record worksheets remain distinct from a single explicit blank record across both
     \c SpreadsheetReadDataProvider and \c OdsReadDataProvider (verified to open in LibreOffice 26.2.7.3; not tested
     with Microsoft Excel).  An \c .ods file written by an earlier \c SpreadsheetWriteDataProvider or saved as an
     empty sheet by LibreOffice contains a single empty \c <table:table-row><table:table-cell/></table:table-row>

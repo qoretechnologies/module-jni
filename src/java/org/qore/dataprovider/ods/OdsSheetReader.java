@@ -788,11 +788,15 @@ final class OdsSheetReader implements Closeable {
             String repeated = xr.getAttributeValue(NS_TABLE, "number-rows-repeated");
             int n = 1;
             if (repeated != null && !repeated.isEmpty()) {
-                long parsed = Long.parseLong(repeated.trim());
-                if (parsed > Integer.MAX_VALUE) {
-                    n = Integer.MAX_VALUE;
-                } else if (parsed >= 1) {
-                    n = (int)parsed;
+                try {
+                    long parsed = Long.parseLong(repeated.trim());
+                    if (parsed > Integer.MAX_VALUE) {
+                        n = Integer.MAX_VALUE;
+                    } else if (parsed >= 1) {
+                        n = (int)parsed;
+                    }
+                } catch (NumberFormatException e) {
+                    n = 1;
                 }
             }
             RowRun run = new RowRun(next_start, n);
