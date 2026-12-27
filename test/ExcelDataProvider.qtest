@@ -71,7 +71,19 @@
 %module-cmd(jni) import java.io.FileOutputStream
 %module-cmd(jni) import java.util.ArrayList
 
+%include write-provider-release.ql
+
 %exec-class ExcelDataProviderTest
+
+# a class derived from ExcelWriteDataProvider that writes its records itself
+class DerivedExcelWriter inherits ExcelWriteDataProvider {
+    constructor(*hash<auto> opts) : ExcelWriteDataProvider(opts) {
+    }
+
+    private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        return ExcelWriteDataProvider::createRecordImpl(rec, create_options);
+    }
+}
 
 public class ExcelDataProviderTest inherits QUnit::Test {
     public {
@@ -340,6 +352,7 @@ public class ExcelDataProviderTest inherits QUnit::Test {
         addTestCase("read: source_row action catalog option", \testSourceRowActionOption());
         addTestCase("read: source_row with type_sample_rows excludes source_row during sampling (J5)",
             \testSourceRowTypeSampling());
+        addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
         set_return_value(main());
     }
 
@@ -3633,6 +3646,37 @@ printf(\"RESULT:%%s\\n\", make_json({\"count\": count, \"mismatches\": mismatche
                         fmt + ": headerless empty sampled row must not contain source_row");
                 }
             }
+        }
+    }
+
+    # a provider made only to get information about it does not replace a file (qore#10273)
+    private testReleaseWithoutRecord() {
+        TmpDir dir("release-");
+        WriteProviderReleaseChecks checks(self, dir.path,
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new ExcelWriteDataProvider(opts);
+            },
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new DerivedExcelWriter(opts);
+            },
+            {"Name": "Alice", "Age": 30});
+        checks.check();
+
+        # a record that is skipped or refused is not created
+        string path = dir.path + "/sheets";
+        list<hash<auto>> sheets = ({"worksheet": "One", "columns": ("Name", "Age"), "when": "@Age > 50"},);
+        foreach hash<auto> i in ({"skip": True, "fail": False}.pairIterator()) {
+            WriteProviderReleaseChecks::writeBefore(path);
+            {
+                ExcelWriteDataProvider prov(path, {"sheets": sheets, "unmatched": i.key});
+                if (i.value) {
+                    prov.createRecord({"Name": "Alice", "Age": 30});
+                } else {
+                    assertThrows("CREATE-RECORD-ERROR", \prov.createRecord(), {"Name": "Alice", "Age": 30});
+                }
+                delete prov;
+            }
+            assertEq(binary(WriteProviderReleaseChecks::Before), File::readBinaryFile(path), "unmatched: " + i.key);
         }
     }
 }

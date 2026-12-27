@@ -666,9 +666,17 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         return name;
     }
 
-    #! Destructor - ensures file is written
+    #! Releases the writer
+    /** A provider that created no record does not change its file or stream: it may have been made to get information;
+        call commit() to write a file without records
+    */
     destructor() {
-        commit();
+        if (created) {
+            commit();
+        } else if (writer) {
+            writer.close();
+            delete writer;
+        }
     }
 
     #! Creates a single record in the data provider

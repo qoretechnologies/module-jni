@@ -30,6 +30,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 %requires PowerPointDataProvider
@@ -55,7 +56,19 @@
 %module-cmd(jni) import org.qore.dataprovider.powerpoint.PowerPointTestHelper
 %module-cmd(jni) import org.qore.dataprovider.powerpoint.PowerPointIterator
 
+%include write-provider-release.ql
+
 %exec-class PowerPointDataProviderTest
+
+# a class derived from PowerPointWriteDataProvider that writes its records itself
+class DerivedPowerPointWriter inherits PowerPointWriteDataProvider {
+    constructor(*hash<auto> opts) : PowerPointWriteDataProvider(opts) {
+    }
+
+    private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        return PowerPointWriteDataProvider::createRecordImpl(rec, create_options);
+    }
+}
 
 public class PowerPointDataProviderTest inherits QUnit::Test {
     private {
@@ -103,6 +116,7 @@ public class PowerPointDataProviderTest inherits QUnit::Test {
         addTestCase("roundtrip: write and read table", \testRoundtripTable());
 
         addTestCase("write-data action returns the generated data", \testWriteDataAction());
+        addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
         set_return_value(main());
     }
 
@@ -781,5 +795,19 @@ public class PowerPointDataProviderTest inherits QUnit::Test {
         assertEq("PK", output.data.substr(0, 2).toString());
         PowerPointReadDataProvider rdp({"data": output.data, "content_type": "slides"});
         assertEq(("First", "Second"), (map $1.title, rdp.searchRecords()));
+    }
+
+    # a provider made only to get information about it does not replace a file (qore#10273)
+    private testReleaseWithoutRecord() {
+        TmpDir dir("release-");
+        WriteProviderReleaseChecks checks(self, dir.path,
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new PowerPointWriteDataProvider(opts);
+            },
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new DerivedPowerPointWriter(opts);
+            },
+            {"title": "Slide", "body": "Content"});
+        checks.check();
     }
 }

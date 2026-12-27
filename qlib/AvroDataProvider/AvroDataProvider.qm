@@ -48,7 +48,7 @@
 %module-cmd(jni) import org.qore.dataprovider.avro.AvroWriter
 
 module AvroDataProvider {
-    version = "1.1";
+    version = "1.2";
     desc = "user module providing a data provider API for reading and writing Apache Avro data files";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -298,6 +298,11 @@ module AvroDataProvider {
 */
 
 /** @page avrodataproviderreleasenotes AvroDataProvider Release Notes
+
+    @section AvroDataProvider_v1_2 AvroDataProvider Module Version 1.2
+    - a @ref AvroDataProvider::AvroWriteDataProvider "AvroWriteDataProvider" that is released without a record does not
+      write its file or stream any more; \c commit() still writes a file without records
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
 
     @section AvroDataProvider_v1_1 AvroDataProvider Module Version 1.1
     - enabled DPQL search expressions for AvroReadDataProvider

@@ -30,6 +30,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 
@@ -48,7 +49,19 @@
 
 %requires IcsDataProvider
 
+%include write-provider-release.ql
+
 %exec-class IcsDataProviderTest
+
+# a class derived from IcsWriteDataProvider that writes its records itself
+class DerivedIcsWriter inherits IcsWriteDataProvider {
+    constructor(*hash<auto> opts) : IcsWriteDataProvider(opts) {
+    }
+
+    private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        return IcsWriteDataProvider::createRecordImpl(rec, create_options);
+    }
+}
 
 public class IcsDataProviderTest inherits QUnit::Test {
     private {
@@ -108,6 +121,7 @@ public class IcsDataProviderTest inherits QUnit::Test {
         addTestCase("a time zone definition without a start", \testTimeZoneWithoutStart());
         addTestCase("a time zone definition with too many rules", \testTimeZoneLimit());
         addTestCase("local times in properties with a time in UTC", \testLocalTimesInUtcProperties());
+        addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
         set_return_value(main());
     }
 
@@ -1446,5 +1460,20 @@ public class IcsDataProviderTest inherits QUnit::Test {
             "BEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20240115T120000Z\r\nDTSTART:20240115T120000Z\r\n"
             "grp.CREATED;TZID=Our Office:20240115T120000\r\nSUMMARY:e\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")});
         assertEq(expected, (map $1, dp.searchRecords())[0].created, "group");
+    }
+
+    # a provider made only to get information about it does not replace a file (qore#10273)
+    private testReleaseWithoutRecord() {
+        TmpDir dir("release-");
+        WriteProviderReleaseChecks checks(self, dir.path,
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new IcsWriteDataProvider(opts);
+            },
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new DerivedIcsWriter(opts);
+            },
+            {"uid": "release-001@test.com", "summary": "Event",
+                "dtstart": 2026-03-15T10:00:00Z, "dtend": 2026-03-15T11:00:00Z});
+        checks.check();
     }
 }

@@ -30,6 +30,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 
@@ -63,7 +64,19 @@
 
 %requires EmailDataProvider
 
+%include write-provider-release.ql
+
 %exec-class EmailDataProviderTest
+
+# a class derived from EmlWriteDataProvider that writes its records itself
+class DerivedEmlWriter inherits EmlWriteDataProvider {
+    constructor(*hash<auto> opts) : EmlWriteDataProvider(opts) {
+    }
+
+    private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        return EmlWriteDataProvider::createRecordImpl(rec, create_options);
+    }
+}
 
 public class EmailDataProviderTest inherits QUnit::Test {
     private {
@@ -109,6 +122,7 @@ public class EmailDataProviderTest inherits QUnit::Test {
         addTestCase("dummy provider: no input", \testDummyProvider());
 
         addTestCase("write-data action returns the generated data", \testWriteDataAction());
+        addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
         set_return_value(main());
     }
 
@@ -841,5 +855,20 @@ public class EmailDataProviderTest inherits QUnit::Test {
         list<hash<auto>> records = map $1, rdp.searchRecords();
         assertEq(1, records.size());
         assertEq("Shipment notice", records[0].subject);
+    }
+
+    # a provider made only to get information about it does not replace a file (qore#10273)
+    private testReleaseWithoutRecord() {
+        TmpDir dir("release-");
+        WriteProviderReleaseChecks checks(self, dir.path,
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new EmlWriteDataProvider(opts);
+            },
+            AbstractDataProvider sub (hash<auto> opts) {
+                return new DerivedEmlWriter(opts);
+            },
+            {"from": "writer@example.com", "to": ("reader@example.com",),
+                "subject": "Test", "body_text": "Text"}, True);
+        checks.check();
     }
 }

@@ -57,7 +57,7 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
-    version = "1.5";
+    version = "1.6";
     desc = "user module providing a data provider API for reading and writing Excel spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -734,6 +734,11 @@ module ExcelDataProvider {
 */
 
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
+
+    @section ExcelDataProvider_v1_6 ExcelDataProvider v1.6
+    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" that is released
+      without a record does not write its file or stream any more; \c commit() still writes a file without records
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
 
     @section ExcelDataProvider_v1_5 ExcelDataProvider v1.5
     - Searches on an @ref ExcelDataProvider::ExcelReadDataProvider without input return no records, while
