@@ -18,6 +18,7 @@
 class MakeInc {
     private {
         const Opts = {
+            "jar": "j,jar=s",
             "output": "o,output=s",
             "verbose": "v,verbose:i+",
             "help": "h,help",
@@ -35,21 +36,26 @@ class MakeInc {
 
         TmpDir tdir("", "", ".");
         chdir(tdir.path);
-        string args;
-        if (PlatformOS == "FreeBSD") {
-            args = opts.verbose ? "-o" : "-oq";
-        } else {
-            args = opts.verbose ? "-uo" : "-uoq";
-        }
-        map system("unzip " + args + " \"" + (absolute_path($1) ? $1 : ("../" + $1)) + "\""), ARGV;
+        # the JDK's jar tool extracts and creates the archives, so that the build needs no other tool
+        string jar = opts.jar ?? "jar";
+        string flags = opts.verbose ? "vf" : "f";
+        map run(sprintf("\"%s\" x%s \"%s\"", jar, flags, absolute_path($1) ? $1 : ("../" + $1))), ARGV;
         chdir("..");
-        args = opts.verbose ? "cvf" : "cf";
-        system(sprintf("jar " + args + " %s -C %s .", opts.output, tdir.path));
+        run(sprintf("\"%s\" c%s \"%s\" -C \"%s\" .", jar, flags, opts.output, tdir.path));
+    }
+
+    #! Runs a command and throws an exception when it fails, so that the build stops where the fault is
+    private static run(string cmd) {
+        int rc = system(cmd);
+        if (rc) {
+            throw "MAKE-JAR-ERROR", sprintf("the command failed with status %d: %s", rc, cmd);
+        }
     }
 
     static usage() {
         printf("usage: %s -o=<arg> [options] input_jar1 input_jar2 ...
  -h,--help           this help text
+ -j,--jar=ARG        the JDK's jar tool (default: jar)
  -o,--output=ARG     the output JAR name
  -v,--verbose[=ARG]  verbosity level
 ",

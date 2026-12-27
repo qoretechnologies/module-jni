@@ -40,7 +40,6 @@ BuildRequires: java-%{java_major}-openjdk-devel
 BuildRequires: qore-devel >= 3.0.0~
 BuildRequires: qore-rpm-macros >= 3.0.0~
 BuildRequires: python3 >= 3.11
-BuildRequires: unzip
 BuildRequires: zip
 %if 0%{?suse_version}
 BuildRequires: libbz2-devel

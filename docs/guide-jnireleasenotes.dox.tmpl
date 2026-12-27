@@ -61,6 +61,8 @@
       the next connect wait forever) nor on the new connection, with \c manual_acks and also with Paho's automatic
       QoS 1 acknowledgment (the default); the broker sends such a message again when the client connects again with
       its session (qore#9551)
+    - The build no longer needs \c unzip: the JDK's \c jar tool extracts the archives, and the build stops at the
+      command that fails. Without \c unzip it went on and ended with Java errors about missing classes.
     - Fixed: a reconfigure of a built tree (also the one that <tt>sudo make install</tt> runs) no longer deletes
       \c qore-jni-qore.jar and rebuilds the Java classes, their embedded include files and the module: the jar is
       made of the directory that \c javac writes (its files in sorted order), so its rule does not change with the

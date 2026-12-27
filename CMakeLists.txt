@@ -343,7 +343,8 @@ MACRO(GENERATE_JAR _input _output)
     SET(_inc_outfile ${CMAKE_CURRENT_BINARY_DIR}/${_output}.inc)
     add_custom_command(
         OUTPUT ${_inc_outfile}
-        COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc ${_input} ${_inc_outfile}
+        COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-inc --jar=${Java_JAR_EXECUTABLE}
+            ${_input} ${_inc_outfile}
         DEPENDS jni-sentinel jni-compiler-sentinel ${_input}
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         VERBATIM
@@ -1271,7 +1272,8 @@ add_custom_target(qore-jni-qore-jar
 # qore-jni.jar exactly when qore-jni-qore.jar is made again, is the file dependency (qore#9532)
 add_custom_command(
     OUTPUT qore-jni.jar
-    COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-jar -o qore-jni.jar ${BYTE_BUDDY_JAR}
+    COMMAND ${QORE_JNI_RUN_QORE} ${CMAKE_SOURCE_DIR}/make-jar --jar=${Java_JAR_EXECUTABLE} -o qore-jni.jar
+        ${BYTE_BUDDY_JAR}
         ${CMAKE_CURRENT_BINARY_DIR}/qore-jni-qore.jar
     DEPENDS ${BYTE_BUDDY_JAR} ${_qore_jni_sentinel} qore-jni-qore-jar
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
@@ -2160,6 +2162,11 @@ add_test(NAME make_inc_reproducibility COMMAND ${CMAKE_COMMAND} -E env ${QORE_JN
     ${CMAKE_SOURCE_DIR}/test/test-make-inc.py
     --qore ${QORE_EXECUTABLE} --make-inc ${CMAKE_SOURCE_DIR}/make-inc)
 set_tests_properties(make_inc_reproducibility PROPERTIES TIMEOUT 120)
+add_test(NAME make_jar COMMAND ${CMAKE_COMMAND} -E env ${QORE_JNI_BUILD_MODULE_ENV}
+    ${QORE_JAVA_PROVIDER_PYTHON}
+    ${CMAKE_SOURCE_DIR}/test/test-make-jar.py
+    --qore ${QORE_EXECUTABLE} --source ${CMAKE_SOURCE_DIR} --jar ${Java_JAR_EXECUTABLE})
+set_tests_properties(make_jar PROPERTIES TIMEOUT 120)
 add_test(NAME jni_native_catch COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-jni-native-catch.py ${CMAKE_SOURCE_DIR})
 set_tests_properties(jni_native_catch PROPERTIES TIMEOUT 30)
