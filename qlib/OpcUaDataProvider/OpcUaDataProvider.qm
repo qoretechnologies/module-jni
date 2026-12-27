@@ -92,6 +92,7 @@
 %module-cmd(jni) import org.qore.dataprovider.opcua.SchemaResolver
 %module-cmd(jni) import org.qore.dataprovider.opcua.ValueCodec
 %module-cmd(jni) import java.lang.reflect.Method
+%module-cmd(jni) import java.nio.channels.ClosedChannelException
 %module-cmd(jni) import java.security.KeyStore
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import java.util.List
@@ -623,6 +624,7 @@ OpcUaDataProvider opcua({
     - a connection uses the host and port of its URL; before, it went to the address that the server names in its list
       of endpoints, so that no connection was made if the client does not reach the server at this address, as with a
       port forward
+    - with \c auto_reconnect, a request also connects again if the connection was closed before the request was written
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
     - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken

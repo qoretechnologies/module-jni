@@ -23,6 +23,7 @@
 %module-cmd(jni) import org.qore.dataprovider.opcua.NodeSet2Importer
 %module-cmd(jni) import org.qore.dataprovider.opcua.GenericServer
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.builtin.unsigned.UInteger
+%module-cmd(jni) import java.nio.channels.ClosedChannelException
 %module-cmd(jni) import java.util.concurrent.CompletableFuture
 %module-cmd(jni) import java.util.concurrent.TimeoutException
 
@@ -989,6 +990,28 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
             "BadTypeMismatch is not a connection loss");
         assertFalse(AbstractFunctionalOpcUaDataProvider::isConnectionStatusName("Good"),
             "Good is not a connection loss");
+
+        # a request that finds the connection closed has an error without a status code
+        auto server = new QoreOpcUaTestServer();
+        on_exit server.stop();
+        server.start();
+        hash<auto> opts = {"url": server.getEndpointUrl(), "security_policy": "None", "monitored_nodes": ()};
+        hash<auto> request = {"action": "read-value", "node_id": "ns=2;s=Int32Var"};
+        {
+            OpcUaTestFailingProvider prov(opts, new ClosedChannelException());
+            assertEq(42, prov.doRequest(request).value, "closed channel: connected again");
+            assertEq(2, prov.requests, "closed channel: two attempts");
+        }
+        {
+            OpcUaTestFailingProvider prov(opts + {"auto_reconnect": False}, new ClosedChannelException());
+            assertThrows("JNI-ERROR", "ClosedChannelException", \prov.doRequest(), request);
+            assertEq(1, prov.requests, "closed channel without auto_reconnect: one attempt");
+        }
+        {
+            OpcUaTestFailingProvider prov(opts, new TimeoutException("test"));
+            assertThrows("JNI-ERROR", "TimeoutException", \prov.doRequest(), request);
+            assertEq(1, prov.requests, "another error: one attempt");
+        }
     }
 
     #! The OS assigns each fixture a port that remains reserved until shutdown, even before startup
@@ -4023,6 +4046,31 @@ class OpcUaTestLogAppender inherits LoggerAppenderWithLayout {
         lck.lock();
         on_exit lck.unlock();
         return (select messages, $1.equalPartial(prefix)).size();
+    }
+}
+
+#! The first request fails with the given Java exception
+class OpcUaTestFailingProvider inherits OpcUaDataProvider {
+    public {
+        #! The number of attempts
+        int requests = 0;
+    }
+
+    private {
+        auto error;
+    }
+
+    constructor(hash<auto> opts, auto error) : OpcUaDataProvider(opts) {
+        self.error = error;
+    }
+
+    private auto doRequestIntern(auto req) {
+        if (!requests++) {
+            CompletableFuture f();
+            f.completeExceptionally(error);
+            f.get();
+        }
+        return OpcUaDataProvider::doRequestIntern(req);
     }
 }
 

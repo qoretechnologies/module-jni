@@ -842,6 +842,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         @ref OpcUaStatusMapping) rather than matching exception text, so detection does not depend on
         locale or message formatting. Used to decide whether to auto-reconnect.
 
+        A request on a connection that is closed already, but not yet known as closed to the session, fails with a
+        \c ClosedChannelException, which has no status code; nothing of it was sent.
+
         @param ex the Qore exception raised by a failed OPC UA operation
     */
     private static bool isConnectionException(hash<ExceptionInfo> ex) {
@@ -849,6 +852,9 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         int depth = 0;
         # bound the walk to avoid pathological/cyclic cause chains
         while (t instanceof object && depth < 16) {
+            if (t instanceof ClosedChannelException) {
+                return True;
+            }
             if (t.hasCallableMethod("getStatusCode")) {
                 try {
                     auto sc = t.getStatusCode();
