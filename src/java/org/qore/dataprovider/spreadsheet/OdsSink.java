@@ -194,8 +194,8 @@ final class OdsSink extends SheetSink {
     // Ends the current table, if any.  When no rows were written (table_rows == 0), no table:table-row is emitted,
     // matching OdsWriter.finish(): although this does not conform to strict ODF 1.2 RELAX NG (Part 1, 9.1.2
     // table-rows-and-groups requires oneOrMore table:table-row), emitting a placeholder empty row makes a zero-record
-    // indistinguishable from one explicit blank record under preserve_empty_rows across both SpreadsheetReadDataProvider
-    // and OdsReadDataProvider (including unpatched readers).  LibreOffice 26.2.7.3 opens rowless tables cleanly
+    // worksheet indistinguishable from one explicit blank record under preserve_empty_rows across both
+    // SpreadsheetReadDataProvider and OdsReadDataProvider (including unpatched readers).  LibreOffice 26.2.7.3 opens rowless tables cleanly
     // (verified with soffice --headless --convert-to csv and --convert-to ods); not tested with Microsoft Excel.
     private void endTable() throws XMLStreamException {
         if (!in_table) {
