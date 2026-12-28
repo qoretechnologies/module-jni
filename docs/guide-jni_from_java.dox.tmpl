@@ -135,6 +135,8 @@ java.lang.reflect.Method[] methods = api.getDeclaredMethods();
 qjava-migrate-imports --dry-run -v <java-source-dir>
 qjava-migrate-imports --in-place --backup <java-source-dir>
     @endverbatim
+    For Python classes the helper changes <tt>qore.Python.</tt> to <tt>pythonmod.</tt> in imports and fully
+    qualified names, for example <tt>pythonmod.json.encoder.JSONEncoder</tt>.
     Preview the changes first. The helper preserves the \c Qore and \c OMQ leading namespaces by
     default; use <tt>--keep=A,B,...</tt> to preserve additional per-Program namespaces. Other leading
     namespaces are treated as module names. The \c --backup option retains a \c .bak copy of each
