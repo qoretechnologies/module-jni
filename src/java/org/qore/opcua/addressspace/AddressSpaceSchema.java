@@ -441,11 +441,11 @@ public final class AddressSpaceSchema {
             List<Object> arguments, Map<Integer, Integer> exportedIndexes) {
         xml.append("  <UAVariable NodeId=\"")
             .escaped(argumentPropertyNodeId(methodNodeId, browseName)).append("\"")
-            .append(" BrowseName=\"").append(browseName).append("\"")
+            .append(" BrowseName=\"").escaped(browseName).append("\"")
             .append(" ParentNodeId=\"").escaped(methodNodeId).append("\"")
             .append(" DataType=\"").append(OpcUaNodeId.ARGUMENT).append("\"")
             .append(" ValueRank=\"1\" ArrayDimensions=\"").append(arguments.size()).append("\">\n");
-        xml.append("    <DisplayName>").append(browseName).append("</DisplayName>\n");
+        xml.append("    <DisplayName>").escaped(browseName).append("</DisplayName>\n");
         xml.append("    <References>\n");
         appendParentReference(xml, methodNodeId, HAS_PROPERTY_REFERENCE);
         xml.append("    </References>\n");
