@@ -231,7 +231,8 @@ object sub load_class(string name) {
         string out = backquote(cmd, \rc);
         assertEq(0, rc, "exit code: " + out);
         return {
-            "out": (select out.split("\n"), $1.val()),
+            # some versions of the JVM print a warning if signal chaining is used, as with the preloaded libjsig
+            "out": (select out.split("\n"), $1.val() && $1 !~ /^OpenJDK .*VM warning: the use of signal\(\) and /),
             "modules": sort(select File::readTextFile(log).split("\n"), $1.val()),
         };
     }
