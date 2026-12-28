@@ -1801,8 +1801,10 @@ public class QoreURLClassLoader extends URLClassLoader {
         // whose Program the calling code cannot reach (qore#7015): it is not found; a kotlin.* class is looked up in
         // the parent, which does not generate it in a Program that the calling code cannot reach either (see
         // kotlinProgramReachable()); this class loader's own classpath is still searched, as the parent delegation
-        // below would after the parent
-        if (isDynamic(bin_name) && !isKotlinName(bin_name) && !parentProgramReachable()) {
+        // below would after the parent.  The same applies to a class of a Python module that this class loader's
+        // Program imported (see parentImportsPythonModule())
+        if (isDynamic(bin_name) && !isKotlinName(bin_name)
+            && (!parentProgramReachable() || parentImportsPythonModule(bin_name))) {
             try {
                 // under the class loading lock, as super.loadClass() searches it
                 synchronized (getClassLoadingLock(bin_name)) {
@@ -2030,6 +2032,32 @@ public class QoreURLClassLoader extends URLClassLoader {
             return true;
         }
         return programReachable0(parent_ptr);
+    }
+
+    //! Returns true if the parent would import the Python module of a name again, in another Program
+    /** The Python module of a <tt>pythonmod.</tt> class or package is imported to look up the name; if it cannot be
+        imported, the lookup ends with the exception of the import.  If the name is not found, the module was therefore
+        imported in the Program of this class loader and does not have it, or, for a package, has no classes of its own
+        (ex: \c torch.nn.modules, whose classes are those of the modules below it).  Asking a parent with another
+        Program would only import the module again, in the Python interpreter of that Program, which executes the
+        module's code a second time and fails for a library that can be imported only once in the process
+        (qore#10366).
+
+        @param name the binary name of a class or the name of a package
+
+        @return true if this class loader has a Program, \a name is in \c pythonmod, and the parent has another Program
+    */
+    private boolean parentImportsPythonModule(String name) {
+        long ptr = pgm_ptr.get();
+        if (ptr == 0 || !name.startsWith("pythonmod.")) {
+            return false;
+        }
+        ClassLoader parent = getParent();
+        if (!(parent instanceof QoreURLClassLoader)) {
+            return false;
+        }
+        long parent_ptr = ((QoreURLClassLoader) parent).pgm_ptr.get();
+        return parent_ptr != 0 && parent_ptr != ptr;
     }
 
     //! Returns true if \a bin_name is in the kotlin package, which ordinary classes share with dynamic classes
@@ -3435,8 +3463,9 @@ public class QoreURLClassLoader extends URLClassLoader {
         //    info.cls, info.mod, rv);
 
         // the namespace is not looked up in a parent class loader whose Program the calling code cannot reach
-        // (qore#7015): it has no classes
-        if (rv.size() == 0 && parentProgramReachable()) {
+        // (qore#7015): it has no classes; a Python module that this class loader's Program imported has no other classes
+        // in the parent's Program (see parentImportsPythonModule())
+        if (rv.size() == 0 && parentProgramReachable() && !parentImportsPythonModule(packageName)) {
             ClassLoader parent = getParent();
             //System.out.printf("getClassesInNamespace() %s; parent is %s\n", packageName,
             //    parent == null ? "null" : parent.getClass().getName());
