@@ -30,13 +30,23 @@ class MigrateImportsTest inherits QUnit::Test {
         f.close();
         string cmd = shellQuote(QORE_ARGV[0]) + " " + shellQuote(get_script_dir() + "/../bin/qjava-migrate-imports");
         int rc;
-        string out = backquote(cmd + " -i -v " + shellQuote(path), \rc);
+        string out = backquote(cmd + " --keep=SqlUtil,Python -n " + shellQuote(path), \rc);
+        assertEq(0, rc);
+        assertTrue(out.find("0 names changed") >= 0);
+        out = backquote(cmd + " --keep=Python -i " + shellQuote(path), \rc);
+        assertEq(0, rc);
+        assertEq(replace(src, "qore.SqlUtil.", "qoremod.SqlUtil."), File::readTextFile(path));
+        assertTrue(out.find("1 file rewritten, 1 name changed") >= 0);
+        f.open2(path, O_WRONLY | O_TRUNC);
+        f.write(src);
+        f.close();
+        out = backquote(cmd + " -i -v " + shellQuote(path), \rc);
         assertEq(0, rc);
         assertEq("import qoremod.SqlUtil.AbstractTable;\nimport pythonmod.json.encoder.JSONEncoder;\n"
             "import qore.Qore.*;\nclass Example { pythonmod.m.C c; pythonmod.m.C d; }\n", File::readTextFile(path));
         assertTrue(out.find("qore.Python.* -> pythonmod.*") >= 0);
         assertTrue(out.find("3 rewrites") >= 0);
-        assertTrue(out.find("1 file rewritten, 3 imports migrated") >= 0);
-        assertTrue(backquote(cmd + " -n " + shellQuote(path)).find("0 imports migrated") >= 0);
+        assertTrue(out.find("1 file rewritten, 3 names changed") >= 0);
+        assertTrue(backquote(cmd + " -n " + shellQuote(path)).find("0 names changed") >= 0);
     }
 }

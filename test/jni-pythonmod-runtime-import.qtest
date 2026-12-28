@@ -267,9 +267,14 @@ object sub load_class(string name) {
         h = runImportChild(tmp.path, ("compile", star + "import pythonmod.json.*;\n"
             "public class SecondImport { $Functions value; }"));
         assertEq({"out": ("ok",), "modules": once}, h, "unrelated wildcard import");
-        h = runImportChild(tmp.path, ("compile", star + body));
-        assertEq(once, h.modules);
-        assertTrue(h.out.join(" ").find("import pythonmod.qore_jni_pkg.leaf.Leaf;") >= 0, h.out.join(" "));
+        foreach string source in (star + body, "import pythonmod.qore_jni_pkg.Leaf; public class SecondImport {}",
+                "public class SecondImport { pythonmod.qore_jni_pkg.Leaf value; }") {
+            h = runImportChild(tmp.path, ("compile", source));
+            assertEq(once, h.modules);
+            assertTrue(h.out.join(" ").find("import pythonmod.qore_jni_pkg.leaf.Leaf;") >= 0, h.out.join(" "));
+        }
+        h = runImportChild(tmp.path, ("compile", "import pythonmod.qore_jni_pkg.no_such.*; public class SecondImport {}"));
+        assertTrue(h.out.join(" ").find("ModuleNotFoundError") >= 0, h.out.join(" "));
 
         h = runImportChild(tmp.path, ("compile", star + "public class SecondImport { Missing value; }"));
         assertTrue(h.out.join(" ").find("Compilation failed.") >= 0);

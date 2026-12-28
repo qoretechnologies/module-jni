@@ -68,14 +68,14 @@ class QJavaMigrateImports {
 
         keep = DefaultKeep;
         if (opts.keep) {
-            keep += (opts.keep =~ x/[^,\s]+/g);
+            keep += (opts.keep =~ x/([^,\s]+)/g);
         }
 
         foreach string arg in (ARGV) {
             processArg(arg);
         }
 
-        printf("\n%d file%s rewritten, %d import%s migrated%s\n",
+        printf("\n%d file%s rewritten, %d name%s changed%s\n",
             changed.size(), changed.size() == 1 ? "" : "s",
             total_rewrites, total_rewrites == 1 ? "" : "s",
             opts.dry_run ? " (dry run — no files modified)" : "");

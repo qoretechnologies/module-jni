@@ -125,7 +125,14 @@ public class QoreJavaCompiler<T> implements AutoCloseable {
             for (String name : pythonSubmoduleClasses) {
                 int dot = name.lastIndexOf('.');
                 String cls = name.substring(dot + 1);
-                if (missing.contains(cls)) {
+                // For an explicit import or a qualified use javac reports the entire name. Match only
+                // ancestors of the defining module so unrelated packages cannot suggest this class.
+                boolean match = missing.contains(cls);
+                for (int parent = name.lastIndexOf('.', dot - 1); !match && parent > "pythonmod".length();
+                        parent = name.lastIndexOf('.', parent - 1)) {
+                    match = missing.contains(name.substring(0, parent + 1) + cls);
+                }
+                if (match) {
                     message.append(" ").append(cls).append(" is defined in Python module ")
                         .append(name.substring("pythonmod.".length(), dot)).append(". Use import ").append(name)
                         .append(";");
