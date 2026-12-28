@@ -15,6 +15,8 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
 %requires QUnit
+%requires FsUtil
+%requires Util
 
 %try-module python
 %define NoPython
@@ -29,6 +31,9 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
         addTestCase("a class of a Python module in a package", \packageModuleTest());
         addTestCase("a class of a Python module that does not exist", \missingModuleTest());
         addTestCase("a class that a Python module does not have", \missingClassTest());
+        addTestCase("functions with the names of the methods of java.lang.Object", \objectFunctionNamesTest());
+        addTestCase("methods with the names of the methods of java.lang.Object", \objectMethodNamesTest());
+        addTestCase("a Python module is imported in one Program only", \singleImportTest());
         set_return_value(main());
     }
 
@@ -56,6 +61,18 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
     missingClassTest() {
         checkPython();
     }
+
+    objectFunctionNamesTest() {
+        checkPython();
+    }
+
+    objectMethodNamesTest() {
+        checkPython();
+    }
+
+    singleImportTest() {
+        checkPython();
+    }
 %else
     private:internal {
         #! the code of each Program: loads a Java class by its name with the Program's class loader, as a JVM loads
@@ -68,13 +85,30 @@ object sub load_class(string name) {
 ";
     }
 
+    private:internal {
+        #! the names of the methods of java.lang.Object
+        const ObjectMethods = ("clone", "equals", "finalize", "getClass", "hashCode", "notify", "notifyAll",
+            "toString", "wait");
+    }
+
     private {
         #! the Programs that loaded classes: a generated class can be used only while its Program exists
         list<Program> programs();
     }
 
     #! Returns the class of the given name loaded in a new Program
-    private object loadClass(string name) {
+    private object loadClass(string name, *string python_path) {
+        *string old_path = getenv("PYTHONPATH");
+        if (python_path) {
+            setenv("PYTHONPATH", python_path);
+        }
+        on_exit if (python_path) {
+            if (exists old_path) {
+                setenv("PYTHONPATH", old_path);
+            } else {
+                unsetenv("PYTHONPATH");
+            }
+        }
         Program p(PO_NEW_STYLE);
         p.parse(LoaderSource, "loader");
         programs += p;
@@ -123,6 +157,133 @@ object sub load_class(string name) {
         # the module is imported, and the class is not found in it
         assertThrows("JNI-ERROR", "ClassNotFoundException.*pythonmod\\.fractions\\.QoreJniNoSuchClass",
             \loadClass(), "pythonmod.fractions.QoreJniNoSuchClass");
+    }
+
+    #! Writes a Python module to a directory
+    private static writeModule(string dir, string name, string src) {
+        File f();
+        f.open2(dir + DirSep + name + ".py", O_CREAT | O_TRUNC | O_WRONLY);
+        f.write(src);
+    }
+
+    # static methods with the names of the methods of java.lang.Object: the generated class also got the protected
+    # method Object.clone() beside its own static clone(), and the JVM refused it ("Duplicate method name "clone" with
+    # signature "()Ljava.lang.Object;"), as for torch.clone() (qore#10365)
+    objectFunctionNamesTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_object_functions", foldl $1 + $2,
+            (map sprintf("def %s(*args):\n    return ['%s', len(args)]\n", $1, $1), ObjectMethods));
+        object cls = loadClass("pythonmod.qore_jni_object_functions.$Functions", tmp.path);
+        foreach string name in (ObjectMethods) {
+            object method = cls.getMethod(name, Class::forName("[Ljava.lang.Object;"));
+            assertEq((name, 2), method.invoke(NOTHING, varargs((1, 2))), name + " with arguments");
+            method = cls.getDeclaredMethod(name);
+            assertEq((name, 0), method.invoke(NOTHING), name + " without arguments");
+        }
+    }
+
+    objectMethodNamesTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_object_methods", "class Methods:\n    def __init__(self):\n        pass\n"
+            + (foldl $1 + $2, (map sprintf("    def %s(self, *args):\n        return ['%s', len(args)]\n", $1, $1),
+                ObjectMethods))
+            + "class StaticMethods:\n"
+            + (foldl $1 + $2, (map sprintf("    @staticmethod\n    def %s(*args):\n        return ['%s', len(args)]\n",
+                $1, $1), ObjectMethods)));
+        object cls = loadClass("pythonmod.qore_jni_object_methods.Methods", tmp.path);
+        object obj = cls.getConstructor(Class::forName("[Ljava.lang.Object;")).newInstance(varargs(()));
+        foreach string name in (ObjectMethods) {
+            # a method that would replace the final Object.getClass() has another name in Java
+            object method = cls.getMethod(name == "getClass" ? "getQoreClass" : name,
+                Class::forName("[Ljava.lang.Object;"));
+            assertEq((name, 2), method.invoke(obj, varargs((1, 2))), name);
+        }
+        cls = loadClass("pythonmod.qore_jni_object_methods.StaticMethods", tmp.path);
+        foreach string name in (ObjectMethods) {
+            object method = cls.getMethod(name, Class::forName("[Ljava.lang.Object;"));
+            assertEq((name, 2), method.invoke(NOTHING, varargs((1, 2))), "static " + name);
+        }
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+
+    #! Runs the child process that looks up classes of the Python modules in the given directory
+    /** @return the lines of its output and the names of the modules whose code was executed
+    */
+    private hash<auto> runImportChild(string dir, softlist<string> args) {
+        string log = dir + DirSep + "log";
+        if (is_file(log)) {
+            unlink(log);
+        }
+        string python_path = dir;
+        if (*string old_path = getenv("PYTHONPATH")) {
+            python_path += ":" + old_path;
+        }
+        # the variables that make the JVM print a notice on startup are removed, as the output is checked
+        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS PYTHONPATH=%s "
+            "PYTHONDONTWRITEBYTECODE=1 QORE_JNI_IMPORT_LOG=%s %s --enable-debug %s %s 2>&1", shellQuote(python_path),
+            shellQuote(log), shellQuote(QORE_ARGV[0]),
+            shellQuote(get_script_dir() + "/jni-pythonmod-second-import-child.q"),
+            (foldl $1 + " " + $2, (map shellQuote($1), args)));
+        int rc;
+        string out = backquote(cmd, \rc);
+        assertEq(0, rc, "exit code: " + out);
+        return {
+            # some versions of the JVM print a warning if signal chaining is used, as with the preloaded libjsig
+            "out": (select out.split("\n"), $1.val() && $1 !~ /^OpenJDK .*VM warning: the use of signal\(\) and /),
+            "modules": sort(select File::readTextFile(log).split("\n"), $1.val()),
+        };
+    }
+
+    # qore#10366: a name that was not found in a Python module that the Program had imported was looked up in the
+    # parent class loader, whose Program imported the module again
+    singleImportTest() {
+        TmpDir tmp("jni-pythonmod-");
+        code log = string sub (string name) {
+            return sprintf("open(__import__('os').environ['QORE_JNI_IMPORT_LOG'], 'a').write('%s\\n')\n", name);
+        };
+        # the class of the package is one of the module below it, as for torch.nn.modules: the package has no classes
+        mkdir(tmp.path + "/qore_jni_pkg");
+        writeModule(tmp.path, "qore_jni_pkg/__init__", log("package") + "from .leaf import Leaf\n__all__ = ['Leaf']\n");
+        writeModule(tmp.path, "qore_jni_pkg/leaf", log("leaf") + "class Leaf:\n    def value(self):\n"
+            "        return 1\n");
+        writeModule(tmp.path, "qore_jni_bad", log("bad") + "raise ValueError('cannot be imported')\n");
+        list<string> once = ("leaf", "package");
+
+        hash<auto> h = runImportChild(tmp.path, ("compile", "import pythonmod.qore_jni_pkg.leaf.Leaf;\n"
+            "public class SecondImport {\n"
+            "    static Object call() throws Throwable { return new Leaf().value(); }\n"
+            "}\n"));
+        assertEq({"out": ("ok",), "modules": once}, h, "Java compiler");
+
+        h = runImportChild(tmp.path, ("load", "pythonmod.qore_jni_pkg.leaf.Leaf",
+            "pythonmod.qore_jni_pkg.leaf.Missing"));
+        assertEq({
+            "out": (
+                "loaded pythonmod.qore_jni_pkg.leaf.Leaf",
+                "pythonmod.qore_jni_pkg.leaf.Missing: not found",
+                "ok",
+            ),
+            "modules": once,
+        }, h, "a class that the module does not have");
+
+        # the imports of Kotlin code: a package, and a class that does not exist
+        File f();
+        f.open2(tmp.path + "/Imports.kt", O_CREAT | O_TRUNC | O_WRONLY);
+        f.write("import pythonmod.qore_jni_pkg.*\nimport pythonmod.qore_jni_pkg.leaf.Missing\n");
+        f.close();
+        mkdir(tmp.path + "/stubs");
+        h = runImportChild(tmp.path, ("stubs", tmp.path + "/stubs", tmp.path + "/Imports.kt"));
+        assertEq({"out": ("0 classes", "ok"), "modules": once}, h, "Kotlin imports");
+
+        # the exception of a module that cannot be imported ends the lookup
+        h = runImportChild(tmp.path, ("load", "pythonmod.qore_jni_bad.Missing"));
+        assertEq({
+            "out": ("pythonmod.qore_jni_bad.Missing: cannot be imported", "ok"),
+            "modules": ("bad",),
+        }, h, "a module that cannot be imported");
     }
 %endif
 }

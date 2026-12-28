@@ -101,6 +101,12 @@
       in a child Program, which starts with a copy of its parent's classes (see @ref jni_same_name_classes); an object
       of one could get the %Qore class of the other, and its method calls failed with \c JNI-ERROR
       (<a href="https://github.com/qoretechnologies/qore/issues/8072">qore#8072</a>)
+    - Fixed: the Java class of a %Python module with a \c clone() function (such as PyTorch), or of a class with a
+      static \c clone() method, was refused by the JVM ("Duplicate method name")
+      (<a href="https://github.com/qoretechnologies/qore/issues/10365">issue 10365</a>)
+    - Fixed: the \c qjavac compiler imported a %Python package without classes of its own a second time in the %Python
+      interpreter of another Program, which fails for a library that can be imported only once in a process
+      (<a href="https://github.com/qoretechnologies/qore/issues/10366">issue 10366</a>)
     - Fixed: a Java class of a %Python module (<tt>pythonmod.</tt><i>module</i><tt>.</tt><i>path</i>) is now found
       when Java code that uses it runs in a JVM with @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" (see
       @ref jni_dynamic_import_in_java); the %Python module was imported only when its package was listed, as by the

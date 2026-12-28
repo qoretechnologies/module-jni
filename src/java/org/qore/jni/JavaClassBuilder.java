@@ -25,6 +25,7 @@ import net.bytebuddy.description.type.TypeDefinition;
 import net.bytebuddy.description.type.TypeList;
 import net.bytebuddy.description.type.TypeVariableToken;
 import net.bytebuddy.description.modifier.MethodArguments;
+import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.method.MethodDescription.Token;
 import net.bytebuddy.description.field.FieldDescription;
 import net.bytebuddy.dynamic.DynamicType;
@@ -42,6 +43,7 @@ import net.bytebuddy.implementation.FixedValue;
 import net.bytebuddy.implementation.Implementation;
 import net.bytebuddy.NamingStrategy;
 import net.bytebuddy.matcher.ElementMatchers;
+import net.bytebuddy.matcher.LatentMatcher;
 
 import org.qore.jni.QoreURLClassLoader;
 import org.qore.jni.QoreJavaObjectPtr;
@@ -120,9 +122,21 @@ public class JavaClassBuilder {
         }
     }
 
+    //! Limits the methods that a builder defines to the methods that the class itself declares
+    /** Byte Buddy applies the implementation given with \c defineMethod() to each method with the same signature that
+        it can define in the class, also to an inherited method that the class can override.  A static method with the
+        signature of such a method (ex: <tt>Object clone()</tt>, which \c java.lang.Object declares as a protected
+        instance method) does not override it, so the class got both, and the JVM refused it with a
+        \c ClassFormatError ("Duplicate method name").  All methods of the generated classes are declared explicitly.
+    */
+    private static DynamicType.Builder<?> ignoreInheritedMethods(DynamicType.Builder<?> bb) {
+        LatentMatcher<MethodDescription> inherited = type -> ElementMatchers.not(ElementMatchers.isDeclaredBy(type));
+        return bb.ignoreAlso(inherited);
+    }
+
     //! Returns a builder object for a dynamic class mapping Qore functions to static Java methods
     public static DynamicType.Builder<?> getFunctionConstantClassBuilder(String bin_name) throws NoSuchMethodException {
-        return new ByteBuddy()
+        return ignoreInheritedMethods(new ByteBuddy()
             .with(TypeValidation.DISABLED)
             .with(new NamingStrategy.AbstractBase() {
                 @Override
@@ -131,7 +145,7 @@ public class JavaClassBuilder {
                 }
             })
             .subclass(Object.class, ConstructorStrategy.Default.NO_CONSTRUCTORS)
-            .modifiers(ACC_PUBLIC);
+            .modifiers(ACC_PUBLIC));
     }
 
     //! Add a function to a function class
@@ -237,6 +251,7 @@ public class JavaClassBuilder {
                 }
             })
             .subclass(superType, ConstructorStrategy.Default.NO_CONSTRUCTORS);
+        bb = ignoreInheritedMethods(bb);
 
         if (typeParams != null) {
             for (String typeParam : typeParams) {
