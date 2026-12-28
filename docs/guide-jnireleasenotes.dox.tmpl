@@ -1880,6 +1880,9 @@
       and the password with its leading \c "//" were masked. The JDBC, Flyway, JMS, OPC UA and Camel modules have the
       same masker
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>).
+    - Fixed: a parse that names a Java class while a cancellation of the thread or an interrupt of the Program's code is
+      pending keeps its own result: the lookup of the class is completed, and the request is raised by the next check
+      that the code makes
 
     @par Build and documentation
 

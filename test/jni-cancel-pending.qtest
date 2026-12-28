@@ -1,0 +1,78 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# A request that is pending (the cancellation of the thread, an interrupt of a Program's code) does not disturb the lookup
+# of a Java class during a parse, which cannot report it: it is raised by the next check that the code makes.
+#  Each case runs in a process of its own (test/jni-cancel-pending-child.q).
+
+%requires QUnit
+%requires Util
+
+%exec-class JniCancelPendingTest
+
+class JniCancelPendingTest inherits QUnit::Test {
+    constructor() : Test("jni pending cancellation test", "1.0", \ARGV) {
+        addTestCase("control: no request is pending", \noRequestTest());
+        addTestCase("a cancellation is pending during the lookup", \cancelTest());
+        addTestCase("an interrupt is pending during the lookup", \interruptTest());
+        set_return_value(main());
+    }
+
+    noRequestTest() {
+        checkParse("none", "last", "ok", "ok");
+        checkParse("none", "more", "ok", "ok");
+        checkParse("none", "missing", "PARSE-EXCEPTION");
+    }
+
+    cancelTest() {
+        # the parse ends normally if the lookup is its last step; the next call raises the cancellation
+        checkParse("cancel", "last", "ok", "THREAD-CANCELLED");
+        # the error of the parse is kept
+        checkParse("cancel", "missing", "PARSE-EXCEPTION");
+    }
+
+    interruptTest() {
+        checkParse("interrupt", "last", "ok", "PROGRAM-INTERRUPTED");
+        checkParse("interrupt", "more", "ok", "PROGRAM-INTERRUPTED");
+        checkParse("interrupt", "missing", "PARSE-EXCEPTION");
+    }
+
+    #! parses the code with the request pending, and calls it if the parse has ended normally
+    private checkParse(string request, string source, string parsed, *string called) {
+        hash<auto> h = runChild("parse", request, source);
+        string label = sprintf("request: %s, code: %s: %s", request, source, h.out);
+        assertEq(0, h.rc, label);
+        assertEq("parse: " + parsed, getLine(h.out, "parse: "), label);
+        if (called) {
+            assertEq("call: " + called, getLine(h.out, "call: "), label);
+        }
+        # the lookup reported nothing on the console
+        assertFalse(h.out =~ /unhandled QORE/, label);
+    }
+
+    #! runs the child process; returns its exit code and its output (stdout and stderr)
+    private hash<auto> runChild(string args1, *string args2, *string args3) {
+        string child = normalize_dir(get_script_dir() + "/jni-cancel-pending-child.q");
+        # the variables that make the JVM print a notice on startup are removed, as the output of the child is checked
+        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS %s -b --enable-debug %s "
+            "%s %s %s 2>&1", shellQuote(QORE_ARGV[0]), shellQuote(child), args1, args2 ?? "", args3 ?? "");
+        int rc;
+        string out = backquote(cmd, \rc);
+        return {"rc": rc, "out": out};
+    }
+
+    #! returns the first line of the output that starts with the prefix, or an empty string
+    private static string getLine(string out, string prefix) {
+        foreach string line in (out.split("\n")) {
+            if (line.equalPartial(prefix)) {
+                return line;
+            }
+        }
+        return "";
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}
