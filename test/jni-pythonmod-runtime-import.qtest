@@ -35,6 +35,9 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
         addTestCase("methods with the names of the methods of java.lang.Object", \objectMethodNamesTest());
         addTestCase("a Python module is imported in one Program only", \singleImportTest());
         addTestCase("a class loader whose parent has the class", \childLoaderTest());
+        addTestCase("the Java class of an object made by Python code", \objectClassTest());
+        addTestCase("an object given to Java while its module is imported", \objectDuringImportTest());
+        addTestCase("objects of the same class in several Programs", \severalProgramsTest());
         set_return_value(main());
     }
 
@@ -78,6 +81,18 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
     childLoaderTest() {
         checkPython();
     }
+
+    objectClassTest() {
+        checkPython();
+    }
+
+    objectDuringImportTest() {
+        checkPython();
+    }
+
+    severalProgramsTest() {
+        checkPython();
+    }
 %else
     private:internal {
         #! the code of each Program: loads a Java class by its name with the Program's class loader, as a JVM loads
@@ -86,6 +101,28 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
         const LoaderSource = "%requires jni
 object sub load_class(string name) {
     return get_class_loader().loadClass(name);
+}
+";
+
+        #! the code of a Program that calls Python and gives the result to Java; the Java class of a Python object is
+        #! seen in the string that java.lang.Object.toString() makes of it: <class>@<hash code>
+        const ObjectSource = LoaderSource + "%requires python
+%module-cmd(jni) import java.lang.String
+nothing sub py_exec(string src) {
+    PythonProgram::evalStatementKeep(src);
+}
+auto sub py_eval(string src) {
+    return PythonProgram::evalExpression(src);
+}
+string sub java_class(string src) {
+    return (lang::String::valueOf(PythonProgram::evalExpression(src)) =~ x/^(.*)@/)[0] ?? 'n/a';
+}
+bool sub is_instance(string name, string src) {
+    return get_class_loader().loadClass(name).isInstance(PythonProgram::evalExpression(src));
+}
+auto sub java_call(string cls, string method, string src) {
+    return get_class_loader().loadClass(cls).getMethod(method, java::lang::Class::forName('[Ljava.lang.Object;'))
+        .invoke(PythonProgram::evalExpression(src), ((),));
 }
 ";
     }
@@ -101,8 +138,8 @@ object sub load_class(string name) {
         list<Program> programs();
     }
 
-    #! Returns the class of the given name loaded in a new Program
-    private object loadClass(string name, *string python_path) {
+    #! Returns a new Program with the given source, whose Python interpreter finds the modules in a directory
+    private Program getProgram(string src, *string python_path) {
         *string old_path = getenv("PYTHONPATH");
         if (python_path) {
             setenv("PYTHONPATH", python_path);
@@ -115,9 +152,14 @@ object sub load_class(string name) {
             }
         }
         Program p(PO_NEW_STYLE);
-        p.parse(LoaderSource, "loader");
+        p.parse(src, "loader");
         programs += p;
-        return p.callFunction("load_class", name);
+        return p;
+    }
+
+    #! Returns the class of the given name loaded in a new Program
+    private object loadClass(string name, *string python_path) {
+        return getProgram(LoaderSource, python_path).callFunction("load_class", name);
     }
 
     #! Returns the argument list of a Java varargs method or constructor whose arguments are \a args
@@ -376,6 +418,101 @@ list<bool> sub load_in_children(string name, int depth) {
         map background run(), xrange(4);
         start.dec();
         map assertEq((map (True,), xrange(10)), q.get(), "thread " + $1), xrange(4);
+    }
+
+    # qore#10374: the Java class of an object made by Python code was qore.Python.<module>.<class> unless its pythonmod
+    # class had been loaded before
+    objectClassTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_objects", "class Item:
+    def value(self):
+        return 1
+class Sub(Item):
+    pass
+class Outer:
+    class Inner:
+        pass
+class Alien:
+    pass
+# as for a class of an extension module whose name is not the one of a module that can be imported
+Alien.__module__ = 'no_such_module.sub'
+def local(v):
+    class Local:
+        def value(self):
+            return v
+    return Local()
+");
+        Program p = getProgram(ObjectSource, tmp.path);
+        p.callFunction("py_exec", "import qore_jni_objects as m\nclass Main:\n    pass\nfirst = m.local(1)\n"
+            "second = m.local(2)");
+        string pfx = "pythonmod.qore_jni_objects.";
+        assertEq(pfx + "Sub", p.callFunction("java_class", "m.Sub()"), "subclass");
+        assertEq(pfx + "Item", p.callFunction("java_class", "m.Item()"), "class");
+        assertTrue(p.callFunction("is_instance", pfx + "Item", "m.Item()"));
+        assertTrue(p.callFunction("is_instance", pfx + "Item", "m.Sub()"), "the class is a base class");
+        assertFalse(p.callFunction("is_instance", pfx + "Sub", "m.Item()"));
+        assertEq(1, p.callFunction("java_call", pfx + "Item", "value", "m.Sub()"));
+        assertEq(pfx + "Inner", p.callFunction("java_class", "m.Outer.Inner()"), "nested class");
+        assertEq("pythonmod.fractions.Fraction", p.callFunction("java_class", "__import__('fractions').Fraction(1, 2)"));
+        # classes that no import can find
+        assertEq("pythonmod.__main__.Main", p.callFunction("java_class", "Main()"));
+        assertEq("pythonmod.no_such_module.sub.Alien", p.callFunction("java_class", "m.Alien()"));
+        assertTrue(p.callFunction("is_instance", "pythonmod.no_such_module.sub.Alien", "m.Alien()"));
+        # two classes of the same name
+        string first = p.callFunction("java_class", "first");
+        string second = p.callFunction("java_class", "second");
+        assertEq(pfx + "Local", first);
+        assertRegex("^pythonmod\\.qore_jni_objects\\.Local.+", second);
+        assertEq(1, p.callFunction("java_call", first, "value", "first"));
+        assertEq(2, p.callFunction("java_call", second, "value", "second"));
+
+        # the name of older versions is still found while the Program has the class; if it is loaded first, it is the
+        # class of the objects
+        p = getProgram(ObjectSource, tmp.path);
+        p.callFunction("py_exec", "import qore_jni_objects as m");
+        p.callFunction("py_eval", "m.Item()");
+        assertTrue(p.callFunction("is_instance", "qore.Python.qore_jni_objects.Item", "m.Item()"));
+    }
+
+    # the class is loaded by its name, which imports the module, whose code gives an object of the class to Java
+    objectDuringImportTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_during", "from java.java.lang import String
+class Base:
+    pass
+class Item(Base):
+    pass
+name = String.valueOf(Item()).split('@')[0]
+");
+        foreach string name in ("Item", "Base") {
+            Program p = getProgram(ObjectSource, tmp.path);
+            object cls = p.callFunction("load_class", "pythonmod.qore_jni_during." + name);
+            assertEq("pythonmod.qore_jni_during." + name, cls.getName());
+            p.callFunction("py_exec", "import qore_jni_during as m");
+            assertEq("pythonmod.qore_jni_during.Item", p.callFunction("py_eval", "m.name"), name);
+            assertTrue(p.callFunction("is_instance", "pythonmod.qore_jni_during." + name, "m.Item()"));
+        }
+    }
+
+    severalProgramsTest() {
+        # this Program's class loader is the parent of the ones of the other Programs: a class that it has loaded is
+        # found there
+        string name = "pythonmod.statistics.NormalDist";
+        object loader = get_class_loader();
+        object parent_class = loader.loadClass(name);
+        assertTrue(parent_class.equals(getProgram(LoaderSource).callFunction("load_class", name)));
+
+        # a class that no parent has loaded: each Program has its own
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_several", "class Item:\n    def value(self):\n        return 1\n");
+        name = "pythonmod.qore_jni_several.Item";
+        foreach int i in (xrange(2)) {
+            Program p = getProgram(ObjectSource, tmp.path);
+            p.callFunction("py_exec", "import qore_jni_several as m");
+            assertEq(name, p.callFunction("java_class", "m.Item()"), "Program " + i);
+            assertTrue(p.callFunction("is_instance", name, "m.Item()"), "Program " + i);
+            assertEq(1, p.callFunction("java_call", name, "value", "m.Item()"), "Program " + i);
+        }
     }
 %endif
 }

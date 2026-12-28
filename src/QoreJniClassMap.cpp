@@ -7245,6 +7245,34 @@ LocalReference<jobject> JniExternalProgramData::loadServiceLoader(Env& env, jcla
         .release();
 }
 
+#if QORE_VERSION_CODE >= 10013
+//! Gets the binary name of the Java class for a class of a Python module: <tt>pythonmod.</tt><i>module</i>.<i>class</i>
+/** The python module stores the name of the Python module in the class's namespace.  The module attribution of the class
+    says nothing about it: the python module creates the class while Python code runs, when a Python module is imported
+    or an object is converted, usually without a Qore module context (qore#10374).
+
+    @return true if \a qc is a class of a Python module, false if not (\a name is not changed then)
+*/
+static bool get_python_module_java_name(const QoreClass& qc, std::string& name) {
+    const QoreNamespace* ns = qc.getNamespace();
+    if (!ns) {
+        return false;
+    }
+    ValueHolder pm(ns->getReferencedKeyValue("python_module"), nullptr);
+    if (!pm || pm->getType() != NT_STRING) {
+        return false;
+    }
+    QoreStringValueHelper pm_str(*pm);
+    std::string rv(pm_str->c_str(), pm_str->size());
+    convert_qore_ns_to_java_pkg(rv);
+    rv.insert(0, "pythonmod.");
+    rv += '.';
+    rv += qc.getName();
+    name = std::move(rv);
+    return true;
+}
+#endif
+
 LocalReference<jstring> JniExternalProgramData::getJavaNameForClass(Env& env, const QoreClass& qc) {
     const char* mod = qc.getModuleName();
     ValueHolder v(qc.getReferencedKeyValue(JNI_CK_JAVA_BIN_NAME), nullptr);
@@ -7264,98 +7292,82 @@ LocalReference<jstring> JniExternalProgramData::getJavaNameForClass(Env& env, co
     if (pname.rfind("::Jni::", 0) == 0) {
         pname.erase(0, 7);
         convert_qore_ns_to_java_pkg(pname);
+#if QORE_VERSION_CODE >= 10013
+    } else if (get_python_module_java_name(qc, pname)) {
+        // the class of a Python module
+#endif
     } else {
         if (mod) {
-            bool done = false;
-#if QORE_VERSION_CODE >= 10013
-            if (!strcmp(mod, "python")) {
-                const QoreNamespace* ns = qc.getNamespace();
-                ValueHolder pm(ns->getReferencedKeyValue("python_module"), nullptr);
-                printd(5, "JniExternalProgramData::getJavaNameForClass() pname: '%s' ns: '%s pm: %s\n", pname.c_str(),
-                    ns->getPath(true).c_str(), pm ? pm->getFullTypeName() : "n/a");
-                if (pm && pm->getType() == NT_STRING) {
-                    QoreStringValueHelper pm_str(*pm);
-                    pname.assign(pm_str->c_str(), pm_str->size());
-                    convert_qore_ns_to_java_pkg(pname);
-                    pname += ".";
-                    pname += qc.getName();
-                    pname.insert(0, "pythonmod.");
-                    done = true;
+            // Module classes that live INSIDE their owning module's own namespace use
+            // the canonical qoremod.<mod>.<rest> shape — there is one canonical Java
+            // binary name per QoreClass.  Accepting both qoremod.<mod>.<rest> AND
+            // legacy qore.<class-path> for the same class produced two distinct Java
+            // Class objects (different defining loaders) and surfaced at runtime as
+            // ClassCastException between the two forms, plus
+            // LinkageError("loader constraint violation") on subclass / parent override
+            // resolution.
+            //
+            // Shadow / injection modules are different.  A shadow module (e.g. the
+            // QorusFakeApi* parse-time API stubs in Qorus) declares classes whose
+            // Qore qualified path lies OUTSIDE the module's own namespace — those
+            // classes' "real" home is a runtime namespace (e.g. ::OMQ::UserApi::*)
+            // that is provided by the host program, NOT by any module, at runtime.
+            // The shadow module is loaded only into user-interface programs to give
+            // user code parse-time API verification; it is never loaded into the host
+            // (qorus-core) at runtime, so qoremod.<shadow-mod>.<rest> does not resolve
+            // there.  The only form that resolves at runtime IS the legacy
+            // qore.<class-path>: the bytecode loader looks up the class under the
+            // runtime qore.* namespace where it really lives.  Detect this case
+            // structurally — class qpath does not start with the module's own
+            // namespace path — and emit the legacy form so the bytecode generated for
+            // user code references the runtime class, not a phantom shadow-module
+            // class that cannot exist at run time.  There is no dual-name aliasing
+            // problem here because the qoremod.<shadow-mod>.<rest> form is never
+            // emitted, so only one Java Class object ever exists per shadow-class.
+            QoreProgram* pgm = qc.getProgram();
+            if (!pgm) {
+                pgm = getProgram();
+                assert(pgm);
+            }
+            const QoreNamespace* ns = nullptr;
+            if (!isInjectedModule(mod)) {
+                ns = get_module_root_ns(mod, pgm);
+                if (!ns) {
+                    // The Program search sees only modules the consumer imported.  A module's
+                    // private (non-reexported) dependencies are not imported into the consumer,
+                    // and an AOT-compiled module has no Program of its own to fall back on, so
+                    // for those classes the search fails in every Program.  Falling through to
+                    // the shadow-module branch here would emit the legacy qore.<class-path>
+                    // name for a module-owned class: a second binary name for a class that
+                    // already has a canonical one, which no loader resolves in the consumer
+                    // (NoClassDefFoundError) and which splits the class's identity wherever it
+                    // is generated from a class pointer.  Derive the module's root namespace
+                    // from the class's own namespace chain instead - a property of the class,
+                    // so the name is the same in every context.
+                    ns = get_class_module_root_ns(qc, mod);
                 }
             }
-#endif
-            if (!done) {
-                // Module classes that live INSIDE their owning module's own namespace use
-                // the canonical qoremod.<mod>.<rest> shape — there is one canonical Java
-                // binary name per QoreClass.  Accepting both qoremod.<mod>.<rest> AND
-                // legacy qore.<class-path> for the same class produced two distinct Java
-                // Class objects (different defining loaders) and surfaced at runtime as
-                // ClassCastException between the two forms, plus
-                // LinkageError("loader constraint violation") on subclass / parent override
-                // resolution.
-                //
-                // Shadow / injection modules are different.  A shadow module (e.g. the
-                // QorusFakeApi* parse-time API stubs in Qorus) declares classes whose
-                // Qore qualified path lies OUTSIDE the module's own namespace — those
-                // classes' "real" home is a runtime namespace (e.g. ::OMQ::UserApi::*)
-                // that is provided by the host program, NOT by any module, at runtime.
-                // The shadow module is loaded only into user-interface programs to give
-                // user code parse-time API verification; it is never loaded into the host
-                // (qorus-core) at runtime, so qoremod.<shadow-mod>.<rest> does not resolve
-                // there.  The only form that resolves at runtime IS the legacy
-                // qore.<class-path>: the bytecode loader looks up the class under the
-                // runtime qore.* namespace where it really lives.  Detect this case
-                // structurally — class qpath does not start with the module's own
-                // namespace path — and emit the legacy form so the bytecode generated for
-                // user code references the runtime class, not a phantom shadow-module
-                // class that cannot exist at run time.  There is no dual-name aliasing
-                // problem here because the qoremod.<shadow-mod>.<rest> form is never
-                // emitted, so only one Java Class object ever exists per shadow-class.
-                QoreProgram* pgm = qc.getProgram();
-                if (!pgm) {
-                    pgm = getProgram();
-                    assert(pgm);
+            bool class_under_module_ns = false;
+            if (ns) {
+                std::string nspath = ns->getPath(true);
+                if (pname.rfind(nspath, 0) == 0) {
+                    printd(5, "pname before '%s' (nspath: '%s')\n", pname.c_str(), nspath.c_str());
+                    // class lives inside its module's own namespace
+                    pname.erase(0, nspath.size());
+                    class_under_module_ns = true;
+                    printd(5, "pname after '%s' (pgm: %p jpc: %p mod: %s)\n", pname.c_str(), pgm, this, mod);
                 }
-                const QoreNamespace* ns = nullptr;
-                if (!isInjectedModule(mod)) {
-                    ns = get_module_root_ns(mod, pgm);
-                    if (!ns) {
-                        // The Program search sees only modules the consumer imported.  A module's
-                        // private (non-reexported) dependencies are not imported into the consumer,
-                        // and an AOT-compiled module has no Program of its own to fall back on, so
-                        // for those classes the search fails in every Program.  Falling through to
-                        // the shadow-module branch here would emit the legacy qore.<class-path>
-                        // name for a module-owned class: a second binary name for a class that
-                        // already has a canonical one, which no loader resolves in the consumer
-                        // (NoClassDefFoundError) and which splits the class's identity wherever it
-                        // is generated from a class pointer.  Derive the module's root namespace
-                        // from the class's own namespace chain instead - a property of the class,
-                        // so the name is the same in every context.
-                        ns = get_class_module_root_ns(qc, mod);
-                    }
-                }
-                bool class_under_module_ns = false;
-                if (ns) {
-                    std::string nspath = ns->getPath(true);
-                    if (pname.rfind(nspath, 0) == 0) {
-                        printd(5, "pname before '%s' (nspath: '%s')\n", pname.c_str(), nspath.c_str());
-                        // class lives inside its module's own namespace
-                        pname.erase(0, nspath.size());
-                        class_under_module_ns = true;
-                        printd(5, "pname after '%s' (pgm: %p jpc: %p mod: %s)\n", pname.c_str(), pgm, this, mod);
-                    }
-                }
-                convert_qore_ns_to_java_pkg(pname);
+            }
+            convert_qore_ns_to_java_pkg(pname);
 
-                if (class_under_module_ns) {
-                    pname.insert(0, mod);
-                    if (strcmp(mod, "python")) {
-                        pname.insert(0, "qoremod.");
-                    }
-                } else {
-                    // shadow / runtime-aliased class — emit legacy qore.<class-path>
-                    pname.insert(0, "qore");
+            if (class_under_module_ns) {
+                pname.insert(0, mod);
+                if (strcmp(mod, "python")) {
+                    pname.insert(0, "qoremod.");
                 }
+            } else {
+                // shadow / runtime-aliased class — emit legacy qore.<class-path>
+                pname.insert(0, "qore");
             }
 
             printd(5, "JniExternalProgramData::getJavaNameForClass() cls '%s' -> java '%s'\n", qc.getName(),

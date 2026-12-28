@@ -2261,9 +2261,15 @@ public class QoreURLClassLoader extends URLClassLoader {
         imported, the lookup ends with the exception of the import.  If the name is not found, the module was therefore
         imported in the Program of this class loader and does not have it, or, for a package, has no classes of its own
         (ex: \c torch.nn.modules, whose classes are those of the modules below it).  Asking a parent with another
-        Program would only import the module again, in the Python interpreter of that Program, which executes the
-        module's code a second time and fails for a library that can be imported only once in the process
-        (qore#10366).
+        Program would import the module again, in the Python interpreter of that Program, which executes the module's
+        code a second time and fails for a library that can be imported only once in the process (qore#10366).
+
+        The module of the parent's Program can have a class that this one does not have (ex: one that Python code
+        added after the import).  It is not found then: each Program has its own module.  Only a class that the parent
+        has already loaded is still found (see checkLoadedClass()).
+
+        A class is also not found if this thread is importing its module or creating it (see generateByteCode()): the
+        parent, which could make a second class of the same name, is not asked then either.
 
         @param name the binary name of a class or the name of a package
 
@@ -3693,8 +3699,8 @@ public class QoreURLClassLoader extends URLClassLoader {
         //    info.cls, info.mod, rv);
 
         // the namespace is not looked up in a parent class loader whose Program the calling code cannot reach
-        // (qore#7015): it has no classes; a Python module that this class loader's Program imported has no other classes
-        // in the parent's Program (see parentImportsPythonModule())
+        // (qore#7015): it has no classes; nor is a Python module that this class loader's Program imported: the
+        // module of the parent's Program is another one (see parentImportsPythonModule())
         if (rv.size() == 0 && parentProgramReachable() && !parentImportsPythonModule(packageName)) {
             ClassLoader parent = getParent();
             //System.out.printf("getClassesInNamespace() %s; parent is %s\n", packageName,
@@ -3866,6 +3872,10 @@ public class QoreURLClassLoader extends URLClassLoader {
         //System.out.printf("QoreURLClassLoader.generateByteCode() this: %x class: '%s' ptr: %x (pend: %s)\n",
         //    hashCode(), bin_name, class_ptr, rv == null ? "false" : "true");
         if (rv == null) {
+            // a class given by its pointer exists: nothing is imported for it
+            if (class_ptr == 0) {
+                importPythonModule(bin_name);
+            }
             if (markInProgress(bin_name)) {
                 throw new ClassNotFoundException(String.format("%s is already being created", bin_name));
             }
@@ -3881,6 +3891,49 @@ public class QoreURLClassLoader extends URLClassLoader {
         }
         //System.out.printf("generateByteCode() this: %x '%s': %s\n", hashCode(), bin_name, rv);
         return rv;
+    }
+
+    //! Imports the Python module of a <tt>pythonmod.</tt> class into the Program before its byte code is generated
+    /** The listing of a package imports its module, but Java code that loads a class without listing its package (code
+        compiled in another process, run by a JVM with this class loader) would otherwise not find it.
+
+        The module's code runs here, before the class is marked as being created: it can pass an object of the class
+        to Java, which creates the Java class then (qore#10374).
+
+        @param bin_name the binary name of the class; nothing is done if it is not in \c pythonmod
+
+        @throws ClassNotFoundException if the class is loaded by its name again while this thread imports its module
+    */
+    private void importPythonModule(String bin_name) throws ClassNotFoundException {
+        long ptr = pgm_ptr.get();
+        if (ptr == 0 || !bin_name.startsWith("pythonmod.")) {
+            return;
+        }
+        ClassModInfo info = new ClassModInfo(bin_name);
+        if (info.mod == null || info.cls == null) {
+            return;
+        }
+        // not a binary name: the mark is not the one of the class
+        String mark = "import " + bin_name;
+        if (markInProgress(mark)) {
+            throw new ClassNotFoundException(String.format("%s is already being created", bin_name));
+        }
+        try {
+            // the module's code can make Java calls for other Programs: the thread's classloader context is restored
+            // when the call returns to Java (qore#6551)
+            Object[] ctx = saveContext();
+            try {
+                importPythonModule0(ptr, info.cls, info.mod);
+            } finally {
+                restoreContext(ctx);
+            }
+        } catch (ClassNotFoundException | RuntimeException e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new RuntimeException(e);
+        } finally {
+            removeInProgress(mark);
+        }
     }
 
     private byte[] generateByteCodeIntern(String bin_name, long class_ptr) throws ClassNotFoundException {
@@ -3963,6 +4016,7 @@ public class QoreURLClassLoader extends URLClassLoader {
     static private native byte[] getInternalClass0(String name);
     private native byte[] generateByteCode0(long ptr, String qname, String name, String qore_module, boolean python,
         boolean kotlin, long class_ptr) throws Throwable;
+    private native void importPythonModule0(long ptr, String qname, String module) throws Throwable;
     // instance methods, as the native method checks that the Program pointer is still this class loader's
     private native void getClassesInNamespace0(long ptr, String packageName, String mod, boolean python,
         boolean kotlin, boolean submodules, ArrayList<String> result);

@@ -140,9 +140,16 @@
       class of the root namespace that the %Program used in Java already, so that a cast of an object of such a class
       failed with a \c ClassCastException; it now uses the class of the %Program (see @ref jni_child_program_classes)
       (<a href="https://github.com/qoretechnologies/qore/issues/10384">issue 10384</a>)
-    - Fixed: the Java class of a %Python module with a \c clone() function (such as PyTorch), or of a class with a
-      static \c clone() method, was refused by the JVM ("Duplicate method name")
+    - Fixed: the JVM refused the Java class of a %Python module with a \c clone() function (such as PyTorch), and of a
+      class with a static method over an inherited method that is not public or over an abstract method of an interface
+      ("Duplicate method name")
       (<a href="https://github.com/qoretechnologies/qore/issues/10365">issue 10365</a>)
+    - Fixed: the Java class of an object made by %Python code is now the one that Java code imports,
+      <tt>pythonmod.</tt><i>module</i><tt>.</tt><i>class</i>, so casts and \c instanceof work; it was
+      <tt>qore.Python.</tt><i>module</i><tt>.</tt><i>class</i> if no Java class had been loaded for the %Python class
+      before. Code that compares or stores such class names must use the new name (see
+      @ref jni_python_object_classes)
+      (<a href="https://github.com/qoretechnologies/qore/issues/10374">issue 10374</a>)
     - Fixed: the \c qjavac compiler imported a %Python package without classes of its own a second time in the %Python
       interpreter of another Program, which fails for a library that can be imported only once in a process
       (<a href="https://github.com/qoretechnologies/qore/issues/10366">issue 10366</a>)

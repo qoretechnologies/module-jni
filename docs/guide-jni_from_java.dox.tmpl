@@ -110,6 +110,20 @@ java.lang.reflect.Method[] methods = api.getDeclaredMethods();
 
     @see @ref jni_qore_object_lifecycle_default
 
+    @anchor jni_python_object_classes
+    @par Java Classes of Python Objects
+
+    An object that %Python code gives to Java, such as the return value of a function, has the Java class
+    <tt>pythonmod.</tt><i>module</i><tt>.</tt><i>class</i>, where \a module is the defining module given by
+    \c __module__. It is the class that an \c import statement gives, so the object can be cast to it.
+
+    Before jni 3.0, such an object had the class <tt>qore.Python.</tt><i>module</i><tt>.</tt><i>class</i> if no Java
+    class had been loaded for the %Python class before, so \c getClass().getName() can give another name now. The old
+    name can still be loaded while the Program has the %Python class. If it is loaded before the first object of the
+    class is given to Java and before the \c pythonmod class is loaded, the objects have the old class; otherwise,
+    casts and \c instanceof tests for the old class fail. Use only the \c pythonmod class, and update class names that
+    were stored.
+
     @par Importing Functions Into Java
 
     %Qore and Python functions can be imported using the special <tt><b>$Functions</b></tt> class name; functions in a
