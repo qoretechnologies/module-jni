@@ -1441,6 +1441,11 @@ System::out.println("testing...");
     - \c desc: the full Java class name of the exception class; ex: \c "java.lang.RuntimeException"
     - \c arg: the exception object itself as a %Qore object wrapping the Java object
 
+    An exception of %Qore code that Java calls on a thread that Java started (ex: \c SANDBOX-TIMEOUT) reaches the
+    code that waits for the thread as Java delivers it: when Java raises an exception of its own for it (ex: the
+    \c java.util.concurrent.ExecutionException of \c Future.get()), the caller gets a \c JNI-ERROR exception, and the
+    original exception is the cause of the Java exception in \c arg (<tt>ex.arg.getCause()</tt>).
+
     Exception locations including call stack locations reflect the actual Java source location(s), and in such cases
     the \c lang attribute will be \c "Java". Negative Java source line numbers, including the native-method
     sentinel \c -2, are exposed as Qore's unknown-location sentinel \c -1. Available source line numbers are preserved.

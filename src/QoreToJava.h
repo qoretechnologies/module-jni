@@ -97,11 +97,6 @@ public:
 
     static jobject makeBigDecimal(Env& env, const QoreNumberNode& n);
 
-    static void wrapException(ExceptionSink& src) {
-        Env env;
-        wrapException(env, src);
-    }
-
     static void wrapException(Env& env, ExceptionSink& src) {
         QoreValue n = src.getExceptionArg();
 

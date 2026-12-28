@@ -1,0 +1,330 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# The child process of jni-exception-location-limits.qtest: <limit> <level> <way>...
+#
+# Reaches the limit in each of the ways, one after the other, and writes for each: the error code, and the results of
+# Java calls made afterwards: by the same thread, by another one, and in a new Program.
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+
+# the code of the Programs; act() reaches the limit in Qore code
+const Code = "
+%requires jni
+%module-cmd(jni) import java.lang.Integer
+%module-cmd(jni) import java.lang.String
+%module-cmd(jni) import java.lang.Thread
+%module-cmd(jni) import java.math.BigInteger
+%module-cmd(jni) import java.util.Optional
+%module-cmd(jni) import java.util.concurrent.CompletableFuture
+%module-cmd(jni) import java.util.function.Supplier
+
+our string limit;
+our Counter started;
+our bool signalled;
+our date max_time;
+
+# tells the thread that sends a request that the code runs
+sub signal() {
+    if (!signalled) {
+        signalled = True;
+        started.dec();
+    }
+}
+
+string sub act() {
+    signal();
+    switch (limit) {
+        case 'memory': {
+            list<string> l = ();
+            for (int i = 0; i < 128; ++i) {
+                l += strmul('x', 1048576);
+            }
+            return 'no limit';
+        }
+        case 'threads': {
+            Counter c();
+            Counter go(1);
+            on_exit {
+                go.dec();
+                c.waitForZero();
+            }
+            for (int i = 0; i < 6; ++i) {
+                c.inc();
+                bool ok;
+                on_exit if (!ok) {
+                    c.dec();
+                }
+                background sub () { on_exit c.dec(); go.waitForZero(); }();
+                ok = True;
+            }
+            return 'no limit';
+        }
+    }
+    # more than the time that any limit needs, less than the time limit of the process
+    date end = now_us() + max_time;
+    int i;
+    while (now_us() < end) {
+        ++i;
+    }
+    return 'no limit';
+}
+
+class LocationOwn {
+    public {
+        string rv = 'none';
+    }
+    constructor() {
+    }
+    constructor(string what) {
+        rv = act();
+    }
+    string method() {
+        return act();
+    }
+    static string smethod() {
+        return act();
+    }
+    string cleanup() {
+        LocationGuard guard();
+        return act();
+    }
+    string ok() {
+        return 'ok';
+    }
+}
+
+# the code that runs after the exception was caught
+string sub second() {
+    for (int i = 0; i < 10; ++i) {
+    }
+    return 'second call';
+}
+
+# calls Java, and Qore code from there, in its destructor
+class LocationGuard {
+    destructor() {
+        java_get(string sub () { return 'released'; });
+    }
+}
+
+# Java calls the code, catches its exception, goes on, and calls the second code
+auto sub java_catch(code c, code c2) {
+    object f = implement_interface(new QoreInvocationHandler(auto sub (auto method, *softlist<auto> args) { return c(); }),
+        java::lang::Class::forName('java.util.function.Function'));
+    object h = implement_interface(new QoreInvocationHandler(auto sub (auto method, *softlist<auto> args) { return c2(); }),
+        java::lang::Class::forName('java.util.function.BiFunction'));
+    return CompletableFuture::completedFuture('x').thenApply(f).handle(h).get();
+}
+
+object sub supplier(code c) {
+    return implement_interface(new QoreInvocationHandler(auto sub (auto method, *softlist<auto> args) { return c(); }),
+        java::lang::Class::forName('java.util.function.Supplier'));
+}
+
+auto sub java_get(code c) {
+    return Optional::empty().orElseGet(supplier(c));
+}
+
+# reaches the limit in Java code
+auto sub java_act() {
+    object text = new java::lang::StringBuilder('x').repeat('x', limit == 'memory' ? 16777216 : 1);
+    signal();
+    switch (limit) {
+        case 'memory': {
+            # the strings that Java returns, which are kept
+            list<string> l = ();
+            for (int i = 0; i < 4; ++i) {
+                l += text.toString();
+            }
+            return 'no limit';
+        }
+        case 'cpu': {
+            object n = BigInteger::valueOf(3).pow(8000000);
+            for (int i = 0; i < 200; ++i) {
+                n.multiply(n);
+            }
+            return 'no limit';
+        }
+    }
+    for (int i = 0; i < 20; ++i) {
+        Thread::sleep(1000);
+    }
+    return 'no limit';
+}
+
+auto sub run(string limit0, string way, Counter started0) {
+    limit = limit0;
+    started = started0;
+    signalled = False;
+    # a thread that is cancelled while it waits for a Java thread goes on when the Java thread ends
+    max_time = limit == 'cancel' && way == 'thread' ? 1s : 20s;
+    if (way == 'direct') {
+        return act();
+    }
+    object cls = get_class_loader().loadClass('qore.LocationOwn');
+    switch (way) {
+        case 'method':
+            return cls.getMethod('method').invoke(cls.getDeclaredConstructor().newInstance());
+        case 'destructor':
+            return cls.getMethod('cleanup').invoke(cls.getDeclaredConstructor().newInstance());
+        case 'static':
+            return cls.getMethod('smethod').invoke(NOTHING);
+        case 'constructor':
+            return cls.getDeclaredConstructor(java::lang::Class::forName('java.lang.String')).newInstance('x').toString();
+        case 'callback':
+            return java_get(\\act());
+        case 'back':
+            return java_get(auto sub () { return java_get(\\act()); });
+        case 'catch':
+            return java_catch(\\act(), \\second());
+        case 'catch-again':
+            return java_catch(\\act(), \\act());
+        case 'qore-catch': {
+            try {
+                act();
+            } catch (hash<ExceptionInfo> ex) {
+            }
+            return second();
+        }
+        case 'thread':
+            return CompletableFuture::supplyAsync(supplier(\\act())).get();
+        case 'java':
+            return java_act();
+        case 'callback-java':
+            return java_get(\\java_act());
+    }
+    throw 'UNKNOWN-WAY', way;
+}
+
+string sub again() {
+    object cls = get_class_loader().loadClass('qore.LocationOwn');
+    return sprintf('%d %s %s', Integer::parseInt('5'), java_get(string sub () { return 'called'; }),
+        cls.getMethod('ok').invoke(cls.getDeclaredConstructor().newInstance()));
+}
+";
+
+# the code of the outer Program, which runs the code above in a Program of its own, with or without a sandbox of its own
+const Outer = "
+%requires jni
+our Program q;
+sub setup(string src, bool sandbox) {
+    q = new Program(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+    q.parse(src, 'inner');
+    if (sandbox) {
+        SandboxManager s();
+        s.setFilesystemDefaultPolicy(True);
+        s.setUncontrolledApiPolicy(True);
+        s.setNetworkDefaultPolicy(True);
+        s.setNetworkBindDefaultPolicy(True);
+        q.setSandboxManager(s);
+    }
+    q.callFunction('again');
+}
+auto sub run(string limit, string way, Counter started) {
+    return q.callFunction('run', limit, way, started);
+}
+string sub again() {
+    return q.callFunction('again');
+}
+";
+
+SandboxManager sub manager() {
+    SandboxManager s();
+    s.setFilesystemDefaultPolicy(True);
+    s.setNetworkDefaultPolicy(True);
+    s.setNetworkBindDefaultPolicy(True);
+    s.setUncontrolledApiPolicy(True);
+    return s;
+}
+
+Program sub make(string level) {
+    Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+    if (level == "own") {
+        p.parse(Code, "code");
+        p.callFunction("again");
+    } else {
+        p.parse(Outer, "outer");
+        p.callFunction("setup", Code, level == "outer-sandbox");
+    }
+    return p;
+}
+
+string sub again(Program p) {
+    try {
+        return p.callFunction("again");
+    } catch (hash<ExceptionInfo> ex) {
+        return sprintf("%s: %s", ex.err, ex.desc);
+    }
+}
+
+string sub test(string limit, string level, string way) {
+    Program p = make(level);
+    SandboxManager s = manager();
+    switch (limit) {
+        case "memory": s.setMemoryLimit(32 * 1048576); break;
+        case "wall": s.setWallTimeLimit(400); break;
+        case "cpu": s.setCPUTimeLimit(400); break;
+        case "threads": s.setMaxThreads(2); break;
+        case "cancel":
+        case "interrupt": break;
+        default: throw "UNKNOWN-LIMIT", limit;
+    }
+    p.setSandboxManager(s);
+
+    # the code runs in a thread of its own, which another thread can cancel
+    Counter started(1);
+    Queue tid();
+    Queue res();
+    background sub () {
+        tid.push(gettid());
+        try {
+            res.push(sprintf("%y|", p.callFunction("run", limit, way, started)));
+        } catch (hash<ExceptionInfo> ex) {
+            # the request that was delivered is withdrawn, so that this thread can go on
+            clear_thread_cancel();
+            s.clearInterrupt();
+            # the codes of all the exceptions
+            list<string> l = ();
+            *hash<ExceptionInfo> e = ex;
+            while (e) {
+                l += e.err;
+                # an exception in a Java thread is the cause of the exception that Java raises in this one
+                if (e.err == "JNI-ERROR" && e.arg.typeCode() == NT_OBJECT) {
+                    l += sprintf("cause %s", e.arg.getCause().toString());
+                }
+                e = e.next;
+            }
+            # and the same thread calls Java again
+            res.push(l.join(",") + "|" + again(p));
+            if (ENV.LOCATION_VERBOSE) {
+                stderr.printf("%s: %s at %s:%d %y\n", ex.err, ex.desc, ex.file, ex.line, (map $1."function", ex.callstack));
+            }
+        }
+    }();
+    int t = tid.get();
+    if (limit == "cancel" || limit == "interrupt") {
+        started.waitForZero();
+        if (limit == "cancel") {
+            cancel_thread(t, "test");
+        } else {
+            s.requestInterrupt();
+        }
+    }
+    # and so does another thread, in the same Program and in a new one
+    return sprintf("%s|%s|%s", res.get(), again(p), again(make(level)));
+}
+
+list<string> ways = ARGV;
+string limit = shift ways;
+string level = shift ways;
+foreach string way in (ways) {
+    stdout.printf("%s: %s\n", way, test(limit, level, way));
+    stdout.sync();
+}
+stdout.print("end\n");

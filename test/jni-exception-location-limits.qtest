@@ -1,0 +1,135 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# The location of an exception is read without a check of the limits.
+#
+# A limit (memory, wall time, CPU time, threads), a cancellation or an interrupt is reached in Qore code that Java
+# calls, and in Java code that Qore calls: its own exception arrives, with the code that it has without Java, and Java
+# can be called afterwards, by the same thread, by another one, and in another Program.
+#
+# Every case runs in a child process (jni-exception-location-limits-child.qr) with a time limit, a CPU time limit and, where
+# the platform has one, a limit of the address space, and in the execution mode of this process.
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%exec-class JniExceptionLocationLimitsTest
+
+class JniExceptionLocationLimitsTest inherits QUnit::Test {
+    private:internal {
+        #! the code of the exception of each limit
+        const Limits = {
+            "memory": "SANDBOX-MEMORY-LIMIT",
+            "wall": "SANDBOX-TIMEOUT",
+            "cpu": "SANDBOX-TIMEOUT",
+            "cancel": "THREAD-CANCELLED",
+            "interrupt": "PROGRAM-INTERRUPTED",
+            "threads": "THREAD-CREATION-FAILURE",
+        };
+
+        #! the Programs that have the limit
+        const Levels = {
+            "own": "the Program that calls Java",
+            "outer": "the Program that runs the Program that calls Java",
+            "outer-sandbox": "the same, and the Program that calls Java has a sandbox of its own without the limit",
+        };
+
+        #! the ways in which the limit is reached in Qore code; "direct": without Java
+        const QoreWays = ("direct", "method", "static", "constructor", "destructor", "callback", "back", "thread");
+
+        #! the ways in which the exception is caught before the code goes on: in Qore, without Java; in Java, which
+        #! then calls other Qore code, or the same again
+        const CatchWays = ("qore-catch", "catch", "catch-again");
+
+        #! the ways in which the limit is reached in Java code
+        const JavaWays = ("java", "callback-java");
+
+        #! the results of the Java calls that follow
+        const After = "5 called ok";
+    }
+
+    constructor() : Test("JniExceptionLocationLimits", "1.0") {
+        foreach hash<auto> l in (Limits.pairIterator()) {
+            foreach string level in (keys Levels) {
+                # a Program with a sandbox of its own has its own thread limit and its own interrupts
+                if (level == "outer-sandbox" && (l.key == "threads" || l.key == "interrupt")) {
+                    continue;
+                }
+                addTestCase(sprintf("%s: %s", l.key, Levels{level}), \limitTest(), (l.key, level, l.value));
+            }
+        }
+        set_return_value(main());
+    }
+
+    #! the limit is reached in each way, and Java can be called afterwards
+    limitTest(string limit, string level, string err) {
+        list<string> ways = QoreWays;
+        # no thread is started by the Java code
+        if (limit != "threads") {
+            ways += JavaWays;
+        }
+        # the thread limit is an error of the call that starts the thread
+        if (limit != "threads") {
+            ways += CatchWays;
+        }
+        hash<auto> res = run(limit, level, ways);
+        assertEq(0, res.rc, "exit status: " + res.out);
+        hash<string, string> rows = map {$1[0]: $1[1]}, (map ($1 =~ x/^([a-z-]+): (.*)$/), res.out.split("\n"),
+            $1 =~ /^[a-z-]+: /);
+        foreach string way in (ways) {
+            list<string> l = (rows{way} ?? "no result").split("|");
+            # the memory was released with the exception, so the code can go on, as without Java
+            if (limit == "memory" && (way == "qore-catch" || way == "catch")) {
+                assertEq("\"second call\"", l[0], way);
+                assertEq(("", After, After), l[1..], way + ": Java calls afterwards");
+                continue;
+            }
+            # a cancellation is delivered to the thread that waits for the Java thread
+            if ((way == "thread" && limit != "cancel") || (way == "catch-again" && limit == "memory")) {
+                # Java raises the exception of the Qore code as the cause of another one
+                assertRegex("^JNI-ERROR,cause [^:]+: " + err + ": ", l[0], way);
+            } else if (way == "destructor") {
+                # the destructor that runs afterwards calls Java too, and can reach the limit again
+                assertRegex("^" + err + "(," + err + ")*$", l[0], way);
+            } else {
+                assertEq(err, l[0], way);
+            }
+            assertEq((After, After, After), l[1..], way + ": Java calls afterwards");
+        }
+        assertRegex("(^|\n)end\n", res.out, "the child ran to its end");
+    }
+
+    #! runs the child and returns its exit status and its output (stdout and stderr)
+    private:internal hash<auto> run(string limit, string level, list<string> ways) {
+        int rc;
+        string out = backquote(sprintf("ulimit -c 0; ulimit -t 200; ulimit -v 33554432 2>/dev/null; "
+            "QORE_MODULE_DIR=%s:\"$QORE_MODULE_DIR\" exec %s%s%s --enable-debug %s %s %s %s 2>&1",
+            shellQuote(dirname(get_module_hash().jni.filename)), getTimeout(), shellQuote(QORE_ARGV[0]),
+            (map " " + shellQuote($1), QORE_ARGV, $1 =~ /^--(exec-mode|jit-ir-threshold|jit-jit-threshold)=/).join(""),
+            shellQuote(get_script_dir() + "jni-exception-location-limits-child.qr"), limit, level, ways.join(" ")), \rc);
+        if (m_options.verbose > 2) {
+            printf("%s %s: rc %d\n%s\n", limit, level, rc, out);
+        }
+        return {"rc": rc, "out": out};
+    }
+
+    #! returns the command that ends the child after its time limit, if there is one
+    private:internal static string getTimeout() {
+        foreach string cmd in (("timeout", "gtimeout")) {
+            if (backquote(sprintf("command -v %s", cmd)).val()) {
+                return cmd + " -k 5 280 ";
+            }
+        }
+        return "";
+    }
+
+    #! quotes an argument for the shell
+    private:internal static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}
