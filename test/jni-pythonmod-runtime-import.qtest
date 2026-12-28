@@ -38,6 +38,7 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
         addTestCase("the Java class of an object made by Python code", \objectClassTest());
         addTestCase("an object given to Java while its module is imported", \objectDuringImportTest());
         addTestCase("objects of the same class in several Programs", \severalProgramsTest());
+        addTestCase("objects of the same class in several threads", \threadsTest());
         set_return_value(main());
     }
 
@@ -91,6 +92,10 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
     }
 
     severalProgramsTest() {
+        checkPython();
+    }
+
+    threadsTest() {
         checkPython();
     }
 %else
@@ -513,6 +518,28 @@ name = String.valueOf(Item()).split('@')[0]
             assertTrue(p.callFunction("is_instance", name, "m.Item()"), "Program " + i);
             assertEq(1, p.callFunction("java_call", name, "value", "m.Item()"), "Program " + i);
         }
+    }
+
+    threadsTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_threads", foldl $1 + $2,
+            (map sprintf("class Item%d:\n    pass\n", $1), xrange(10)));
+        Program p = getProgram(ObjectSource, tmp.path);
+        p.callFunction("py_exec", "import qore_jni_threads as m");
+        list<string> expected = map "pythonmod.qore_jni_threads.Item" + $1, xrange(10);
+        Queue q();
+        Counter start(1);
+        code run = sub () {
+            start.waitForZero();
+            try {
+                q.push(map p.callFunction("java_class", sprintf("m.Item%d()", $1)), xrange(10));
+            } catch (hash<ExceptionInfo> ex) {
+                q.push(ex.err + ": " + ex.desc);
+            }
+        };
+        map background run(), xrange(4);
+        start.dec();
+        map assertEq(expected, q.get(), "thread " + $1), xrange(4);
     }
 %endif
 }
