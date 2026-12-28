@@ -205,7 +205,7 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
                 bool deleted = !JniExternalProgramData::hasProgramData(pgm);
                 pctx.reset();
                 if (!deleted) {
-                    QoreToJava::wrapException(xsink);
+                    QoreToJava::wrapException(env, xsink);
                     return nullptr;
                 }
                 xsink.clear();
@@ -223,7 +223,7 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
             jpc = jni_get_context_unconditional(pgm, ctx_holder);
             pctx.emplace(&xsink, pgm);
             if (xsink) {
-                QoreToJava::wrapException(xsink);
+                QoreToJava::wrapException(env, xsink);
                 return nullptr;
             }
         }
@@ -246,7 +246,7 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
 
         ValueHolder qv(callback->execValue(*args, &xsink), &xsink);
         if (xsink) {
-            QoreToJava::wrapException(xsink);
+            QoreToJava::wrapException(env, xsink);
             return nullptr;
         }
         // the result is converted to the return type of the method, as the proxy casts it to that type (the boxed
@@ -271,7 +271,7 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
         return QoreToJava::toObject(env, *qv, target, jpc);
     } catch (jni::Exception& e) {
         e.convert(&xsink);
-        QoreToJava::wrapException(xsink);
+        QoreToJava::wrapException(env, xsink);
         return nullptr;
     } catch (QoreStandardException& e) {
         ExceptionSink xsink;

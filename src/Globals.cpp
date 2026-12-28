@@ -6654,7 +6654,7 @@ const std::string& QoreJniStackLocationHelper::getCallName() const {
         return jni_no_call_name;
     }
     checkInit();
-    return stack_call[0];
+    return stack_call.empty() ? jni_no_call_name : stack_call[0];
 }
 
 qore_call_t QoreJniStackLocationHelper::getCallType() const {
@@ -6662,7 +6662,7 @@ qore_call_t QoreJniStackLocationHelper::getCallType() const {
         return CT_BUILTIN;
     }
     checkInit();
-    return stack_native[0] ? CT_BUILTIN : CT_USER;
+    return stack_native.empty() || stack_native[0] ? CT_BUILTIN : CT_USER;
 }
 
 const QoreProgramLocation& QoreJniStackLocationHelper::getLocation() const {
@@ -6670,7 +6670,7 @@ const QoreProgramLocation& QoreJniStackLocationHelper::getLocation() const {
         return jni_loc_builtin.get();
     }
     checkInit();
-    return stack_loc[0].get();
+    return stack_loc.empty() ? jni_loc_builtin.get() : stack_loc[0].get();
 }
 
 const QoreStackLocation* QoreJniStackLocationHelper::getNext() const {
@@ -6712,19 +6712,29 @@ void QoreJniStackLocationHelper::checkInit() const {
     if (init) {
         return;
     }
+    // set first: a stack location that is read while the Java stack is read finds an empty Java stack
     init = true;
 
-    Env env;
+    // the location of an exception is read without a check of the limits: a request that is pending is raised by the
+    // next check that the code makes
+    QoreCancelDeferralHelper cancel_deferral;
 
+    // the Java stack is complete when it is stored; if it cannot be read, it stays empty
     try {
+        std::vector<std::string> new_call;
+        std::vector<bool> new_native;
+        std::vector<QoreExternalProgramLocationWrapper> new_loc;
+        std::vector<std::unique_ptr<QoreJniJavaFrameLocation>> new_frames;
+
+        Env env;
         LocalReference<jobjectArray> jstack = env.callStaticObjectMethod(Globals::classQoreJavaApi,
             Globals::methodQoreJavaApiGetStackTrace, nullptr).as<jobjectArray>();
 
         if (jstack) {
             jsize len = env.getArrayLength(jstack);
-            stack_loc.reserve(len);
-            stack_native.reserve(len);
-            stack_call.reserve(len);
+            new_loc.reserve(len);
+            new_native.reserve(len);
+            new_call.reserve(len);
             for (jsize i = 0; i < len; ++i) {
                 LocalReference<jobject> jste = env.getObjectArrayElement(jstack, i);
 
@@ -6749,24 +6759,25 @@ void QoreJniStackLocationHelper::checkInit() const {
                 QoreExternalProgramLocationWrapper loc(file.c_str(), line, line, nullptr, 0, "Java");
                 //printd(5, "QoreJniStackLocationHelper::checkInit() %d/%d %s:%d %s::%s()\n", (int)i, (int)len,
                 //    file.c_str(), line, cname.c_str(), mname.c_str());
-                stack_loc.push_back(loc);
-                stack_call.push_back(code.c_str());
-                stack_native.push_back(native);
+                new_loc.push_back(loc);
+                new_call.push_back(code.c_str());
+                new_native.push_back(native);
             }
         }
+
+        // frames[i] is the frame with index i + 1
+        for (size_t i = 1; i < new_call.size(); ++i) {
+            new_frames.push_back(std::make_unique<QoreJniJavaFrameLocation>(*this, i));
+        }
+
+        stack_call.swap(new_call);
+        stack_native.swap(new_native);
+        stack_loc.swap(new_loc);
+        frames.swap(new_frames);
     } catch (jni::Exception& e) {
         e.ignore();
-    }
-
-    if (!size()) {
-        stack_call.push_back(jni_no_call_name);
-        stack_native.push_back(true);
-        stack_loc.push_back(jni_loc_builtin);
-    }
-
-    frames.reserve(size() - 1);
-    for (size_t i = 1; i < size(); ++i) {
-        frames.push_back(std::make_unique<QoreJniJavaFrameLocation>(*this, i));
+    } catch (...) {
+        // no exception may leave this function: it is called while another one is raised
     }
 }
 
