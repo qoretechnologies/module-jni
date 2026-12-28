@@ -45,9 +45,9 @@ thread_local const JavaExceptionTextMasker* JavaExceptionMaskHelper::current = n
 class JniCallStack : public QoreCallStack {
 public:
     DLLLOCAL JniCallStack(jobject throwable, QoreExternalProgramLocationWrapper& loc) {
-        Env env;
-
         try {
+            // the location of an exception is read without a check of the limits: the thread is attached already
+            Env env(Jvm::getEnv());
             LocalReference<jobjectArray> jstack = env.callObjectMethod(throwable, Globals::methodThrowableGetStackTrace, nullptr).as<jobjectArray>();
             if (jstack) {
                 QoreString code;

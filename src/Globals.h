@@ -1041,10 +1041,8 @@ private:
     DLLLOCAL static std::string jni_no_call_name;
     DLLLOCAL static QoreExternalProgramLocationWrapper jni_loc_builtin;
 
-    DLLLOCAL size_t size() const {
-        return stack_call.size();
-    }
-
+    //! reads the Java stack once; it stays empty if it cannot be read, or while it is being read
+    /** never checks a limit and raises no exception, as it is called while the location of an exception is read */
     DLLLOCAL void checkInit() const;
 
     //! returns the location after the Java frames
