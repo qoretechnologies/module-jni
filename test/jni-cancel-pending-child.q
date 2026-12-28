@@ -4,15 +4,17 @@
 # SPDX-License-Identifier: MIT
 
 # run by test/jni-cancel-pending.qtest: a request to end the thread or the Program's code is pending while the jni module
-# looks up a class for a parse
+# looks up a class for a parse, or while the process ends
 #
 # arguments:
 # - "parse", then "none", "cancel" or "interrupt" (the request), then the name of the code to parse
+# - "exit": the process ends with a cancellation pending
 
 %modern
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %requires jni
+%module-cmd(jni) import java.lang.Integer
 
 const Sources = {
     # the lookup is the last thing that the parse does
@@ -74,5 +76,10 @@ sub parse_case(string request, string name) {
 switch (ARGV[0]) {
     case "parse":
         parse_case(ARGV[1], ARGV[2]);
+        break;
+    case "exit":
+        printf("java: %d\n", Integer::parseInt("5"));
+        flush();
+        cancel_self();
         break;
 }

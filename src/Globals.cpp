@@ -6044,6 +6044,8 @@ void Globals::stopNativeCleanupThread() {
         return;
     }
     assert(native_cleanup_thread);
+    // the teardown is completed also if a cancellation of the thread is pending
+    QoreCancelDeferralHelper cancel_deferral;
     try {
         stopNativeCleanupThreadIntern();
     } catch (...) {

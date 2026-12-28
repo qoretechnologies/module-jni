@@ -1883,6 +1883,8 @@
     - Fixed: a parse that names a Java class while a cancellation of the thread or an interrupt of the Program's code is
       pending keeps its own result: the lookup of the class is completed, and the request is raised by the next check
       that the code makes
+    - Fixed: the module's teardown at the end of the process is completed also if a cancellation of the thread is
+      pending
 
     @par Build and documentation
 

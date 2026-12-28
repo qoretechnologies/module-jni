@@ -3,8 +3,8 @@
 # Copyright (C) 2026 Qore Technologies, s.r.o.
 
 # A request that is pending (the cancellation of the thread, an interrupt of a Program's code) does not disturb the lookup
-# of a Java class during a parse, which cannot report it: it is raised by the next check that the code makes.
-#  Each case runs in a process of its own (test/jni-cancel-pending-child.q).
+# of a Java class during a parse, which cannot report it, nor the end of the process: it is raised by the next check
+# that the code makes.  Each case runs in a process of its own (test/jni-cancel-pending-child.q).
 
 %requires QUnit
 %requires Util
@@ -16,6 +16,7 @@ class JniCancelPendingTest inherits QUnit::Test {
         addTestCase("control: no request is pending", \noRequestTest());
         addTestCase("a cancellation is pending during the lookup", \cancelTest());
         addTestCase("an interrupt is pending during the lookup", \interruptTest());
+        addTestCase("a cancellation is pending when the process ends", \processEndTest());
         set_return_value(main());
     }
 
@@ -36,6 +37,14 @@ class JniCancelPendingTest inherits QUnit::Test {
         checkParse("interrupt", "last", "ok", "PROGRAM-INTERRUPTED");
         checkParse("interrupt", "more", "ok", "PROGRAM-INTERRUPTED");
         checkParse("interrupt", "missing", "PARSE-EXCEPTION");
+    }
+
+    processEndTest() {
+        hash<auto> h = runChild("exit");
+        assertEq("java: 5", getLine(h.out, "java: "), h.out);
+        # the module's teardown is complete: it reports no step that failed
+        assertFalse(h.out =~ /jni module:/, h.out);
+        assertFalse(h.out =~ /JVM attach/, h.out);
     }
 
     #! parses the code with the request pending, and calls it if the parse has ended normally
