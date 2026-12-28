@@ -258,6 +258,23 @@ object sub load_class(string name) {
             "}\n"));
         assertEq({"out": ("ok",), "modules": once}, h, "Java compiler");
 
+        # The package only re-exports Leaf. Its star import is legal but does not rename the class (#10381).
+        string star = "import pythonmod.qore_jni_pkg.*;\n";
+        string body = "public class SecondImport { Leaf value; }";
+        h = runImportChild(tmp.path, ("compile", star + "import pythonmod.qore_jni_pkg.leaf.Leaf;\n" + body));
+        assertEq({"out": ("ok",), "modules": once}, h, "star and defining module");
+        # No synthetic $Functions may compete with the real one from another wildcard import.
+        h = runImportChild(tmp.path, ("compile", star + "import pythonmod.json.*;\n"
+            "public class SecondImport { $Functions value; }"));
+        assertEq({"out": ("ok",), "modules": once}, h, "unrelated wildcard import");
+        h = runImportChild(tmp.path, ("compile", star + body));
+        assertEq(once, h.modules);
+        assertTrue(h.out.join(" ").find("import pythonmod.qore_jni_pkg.leaf.Leaf;") >= 0, h.out.join(" "));
+
+        h = runImportChild(tmp.path, ("compile", star + "public class SecondImport { Missing value; }"));
+        assertTrue(h.out.join(" ").find("Compilation failed.") >= 0);
+        assertTrue(h.out.join(" ").find("import pythonmod.") < 0);
+
         h = runImportChild(tmp.path, ("load", "pythonmod.qore_jni_pkg.leaf.Leaf",
             "pythonmod.qore_jni_pkg.leaf.Missing"));
         assertEq({

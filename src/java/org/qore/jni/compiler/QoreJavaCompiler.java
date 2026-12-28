@@ -19,11 +19,13 @@ import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 
+import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.FileObject;
 import javax.tools.ForwardingJavaFileManager;
@@ -90,12 +92,48 @@ public class QoreJavaCompiler<T> implements AutoCloseable {
 
     // The FileManager which will store source and class "files".
     private final FileManagerImpl javaFileManager;
+    private final Set<String> pythonSubmoduleClasses;
 
     // Flag to track if the compiler has been closed
     private volatile boolean closed = false;
 
     // the captured policy of a restricted caller, or null
     private final QoreSandbox.Policy readPolicy;
+
+    // Match javac's source span, independent of the language of its diagnostics.
+    private String compilationFailure(DiagnosticCollector<JavaFileObject> errors) {
+        StringBuilder message = new StringBuilder("Compilation failed.");
+        if (!pythonSubmoduleClasses.isEmpty()) {
+            Set<String> missing = new HashSet<>();
+            for (Diagnostic<? extends JavaFileObject> d : errors.getDiagnostics()) {
+                if (d.getKind() != Diagnostic.Kind.ERROR || d.getCode() == null
+                        || !d.getCode().startsWith("compiler.err.cant.resolve")
+                        || d.getSource() == null) {
+                    continue;
+                }
+                try {
+                    CharSequence source = d.getSource().getCharContent(true);
+                    long start = d.getStartPosition();
+                    long end = d.getEndPosition();
+                    if (start >= 0 && end > start && end <= source.length()) {
+                        missing.add(source.subSequence((int)start, (int)end).toString());
+                    }
+                } catch (IOException | UnsupportedOperationException ignored) {
+                    // A diagnostic without source text keeps its original message.
+                }
+            }
+            for (String name : pythonSubmoduleClasses) {
+                int dot = name.lastIndexOf('.');
+                String cls = name.substring(dot + 1);
+                if (missing.contains(cls)) {
+                    message.append(" ").append(cls).append(" is defined in Python module ")
+                        .append(name.substring("pythonmod.".length(), dot)).append(". Use import ").append(name)
+                        .append(";");
+                }
+            }
+        }
+        return message.toString();
+    }
 
     /**
      * Construct a new instance which delegates to a new Qore classloader.
@@ -168,6 +206,7 @@ public class QoreJavaCompiler<T> implements AutoCloseable {
             final QoreJavaFileManager fileManager = new QoreJavaFileManager(classLoader,
                 compiler.getStandardFileManager(diagnostics, null, null));
             fileManager.setReadPolicy(readPolicy);
+            pythonSubmoduleClasses = fileManager.pythonSubmoduleClasses();
 
             // create our FileManager which chains to the default file manager
             // and our ClassLoader
@@ -370,6 +409,7 @@ public class QoreJavaCompiler<T> implements AutoCloseable {
             localDiagnostics = new DiagnosticCollector<JavaFileObject>();
         }
         diagnostics = localDiagnostics;
+        pythonSubmoduleClasses.clear();
 
         List<JavaFileObject> sources = new ArrayList<JavaFileObject>();
         for (Entry<String, CharSequence> entry : classes.entrySet()) {
@@ -407,14 +447,14 @@ public class QoreJavaCompiler<T> implements AutoCloseable {
                         .noneMatch(d -> d.getKind() == javax.tools.Diagnostic.Kind.ERROR)) {
                     throw e;
                 }
-                QoreJavaCompilerException error = new QoreJavaCompilerException("Compilation failed.",
+                QoreJavaCompilerException error = new QoreJavaCompilerException(compilationFailure(localDiagnostics),
                     classes.keySet(), localDiagnostics);
                 error.addSuppressed(e);
                 throw error;
             }
             if (result == null || !result) {
                 String outputStr = compilerOutput.toString();
-                String message = "Compilation failed.";
+                String message = compilationFailure(localDiagnostics);
                 if (!outputStr.isEmpty()) {
                     message += " Compiler output: " + outputStr;
                 }

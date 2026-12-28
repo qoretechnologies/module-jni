@@ -32,6 +32,10 @@ public class QoreJavaFileManager implements JavaFileManager {
         finder = new PackageInternalsFinder(classLoader);
     }
 
+    Set<String> pythonSubmoduleClasses() {
+        return finder.pythonSubmoduleClasses;
+    }
+
     //! Sets the policy of a restricted caller: files that it denies below a directory of the classpath are not seen
     void setReadPolicy(QoreSandbox.Policy policy) {
         readPolicy = policy;

@@ -1,6 +1,8 @@
 package org.qore.jni.compiler;
 
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.Collection;
@@ -41,6 +43,8 @@ class PackageInternalsFinder {
     //! the policy of a restricted caller, which each file found below a directory is checked with, or null
     private QoreSandbox.Policy readPolicy;
 
+    final Set<String> pythonSubmoduleClasses = new TreeSet<>();
+
     public PackageInternalsFinder(QoreURLClassLoader classLoader) {
         this.classLoader = classLoader;
     }
@@ -54,8 +58,20 @@ class PackageInternalsFinder {
         ArrayList<JavaFileObject> result = new ArrayList<JavaFileObject>();
 
         if (QoreURLClassLoader.isDynamic(packageName)) {
-            for (String bin_name : classLoader.getClassesInNamespace(packageName)) {
+            boolean python = packageName.startsWith("pythonmod.");
+            for (String bin_name : classLoader.getClassesInNamespace(packageName, python)) {
+                if (python && bin_name.lastIndexOf('.') > packageName.length()) {
+                    pythonSubmoduleClasses.add(bin_name);
+                    continue;
+                }
                 result.add(new QoreJavaClassObject(bin_name, classLoader, QoreJavaClassObject.OT_NORMAL));
+            }
+            // Older source levels require a package member even with package-info. The keyword "package"
+            // passes SourceVersion.isIdentifier but cannot be named as a type in Java source. This entry
+            // therefore never needs bytecode or competes with a real class from another wildcard import.
+            if (python && result.isEmpty()) {
+                result.add(new QoreJavaClassObject(packageName + ".package", classLoader,
+                    QoreJavaClassObject.OT_NORMAL));
             }
         }
 

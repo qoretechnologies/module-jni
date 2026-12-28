@@ -3446,6 +3446,11 @@ public class QoreURLClassLoader extends URLClassLoader {
         delegation to the parent classloader is attempted.
     */
     public ArrayList<String> getClassesInNamespace(String packageName) {
+        return getClassesInNamespace(packageName, false);
+    }
+
+    //! Also list classes in already imported Python submodules when requested for compiler diagnostics
+    public ArrayList<String> getClassesInNamespace(String packageName, boolean submodules) {
         ArrayList<String> rv = new ArrayList<String>();
         ClassModInfo info = new ClassModInfo(packageName, true);
         long ptr = pgm_ptr.get();
@@ -3454,7 +3459,7 @@ public class QoreURLClassLoader extends URLClassLoader {
             // Programs: the thread's classloader context is restored when the call returns to Java (qore#6551)
             Object[] ctx = saveContext();
             try {
-                getClassesInNamespace0(ptr, info.cls, info.mod, info.python, info.kotlin, rv);
+                getClassesInNamespace0(ptr, info.cls, info.mod, info.python, info.kotlin, submodules, rv);
             } finally {
                 restoreContext(ctx);
             }
@@ -3470,7 +3475,7 @@ public class QoreURLClassLoader extends URLClassLoader {
             //System.out.printf("getClassesInNamespace() %s; parent is %s\n", packageName,
             //    parent == null ? "null" : parent.getClass().getName());
             if (parent instanceof QoreURLClassLoader) {
-                return ((QoreURLClassLoader)parent).getClassesInNamespace(packageName);
+                return ((QoreURLClassLoader)parent).getClassesInNamespace(packageName, submodules);
             }
         }
 
@@ -3735,7 +3740,7 @@ public class QoreURLClassLoader extends URLClassLoader {
         boolean kotlin, long class_ptr) throws Throwable;
     // instance methods, as the native method checks that the Program pointer is still this class loader's
     private native void getClassesInNamespace0(long ptr, String packageName, String mod, boolean python,
-        boolean kotlin, ArrayList<String> result);
+        boolean kotlin, boolean submodules, ArrayList<String> result);
     private native void getInternalClassesForPackage0(long ptr, String packageName, ArrayList<String> result);
     static private native long getContextProgram0(QoreURLClassLoader syscl, BooleanWrapper created, boolean finalize_init);
     static private native void shutdownContext0();

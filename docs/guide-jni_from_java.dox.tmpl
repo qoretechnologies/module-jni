@@ -74,7 +74,9 @@ java.lang.reflect.Method[] methods = api.getDeclaredMethods();
       should be loaded and imported into %Qore and the given symbols should be imported into Java.  %Python symbols
       provided by modules should be referenced with import statements using \c pythonmod as the symbols imported into
       Java will use such package names as well. For classes, use the defining module given by \c __module__,
-      even when another %Python module re-exports the class.
+      even when another %Python module re-exports the class. A wildcard import such as
+      <tt>import pythonmod.pkg.*;</tt> is valid even if the package defines no classes. If \c pkg re-exports
+      \c Leaf from \c pkg.leaf, use <tt>import pythonmod.pkg.leaf.Leaf;</tt> to refer to it by its simple name.
     - \c \b qore: indicates that the given path should be mapped to %Qore namespaces and/or classes; the Java package
       segments after <tt><b>qore.</b></tt> are then converted to the equivalent %Qore namespace path; cannot be used
       for %Qore symbols provided by modules

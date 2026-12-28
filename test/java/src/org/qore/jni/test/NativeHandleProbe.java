@@ -213,7 +213,8 @@ public final class NativeHandleProbe {
                 long.class}, h, "x", "x", null, false, false, 0L));
         c.put("program.getClassesInNamespace0", h -> () -> invoke(QoreURLClassLoader.getCurrent(), l,
             "getClassesInNamespace0", new Class<?>[] {long.class, String.class, String.class, boolean.class,
-                boolean.class, ArrayList.class}, h, "x", null, false, false, new ArrayList<String>()));
+                boolean.class, boolean.class, ArrayList.class}, h, "x", null, false, false, false,
+                new ArrayList<String>()));
         c.put("program.getInternalClassesForPackage0", h -> () -> invoke(QoreURLClassLoader.getCurrent(), l,
             "getInternalClassesForPackage0", new Class<?>[] {long.class, String.class, ArrayList.class}, h, "x",
             new ArrayList<String>()));
@@ -1038,8 +1039,8 @@ public final class NativeHandleProbe {
             new Class<?>[] {long.class, String.class, String.class, String.class, boolean.class, boolean.class,
                 long.class}, 0L, "::X", "qore.X", null, false, false, 0L)));
         rv.add(attempt(() -> invoke(loader, QoreURLClassLoader.class, "getClassesInNamespace0",
-            new Class<?>[] {long.class, String.class, String.class, boolean.class, boolean.class, ArrayList.class},
-            0L, "qore", null, false, false, new ArrayList<String>())));
+            new Class<?>[] {long.class, String.class, String.class, boolean.class, boolean.class, boolean.class,
+                ArrayList.class}, 0L, "qore", null, false, false, false, new ArrayList<String>())));
         rv.add(attempt(() -> invoke(loader, QoreURLClassLoader.class, "getInternalClassesForPackage0",
             new Class<?>[] {long.class, String.class, ArrayList.class}, 0L, "org.qore.jni",
             new ArrayList<String>())));
