@@ -1888,6 +1888,8 @@
     - Fixed: an exception that %Qore code raises in a call from Java (a callback, a function, a static method or a
       constructor called by name) reaches Java also if the release of the call's arguments, or of the exception itself,
       runs a destructor that calls Java
+    - Fixed: an exception of the class loader's native methods (ex: a class that cannot be generated) reaches Java also
+      if the end of the call releases a %Program that was deleted meanwhile, whose destructors call Java
 
     @par Build and documentation
 

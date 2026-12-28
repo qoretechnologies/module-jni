@@ -2396,6 +2396,8 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         qpath.concat(jqpath.c_str(), jqpath.size());
     }
 
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     // must ensure that the thread is attached before calling Qore APIs
     QoreThreadAttachHelper attach_helper;
     try {
@@ -2406,7 +2408,10 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
     }
 
     ExceptionSink xsink;
+    JniJavaExceptionTaker java_ex_attach(java_ex);
     try {
+        // raised before the handlers below run
+        JniJavaExceptionHolder call_ex(jenv);
 #ifdef DEBUG
         // a test runs code here while the class pointer is issued on this thread (qore#6854)
         if (class_ptr && dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
@@ -2429,6 +2434,7 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         // The Program pointer is the class loader's, which Java passed: the Program can have been deleted, and is
         // validated and held, and entered as above (see JniJavaProgramRef)
         JniJavaProgramRef java_pgm(env, xsink, ptr, class_loader, JniOriginRule::ClassLoading);
+        JniJavaExceptionTaker java_ex_entry(call_ex);
         QoreProgram* pgm = java_pgm.get();
         // the class pointer was given for this Program: one given for another Program is refused (qore#6854)
         if (class_ptr && !JniIssuedClassHelper::isIssued(reinterpret_cast<const void*>(class_ptr), pgm)) {
@@ -2876,6 +2882,8 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -2883,6 +2891,7 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
         jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
         return nullptr;
     }
+    JniJavaExceptionTaker java_ex_attach(java_ex);
 
     if (!ptr) {
         jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
@@ -2892,6 +2901,7 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
     // validated, held and entered (see JniJavaProgramRef); declared before the other entries, so that it is left last
     ExceptionSink java_pgm_xsink;
     JniJavaProgramRef java_pgm(env, java_pgm_xsink, ptr, class_loader, JniOriginRule::ClassLoading);
+    JniJavaExceptionTaker java_ex_entry(java_ex);
     QoreProgram* pgm = java_pgm.get();
 
     JniExternalProgramData* jpc = static_cast<JniExternalProgramData*>(pgm->getExternalData("jni"));
@@ -3305,6 +3315,8 @@ static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jcla
 static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobject new_syscl, jobject created,
         jboolean finalize_init) {
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -3312,6 +3324,7 @@ static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobje
         jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
         return 0;
     }
+    JniJavaExceptionTaker java_ex_attach(java_ex);
 
     printd(5, "qore_url_classloader_get_context_program() new_syscl: %p finalize_init: %d\n", new_syscl, finalize_init);
     // the Java flag stays set for the life of a JVM that uses this class as its system class loader: only the first
@@ -3527,6 +3540,8 @@ static jobject JNICALL qore_url_classloader_get_module_loader(JNIEnv* jenv, jcla
     if (!jname) {
         return nullptr;
     }
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     // a class is loaded on any thread, also one that Java started, which is not attached to Qore: the thread is
     // attached before the module manager is used, and is attached while an error is raised (qore#6828)
     QoreThreadAttachHelper attach_helper;
@@ -3536,6 +3551,7 @@ static jobject JNICALL qore_url_classloader_get_module_loader(JNIEnv* jenv, jcla
         jni_throw_runtime_exception(jenv, "Unable to attach thread to Qore");
         return nullptr;
     }
+    JniJavaExceptionTaker java_ex_attach(java_ex);
     // no C++ exception may leave a JNI native method: a failure is raised as a Java exception
     try {
         Env::JniUtfChars utf(jenv, jname);
@@ -4033,6 +4049,8 @@ static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNI
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -4040,6 +4058,7 @@ static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNI
         jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
         return nullptr;
     }
+    JniJavaExceptionTaker java_ex_attach(java_ex);
 
     if (!ptr) {
         jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
@@ -4050,6 +4069,7 @@ static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNI
     // module's own, and a Java compiler can list them on its own threads while the Program is parsed (see
     // JniJavaProgramRef)
     JniJavaProgramRef java_pgm(env, ptr, class_loader, JniOriginRule::ClassLoading);
+    JniJavaExceptionTaker java_ex_ref(java_ex);
 
     try {
         Env::GetStringUtfChars pname(env, pkg);
