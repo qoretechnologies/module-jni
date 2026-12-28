@@ -47,6 +47,8 @@
 %module-cmd(jni) global-add-relative-classpath ./jar/jspecify-1.0.1.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.18.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.18.jar
+# the address-space parser, which the server classes in the jar below use too
+%module-cmd(jni) global-add-relative-classpath ../OpcUaAddressSpace/jar/qore-dataprovider-opcua-address-space.jar
 # first-party OPC UA schema resolver (compiled from src/java/org/qore/dataprovider/opcua)
 %module-cmd(jni) global-add-relative-classpath ./jar/qore-dataprovider-opcua.jar
 
@@ -84,8 +86,6 @@
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.ViewDescription
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.types.structured.WriteValue
 %module-cmd(jni) import org.qore.dataprovider.opcua.GenericServer
-%module-cmd(jni) import org.qore.dataprovider.opcua.AddressSpaceSchema
-%module-cmd(jni) import org.qore.dataprovider.opcua.NodeSet2Importer
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaEndpointSelector
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaDiscovery
 %module-cmd(jni) import org.qore.dataprovider.opcua.OpcUaSecurity
@@ -103,6 +103,8 @@
 %requires(reexport) DataProvider >= 3.12
 # implements support for OPC UA connections
 %requires(reexport) ConnectionProvider
+# describes, converts and exports address spaces; code in a sandbox can use it (qore#10252)
+%requires OpcUaAddressSpace
 # implements file/resource location handling for offline NodeSet2 import
 %requires FileLocationHandler >= 3.13
 %requires Util
@@ -485,6 +487,11 @@ module OpcUaDataProvider {
     The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.
     Data provider consumers reject sandboxed callers with <tt>APP-SANDBOX-ACCESS-DENIED</tt>.
 
+    Sandboxed code can use @ref OpcUaDataProvider::describeAddressSpace() "describeAddressSpace()",
+    @ref OpcUaDataProvider::nodeSet2ToAddressSpace() "nodeSet2ToAddressSpace()" and
+    @ref OpcUaDataProvider::exportNodeSet2() "exportNodeSet2()", which only transform the data that they are given, with
+    the OpcUaAddressSpace module and its limits.
+
     @par Credentials of the provider's creator
     The OPC UA client and the connection options of a data provider, with the credentials and key store passwords of its
     creator, are \c private:internal members, which a subclass cannot read. The data providers and their child providers
@@ -651,6 +658,10 @@ OpcUaDataProvider opcua({
     - <b>Behavior change</b>: \c call-method is not made again if the connection was lost after the request was sent, as
       the server could carry out the method twice; the client connects again, and the error is raised.  See
       @ref opcuadataprovidercallmethod
+    - \c describeAddressSpace(), \c nodeSet2ToAddressSpace() and \c exportNodeSet2() use the new
+      @ref opcuaaddressspaceintro "OpcUaAddressSpace" module, so sandboxed code can call them
+      (<a href="https://github.com/qoretechnologies/qore/issues/10252">issue 10252</a>); documents and XML have the
+      limits of that module
     - uses Eclipse Milo 1.1.8, which contains Guava 33.7.2 (CVE-2026-102554)
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1

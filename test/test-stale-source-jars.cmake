@@ -8,7 +8,7 @@
 #   a jar in a source tree that is not a git checkout, or that is not the top of its git work tree, and a jar when git
 #   is not available are left in place, and the configure fails on them
 # - a jar moved again does not replace the one moved before
-# - the list of generated jars has the 19 jars that the build generates
+# - the list of generated jars has the 20 jars that the build generates
 # - with CMake older than 3.21, which cannot move them, each jar is left in place with that reason, and the configure
 #   fails on them
 #
@@ -54,8 +54,8 @@ set(ENV{GIT_CONFIG_NOSYSTEM} 1)
 
 include("${HELPER}")
 list(LENGTH QORE_JNI_GENERATED_PROVIDER_JARS _count)
-if(NOT _count EQUAL 19)
-    message(FATAL_ERROR "QORE_JNI_GENERATED_PROVIDER_JARS has ${_count} jars, not 19")
+if(NOT _count EQUAL 20)
+    message(FATAL_ERROR "QORE_JNI_GENERATED_PROVIDER_JARS has ${_count} jars, not 20")
 endif()
 
 # the configure step of the module, in a CMake of its own: qore_jni_handle_stale_source_jars() as CMakeLists.txt

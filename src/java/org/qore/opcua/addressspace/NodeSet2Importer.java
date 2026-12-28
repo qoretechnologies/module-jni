@@ -11,7 +11,7 @@
     SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
 */
 
-package org.qore.dataprovider.opcua;
+package org.qore.opcua.addressspace;
 
 import java.io.StringReader;
 import java.util.ArrayDeque;
@@ -27,18 +27,26 @@ import java.util.Set;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
 
 import org.qore.jni.Hash;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
+import org.xml.sax.SAXParseException;
+import org.xml.sax.helpers.DefaultHandler;
 
 /** Imports an OPC UA NodeSet2 XML document into a generic schema snapshot. */
-public class NodeSet2Importer {
+final class NodeSet2Importer {
     /** The standard OPC UA namespace, always index 0. */
     private static final String UA_NAMESPACE = "http://opcfoundation.org/UA/";
+
+    /** The parser feature that refuses a document type declaration, and with it every entity of a document. */
+    private static final String DISALLOW_DOCTYPE = "http://apache.org/xml/features/disallow-doctype-decl";
 
     /** Maximum browse path depth when walking a node's parent chain (cycle/runaway guard). */
     private static final int MAX_PATH_DEPTH = 24;
@@ -69,7 +77,7 @@ public class NodeSet2Importer {
      * path segment they contribute.
      *
      * <p>The Root and Objects folders map to the empty segment because the snapshot browse path is
-     * rooted at the Objects folder, exactly as the live {@link SchemaResolver} walk is. Every other
+     * rooted at the Objects folder, exactly as the walk of a live server is. Every other
      * standard parent contributes its own segment so that same-named nodes under different standard
      * folders (the binary and XML type dictionaries both named {@code Measurements}, for example) stay
      * distinct.
@@ -117,7 +125,7 @@ public class NodeSet2Importer {
     }
 
     /**
-     * Parses a NodeSet2 XML document into a schema snapshot (same shape as SchemaResolver).
+     * Parses a NodeSet2 XML document into a schema snapshot (same shape as of a live server).
      *
      * <p>Browse paths are reconstructed from each node's {@code ParentNodeId} (or, when absent, from its
      * inverse containment reference), so nodes that share a browse name under different parents remain
@@ -126,23 +134,31 @@ public class NodeSet2Importer {
      * than imported as variable endpoints of their own.
      *
      * @param xml the NodeSet2 XML content
+     * @param limits the limits of the document
      * @return the snapshot as an org.qore.jni.Hash; \c source is "imported" and it additionally carries
      *     a \c required_models list (the namespace URIs the model depends on)
      * @throws Exception on a parse failure
      */
-    public static Hash parse(String xml) throws Exception {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+    static Hash parse(String xml, AddressSpaceLimits limits) throws Exception {
+        String text = stripByteOrderMark(xml);
+        checkDocument(text, limits);
+
+        // the parser of the Java platform, whatever other parser a classpath offers
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultInstance();
         // NodeSet2 declares a default namespace; local-name lookups are simplest with awareness off
         factory.setNamespaceAware(false);
         // harden the parser against XXE: enable secure processing, forbid DOCTYPE entirely, and deny
-        // all external DTD/schema resolution and entity expansion
+        // all external DTD/schema resolution, entity expansion and inclusion
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setFeature(DISALLOW_DOCTYPE, true);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
         factory.setExpandEntityReferences(false);
+        factory.setXIncludeAware(false);
+        factory.setValidating(false);
         DocumentBuilder builder = factory.newDocumentBuilder();
-        Document doc = builder.parse(new InputSource(new StringReader(stripByteOrderMark(xml))));
+        builder.setErrorHandler(new DocumentCheck(limits));
+        Document doc = builder.parse(new InputSource(new StringReader(text)));
         Element root = doc.getDocumentElement();
         if (root == null || !"UANodeSet".equals(localName(root.getTagName()))) {
             throw new IllegalArgumentException("the NodeSet2 root element must be UANodeSet");
@@ -160,7 +176,7 @@ public class NodeSet2Importer {
 
         Hash snapshot = new Hash();
         snapshot.put("opcua", AddressSpaceSchema.OPCUA_VERSION);
-        snapshot.put("contract_version", SchemaResolver.CONTRACT_VERSION);
+        snapshot.put("contract_version", AddressSpaceSchema.CONTRACT_VERSION);
         snapshot.put("source", "imported");
 
         Hash namespaces = new Hash();
@@ -198,7 +214,7 @@ public class NodeSet2Importer {
 
         // index every declared node so that browse paths can be built from the containment hierarchy;
         // reference types may be written as aliases, so the alias table is needed to recognize them
-        Map<String, String> aliases = aliasTable(root);
+        Aliases aliases = new Aliases(aliasTable(root), limits);
         Map<String, NodeSetNode> nodes = indexNodes(root);
         resolveHierarchy(nodes, aliases);
 
@@ -222,11 +238,85 @@ public class NodeSet2Importer {
             } else {
                 continue;
             }
-            addEndpoint(endpoints, seen, uris, nodes, node, kind, aliases, methodArguments);
+            addEndpoint(endpoints, seen, uris, nodes, node, kind, aliases, methodArguments, limits);
         }
         snapshot.put("endpoints", endpoints);
 
         return snapshot;
+    }
+
+    /** The document's alias table; every resolved alias counts as repeated text. */
+    private static final class Aliases {
+        private final Map<String, String> table;
+        private final AddressSpaceLimits limits;
+
+        Aliases(Map<String, String> table, AddressSpaceLimits limits) {
+            this.table = table;
+            this.limits = limits;
+        }
+
+        /** Resolves a NodeSet2 alias to its NodeId; a value that is not an alias is returned unchanged. */
+        String resolve(String value) {
+            if (value == null) {
+                return "";
+            }
+            String trimmed = value.trim();
+            String resolved = table.get(trimmed);
+            if (resolved == null) {
+                return trimmed;
+            }
+            limits.addText(resolved.length());
+            return resolved;
+        }
+    }
+
+    /** Reads the document once without keeping it, so that its limits are checked before a tree is built from it. */
+    private static void checkDocument(String xml, AddressSpaceLimits limits) throws Exception {
+        SAXParserFactory factory = SAXParserFactory.newDefaultInstance();
+        factory.setNamespaceAware(false);
+        factory.setValidating(false);
+        factory.setXIncludeAware(false);
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature(DISALLOW_DOCTYPE, true);
+        SAXParser parser = factory.newSAXParser();
+        parser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        parser.parse(new InputSource(new StringReader(xml)), new DocumentCheck(limits));
+    }
+
+    /** Counts elements, nodes and levels, and raises every error instead of printing it on stderr. */
+    private static final class DocumentCheck extends DefaultHandler {
+        private final AddressSpaceLimits limits;
+        private long nodes;
+        private long depth;
+
+        DocumentCheck(AddressSpaceLimits limits) {
+            this.limits = limits;
+        }
+
+        @Override
+        public void startElement(String uri, String name, String qualifiedName, Attributes attributes) {
+            limits.addElements(1);
+            limits.checkDepth(++depth);
+            if (NODE_ELEMENTS.contains(localName(qualifiedName))) {
+                limits.checkNodes(++nodes);
+            }
+        }
+
+        @Override
+        public void endElement(String uri, String name, String qualifiedName) {
+            --depth;
+        }
+
+        @Override
+        public void error(SAXParseException e) throws SAXParseException {
+            throw e;
+        }
+
+        @Override
+        public void fatalError(SAXParseException e) throws SAXParseException {
+            throw e;
+        }
     }
 
     /**
@@ -300,7 +390,7 @@ public class NodeSet2Importer {
     }
 
     /** Resolves each node's containing node from its ParentNodeId or its inverse containment reference. */
-    private static void resolveHierarchy(Map<String, NodeSetNode> nodes, Map<String, String> aliases) {
+    private static void resolveHierarchy(Map<String, NodeSetNode> nodes, Aliases aliases) {
         for (NodeSetNode node : nodes.values()) {
             String parentNodeId = node.element.getAttribute("ParentNodeId").trim();
             if (parentNodeId.isEmpty()) {
@@ -311,7 +401,7 @@ public class NodeSet2Importer {
     }
 
     /** Returns the target of the node's first inverse containment reference, or "" when it has none. */
-    private static String inverseContainmentParent(Element element, Map<String, String> aliases) {
+    private static String inverseContainmentParent(Element element, Aliases aliases) {
         Element references = firstChild(element, "References");
         if (references == null) {
             return "";
@@ -321,8 +411,7 @@ public class NodeSet2Importer {
             if (parseBoolean(reference.getAttribute("IsForward"), true)) {
                 continue;
             }
-            if (!CONTAINMENT_REFERENCES.contains(resolveAlias(reference.getAttribute("ReferenceType"),
-                    aliases))) {
+            if (!CONTAINMENT_REFERENCES.contains(aliases.resolve(reference.getAttribute("ReferenceType")))) {
                 continue;
             }
             String target = reference.getTextContent().trim();
@@ -338,7 +427,7 @@ public class NodeSet2Importer {
      * lists keyed by "&lt;method NodeId&gt;/&lt;property browse name&gt;", and records the property node
      * ids so that they are not imported as variable endpoints.
      */
-    private static void collectMethodArguments(Map<String, NodeSetNode> nodes, Map<String, String> aliases,
+    private static void collectMethodArguments(Map<String, NodeSetNode> nodes, Aliases aliases,
             Map<String, List<Object>> methodArguments, Set<String> argumentProperties) {
         for (NodeSetNode node : nodes.values()) {
             if (!"UAVariable".equals(node.tag) || node.parentNodeId == null) {
@@ -359,7 +448,7 @@ public class NodeSet2Importer {
 
     /** Parses an {@code Argument[]} property value into the snapshot's argument metadata list. */
     private static List<Object> parseArguments(Element element, String nodeId,
-            Map<String, String> aliases) {
+            Aliases aliases) {
         List<Object> rv = new ArrayList<>();
         Element value = firstChild(element, "Value");
         // a NodeSet2 argument property may be declared without a value; it then carries no metadata
@@ -378,7 +467,7 @@ public class NodeSet2Importer {
     }
 
     /** Parses a single OPC UA {@code Argument} structure, matching the live resolver's argument shape. */
-    private static Hash parseArgument(Element argument, String nodeId, Map<String, String> aliases) {
+    private static Hash parseArgument(Element argument, String nodeId, Aliases aliases) {
         String name = childText(argument, "Name");
         if (name == null) {
             throw new IllegalStateException("NodeSet2 argument in node '" + nodeId + "' has no Name");
@@ -394,15 +483,15 @@ public class NodeSet2Importer {
         Hash rv = new Hash();
         rv.put("name", name);
         rv.put("description", description != null ? childText(description, "Text") : null);
-        rv.put("data_type", DataTypeNames.canonical(resolveAlias(dataType, aliases)));
+        rv.put("data_type", AddressSpaceDataTypes.canonical(aliases.resolve(dataType)));
         String valueRank = childText(argument, "ValueRank");
         rv.put("value_rank", valueRank != null ? Integer.parseInt(valueRank) : -1);
         return rv;
     }
 
     private static void addEndpoint(List<Object> endpoints, Set<String> seen, List<String> uris,
-            Map<String, NodeSetNode> nodes, NodeSetNode node, String kind, Map<String, String> aliases,
-            Map<String, List<Object>> methodArguments) throws Exception {
+            Map<String, NodeSetNode> nodes, NodeSetNode node, String kind, Aliases aliases,
+            Map<String, List<Object>> methodArguments, AddressSpaceLimits limits) {
         Element element = node.element;
         String nodeId = node.nodeId;
         int nsIndex = namespaceIndexOf(nodeId);
@@ -412,8 +501,9 @@ public class NodeSet2Importer {
                 + nsIndex + ", which is not declared in the model's NamespaceUris table");
         }
         String namespaceUri = uris.get(nsIndex);
-        String browsePath = browsePathOf(node, nodes);
-        String endpointId = SchemaResolver.deriveEndpointId(namespaceUri, browsePath, kind);
+        limits.addText(namespaceUri.length());
+        String browsePath = browsePathOf(node, nodes, limits);
+        String endpointId = AddressSpaceSchema.deriveEndpointId(namespaceUri, browsePath, kind);
         if (!seen.add(endpointId)) {
             throw new IllegalStateException("duplicate imported endpoint id " + endpointId
                 + " for namespace " + namespaceUri + " path " + browsePath + " kind " + kind);
@@ -432,11 +522,11 @@ public class NodeSet2Importer {
         if ("variable".equals(kind)) {
             String dataType = element.getAttribute("DataType");
             endpoint.put("data_type", dataType.isEmpty() ? null
-                : DataTypeNames.canonical(resolveAlias(dataType, aliases)));
+                : AddressSpaceDataTypes.canonical(aliases.resolve(dataType)));
             String valueRank = element.getAttribute("ValueRank");
             endpoint.put("value_rank", valueRank.isEmpty() ? -1 : Integer.parseInt(valueRank));
             String arrayDimensions = element.getAttribute("ArrayDimensions");
-            endpoint.put("array_dimensions", parseArrayDimensions(arrayDimensions));
+            endpoint.put("array_dimensions", parseArrayDimensions(arrayDimensions, limits));
             int accessLevel = parseAccessLevel(element.getAttribute("AccessLevel"), 1);
             int userAccessLevel = parseAccessLevel(element.getAttribute("UserAccessLevel"), accessLevel);
             boolean readable = (accessLevel & 1) != 0;
@@ -475,13 +565,14 @@ public class NodeSet2Importer {
 
     /**
      * Builds a node's namespace-qualified browse path by walking its containment chain to the top of
-     * the model, exactly as {@link SchemaResolver} builds one while browsing a live server.
+     * the model, exactly as it is built while browsing a live server.
      *
      * <p>A chain that leaves the model keeps a segment for the external parent: its standard browse name
      * when it is a well-known address-space node, and otherwise its NodeId, so that two nodes with the
      * same browse name under different external parents never collapse onto the same path.
      */
-    private static String browsePathOf(NodeSetNode node, Map<String, NodeSetNode> nodes) {
+    private static String browsePathOf(NodeSetNode node, Map<String, NodeSetNode> nodes,
+            AddressSpaceLimits limits) {
         Deque<String> segments = new ArrayDeque<>();
         Set<String> visited = new HashSet<>();
         NodeSetNode current = node;
@@ -494,6 +585,7 @@ public class NodeSet2Importer {
                 throw new IllegalStateException("NodeSet2 node '" + node.nodeId
                     + "' is nested more than " + MAX_PATH_DEPTH + " levels deep");
             }
+            limits.addText(current.browseName.length() + 1L);
             segments.addFirst(current.browseName);
             if (current.parentNodeId == null) {
                 break;
@@ -502,6 +594,7 @@ public class NodeSet2Importer {
             if (parent == null) {
                 String segment = STANDARD_PARENTS.getOrDefault(current.parentNodeId, current.parentNodeId);
                 if (!segment.isEmpty()) {
+                    limits.addText(segment.length() + 1L);
                     segments.addFirst(segment);
                 }
                 break;
@@ -533,16 +626,6 @@ public class NodeSet2Importer {
         return trimmed.indexOf(':') >= 0 ? trimmed : "0:" + trimmed;
     }
 
-    /** Resolves a NodeSet2 alias to its NodeId; a value that is not an alias is returned unchanged. */
-    private static String resolveAlias(String value, Map<String, String> aliases) {
-        if (value == null) {
-            return "";
-        }
-        String trimmed = value.trim();
-        String resolved = aliases.get(trimmed);
-        return resolved != null ? resolved : trimmed;
-    }
-
     private static int parseAccessLevel(String value, int defaultValue) {
         if (value == null || value.isEmpty()) {
             return defaultValue;
@@ -568,15 +651,17 @@ public class NodeSet2Importer {
             + value);
     }
 
-    private static List<Object> parseArrayDimensions(String value) {
+    private static List<Object> parseArrayDimensions(String value, AddressSpaceLimits limits) {
         List<Object> dimensions = new ArrayList<>();
         if (value == null || value.isEmpty()) {
             return dimensions;
         }
+        // one attribute can have any number of values, so they are counted before the list is made
+        limits.addElements(1 + value.chars().filter((c) -> c == ',').count());
         for (String part : value.split(",")) {
             int dimension = Integer.parseInt(part.trim());
             if (dimension < 0) {
-                throw new IllegalArgumentException("NodeSet2 array dimensions must be non-negative; got " + value);
+                throw new IllegalArgumentException("NodeSet2 array dimensions must be non-negative; got " + dimension);
             }
             dimensions.add(dimension);
         }

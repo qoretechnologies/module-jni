@@ -1,0 +1,692 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# tests of the OpcUaAddressSpace module (qore#10252)
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+
+%requires QUnit
+%requires FsUtil
+%requires json
+%requires OpcUaAddressSpace
+
+%exec-class OpcUaAddressSpaceTest
+
+class OpcUaAddressSpaceTest inherits QUnit::Test {
+    public {
+        #! an address space with a variable and a method
+        const Document = {
+            "opcua": "1",
+            "contract_version": 1,
+            "namespaces": {"1": "urn:test:machine"},
+            "endpoints": (
+                {
+                    "browse_path": "/1:Machine/1:Temperature",
+                    "kind": "variable",
+                    "data_type": "Double",
+                },
+                {
+                    "browse_path": "/1:Machine/1:Reset",
+                    "kind": "method-call",
+                    "input_arguments": ({"name": "delay", "data_type": "Int32"},),
+                },
+            ),
+        };
+
+        #! a caller's restrictions; a sandboxed Program has them in addition to its sandbox
+        const RestrictedOptions = PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL | PO_NO_EXTERNAL_PROCESS;
+
+        #! code that uses the module in a Program of its own
+        const CallerCode = "
+%requires OpcUaAddressSpace
+hash<auto> sub run(string op, auto arg) {
+    try {
+        switch (op) {
+            case \"describe\": return {\"rv\": OpcUaAddressSpace::describe(arg)};
+            case \"import\": return {\"rv\": OpcUaAddressSpace::importNodeSet2(arg)};
+            case \"export\": return {\"rv\": OpcUaAddressSpace::exportNodeSet2(arg)};
+            case \"limits\": OpcUaAddressSpace::setLimits(arg); return {};
+        }
+    } catch (hash<ExceptionInfo> ex) {
+        return {\"ex\": ex};
+    }
+    return {};
+}
+";
+
+        #! code of a process with a small Java heap: documents within max_text whose result would be over a limit
+        const HeapCode = "
+%modern
+%requires OpcUaAddressSpace
+sub call(string name, code func, auto arg) {
+    try {
+        func(arg);
+        printf(\"heap-%s|accepted\\n\", name);
+    } catch (hash<ExceptionInfo> ex) {
+        printf(\"heap-%s|%s\\n\", name, regex_subst(ex.err + \": \" + ex.desc, \"[|\\n]\", \" \", RE_Global));
+    }
+}
+hash<auto> sub doc(hash<auto> change) {
+    return {
+        \"namespaces\": {\"0\": \"http://opcfoundation.org/UA/\", \"1\": \"urn:m\"},
+        \"endpoints\": ({\"kind\": \"variable\", \"browse_path\": \"/1:A\", \"data_type\": \"i=11\"}
+            + change,),
+    };
+}
+const Size = 2000000;
+OpcUaAddressSpace::setLimits({\"max_text\": Size + 1000});
+call(\"export\", \\OpcUaAddressSpace::exportNodeSet2(), doc({\"browse_name\": strmul(\"'\", Size)}));
+call(\"path\", \\OpcUaAddressSpace::exportNodeSet2(), doc({\"browse_path\": strmul(\"/a\", Size / 2)}));
+call(\"slashes\", \\OpcUaAddressSpace::exportNodeSet2(),
+    doc({\"browse_path\": strmul(\"/\", Size - 200) + strmul(\"/a\", 100)}));
+call(\"dimensions\", \\OpcUaAddressSpace::importNodeSet2(),
+    \"<UANodeSet><NamespaceUris><Uri>urn:m</Uri></NamespaceUris>\"
+    \"<UAVariable NodeId=\\\"ns=1;i=1\\\" BrowseName=\\\"1:V\\\" DataType=\\\"i=11\\\" ArrayDimensions=\\\"\"
+    + strmul(\"1,\", Size / 2 - 500) + \"1\\\"/></UANodeSet>\");
+call(\"end\", sub (auto arg) { OpcUaAddressSpace::exportNodeSet2(arg); }, doc({}));
+";
+
+        #! code of a process that loads the modules in the order of its arguments
+        /** With \c sandboxed or \c restricted as the first argument, such a caller is the first one to load the module
+        */
+        const OrderCode = "
+%modern
+%requires json
+string first = shift ARGV;
+int po = PO_NEW_STYLE;
+if (first != \"trusted\") {
+    po |= PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL | PO_NO_EXTERNAL_PROCESS;
+}
+Program p(po);
+if (first == \"sandboxed\") {
+    SandboxManager mgr();
+    mgr.setFilesystemDefaultPolicy(False);
+    mgr.setNetworkDefaultPolicy(False);
+    p.setSandboxManager(mgr);
+}
+hash<auto> doc = parse_json(ReadOnlyFile::readTextFile(shift ARGV));
+string code = \"
+hash<auto> sub f(hash<auto> doc) {
+    string xml = OpcUaAddressSpace::OpcUaAddressSpace::exportNodeSet2(doc);
+    return {
+        'describe': OpcUaAddressSpace::OpcUaAddressSpace::describe(doc).endpoints.size(),
+        'import': OpcUaAddressSpace::OpcUaAddressSpace::importNodeSet2(xml).endpoints.size(),
+    };
+}\";
+string requires = foldl $1 + $2, (map sprintf(\"%%requires %s\\n\", $1), ARGV);
+p.parse(requires + code, \"first\");
+hash<auto> h = p.callFunction(\"f\", doc);
+printf(\"first|%d|%d\\n\", h.describe, h.import);
+# then trusted code with both modules
+Program p2(PO_NEW_STYLE);
+p2.parse(\"%requires OpcUaDataProvider\\n%requires OpcUaAddressSpace\\n\" + code
+    + \"int sub g(hash<auto> doc) { return OpcUaDataProvider::nodeSet2ToAddressSpace(\"
+    \"OpcUaDataProvider::exportNodeSet2(doc)).endpoints.size(); }\", \"second\");
+h = p2.callFunction(\"f\", doc);
+printf(\"second|%d|%d|%d\\n\", h.describe, h.import, p2.callFunction(\"g\", doc));
+map printf(\"loaded|%s\\n\", realpath(get_module_hash(){$1}.filename)), (\"OpcUaAddressSpace\", \"OpcUaDataProvider\");
+";
+
+        #! code of a process that calls each planted module from trusted and from sandboxed code
+        const PlantedCode = "
+%modern
+string sub call(string name, bool sandboxed) {
+    Program p(PO_NEW_STYLE);
+    if (sandboxed) {
+        SandboxManager mgr();
+        mgr.setFilesystemDefaultPolicy(False);
+        mgr.setNetworkDefaultPolicy(False);
+        p.setSandboxManager(mgr);
+    }
+    try {
+        p.parse(\"%requires \" + name + \"\\nauto sub f() { return planted(); }\", name);
+        return string(p.callFunction(\"f\"));
+    } catch (hash<ExceptionInfo> ex) {
+        return regex_subst(ex.err + \": \" + ex.desc, \"[|\\n]\", \" \", RE_Global);
+    }
+}
+map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
+";
+    }
+
+    constructor() : Test("OpcUaAddressSpace", "1.0", \ARGV) {
+        addTestCase("operations", \operationsTest());
+        addTestCase("empty address space", \emptyTest());
+        addTestCase("invalid documents", \invalidTest());
+        addTestCase("XML documents", \xmlTest());
+        addTestCase("XML outside of the document", \externalXmlTest());
+        addTestCase("limits", \limitTest());
+        addTestCase("limits with a small Java heap", \heapTest());
+        addTestCase("setting limits", \setLimitsTest());
+        addTestCase("sandboxed caller", \callerTest(), (True, RestrictedOptions));
+        addTestCase("sandboxed caller without uncontrolled APIs", \callerTest(),
+            (True, RestrictedOptions | PO_NO_UNCONTROLLED_APIS));
+        addTestCase("restricted caller without uncontrolled APIs", \callerTest(),
+            (False, RestrictedOptions | PO_NO_UNCONTROLLED_APIS));
+        addTestCase("order of loading, from source", \orderTest(), (False,));
+        addTestCase("order of loading, compiled", \orderTest(), (True,));
+        addTestCase("nothing else can be reached", \reachTest());
+        addTestCase("planted code", \plantedTest());
+        addTestCase("the module's source", \sourceTest());
+        set_return_value(main());
+    }
+
+    #! Returns a NodeSet2 document with the given nodes
+    static string getXml(string nodes = "", string prolog = "", string attr = "") {
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + prolog
+            + "<UANodeSet xmlns=\"http://opcfoundation.org/UA/2011/03/UANodeSet.xsd\"" + attr
+            + "><NamespaceUris><Uri>urn:test:machine</Uri></NamespaceUris>" + nodes + "</UANodeSet>";
+    }
+
+    #! Returns the XML of a variable
+    static string getVariable(int id = 1, string name = "Temperature") {
+        return sprintf("<UAVariable NodeId=\"ns=1;i=%d\" BrowseName=\"1:%s\" DataType=\"i=11\"><DisplayName>%s"
+            "</DisplayName></UAVariable>", id, name, name);
+    }
+
+    #! Returns True if a value has an object or code in it
+    static bool hasObject(auto v) {
+        if (v.callp()) {
+            return True;
+        }
+        switch (v.typeCode()) {
+            case NT_OBJECT:
+                return True;
+            case NT_LIST:
+                return exists (foldl $1 ?? $2, (map True, v, OpcUaAddressSpaceTest::hasObject($1)));
+            case NT_HASH:
+                return OpcUaAddressSpaceTest::hasObject(v.values());
+        }
+        return False;
+    }
+
+    #! Checks that a call is refused by the parser, with plain data only
+    refused(code c, auto arg, string pattern, string label) {
+        *hash<ExceptionInfo> ex;
+        try {
+            c(arg);
+        } catch (hash<ExceptionInfo> ex0) {
+            ex = ex0;
+        }
+        checkError(ex, pattern, label);
+    }
+
+    checkError(*hash<auto> ex, string pattern, string label) {
+        assertEq("OPCUA-SCHEMA-ERROR", ex.err, label);
+        assertRegex(pattern, ex.desc ?? "", label);
+        assertEq(Type::String, ex.arg.message.type(), label);
+        assertRegex("^/", ex.arg.pointer ?? "", label);
+        assertNothing(ex.next, label);
+        assertFalse(OpcUaAddressSpaceTest::hasObject(ex), label);
+    }
+
+    operationsTest() {
+        hash<auto> snapshot = OpcUaAddressSpace::describe(Document);
+        assertEq("1", snapshot.opcua);
+        assertEq(2, snapshot.endpoints.size());
+        assertEq(("variable", "method-call"), (map $1.kind, snapshot.endpoints));
+        # missing IDs are derived in the same way each time, and a normalized document stays as it is
+        map assertTrue($1.endpoint_id.val() && $1.node_id.val()), snapshot.endpoints;
+        assertEq(snapshot, OpcUaAddressSpace::describe(Document));
+        assertEq((map $1.endpoint_id, snapshot.endpoints),
+            (map $1.endpoint_id, OpcUaAddressSpace::describe(snapshot).endpoints));
+
+        # without a name, the last part of the path is the name, also if the path ends with a slash
+        foreach string path in ("/1:A/1:Name", "/1:A/1:Name//", "1:Name") {
+            hash<auto> unnamed = Document + {"endpoints": ({"kind": "variable", "data_type": "i=11",
+                "browse_path": path},)};
+            if (path == "1:Name") {
+                refused(\OpcUaAddressSpace::describe(), unnamed, "must start with", path);
+            } else {
+                assertEq("1:Name", OpcUaAddressSpace::describe(unnamed).endpoints[0].browse_name, path);
+            }
+        }
+
+        string xml = OpcUaAddressSpace::exportNodeSet2(Document);
+        assertRegex("<UANodeSet", xml);
+        hash<auto> imported = OpcUaAddressSpace::importNodeSet2(xml);
+        assertEq(sort(map $1.endpoint_id, snapshot.endpoints), sort(map $1.endpoint_id, imported.endpoints));
+        hash<auto> m = (map $1, imported.endpoints, $1.kind == "method-call")[0];
+        assertEq("delay", m.input_arguments[0].name);
+        assertEq("Int32", m.input_arguments[0].data_type);
+        # a byte order mark is ignored
+        assertEq(imported, OpcUaAddressSpace::importNodeSet2("\xef\xbb\xbf" + xml));
+        assertFalse(OpcUaAddressSpaceTest::hasObject(imported));
+    }
+
+    emptyTest() {
+        hash<auto> doc = Document + {"endpoints": ()};
+        assertEq((), OpcUaAddressSpace::describe(doc).endpoints);
+        assertEq((), OpcUaAddressSpace::importNodeSet2(OpcUaAddressSpace::exportNodeSet2(doc)).endpoints);
+        refused(\OpcUaAddressSpace::describe(), doc - "endpoints", "endpoints", "missing endpoints");
+        refused(\OpcUaAddressSpace::describe(), doc + {"endpoints": NULL}, "endpoints", "NULL endpoints");
+    }
+
+    invalidTest() {
+        foreach hash<auto> i in ({
+            "marker": Document + {"opcua": "2"},
+            "contract version": Document + {"contract_version": 1.5},
+            "endpoint": Document + {"endpoints": (1,)},
+            "kind": Document + {"endpoints": (Document.endpoints[0] + {"kind": "other"},)},
+            "data type": Document + {"endpoints": (Document.endpoints[0] + {"data_type": "NoSuchType"},)},
+            "duplicate": Document + {"endpoints": (Document.endpoints[0], Document.endpoints[0])},
+        }.pairIterator()) {
+            refused(\OpcUaAddressSpace::describe(), i.value, "\\S", i.key);
+            refused(\OpcUaAddressSpace::exportNodeSet2(), i.value, "\\S", i.key + " (export)");
+        }
+        # code and objects of a caller are not taken
+        foreach auto v in ((self, \emptyTest(), sub () {})) {
+            foreach hash<auto> doc in ((Document + {"extra": v}, Document + {"endpoints": ({"a": (v,)},)})) {
+                refused(\OpcUaAddressSpace::describe(), doc, "cannot be part of an address space", v.type());
+                refused(\OpcUaAddressSpace::exportNodeSet2(), doc, "cannot be part of an address space", v.type());
+            }
+        }
+    }
+
+    xmlTest() {
+        assertEq(1, OpcUaAddressSpace::importNodeSet2(getXml(getVariable())).endpoints.size());
+        foreach hash<auto> i in ({
+            "empty text": "",
+            "no XML": "address space",
+            "not closed": "<UANodeSet>",
+            "other root element": "<a/>",
+            "two root elements": getXml() + "<a/>",
+            "bad NodeId": getXml(regex_subst(getVariable(), "ns=1;i=1", "ns=x")),
+        }.pairIterator()) {
+            refused(\OpcUaAddressSpace::importNodeSet2(), i.value, "\\S", i.key);
+        }
+    }
+
+    #! Nothing outside of the document is read: no entity, file, inclusion or schema
+    externalXmlTest() {
+        TmpDir dir();
+        string file = dir.path + "/text";
+        string marker = "marker-text";
+        writeFile(file, getVariable(1, marker));
+        Socket sock();
+        sock.bindINET("127.0.0.1", "0", True);
+        sock.listen();
+        int port = sock.getSocketInfo().port;
+        foreach string url in ("file://" + file, sprintf("http://127.0.0.1:%d/x", port)) {
+            # every document type declaration is refused
+            foreach string dtd in ("<!DOCTYPE UANodeSet>", sprintf("<!DOCTYPE UANodeSet SYSTEM %y>", url),
+                    sprintf("<!DOCTYPE UANodeSet [<!ENTITY e SYSTEM %y>]>", url),
+                    sprintf("<!DOCTYPE UANodeSet [<!ENTITY %% e SYSTEM %y> %%e;]>", url),
+                    "<!DOCTYPE UANodeSet [<!ENTITY e \"text\">]>") {
+                refused(\OpcUaAddressSpace::importNodeSet2(), getXml(getVariable(), dtd), "\\S", dtd);
+            }
+            # inclusions are elements without a meaning, and a schema location is not followed
+            hash<auto> rv = OpcUaAddressSpace::importNodeSet2(getXml(sprintf(
+                "<xi:include xmlns:xi=\"http://www.w3.org/2001/XInclude\" href=%y/>", url) + getVariable()));
+            assertEq(("1:Temperature",), (map $1.browse_name, rv.endpoints), url);
+            rv = OpcUaAddressSpace::importNodeSet2(getXml(getVariable(), "",
+                " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation="
+                "\"http://opcfoundation.org/UA/2011/03/UANodeSet.xsd " + url + "\""));
+            assertEq(("1:Temperature",), (map $1.browse_name, rv.endpoints), url);
+            assertFalse(sprintf("%y", rv).find(marker) >= 0, url);
+        }
+        # an undeclared entity
+        refused(\OpcUaAddressSpace::importNodeSet2(), getXml("&e;"), "\\S", "entity");
+        # no connection was made: it would be waiting to be accepted
+        assertFalse(sock.isDataAvailable(0ms));
+    }
+
+    limitTest() {
+        hash<auto> orig = OpcUaAddressSpace::getLimits();
+        assertEq(OpcUaAddressSpace::DefaultLimits, orig);
+        on_exit OpcUaAddressSpace::setLimits(orig);
+        string xml = OpcUaAddressSpace::exportNodeSet2(Document);
+        string two = getXml(getVariable(1, "A") + getVariable(2, "B"));
+
+        OpcUaAddressSpace::setLimits({"max_nodes": 1});
+        refused(\OpcUaAddressSpace::describe(), Document, "max_nodes.*1", "nodes of a document");
+        refused(\OpcUaAddressSpace::exportNodeSet2(), Document, "max_nodes.*1", "nodes of an export");
+        refused(\OpcUaAddressSpace::importNodeSet2(), two, "max_nodes.*1", "nodes of XML");
+        OpcUaAddressSpace::setLimits(orig);
+        assertEq(2, OpcUaAddressSpace::importNodeSet2(two).endpoints.size());
+        # nodes of XML that give no endpoint
+        string objects = getXml(foldl $1 + $2, (map sprintf("<UAObject NodeId=\"ns=1;i=%d\" BrowseName=\"1:O%d\"/>",
+            $1 + 1, $1), xrange(3)));
+        assertEq((), OpcUaAddressSpace::importNodeSet2(objects).endpoints);
+        # the nodes on the path of an endpoint are written as well
+        hash<auto> deep = Document + {"endpoints": (Document.endpoints[0] + {"browse_path": "/1:A/1:B/1:C/1:D"},)};
+        assertEq(1, OpcUaAddressSpace::describe(deep).endpoints.size());
+        OpcUaAddressSpace::setLimits({"max_nodes": 2});
+        refused(\OpcUaAddressSpace::importNodeSet2(), objects, "max_nodes.*2", "nodes without endpoints");
+        assertEq(1, OpcUaAddressSpace::describe(deep).endpoints.size());
+        refused(\OpcUaAddressSpace::exportNodeSet2(), deep, "max_nodes.*2", "nodes on a path");
+        OpcUaAddressSpace::setLimits(orig);
+
+        # the text
+        OpcUaAddressSpace::setLimits({"max_text": two.length()});
+        assertEq(2, OpcUaAddressSpace::importNodeSet2(two).endpoints.size());
+        refused(\OpcUaAddressSpace::importNodeSet2(), two + " ", "max_text", "text of XML");
+        OpcUaAddressSpace::setLimits({"max_text": 20});
+        refused(\OpcUaAddressSpace::describe(), Document, "max_text.*20", "text of a document");
+        # a document whose own text is within the limit, but not its XML
+        OpcUaAddressSpace::setLimits({"max_text": xml.length() - 1});
+        refused(\OpcUaAddressSpace::exportNodeSet2(), Document, "max_text", "text of an export");
+        OpcUaAddressSpace::setLimits(orig);
+        # an alias that is used often does not give a result that is larger than the limit
+        string alias = strmul("a", 1000);
+        string aliased = getXml(sprintf("<Aliases><Alias Alias=\"T\">ns=1;s=%s</Alias></Aliases>", alias)
+            + foldl $1 + $2, (map regex_subst(getVariable($1 + 1, "V" + $1), "\"i=11\"", "\"T\""), xrange(50)));
+        assertEq(50, OpcUaAddressSpace::importNodeSet2(aliased).endpoints.size());
+        OpcUaAddressSpace::setLimits({"max_text": aliased.length()});
+        refused(\OpcUaAddressSpace::importNodeSet2(), aliased, "max_text", "text of aliases");
+        OpcUaAddressSpace::setLimits(orig);
+
+        # the elements
+        OpcUaAddressSpace::setLimits({"max_elements": 5});
+        refused(\OpcUaAddressSpace::importNodeSet2(), two, "max_elements.*5", "XML elements");
+        refused(\OpcUaAddressSpace::describe(), Document, "max_elements.*5", "values");
+        OpcUaAddressSpace::setLimits(orig);
+        # each number of an attribute counts as an element
+        string dimensions = getXml(replace(getVariable(), " DataType=", sprintf(" ArrayDimensions=\"%s\" DataType=",
+            strmul("1,", 20) + "1")));
+        assertEq(21, OpcUaAddressSpace::importNodeSet2(dimensions).endpoints[0].array_dimensions.size());
+        OpcUaAddressSpace::setLimits({"max_elements": 20});
+        assertEq(1, OpcUaAddressSpace::importNodeSet2(getXml(getVariable())).endpoints.size());
+        refused(\OpcUaAddressSpace::importNodeSet2(), dimensions, "max_elements.*20", "array dimensions");
+        # the elements and the 21 numbers are counted together
+        int count = (dimensions =~ x/<([A-Za-z])/g).lsize();
+        OpcUaAddressSpace::setLimits({"max_elements": count + 21});
+        assertEq(1, OpcUaAddressSpace::importNodeSet2(dimensions).endpoints.size());
+        OpcUaAddressSpace::setLimits({"max_elements": count + 20});
+        refused(\OpcUaAddressSpace::importNodeSet2(), dimensions, "max_elements", "elements and array dimensions");
+        OpcUaAddressSpace::setLimits(orig);
+
+        # characters that are escaped, up to the exact size of the XML
+        hash<auto> quotes = Document + {"endpoints": (Document.endpoints[0] + {"display_name": strmul("'", 1000)},)};
+        string quoted = OpcUaAddressSpace::exportNodeSet2(quotes);
+        assertTrue(quoted.find(strmul("&apos;", 1000)) > 0);
+        OpcUaAddressSpace::setLimits({"max_text": quoted.length()});
+        assertEq(quoted, OpcUaAddressSpace::exportNodeSet2(quotes));
+        OpcUaAddressSpace::setLimits({"max_text": quoted.length() - 1});
+        refused(\OpcUaAddressSpace::exportNodeSet2(), quotes, "max_text", "escaped text");
+        OpcUaAddressSpace::setLimits(orig);
+
+        # the depth
+        code nested = string sub (int n) {
+            return getXml(strmul("<a>", n) + strmul("</a>", n) + getVariable());
+        };
+        int max = orig.max_depth;
+        assertEq(1, OpcUaAddressSpace::importNodeSet2(nested(max - 1)).endpoints.size());
+        refused(\OpcUaAddressSpace::importNodeSet2(), nested(max), "max_depth.*" + max, "XML levels");
+        auto v = 1;
+        for (int i = 0; i < max; ++i) {
+            v = (i % 2) ? {"a": v} : (v,);
+        }
+        refused(\OpcUaAddressSpace::describe(), Document + {"extra": v}, "max_depth.*" + max, "nested values");
+        # the segments of a path; empty ones do not count
+        code path = hash<auto> sub (int n) {
+            return Document + {"endpoints": (Document.endpoints[0] + {"browse_path": strmul("//1:A", n) + "/"},)};
+        };
+        assertRegex("<UAVariable", OpcUaAddressSpace::exportNodeSet2(path(max)));
+        refused(\OpcUaAddressSpace::exportNodeSet2(), path(max + 1), "max_depth.*" + max, "browse path");
+    }
+
+    #! What is over a limit is counted before memory is used for it: a Java heap that is too small for it is enough
+    heapTest() {
+        TmpDir dir();
+        writeFile(dir.path + "/heap.q", HeapCode);
+        int rc;
+        string out = backquote(sprintf("QORE_JNI_JVM_ARGS='-Xmx48m -XX:+UseSerialGC' '%s' '%s' 2>&1", QORE_ARGV[0],
+            dir.path + "/heap.q"), \rc);
+        assertEq(0, rc, out);
+        hash<auto> results = map {$1[0]: $1[1]}, (map $1.split("|"), out.split("\n"), $1 =~ /^heap-/);
+        assertRegex("max_text", results."heap-export", out);
+        assertRegex("max_elements", results."heap-dimensions", out);
+        assertRegex("max_depth", results."heap-path", out);
+        assertRegex("max_depth", results."heap-slashes" ?? "", out);
+        # the process still works
+        assertEq("accepted", results."heap-end", out);
+    }
+
+    setLimitsTest() {
+        hash<auto> orig = OpcUaAddressSpace::getLimits();
+        on_exit OpcUaAddressSpace::setLimits(orig);
+        assertEq(keys OpcUaAddressSpace::MaxLimits, keys orig);
+        foreach hash<auto> i in (OpcUaAddressSpace::MaxLimits.pairIterator()) {
+            OpcUaAddressSpace::setLimits({i.key: i.value});
+            assertEq(orig + {i.key: i.value}, OpcUaAddressSpace::getLimits());
+            foreach auto v in ((i.value + 1, 0, -1, "1", 1.0, NOTHING)) {
+                assertThrows("OPCUA-LIMIT-ERROR", i.key, \OpcUaAddressSpace::setLimits(), ({i.key: v},));
+            }
+            OpcUaAddressSpace::setLimits(orig);
+        }
+        # nothing is set if one of the limits is not valid
+        assertThrows("OPCUA-LIMIT-ERROR", "unknown", \OpcUaAddressSpace::setLimits(), ({"max_nodes": 1, "other": 1},));
+        assertEq(orig, OpcUaAddressSpace::getLimits());
+        # the returned hash is a copy
+        hash<auto> h = OpcUaAddressSpace::getLimits();
+        h.max_nodes = 1;
+        assertEq(orig, OpcUaAddressSpace::getLimits());
+        # only trusted code sets limits, as they apply to the process
+        assertEq("SANDBOX-REGISTRATION-ERROR",
+            getCaller(True, 0).callFunction("run", "limits", {"max_nodes": 1}).ex.err);
+        assertEq("OPCUA-SETTING-DENIED",
+            getCaller(False, PO_NO_PROCESS_CONTROL).callFunction("run", "limits", {"max_nodes": 1}).ex.err);
+        assertEq(orig, OpcUaAddressSpace::getLimits());
+    }
+
+    #! Returns a Program that uses the module, with parse options and optionally a sandbox that allows nothing
+    static Program getCaller(bool sandboxed, int po) {
+        Program p(PO_NEW_STYLE | po);
+        if (sandboxed) {
+            SandboxManager mgr();
+            mgr.setFilesystemDefaultPolicy(False);
+            mgr.setNetworkDefaultPolicy(False);
+            p.setSandboxManager(mgr);
+        }
+        p.parse(CallerCode, "caller");
+        return p;
+    }
+
+    #! A restricted caller gets the same results and errors as trusted code
+    callerTest(bool sandboxed, int po) {
+        if (po & PO_NO_UNCONTROLLED_APIS && (*string reason = reliefSkipReason())) {
+            testSkip(reason);
+        }
+        Program p = getCaller(sandboxed, po);
+        string xml = OpcUaAddressSpace::exportNodeSet2(Document);
+        assertEq({"rv": OpcUaAddressSpace::describe(Document)}, p.callFunction("run", "describe", Document));
+        assertEq({"rv": xml}, p.callFunction("run", "export", Document));
+        assertEq({"rv": OpcUaAddressSpace::importNodeSet2(xml)}, p.callFunction("run", "import", xml));
+        checkError(p.callFunction("run", "describe", Document + {"opcua": "2"}).ex, "opcua", "marker");
+        checkError(p.callFunction("run", "import", getXml("", "<!DOCTYPE UANodeSet>")).ex, "\\S", "DOCTYPE");
+        checkError(p.callFunction("run", "import", "file://" + get_script_path()).ex, "\\S", "a path is only text");
+        checkError(p.callFunction("run", "describe", Document + {"extra": self}).ex, "cannot be part", "object");
+    }
+
+    #! The Java classes work whichever module and whichever caller loads them first
+    orderTest(bool compiled) {
+        *string module_dir = findModules(compiled);
+        if (!module_dir) {
+            testSkip("the modules with their jars are not in a directory of the module path in this form");
+        }
+        string suffix = compiled ? ".qmod" : ".qm";
+        TmpDir dir();
+        writeFile(dir.path + "/order.q", OrderCode);
+        writeFile(dir.path + "/doc.json", make_json(Document));
+        foreach list<string> args in ((
+            ("trusted", "OpcUaAddressSpace"),
+            ("trusted", "OpcUaAddressSpace", "OpcUaDataProvider"),
+            ("trusted", "OpcUaDataProvider", "OpcUaAddressSpace"),
+            ("restricted", "OpcUaAddressSpace"),
+            ("sandboxed", "OpcUaAddressSpace"),
+        )) {
+            int rc;
+            string label = args.join(", ");
+            string out = backquote(sprintf("QORE_MODULE_DIR='%s:%s' '%s' '%s' %s 2>&1", module_dir,
+                ENV.QORE_MODULE_DIR ?? "", QORE_ARGV[0], dir.path + "/order.q",
+                (args[0], dir.path + "/doc.json", args[1..].join(" ")).join(" ")), \rc);
+            assertEq(0, rc, label + ": " + out);
+            foreach string name in ("OpcUaAddressSpace", "OpcUaDataProvider") {
+                assertTrue(out.find(sprintf("loaded|%s/%s/%s%s\n", module_dir, name, name, suffix)) >= 0,
+                    label + ": " + out);
+            }
+            assertEq(("first|2|2", "second|2|2|2"), (select out.split("\n"), $1 =~ /^(first|second)\|/), label);
+        }
+    }
+
+    #! Sandboxed code reaches only the public operations of the module
+    reachTest() {
+        foreach hash<auto> i in ({
+            "a private operation": "auto sub f() { return OpcUaAddressSpace::OpcUaAddressSpace::runImport(\"\", {}); }",
+            "the maker of capabilities":
+                "auto sub f() { return OpcUaAddressSpace::OpcUaAddressSpace::capability(sub () {}); }",
+            "a capability": "auto sub f() { return OpcUaAddressSpace::OpcUaAddressSpace::cap_import; }",
+            "a subclass": "class Sub inherits OpcUaAddressSpace::OpcUaAddressSpace {}",
+            "the Java class": "auto sub f() { return AddressSpaceSchema::describe({}); }",
+            "an import of the Java class":
+                "%module-cmd(jni) import org.qore.opcua.addressspace.AddressSpaceSchema\nsub f() {}",
+            "an import of a Java class": "%module-cmd(jni) import java.net.URL\nsub f() {}",
+        }.pairIterator()) {
+            Program p(PO_NEW_STYLE | RestrictedOptions);
+            p.setSandboxManager(new SandboxManager());
+            *string err;
+            try {
+                p.parse("%requires OpcUaAddressSpace\n" + i.value, "reach");
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+            assertTrue(exists err, i.key);
+            # refused by the sandbox: the class itself can be found, as its jar is in the shared class loader
+            if (i.key =~ /^an import/) {
+                assertEq("JNI-SANDBOX-ERROR", err, i.key);
+            }
+        }
+        # by reflection, without the parser's checks
+        Program p(PO_NEW_STYLE | RestrictedOptions);
+        p.setSandboxManager(new SandboxManager());
+        p.parse("%requires OpcUaAddressSpace\nauto sub f(string name, list<auto> args) {
+    return call_static_method_args(\"OpcUaAddressSpace::OpcUaAddressSpace\", name, args);\n}", "by-name");
+        foreach string name in ("runImport", "runDescribe", "runExport", "capability", "plain", "errorInfo")  {
+            *string err;
+            try {
+                p.callFunction("f", name, ("", {}));
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+            assertRegex("PRIVATE|(INVALID|UNKNOWN)-METHOD|ILLEGAL", err ?? "", name);
+        }
+    }
+
+    #! Code in a copy of the module that tries to reach a client, a file or a URL is refused for sandboxed code
+    /** The copies are library modules with the module's domains and its jar, in a process of their own: the relief from
+        the restriction from uncontrolled APIs is not a relief from the sandbox, and the jar has no class of a client
+    */
+    plantedTest() {
+        TmpDir dir();
+        string src = ReadOnlyFile::readTextFile(sourceDir() + "/OpcUaAddressSpace.qm");
+        # a compiled module can be in another directory than its source; the jar is beside the module that is loaded
+        string jar_dir = realpath(dirname(get_module_hash().OpcUaAddressSpace.filename)) + "/jar/";
+        string file = dir.path + "/text";
+        writeFile(file, strmul("x", 120));
+        hash<auto> planted = {
+            "PlantedNothing": ("java.lang.Math", "return Math::abs(-120);"),
+            "PlantedConstant": ("java.lang.Math", "return 120;"),
+            "PlantedFile": ("java.io.File", sprintf("return new java::io::File(%y).length();", file)),
+            "PlantedUrl": ("java.net.URL", sprintf("return new URL(%y).openStream().available();", "file://" + file)),
+            "PlantedClient": ("org.eclipse.milo.opcua.sdk.client.OpcUaClient", "return 120;"),
+        };
+        foreach hash<auto> i in (planted.pairIterator()) {
+            string text = src;
+            foreach list<string> change in ((
+                ("add-relative-classpath jar/", "add-classpath " + jar_dir),
+                ("\nmodule OpcUaAddressSpace {", sprintf("\n%%module-cmd(jni) import %s\n\nmodule %s {", i.value[0],
+                    i.key)),
+                ("\npublic namespace OpcUaAddressSpace {", sprintf("\npublic auto sub planted() {\n    %s\n}\n\n"
+                    "public namespace %s {", i.value[1], i.key)),
+            )) {
+                assertTrue(text.find(change[0]) > 0, change[0]);
+                text = replace(text, change[0], change[1]);
+            }
+            writeFile(dir.path + "/" + i.key + ".qm", text);
+        }
+        writeFile(dir.path + "/child.q", PlantedCode);
+        int rc;
+        string out = backquote(sprintf("QORE_MODULE_DIR='%s:%s' '%s' '%s' %s 2>&1", dir.path, ENV.QORE_MODULE_DIR ?? "",
+            QORE_ARGV[0], dir.path + "/child.q", planted.keys().join(" ")), \rc);
+        assertEq(0, rc, out);
+        hash<auto> results = map {$1[0]: {"trusted": $1[1], "sandboxed": $1[2]}}, (map $1.split("|"), out.split("\n"),
+            $1 =~ /^Planted/);
+        # the copies work, and only what they were given is refused
+        assertEq({"trusted": "120", "sandboxed": "120"}, results.PlantedConstant, out);
+        foreach string name in ("PlantedNothing", "PlantedFile", "PlantedUrl") {
+            assertEq("120", results{name}.trusted, out);
+            assertRegex("UNCONTROLLED|SANDBOX|INVALID-FUNCTION-ACCESS|ILLEGAL", results{name}.sandboxed, name);
+        }
+        # there is no class of a client, also for trusted code
+        assertRegex("OpcUaClient", results.PlantedClient.trusted, out);
+        assertRegex("OpcUaClient", results.PlantedClient.sandboxed, out);
+    }
+
+    #! Returns a directory with both modules in the given form and their jars, if there is one
+    static *string findModules(bool compiled) {
+        list<string> dirs = map get_script_dir() + "/../" + $1, ("build/qlib-qmod", "build/qlib", "qlib");
+        dirs += (ENV.QORE_MODULE_DIR ?? "").split(":");
+        foreach string dir in (dirs) {
+            # a module directory is searched for a compiled module first
+            if (is_file(dir + "/OpcUaAddressSpace/OpcUaAddressSpace.qmod") == compiled
+                && is_file(dir + "/OpcUaDataProvider/OpcUaDataProvider.qmod") == compiled
+                && (compiled || is_file(dir + "/OpcUaAddressSpace/OpcUaAddressSpace.qm"))
+                && is_file(dir + "/OpcUaAddressSpace/jar/qore-dataprovider-opcua-address-space.jar")
+                && is_file(dir + "/OpcUaDataProvider/jar/qore-dataprovider-opcua.jar")) {
+                return realpath(dir);
+            }
+        }
+    }
+
+    #! Returns the directory of the module's source
+    static string sourceDir() {
+        string path = get_module_hash().OpcUaAddressSpace.filename;
+        # a compiled module is beside its source, or replaces it
+        string dir = dirname(path);
+        return is_file(dir + "/OpcUaAddressSpace.qm") ? dir : get_script_dir() + "/../qlib/OpcUaAddressSpace";
+    }
+
+    static writeFile(string path, string text) {
+        File f();
+        f.open2(path, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(text);
+        f.close();
+    }
+
+    #! Returns why a caller with PO_NO_UNCONTROLLED_APIS cannot use the module that was loaded, or nothing if it can
+    /** The relief from a caller's restriction applies to a library module, which is found in a directory of the
+        process-wide module path (design/module-parse-option-masks.md in the Qore sources)
+    */
+    static *string reliefSkipReason() {
+        string dir = realpath(dirname(get_module_hash().OpcUaAddressSpace.filename));
+        # a directory of the path does not have to exist
+        list<string> dirs = map realpath($1), (ENV.QORE_MODULE_DIR ?? "").split(":"), is_dir($1);
+        if (getCaller(True, PO_NO_UNCONTROLLED_APIS).callFunction("run", "describe", Document).ex.err
+            == "INVALID-FUNCTION-ACCESS" && !inlist(dir, dirs) && !inlist(dirname(dir), dirs)) {
+            return sprintf("%y is not in a directory of QORE_MODULE_DIR", dir);
+        }
+    }
+
+    #! The properties of the module that a call cannot show
+    sourceTest() {
+        assertEq(DOM_EXTERNAL_PROCESS, OpcUaAddressSpace::CapabilityDomains);
+        string src = ReadOnlyFile::readTextFile(get_script_dir() + "/../qlib/OpcUaAddressSpace/OpcUaAddressSpace.qm");
+        # the code without comments
+        string text = regex_subst(src, "/\\*.*?\\*/", "", RE_Global | RE_MultiLine);
+        text = regex_subst(text, "#[^\\n]*", "", RE_Global);
+        assertEq(("call, CapabilityDomains",), text =~ x/createSystemPolicyCall\(([^)]+)\)/g,
+            "the capabilities are created in one place");
+        assertEq(("jar/qore-dataprovider-opcua-address-space.jar",), src =~ x/\n%module-cmd\(jni\) \S*classpath (\S+)/g,
+            "the module has only its own jar on its classpath");
+        assertEq(("org.qore.opcua.addressspace.AddressSpaceSchema",), src =~ x/\n%module-cmd\(jni\) import (\S+)/g,
+            "the module imports one Java class");
+    }
+}

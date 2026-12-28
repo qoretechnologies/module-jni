@@ -34,6 +34,7 @@ set(QORE_JNI_GENERATED_PROVIDER_JARS
     OdpDataProvider/qore-dataprovider-odp.jar
     OdsDataProvider/qore-dataprovider-ods.jar
     OdtDataProvider/qore-dataprovider-odt.jar
+    OpcUaAddressSpace/qore-dataprovider-opcua-address-space.jar
     OpcUaDataProvider/qore-dataprovider-opcua.jar
     PowerPointDataProvider/qore-dataprovider-powerpoint.jar
     TikaDataProvider/qore-dataprovider-tika.jar

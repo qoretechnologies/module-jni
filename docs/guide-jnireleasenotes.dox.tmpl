@@ -23,6 +23,10 @@
     - Fixed: the @ref jnijdbc_driverguide "jdbc driver" rolls back an open transaction before it closes a connection,
       also after a failed commit or rollback and on a cancelled thread (see
       @ref jdbc_transaction_boundaries "transaction boundaries")
+    - new module @ref opcuaaddressspaceintro "OpcUaAddressSpace": checks and normalizes OPC UA address-space documents
+      and converts them from and to NodeSet2 XML, with limits, and without the classes of an OPC UA client or server;
+      sandboxed code can use it
+      (<a href="https://github.com/qoretechnologies/qore/issues/10252">issue 10252</a>)
     - Fixed: a string of up to six bytes that %Qore stores in the value itself is read correctly when it is bound to
       a statement of the \c jdbc driver, given as its \c lob-max-size or \c no-process-defaults option, or given as
       an entry of a @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" object

@@ -20,7 +20,6 @@
 %module-cmd(jni) add-relative-classpath ./opcua-test-server.jar
 %module-cmd(jni) import org.qore.opcua.test.QoreOpcUaTestServer
 %module-cmd(jni) import org.qore.dataprovider.opcua.SchemaResolver
-%module-cmd(jni) import org.qore.dataprovider.opcua.NodeSet2Importer
 %module-cmd(jni) import org.qore.dataprovider.opcua.GenericServer
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.StatusCodes
 %module-cmd(jni) import org.eclipse.milo.opcua.stack.core.UaException
@@ -2910,7 +2909,7 @@ hash<auto> sub sandboxRuntimeSchema() {
         assertTrue(event_result.accepted, "event callback result");
         assertTrue((generic_server_callback_counts.event ?? 0) > 0, "event callback invoked");
 
-        hash<auto> imported = NodeSet2Importer::parse(runtime.exportNodeSet2());
+        hash<auto> imported = OpcUaDataProvider::nodeSet2ToAddressSpace(runtime.exportNodeSet2());
         assertEq("imported", imported.source, "exported NodeSet2 imports");
         assertEq(5, imported.endpoints.size(), "exported NodeSet2 endpoint count");
     }
