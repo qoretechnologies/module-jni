@@ -20,6 +20,15 @@ the directories of the process-wide module path, not to modules loaded by path.
 | `OpcUaAddressSpace.qm` | the public operations, their capabilities, the checks of arguments and results |
 | `OpcUaDataProvider` | its public functions call `OpcUaAddressSpace`; its own Java classes use the same jar |
 
+Both modules add the jar with `global-add-relative-classpath`, so one class loader, which all Programs share, defines
+the package. A class loader looks a class up in its parent first: if one module added the jar to its own class loader
+and the other one to the shared one, the classes already loaded and those loaded later would come from different class
+loaders, and Java refuses access between them to what is not public. A restricted caller can be the first one to load
+`OpcUaAddressSpace`, as the directives of a library module are not refused because of the parse options or the sandbox
+of the code that loads it. Restricted code does not reach the package by name: it cannot import a Java class, whatever
+class loader has it, nor add to the shared class loader; a jar of its own cannot replace a class of the package, as the
+shared class loader is asked first.
+
 ## The operations
 
 `describe()`, `importNodeSet2()` and `exportNodeSet2()` each call one private function through a capability
@@ -57,8 +66,9 @@ the limits of the module bound them.
 
 ## Tests
 
-- `test/OpcUaAddressSpace.qtest`: the operations, each limit, XML that names files and addresses, callers with a sandbox
-  and with parse options, what sandboxed code can reach, and copies of the module with planted code
+- `test/OpcUaAddressSpace.qtest`: the operations, each limit, each order of loading the two modules, XML that names
+  files and addresses, callers with a sandbox and with parse options, what sandboxed code can reach, and
+  copies of the module with planted code
 - `test/test-opcua-address-space-jar.py`: the classes in the jar, the classes that they refer to, and the forms of the
   XML parser calls (only from a reader, never from an address)
 - `test/OpcUaDataProvider.qtest`: the public functions of the provider

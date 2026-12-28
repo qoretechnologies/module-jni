@@ -14,6 +14,7 @@
 
 %requires QUnit
 %requires FsUtil
+%requires json
 %requires OpcUaAddressSpace
 
 %exec-class OpcUaAddressSpaceTest
@@ -92,6 +93,47 @@ call(\"dimensions\", \\OpcUaAddressSpace::importNodeSet2(),
 call(\"end\", sub (auto arg) { OpcUaAddressSpace::exportNodeSet2(arg); }, doc({}));
 ";
 
+        #! code of a process that loads the modules in the order of its arguments
+        /** With \c sandboxed or \c restricted as the first argument, such a caller is the first one to load the module
+        */
+        const OrderCode = "
+%modern
+%requires json
+string first = shift ARGV;
+int po = PO_NEW_STYLE;
+if (first != \"trusted\") {
+    po |= PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_PROCESS_CONTROL | PO_NO_EXTERNAL_PROCESS;
+}
+Program p(po);
+if (first == \"sandboxed\") {
+    SandboxManager mgr();
+    mgr.setFilesystemDefaultPolicy(False);
+    mgr.setNetworkDefaultPolicy(False);
+    p.setSandboxManager(mgr);
+}
+hash<auto> doc = parse_json(ReadOnlyFile::readTextFile(shift ARGV));
+string code = \"
+hash<auto> sub f(hash<auto> doc) {
+    string xml = OpcUaAddressSpace::OpcUaAddressSpace::exportNodeSet2(doc);
+    return {
+        'describe': OpcUaAddressSpace::OpcUaAddressSpace::describe(doc).endpoints.size(),
+        'import': OpcUaAddressSpace::OpcUaAddressSpace::importNodeSet2(xml).endpoints.size(),
+    };
+}\";
+string requires = foldl $1 + $2, (map sprintf(\"%%requires %s\\n\", $1), ARGV);
+p.parse(requires + code, \"first\");
+hash<auto> h = p.callFunction(\"f\", doc);
+printf(\"first|%d|%d\\n\", h.describe, h.import);
+# then trusted code with both modules
+Program p2(PO_NEW_STYLE);
+p2.parse(\"%requires OpcUaDataProvider\\n%requires OpcUaAddressSpace\\n\" + code
+    + \"int sub g(hash<auto> doc) { return OpcUaDataProvider::nodeSet2ToAddressSpace(\"
+    \"OpcUaDataProvider::exportNodeSet2(doc)).endpoints.size(); }\", \"second\");
+h = p2.callFunction(\"f\", doc);
+printf(\"second|%d|%d|%d\\n\", h.describe, h.import, p2.callFunction(\"g\", doc));
+map printf(\"loaded|%s\\n\", realpath(get_module_hash(){$1}.filename)), (\"OpcUaAddressSpace\", \"OpcUaDataProvider\");
+";
+
         #! code of a process that calls each planted module from trusted and from sandboxed code
         const PlantedCode = "
 %modern
@@ -128,6 +170,8 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
             (True, RestrictedOptions | PO_NO_UNCONTROLLED_APIS));
         addTestCase("restricted caller without uncontrolled APIs", \callerTest(),
             (False, RestrictedOptions | PO_NO_UNCONTROLLED_APIS));
+        addTestCase("order of loading, from source", \orderTest(), (False,));
+        addTestCase("order of loading, compiled", \orderTest(), (True,));
         addTestCase("nothing else can be reached", \reachTest());
         addTestCase("planted code", \plantedTest());
         addTestCase("the module's source", \sourceTest());
@@ -462,6 +506,37 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
         checkError(p.callFunction("run", "describe", Document + {"extra": self}).ex, "cannot be part", "object");
     }
 
+    #! The Java classes work whichever module and whichever caller loads them first
+    orderTest(bool compiled) {
+        *string module_dir = findModules(compiled);
+        if (!module_dir) {
+            testSkip("the modules with their jars are not in a directory of the module path in this form");
+        }
+        string suffix = compiled ? ".qmod" : ".qm";
+        TmpDir dir();
+        writeFile(dir.path + "/order.q", OrderCode);
+        writeFile(dir.path + "/doc.json", make_json(Document));
+        foreach list<string> args in ((
+            ("trusted", "OpcUaAddressSpace"),
+            ("trusted", "OpcUaAddressSpace", "OpcUaDataProvider"),
+            ("trusted", "OpcUaDataProvider", "OpcUaAddressSpace"),
+            ("restricted", "OpcUaAddressSpace"),
+            ("sandboxed", "OpcUaAddressSpace"),
+        )) {
+            int rc;
+            string label = args.join(", ");
+            string out = backquote(sprintf("QORE_MODULE_DIR='%s:%s' '%s' '%s' %s 2>&1", module_dir,
+                ENV.QORE_MODULE_DIR ?? "", QORE_ARGV[0], dir.path + "/order.q",
+                (args[0], dir.path + "/doc.json", args[1..].join(" ")).join(" ")), \rc);
+            assertEq(0, rc, label + ": " + out);
+            foreach string name in ("OpcUaAddressSpace", "OpcUaDataProvider") {
+                assertTrue(out.find(sprintf("loaded|%s/%s/%s%s\n", module_dir, name, name, suffix)) >= 0,
+                    label + ": " + out);
+            }
+            assertEq(("first|2|2", "second|2|2|2"), (select out.split("\n"), $1 =~ /^(first|second)\|/), label);
+        }
+    }
+
     #! Sandboxed code reaches only the public operations of the module
     reachTest() {
         foreach hash<auto> i in ({
@@ -484,6 +559,10 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
                 err = ex.err;
             }
             assertTrue(exists err, i.key);
+            # refused by the sandbox: the class itself can be found, as its jar is in the shared class loader
+            if (i.key =~ /^an import/) {
+                assertEq("JNI-SANDBOX-ERROR", err, i.key);
+            }
         }
         # by reflection, without the parser's checks
         Program p(PO_NEW_STYLE | RestrictedOptions);
@@ -507,7 +586,9 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
     */
     plantedTest() {
         TmpDir dir();
-        string src = ReadOnlyFile::readTextFile(moduleDir() + "/OpcUaAddressSpace.qm");
+        string src = ReadOnlyFile::readTextFile(sourceDir() + "/OpcUaAddressSpace.qm");
+        # a compiled module can be in another directory than its source; the jar is beside the module that is loaded
+        string jar_dir = realpath(dirname(get_module_hash().OpcUaAddressSpace.filename)) + "/jar/";
         string file = dir.path + "/text";
         writeFile(file, strmul("x", 120));
         hash<auto> planted = {
@@ -520,7 +601,7 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
         foreach hash<auto> i in (planted.pairIterator()) {
             string text = src;
             foreach list<string> change in ((
-                ("add-relative-classpath jar/", "add-classpath " + moduleDir() + "/jar/"),
+                ("add-relative-classpath jar/", "add-classpath " + jar_dir),
                 ("\nmodule OpcUaAddressSpace {", sprintf("\n%%module-cmd(jni) import %s\n\nmodule %s {", i.value[0],
                     i.key)),
                 ("\npublic namespace OpcUaAddressSpace {", sprintf("\npublic auto sub planted() {\n    %s\n}\n\n"
@@ -549,8 +630,24 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
         assertRegex("OpcUaClient", results.PlantedClient.sandboxed, out);
     }
 
-    #! Returns the directory of the loaded module
-    static string moduleDir() {
+    #! Returns a directory with both modules in the given form and their jars, if there is one
+    static *string findModules(bool compiled) {
+        list<string> dirs = map get_script_dir() + "/../" + $1, ("build/qlib-qmod", "build/qlib", "qlib");
+        dirs += (ENV.QORE_MODULE_DIR ?? "").split(":");
+        foreach string dir in (dirs) {
+            # a module directory is searched for a compiled module first
+            if (is_file(dir + "/OpcUaAddressSpace/OpcUaAddressSpace.qmod") == compiled
+                && is_file(dir + "/OpcUaDataProvider/OpcUaDataProvider.qmod") == compiled
+                && (compiled || is_file(dir + "/OpcUaAddressSpace/OpcUaAddressSpace.qm"))
+                && is_file(dir + "/OpcUaAddressSpace/jar/qore-dataprovider-opcua-address-space.jar")
+                && is_file(dir + "/OpcUaDataProvider/jar/qore-dataprovider-opcua.jar")) {
+                return realpath(dir);
+            }
+        }
+    }
+
+    #! Returns the directory of the module's source
+    static string sourceDir() {
         string path = get_module_hash().OpcUaAddressSpace.filename;
         # a compiled module is beside its source, or replaces it
         string dir = dirname(path);
@@ -570,7 +667,8 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
     */
     static *string reliefSkipReason() {
         string dir = realpath(dirname(get_module_hash().OpcUaAddressSpace.filename));
-        list<string> dirs = map realpath($1) ?? $1, (ENV.QORE_MODULE_DIR ?? "").split(":"), $1.val();
+        # a directory of the path does not have to exist
+        list<string> dirs = map realpath($1), (ENV.QORE_MODULE_DIR ?? "").split(":"), is_dir($1);
         if (getCaller(True, PO_NO_UNCONTROLLED_APIS).callFunction("run", "describe", Document).ex.err
             == "INVALID-FUNCTION-ACCESS" && !inlist(dir, dirs) && !inlist(dirname(dir), dirs)) {
             return sprintf("%y is not in a directory of QORE_MODULE_DIR", dir);
