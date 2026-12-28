@@ -207,22 +207,22 @@ public final class AddressSpaceSchema {
             exportedIndexes.put(sourceIndex, exportIndex++);
         }
 
-        StringBuilder xml = new StringBuilder();
+        XmlText xml = new XmlText(limits);
         xml.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
         xml.append("<UANodeSet xmlns=\"http://opcfoundation.org/UA/2011/03/UANodeSet.xsd\">\n");
         xml.append("  <NamespaceUris>\n");
         for (String uri : customNamespaces.values()) {
-            xml.append("    <Uri>").append(xmlEscape(uri)).append("</Uri>\n");
+            xml.append("    <Uri>").escaped(uri).append("</Uri>\n");
         }
         xml.append("  </NamespaceUris>\n");
 
         List<Object> requiredModels = asList(snapshot.get("required_models"));
         if (!requiredModels.isEmpty() && !customNamespaces.isEmpty()) {
             xml.append("  <Models>\n");
-            xml.append("    <Model ModelUri=\"").append(xmlEscape(customNamespaces.firstEntry().getValue()))
+            xml.append("    <Model ModelUri=\"").escaped(customNamespaces.firstEntry().getValue())
                 .append("\">\n");
             for (Object model : requiredModels) {
-                xml.append("      <RequiredModel ModelUri=\"").append(xmlEscape(model)).append("\"/>\n");
+                xml.append("      <RequiredModel ModelUri=\"").escaped(model).append("\"/>\n");
             }
             xml.append("    </Model>\n");
             xml.append("  </Models>\n");
@@ -238,13 +238,12 @@ public final class AddressSpaceSchema {
         Map<String, String> endpointPaths = new LinkedHashMap<>();
         for (Object endpointObject : endpoints) {
             Map<?, ?> endpoint = asMap(endpointObject);
-            endpointPaths.put(joinPath(exportedBrowsePathSegments(endpoint, exportedIndexes)),
+            endpointPaths.put(joinPath(exportedBrowsePathSegments(endpoint, exportedIndexes, limits)),
                 remapNodeId(String.valueOf(endpoint.get("node_id")), exportedIndexes));
         }
         Map<String, String> containers = new LinkedHashMap<>();
         for (Object endpointObject : endpoints) {
-            List<String> segments = exportedBrowsePathSegments(asMap(endpointObject), exportedIndexes);
-            limits.checkDepth(segments.size());
+            List<String> segments = exportedBrowsePathSegments(asMap(endpointObject), exportedIndexes, limits);
             StringBuilder path = new StringBuilder();
             for (int i = 0; i + 1 < segments.size(); ++i) {
                 path.append('/').append(segments.get(i));
@@ -261,10 +260,10 @@ public final class AddressSpaceSchema {
             String browseName = container.getValue();
             String parent = parentNodeIdFor(path, endpointPaths, containers, containerNamespaceIndex);
             xml.append("  <UAObject NodeId=\"")
-                .append(xmlEscape(containerNodeId(path, containerNamespaceIndex))).append("\"")
-                .append(" BrowseName=\"").append(xmlEscape(browseName)).append("\"")
-                .append(" ParentNodeId=\"").append(xmlEscape(parent)).append("\">\n");
-            xml.append("    <DisplayName>").append(xmlEscape(stripQualifiedName(browseName)))
+                .escaped(containerNodeId(path, containerNamespaceIndex)).append("\"")
+                .append(" BrowseName=\"").escaped(browseName).append("\"")
+                .append(" ParentNodeId=\"").escaped(parent).append("\">\n");
+            xml.append("    <DisplayName>").escaped(stripQualifiedName(browseName))
                 .append("</DisplayName>\n");
             xml.append("    <References>\n");
             appendParentReference(xml, parent, ORGANIZES_REFERENCE);
@@ -273,7 +272,6 @@ public final class AddressSpaceSchema {
                 .append(OpcUaNodeId.FOLDER_TYPE).append("</Reference>\n");
             xml.append("    </References>\n");
             xml.append("  </UAObject>\n");
-            limits.checkText(xml.length());
         }
 
         for (Object endpointObject : endpoints) {
@@ -283,7 +281,7 @@ public final class AddressSpaceSchema {
             String tag = method ? "UAMethod" : "UAVariable";
             String nodeId = remapNodeId(String.valueOf(endpoint.get("node_id")), exportedIndexes);
             String browseName = remapQualifiedName(String.valueOf(endpoint.get("browse_name")), exportedIndexes);
-            List<String> segments = exportedBrowsePathSegments(endpoint, exportedIndexes);
+            List<String> segments = exportedBrowsePathSegments(endpoint, exportedIndexes, limits);
             String parent = parentNodeIdFor(joinPath(segments), endpointPaths, containers,
                 containerNamespaceIndex);
             // a node directly under the Objects folder is organized by it; a contained node is a
@@ -293,12 +291,12 @@ public final class AddressSpaceSchema {
             List<Object> outputArguments = method ? asList(endpoint.get("output_arguments")) : null;
 
             xml.append("  <").append(tag)
-                .append(" NodeId=\"").append(xmlEscape(nodeId)).append("\"")
-                .append(" BrowseName=\"").append(xmlEscape(browseName)).append("\"")
-                .append(" ParentNodeId=\"").append(xmlEscape(parent)).append("\"");
+                .append(" NodeId=\"").escaped(nodeId).append("\"")
+                .append(" BrowseName=\"").escaped(browseName).append("\"")
+                .append(" ParentNodeId=\"").escaped(parent).append("\"");
             if (!method) {
                 xml.append(" DataType=\"")
-                    .append(xmlEscape(exportDataType(endpoint.get("data_type"), exportedIndexes)))
+                    .escaped(exportDataType(endpoint.get("data_type"), exportedIndexes))
                     .append("\"")
                     .append(" ValueRank=\"").append(endpoint.get("value_rank")).append("\"")
                     .append(" AccessLevel=\"").append(endpoint.get("access_level")).append("\"")
@@ -306,11 +304,11 @@ public final class AddressSpaceSchema {
                     .append(" Historizing=\"").append(endpoint.get("historizing")).append("\"");
                 List<Object> dimensions = asList(endpoint.get("array_dimensions"));
                 if (!dimensions.isEmpty()) {
-                    xml.append(" ArrayDimensions=\"").append(xmlEscape(join(dimensions, ","))).append("\"");
+                    xml.append(" ArrayDimensions=\"").escaped(join(dimensions, ",")).append("\"");
                 }
             }
             xml.append(">\n");
-            xml.append("    <DisplayName>").append(xmlEscape(endpoint.get("display_name")))
+            xml.append("    <DisplayName>").escaped(endpoint.get("display_name"))
                 .append("</DisplayName>\n");
             xml.append("    <References>\n");
             appendParentReference(xml, parent, parentReference);
@@ -330,10 +328,8 @@ public final class AddressSpaceSchema {
             if (outputArguments != null && !outputArguments.isEmpty()) {
                 appendArgumentProperty(xml, nodeId, ARGUMENT_PROPERTIES[1], outputArguments, exportedIndexes);
             }
-            limits.checkText(xml.length());
         }
         xml.append("</UANodeSet>\n");
-        limits.checkText(xml.length());
         return xml.toString();
     }
 
@@ -361,15 +357,27 @@ public final class AddressSpaceSchema {
         }
     }
 
-    /** Returns the endpoint's browse path segments with every namespace index remapped for export. */
+    /**
+     * Returns the endpoint's browse path segments with every namespace index remapped for export.
+     *
+     * <p>The segments are counted before the path is split.
+     */
     private static List<String> exportedBrowsePathSegments(Map<?, ?> endpoint,
-            Map<Integer, Integer> exportedIndexes) {
+            Map<Integer, Integer> exportedIndexes, AddressSpaceLimits limits) {
         List<String> rv = new ArrayList<>();
         Object browsePath = endpoint.get("browse_path");
         if (browsePath == null) {
             return rv;
         }
-        for (String segment : String.valueOf(browsePath).split("/")) {
+        String path = String.valueOf(browsePath);
+        long depth = 0;
+        for (int i = 0; i < path.length(); ++i) {
+            if (path.charAt(i) != '/' && (i == 0 || path.charAt(i - 1) == '/')) {
+                ++depth;
+            }
+        }
+        limits.checkDepth(depth);
+        for (String segment : path.split("/+")) {
             if (!segment.isEmpty()) {
                 rv.add(remapQualifiedName(segment, exportedIndexes));
             }
@@ -408,17 +416,17 @@ public final class AddressSpaceSchema {
     }
 
     /** Appends the inverse hierarchical reference that places a node under its containing node. */
-    private static void appendParentReference(StringBuilder xml, String parentNodeId,
+    private static void appendParentReference(XmlText xml, String parentNodeId,
             String referenceType) {
         xml.append("      <Reference ReferenceType=\"").append(referenceType)
-            .append("\" IsForward=\"false\">").append(xmlEscape(parentNodeId)).append("</Reference>\n");
+            .append("\" IsForward=\"false\">").escaped(parentNodeId).append("</Reference>\n");
     }
 
     /** Appends the forward HasProperty reference from a method to one of its argument properties. */
-    private static void appendPropertyReference(StringBuilder xml, String methodNodeId,
+    private static void appendPropertyReference(XmlText xml, String methodNodeId,
             String browseName) {
         xml.append("      <Reference ReferenceType=\"").append(HAS_PROPERTY_REFERENCE).append("\">")
-            .append(xmlEscape(argumentPropertyNodeId(methodNodeId, browseName))).append("</Reference>\n");
+            .escaped(argumentPropertyNodeId(methodNodeId, browseName)).append("</Reference>\n");
     }
 
     /** Returns the deterministic NodeId of a method's InputArguments / OutputArguments property. */
@@ -429,12 +437,12 @@ public final class AddressSpaceSchema {
     }
 
     /** Appends a method's argument property node, carrying the argument metadata as its value. */
-    private static void appendArgumentProperty(StringBuilder xml, String methodNodeId, String browseName,
+    private static void appendArgumentProperty(XmlText xml, String methodNodeId, String browseName,
             List<Object> arguments, Map<Integer, Integer> exportedIndexes) {
         xml.append("  <UAVariable NodeId=\"")
-            .append(xmlEscape(argumentPropertyNodeId(methodNodeId, browseName))).append("\"")
+            .escaped(argumentPropertyNodeId(methodNodeId, browseName)).append("\"")
             .append(" BrowseName=\"").append(browseName).append("\"")
-            .append(" ParentNodeId=\"").append(xmlEscape(methodNodeId)).append("\"")
+            .append(" ParentNodeId=\"").escaped(methodNodeId).append("\"")
             .append(" DataType=\"").append(OpcUaNodeId.ARGUMENT).append("\"")
             .append(" ValueRank=\"1\" ArrayDimensions=\"").append(arguments.size()).append("\">\n");
         xml.append("    <DisplayName>").append(browseName).append("</DisplayName>\n");
@@ -451,15 +459,15 @@ public final class AddressSpaceSchema {
                 .append("</Identifier></TypeId>\n");
             xml.append("          <Body>\n");
             xml.append("            <Argument>\n");
-            xml.append("              <Name>").append(xmlEscape(argument.get("name"))).append("</Name>\n");
+            xml.append("              <Name>").escaped(argument.get("name")).append("</Name>\n");
             xml.append("              <DataType><Identifier>")
-                .append(xmlEscape(exportDataType(argument.get("data_type"), exportedIndexes)))
+                .escaped(exportDataType(argument.get("data_type"), exportedIndexes))
                 .append("</Identifier></DataType>\n");
             xml.append("              <ValueRank>").append(argument.get("value_rank"))
                 .append("</ValueRank>\n");
             Object description = argument.get("description");
             if (description != null) {
-                xml.append("              <Description><Text>").append(xmlEscape(description))
+                xml.append("              <Description><Text>").escaped(description)
                     .append("</Text></Description>\n");
             }
             xml.append("            </Argument>\n");
@@ -839,9 +847,9 @@ public final class AddressSpaceSchema {
         if (path == null) {
             return null;
         }
-        String[] parts = path.split("/");
-        for (int i = parts.length - 1; i >= 0; --i) {
-            Integer index = qualifiedNameIndex(parts[i]);
+        // from the end, without a list of all parts
+        for (int end = path.length(); end >= 0; end = path.lastIndexOf('/', end - 1)) {
+            Integer index = qualifiedNameIndex(path.substring(path.lastIndexOf('/', end - 1) + 1, end));
             if (index != null) {
                 return index;
             }
@@ -859,11 +867,12 @@ public final class AddressSpaceSchema {
     }
 
     private static String lastBrowsePathPart(String browsePath) {
-        String[] parts = browsePath.split("/");
-        for (int i = parts.length - 1; i >= 0; --i) {
-            if (!parts[i].isEmpty()) {
-                return parts[i];
-            }
+        int end = browsePath.length();
+        while (end > 0 && browsePath.charAt(end - 1) == '/') {
+            --end;
+        }
+        if (end > 0) {
+            return browsePath.substring(browsePath.lastIndexOf('/', end - 1) + 1, end);
         }
         return null;
     }
@@ -934,13 +943,63 @@ public final class AddressSpaceSchema {
         return rv.toString();
     }
 
-    private static String xmlEscape(Object value) {
-        String text = value != null ? String.valueOf(value) : "";
-        return text.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&apos;");
+    /** The XML of an export: the length is checked before a text is added, so also before it is escaped. */
+    private static final class XmlText {
+        private final StringBuilder text = new StringBuilder();
+        private final AddressSpaceLimits limits;
+
+        XmlText(AddressSpaceLimits limits) {
+            this.limits = limits;
+        }
+
+        XmlText append(Object value) {
+            String part = String.valueOf(value);
+            limits.checkText((long) text.length() + part.length());
+            text.append(part);
+            return this;
+        }
+
+        XmlText escaped(Object value) {
+            String part = value != null ? String.valueOf(value) : "";
+            long length = text.length();
+            for (int i = 0; i < part.length(); ++i) {
+                String entity = entity(part.charAt(i));
+                length += entity != null ? entity.length() : 1;
+            }
+            limits.checkText(length);
+            for (int i = 0; i < part.length(); ++i) {
+                char c = part.charAt(i);
+                String entity = entity(c);
+                if (entity != null) {
+                    text.append(entity);
+                } else {
+                    text.append(c);
+                }
+            }
+            return this;
+        }
+
+        private static String entity(char c) {
+            switch (c) {
+                case '&':
+                    return "&amp;";
+                case '<':
+                    return "&lt;";
+                case '>':
+                    return "&gt;";
+                case '"':
+                    return "&quot;";
+                case '\'':
+                    return "&apos;";
+                default:
+                    return null;
+            }
+        }
+
+        @Override
+        public String toString() {
+            return text.toString();
+        }
     }
 
     private static int optionalInteger(Object value, int defaultValue, String pointer, String endpointId) {

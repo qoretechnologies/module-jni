@@ -31,6 +31,9 @@ public final class AddressSpaceLimits {
     /** The characters of the texts that the operation has repeated or put together so far. */
     private long text;
 
+    /** The XML elements and the values in lists of their attributes so far. */
+    private long elements;
+
     private AddressSpaceLimits(int maxText, int maxNodes, int maxElements, int maxDepth) {
         this.maxText = maxText;
         this.maxNodes = maxNodes;
@@ -79,8 +82,10 @@ public final class AddressSpaceLimits {
         check(count, maxNodes, "max_nodes", "nodes");
     }
 
-    void checkElements(long count) {
-        check(count, maxElements, "max_elements", "XML elements");
+    /** Counts XML elements, or the values of a list in an attribute before the list is made. */
+    void addElements(long count) {
+        elements += count;
+        check(elements, maxElements, "max_elements", "XML elements and list values");
     }
 
     void checkDepth(long depth) {

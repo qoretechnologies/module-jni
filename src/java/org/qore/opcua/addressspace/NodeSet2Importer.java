@@ -287,7 +287,6 @@ final class NodeSet2Importer {
     /** Counts elements, nodes and levels, and raises every error instead of printing it on stderr. */
     private static final class DocumentCheck extends DefaultHandler {
         private final AddressSpaceLimits limits;
-        private long elements;
         private long nodes;
         private long depth;
 
@@ -297,7 +296,7 @@ final class NodeSet2Importer {
 
         @Override
         public void startElement(String uri, String name, String qualifiedName, Attributes attributes) {
-            limits.checkElements(++elements);
+            limits.addElements(1);
             limits.checkDepth(++depth);
             if (NODE_ELEMENTS.contains(localName(qualifiedName))) {
                 limits.checkNodes(++nodes);
@@ -527,7 +526,7 @@ final class NodeSet2Importer {
             String valueRank = element.getAttribute("ValueRank");
             endpoint.put("value_rank", valueRank.isEmpty() ? -1 : Integer.parseInt(valueRank));
             String arrayDimensions = element.getAttribute("ArrayDimensions");
-            endpoint.put("array_dimensions", parseArrayDimensions(arrayDimensions));
+            endpoint.put("array_dimensions", parseArrayDimensions(arrayDimensions, limits));
             int accessLevel = parseAccessLevel(element.getAttribute("AccessLevel"), 1);
             int userAccessLevel = parseAccessLevel(element.getAttribute("UserAccessLevel"), accessLevel);
             boolean readable = (accessLevel & 1) != 0;
@@ -652,15 +651,17 @@ final class NodeSet2Importer {
             + value);
     }
 
-    private static List<Object> parseArrayDimensions(String value) {
+    private static List<Object> parseArrayDimensions(String value, AddressSpaceLimits limits) {
         List<Object> dimensions = new ArrayList<>();
         if (value == null || value.isEmpty()) {
             return dimensions;
         }
+        // one attribute can have any number of values, so they are counted before the list is made
+        limits.addElements(1 + value.chars().filter((c) -> c == ',').count());
         for (String part : value.split(",")) {
             int dimension = Integer.parseInt(part.trim());
             if (dimension < 0) {
-                throw new IllegalArgumentException("NodeSet2 array dimensions must be non-negative; got " + value);
+                throw new IllegalArgumentException("NodeSet2 array dimensions must be non-negative; got " + dimension);
             }
             dimensions.add(dimension);
         }

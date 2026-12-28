@@ -32,14 +32,24 @@ REFUSED = {
     "java/lang/System", "java/lang/Thread", "java/util/ServiceLoader", "java/util/Scanner", "java/util/Formatter",
 }
 
+# methods of allowed classes that have a form which opens an address or a file: only the named descriptors are allowed
+MEMBERS = {
+    ("javax/xml/parsers/DocumentBuilder", "parse"): {"(Lorg/xml/sax/InputSource;)Lorg/w3c/dom/Document;"},
+    ("javax/xml/parsers/SAXParser", "parse"): {"(Lorg/xml/sax/InputSource;Lorg/xml/sax/helpers/DefaultHandler;)V"},
+    ("org/xml/sax/InputSource", "<init>"): {"(Ljava/io/Reader;)V"},
+    ("org/xml/sax/InputSource", "setSystemId"): set(),
+    ("org/xml/sax/InputSource", "setByteStream"): set(),
+    ("org/xml/sax/XMLReader", "parse"): {"(Lorg/xml/sax/InputSource;)V"},
+}
 
-def class_references(data):
-    """Returns the names of the classes in the constant pool of a class file."""
+
+def references(data):
+    """Returns the names of the classes and the (class, name, descriptor) of the methods in a class file's constants."""
     magic, _, _, count = struct.unpack_from(">IHHH", data)
     if magic != 0xCAFEBABE:
         raise ValueError("not a class file")
     sizes = {3: 4, 4: 4, 5: 8, 6: 8, 7: 2, 8: 2, 9: 4, 10: 4, 11: 4, 12: 4, 15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}
-    texts, classes = {}, []
+    texts, classes, pairs, methods = {}, {}, {}, []
     pos, index = 10, 1
     while index < count:
         tag = data[pos]
@@ -50,11 +60,15 @@ def class_references(data):
             pos += 2 + size
         else:
             if tag == 7:
-                classes.append(struct.unpack_from(">H", data, pos)[0])
+                classes[index] = struct.unpack_from(">H", data, pos)[0]
+            elif tag == 12:
+                pairs[index] = struct.unpack_from(">HH", data, pos)
+            elif tag in (10, 11):
+                methods.append(struct.unpack_from(">HH", data, pos))
             pos += sizes[tag]
         index += 2 if tag in (5, 6) else 1
     names = set()
-    for i in classes:
+    for i in classes.values():
         name = texts[i]
         if name.startswith("["):
             name = name.lstrip("[")
@@ -62,7 +76,7 @@ def class_references(data):
                 continue
             name = name[1:-1]
         names.add(name)
-    return names
+    return names, {(texts[classes[c]], *(texts[i] for i in pairs[p])) for c, p in methods}
 
 
 def is_allowed(name):
@@ -70,6 +84,11 @@ def is_allowed(name):
     if name.startswith(PACKAGE):
         return True
     return outer not in REFUSED and (outer in ALLOWED or outer[:outer.rfind("/") + 1] in ALLOWED)
+
+
+def is_allowed_method(method):
+    allowed = MEMBERS.get(method[:2])
+    return allowed is None or method[2] in allowed
 
 
 def check(entries):
@@ -82,7 +101,9 @@ def check(entries):
             errors.append(f"unexpected entry {name}")
             continue
         classes += 1
-        errors += [f"{name} refers to {ref}" for ref in sorted(class_references(data)) if not is_allowed(ref)]
+        refs, methods = references(data)
+        errors += [f"{name} refers to {ref}" for ref in sorted(refs) if not is_allowed(ref)]
+        errors += [f"{name} calls {'.'.join(m[:2])}{m[2]}" for m in sorted(methods) if not is_allowed_method(m)]
     if PACKAGE + "AddressSpaceSchema.class" not in [name for name, _ in entries]:
         errors.append("the jar has no AddressSpaceSchema class")
     return errors
@@ -99,6 +120,13 @@ def make_class(*names):
     return struct.pack(">IHHH", 0xCAFEBABE, 0, 65, 2 * len(names) + 3) + pool
 
 
+def make_call(owner, name, descriptor):
+    """Returns the start of a class file whose constant pool has one method reference."""
+    pool = b"".join(b"\x01" + struct.pack(">H", len(t)) + t for t in (i.encode() for i in (owner, name, descriptor)))
+    pool += b"\x07" + struct.pack(">H", 1) + b"\x0c" + struct.pack(">HH", 2, 3) + b"\x0a" + struct.pack(">HH", 4, 5)
+    return struct.pack(">IHHH", 0xCAFEBABE, 0, 65, 7) + pool
+
+
 class SelfTest(unittest.TestCase):
     MAIN = PACKAGE + "AddressSpaceSchema.class"
 
@@ -112,6 +140,20 @@ class SelfTest(unittest.TestCase):
                      "org/eclipse/milo/opcua/sdk/client/OpcUaClient", "org/qore/dataprovider/opcua/GenericServer"):
             with self.subTest(name=name):
                 self.assertEqual(1, len(check([(self.MAIN, make_class("java/lang/String", name))])))
+
+    def test_methods(self):
+        text, source = "Ljava/lang/String;", "Lorg/xml/sax/InputSource;"
+        document = ")Lorg/w3c/dom/Document;"
+        for owner, name, descriptor, errors in (
+                ("org/xml/sax/InputSource", "<init>", "(Ljava/io/Reader;)V", 0),
+                ("org/xml/sax/InputSource", "<init>", f"({text})V", 1),
+                ("org/xml/sax/InputSource", "setSystemId", f"({text})V", 1),
+                ("javax/xml/parsers/DocumentBuilder", "parse", f"({source}{document}", 0),
+                ("javax/xml/parsers/DocumentBuilder", "parse", f"({text}{document}", 1),
+                ("javax/xml/parsers/SAXParser", "parse", f"({text}Lorg/xml/sax/helpers/DefaultHandler;)V", 1),
+                ("java/lang/String", "length", "()I", 0)):
+            with self.subTest(owner=owner, name=name, descriptor=descriptor):
+                self.assertEqual(errors, len(check([(self.MAIN, make_call(owner, name, descriptor))])))
 
     def test_entries(self):
         good = (self.MAIN, make_class("java/lang/Object"))

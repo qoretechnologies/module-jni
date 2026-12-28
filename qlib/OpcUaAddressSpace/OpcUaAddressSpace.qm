@@ -80,7 +80,7 @@ printf("%d nodes\n", document.endpoints.size());
     |!Limit|!Default|!Description
     |\c max_text|16777216|the most characters of a document, of the texts repeated in a result, or of exported XML
     |\c max_nodes|50000|the most nodes of an address space
-    |\c max_elements|500000|the most XML elements of a NodeSet2 document, and the most values of a document
+    |\c max_elements|500000|the most XML elements and array dimensions of NodeSet2 XML, or values of a document
     |\c max_depth|64|the most levels of nested XML elements, nested nodes and nested values
 
     Trusted code can change them with

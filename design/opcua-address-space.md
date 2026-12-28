@@ -45,15 +45,20 @@ The limits of a sandbox do not cover memory that Java uses, so the module has it
 | --- | --- |
 | `max_text` | characters of a document or of XML, and text that is repeated while it is resolved (aliases, namespace URIs, browse paths) |
 | `max_nodes` | endpoints, XML nodes, and the containing nodes that an export adds |
-| `max_elements` | values of a document, and XML elements |
+| `max_elements` | values of a document, XML elements, and the numbers of their `ArrayDimensions` |
 | `max_depth` | nested values and XML elements, and segments of a browse path |
 
 A document is checked in Qore before it is copied to Java. XML is read once by a streaming parser that checks the
-limits before the document tree is built.
+limits before the document tree is built. What can be larger than the document that causes it is counted before it is
+made: escaped text, lists from an attribute and the segments of a path.
+
+An operation runs outside of the caller's sandbox, so neither its time nor the size of its result counts there; only
+the limits of the module bound them.
 
 ## Tests
 
 - `test/OpcUaAddressSpace.qtest`: the operations, each limit, XML that names files and addresses, callers with a sandbox
   and with parse options, what sandboxed code can reach, and copies of the module with planted code
-- `test/test-opcua-address-space-jar.py`: the classes in the jar and the classes that they refer to
+- `test/test-opcua-address-space-jar.py`: the classes in the jar, the classes that they refer to, and the forms of the
+  XML parser calls (only from a reader, never from an address)
 - `test/OpcUaDataProvider.qtest`: the public functions of the provider

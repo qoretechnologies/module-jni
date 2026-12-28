@@ -60,6 +60,38 @@ hash<auto> sub run(string op, auto arg) {
 }
 ";
 
+        #! code of a process with a small Java heap: documents within max_text whose result would be over a limit
+        const HeapCode = "
+%modern
+%requires OpcUaAddressSpace
+sub call(string name, code func, auto arg) {
+    try {
+        func(arg);
+        printf(\"heap-%s|accepted\\n\", name);
+    } catch (hash<ExceptionInfo> ex) {
+        printf(\"heap-%s|%s\\n\", name, regex_subst(ex.err + \": \" + ex.desc, \"[|\\n]\", \" \", RE_Global));
+    }
+}
+hash<auto> sub doc(hash<auto> change) {
+    return {
+        \"namespaces\": {\"0\": \"http://opcfoundation.org/UA/\", \"1\": \"urn:m\"},
+        \"endpoints\": ({\"kind\": \"variable\", \"browse_path\": \"/1:A\", \"data_type\": \"i=11\"}
+            + change,),
+    };
+}
+const Size = 2000000;
+OpcUaAddressSpace::setLimits({\"max_text\": Size + 1000});
+call(\"export\", \\OpcUaAddressSpace::exportNodeSet2(), doc({\"browse_name\": strmul(\"'\", Size)}));
+call(\"path\", \\OpcUaAddressSpace::exportNodeSet2(), doc({\"browse_path\": strmul(\"/a\", Size / 2)}));
+call(\"slashes\", \\OpcUaAddressSpace::exportNodeSet2(),
+    doc({\"browse_path\": strmul(\"/\", Size - 200) + strmul(\"/a\", 100)}));
+call(\"dimensions\", \\OpcUaAddressSpace::importNodeSet2(),
+    \"<UANodeSet><NamespaceUris><Uri>urn:m</Uri></NamespaceUris>\"
+    \"<UAVariable NodeId=\\\"ns=1;i=1\\\" BrowseName=\\\"1:V\\\" DataType=\\\"i=11\\\" ArrayDimensions=\\\"\"
+    + strmul(\"1,\", Size / 2 - 500) + \"1\\\"/></UANodeSet>\");
+call(\"end\", sub (auto arg) { OpcUaAddressSpace::exportNodeSet2(arg); }, doc({}));
+";
+
         #! code of a process that calls each planted module from trusted and from sandboxed code
         const PlantedCode = "
 %modern
@@ -89,6 +121,7 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
         addTestCase("XML documents", \xmlTest());
         addTestCase("XML outside of the document", \externalXmlTest());
         addTestCase("limits", \limitTest());
+        addTestCase("limits with a small Java heap", \heapTest());
         addTestCase("setting limits", \setLimitsTest());
         addTestCase("sandboxed caller", \callerTest(), (True, RestrictedOptions));
         addTestCase("sandboxed caller without uncontrolled APIs", \callerTest(),
@@ -160,6 +193,17 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
         assertEq(snapshot, OpcUaAddressSpace::describe(Document));
         assertEq((map $1.endpoint_id, snapshot.endpoints),
             (map $1.endpoint_id, OpcUaAddressSpace::describe(snapshot).endpoints));
+
+        # without a name, the last part of the path is the name, also if the path ends with a slash
+        foreach string path in ("/1:A/1:Name", "/1:A/1:Name//", "1:Name") {
+            hash<auto> unnamed = Document + {"endpoints": ({"kind": "variable", "data_type": "i=11",
+                "browse_path": path},)};
+            if (path == "1:Name") {
+                refused(\OpcUaAddressSpace::describe(), unnamed, "must start with", path);
+            } else {
+                assertEq("1:Name", OpcUaAddressSpace::describe(unnamed).endpoints[0].browse_name, path);
+            }
+        }
 
         string xml = OpcUaAddressSpace::exportNodeSet2(Document);
         assertRegex("<UANodeSet", xml);
@@ -300,6 +344,30 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
         refused(\OpcUaAddressSpace::importNodeSet2(), two, "max_elements.*5", "XML elements");
         refused(\OpcUaAddressSpace::describe(), Document, "max_elements.*5", "values");
         OpcUaAddressSpace::setLimits(orig);
+        # each number of an attribute counts as an element
+        string dimensions = getXml(replace(getVariable(), " DataType=", sprintf(" ArrayDimensions=\"%s\" DataType=",
+            strmul("1,", 20) + "1")));
+        assertEq(21, OpcUaAddressSpace::importNodeSet2(dimensions).endpoints[0].array_dimensions.size());
+        OpcUaAddressSpace::setLimits({"max_elements": 20});
+        assertEq(1, OpcUaAddressSpace::importNodeSet2(getXml(getVariable())).endpoints.size());
+        refused(\OpcUaAddressSpace::importNodeSet2(), dimensions, "max_elements.*20", "array dimensions");
+        # the elements and the 21 numbers are counted together
+        int count = (dimensions =~ x/<([A-Za-z])/g).lsize();
+        OpcUaAddressSpace::setLimits({"max_elements": count + 21});
+        assertEq(1, OpcUaAddressSpace::importNodeSet2(dimensions).endpoints.size());
+        OpcUaAddressSpace::setLimits({"max_elements": count + 20});
+        refused(\OpcUaAddressSpace::importNodeSet2(), dimensions, "max_elements", "elements and array dimensions");
+        OpcUaAddressSpace::setLimits(orig);
+
+        # characters that are escaped, up to the exact size of the XML
+        hash<auto> quotes = Document + {"endpoints": (Document.endpoints[0] + {"display_name": strmul("'", 1000)},)};
+        string quoted = OpcUaAddressSpace::exportNodeSet2(quotes);
+        assertTrue(quoted.find(strmul("&apos;", 1000)) > 0);
+        OpcUaAddressSpace::setLimits({"max_text": quoted.length()});
+        assertEq(quoted, OpcUaAddressSpace::exportNodeSet2(quotes));
+        OpcUaAddressSpace::setLimits({"max_text": quoted.length() - 1});
+        refused(\OpcUaAddressSpace::exportNodeSet2(), quotes, "max_text", "escaped text");
+        OpcUaAddressSpace::setLimits(orig);
 
         # the depth
         code nested = string sub (int n) {
@@ -313,6 +381,29 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
             v = (i % 2) ? {"a": v} : (v,);
         }
         refused(\OpcUaAddressSpace::describe(), Document + {"extra": v}, "max_depth.*" + max, "nested values");
+        # the segments of a path; empty ones do not count
+        code path = hash<auto> sub (int n) {
+            return Document + {"endpoints": (Document.endpoints[0] + {"browse_path": strmul("//1:A", n) + "/"},)};
+        };
+        assertRegex("<UAVariable", OpcUaAddressSpace::exportNodeSet2(path(max)));
+        refused(\OpcUaAddressSpace::exportNodeSet2(), path(max + 1), "max_depth.*" + max, "browse path");
+    }
+
+    #! What is over a limit is counted before memory is used for it: a Java heap that is too small for it is enough
+    heapTest() {
+        TmpDir dir();
+        writeFile(dir.path + "/heap.q", HeapCode);
+        int rc;
+        string out = backquote(sprintf("QORE_JNI_JVM_ARGS='-Xmx48m -XX:+UseSerialGC' '%s' '%s' 2>&1", QORE_ARGV[0],
+            dir.path + "/heap.q"), \rc);
+        assertEq(0, rc, out);
+        hash<auto> results = map {$1[0]: $1[1]}, (map $1.split("|"), out.split("\n"), $1 =~ /^heap-/);
+        assertRegex("max_text", results."heap-export", out);
+        assertRegex("max_elements", results."heap-dimensions", out);
+        assertRegex("max_depth", results."heap-path", out);
+        assertRegex("max_depth", results."heap-slashes" ?? "", out);
+        # the process still works
+        assertEq("accepted", results."heap-end", out);
     }
 
     setLimitsTest() {
