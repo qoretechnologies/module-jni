@@ -326,6 +326,9 @@ module OdtDataProvider {
     See @ref documentinputlimitsintro "DocumentInputLimits" for the defaults, the largest values, and the ceilings for
     code in a sandbox.
 
+    A document can have at most 512 levels of XML elements, with those of its embedded documents, which can be 10
+    levels deep, and at most 10000 archive entries.
+
     @par Example
     @code{.py}
 OdtReadDataProvider dp("input.odt", {"max_size": 1024 * 1024, "max_uncompressed_size": 16 * 1024 * 1024});
@@ -407,9 +410,6 @@ OdtReadDataProvider dp("input.odt", {"max_size": 1024 * 1024, "max_uncompressed_
     Common exceptions:
     - \c ODT-READ-OPTION-ERROR: Invalid read options or option conflicts
     - \c ODT-WRITE-OPTION-ERROR: Invalid write options or option conflicts
-    A document can have at most 512 levels of XML elements, with those of its embedded documents, which can be 10
-    levels deep, and at most 10000 archive entries.
-
     - \c INPUT-LIMIT-ERROR: The document exceeds a limit
     - \c ODF-FORMAT-ERROR: The document is damaged or encrypted, or it is no text document
     - \c INPUT-LIMIT-OPTION-ERROR: The value of a limit is not valid

@@ -114,7 +114,32 @@ public class DocumentInputLimitsTest inherits QUnit::Test {
         addTestCase("embedded documents", \embeddedTest());
         addTestCase("presentations", \odpTest());
         addTestCase("no document", \noDocumentTest());
+        addTestCase("limits of the XML parsers", \parserLimitsTest());
         set_return_value(main());
+    }
+
+    #! The parsers of all data providers keep a limit for the entities of a document
+    parserLimitsTest() {
+        string dir = normalize_dir(get_script_dir() + "/../src/java/org/qore");
+        int count = 0;
+        list<string> dirs = (dir,);
+        while (*string d = shift dirs) {
+            Dir dh();
+            assertTrue(dh.chdir(d), d);
+            dirs += map d + "/" + $1, dh.listDirs();
+            foreach string file in (dh.listFiles("\\.java$")) {
+                string src = File::readTextFile(d + "/" + file);
+                if (src !~ /"jdk\.xml\./) {
+                    continue;
+                }
+                ++count;
+                # 0 is no limit
+                assertFalse(src =~ /(setProperty|setAttribute)\([^;]*"0"\)/, file);
+                # the number of the entities that a document type declares keeps the limit of the JDK
+                assertFalse(src =~ /"jdk\.xml\.entityExpansionLimit"/, file);
+            }
+        }
+        assertGt(4, count);
     }
 
     #! Reads all records of a document

@@ -41,6 +41,7 @@ import java.util.HashSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import org.qore.dataprovider.format.XmlDocuments;
 import org.qore.jni.Hash;
 
 /**
@@ -177,14 +178,7 @@ final class OdsSheetReader implements Closeable {
         factory.setProperty(XMLInputFactory.IS_VALIDATING, false);
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-        // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
-        // entities such as "&amp;" as well; no DTD is read, so there are no entities that expand
-        for (String limit : new String[] {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit",
-                "jdk.xml.entityExpansionLimit"}) {
-            if (factory.isPropertySupported(limit)) {
-                factory.setProperty(limit, "0");
-            }
-        }
+        XmlDocuments.allowCharacterEntities(factory);
         return factory;
     }
 
@@ -230,7 +224,7 @@ final class OdsSheetReader implements Closeable {
             return null;
         }
         try (InputStream in = zip.getInputStream(entry)) {
-            XMLStreamReader xr = factory.createXMLStreamReader(in);
+            XMLStreamReader xr = XmlDocuments.reader(factory, in);
             try {
                 while (xr.hasNext()) {
                     if (xr.next() == XMLStreamConstants.START_ELEMENT && NS_MANIFEST.equals(xr.getNamespaceURI())
@@ -453,7 +447,7 @@ final class OdsSheetReader implements Closeable {
             this.in = in;
             hidden_table_styles = table_styles ? new HashSet<String>() : null;
             try {
-                xr = factory.createXMLStreamReader(in);
+                xr = XmlDocuments.reader(factory, in);
                 if (!toSpreadsheet()) {
                     xr.close();
                     xr = null;

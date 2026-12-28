@@ -521,9 +521,9 @@ workbook may expand to when it is read; all parts read together may expand to fo
     used, as the module reads the archive itself).  An \c .xls workbook is not an archive; its size is bounded by
     \c max_size.
 
-    The parsers of the workbook parts load no DTD and resolve no external entity, and a document type declaration is
-    refused or ignored; external workbook links, linked or embedded OLE objects and other relationships to external
-    targets are never followed, so a workbook cannot make the provider open a file or a connection.
+    The parsers of the workbook parts load no DTD and resolve no external entity, and a document type declaration in a
+    part that is read is refused; external workbook links, linked or embedded OLE objects and other relationships to
+    external targets are never followed, so a workbook cannot make the provider open a file or a connection.
 
     An \c .xlsx worksheet and an \c .ods worksheet are read as a stream, one row at a time, so only the current rows,
     the workbook's shared strings and its cell styles are held in memory.  An \c .xls workbook is held in memory as a
@@ -597,6 +597,7 @@ workbook may expand to when it is read; all parts read together may expand to fo
       as before (see @ref spreadsheetdataprovider_limits)
     - workbooks with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
       Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
+    - a workbook with a document type declaration in a part that is read is always refused
     - \c .xlsx workbooks whose table of shared strings does not have the optional number of its strings, or a wrong one,
       are read
     - an error while records are read is raised as itself also if nothing but the iterator of the records is left of the

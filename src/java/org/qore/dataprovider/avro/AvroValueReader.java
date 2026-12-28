@@ -34,6 +34,7 @@ import org.apache.avro.Schema;
 
 import org.qore.jni.Hash;
 import org.qore.jni.InputLimits;
+import org.qore.jni.QoreException;
 
 /**
  * Reads values in the binary encoding of Avro from a part of an array
@@ -56,6 +57,8 @@ final class AvroValueReader {
     private int pos;
     // the values of the current record: fields, items of arrays and entries of maps, at each level
     private long items = 0;
+    // the most values that the current record can have within the limit for the whole document
+    private long max_values = Long.MAX_VALUE;
     private int depth = 0;
 
     AvroValueReader(byte[] buf, int start, int end, InputLimits limits) {
@@ -74,6 +77,11 @@ final class AvroValueReader {
         return end - start;
     }
 
+    /** Returns the number of bytes that have not been read */
+    int getRemaining() {
+        return end - pos;
+    }
+
     boolean isEnd() {
         return pos == end;
     }
@@ -83,8 +91,15 @@ final class AvroValueReader {
         return items;
     }
 
-    /** Reads a record of a file, whose values are counted from 0 */
-    Hash readTopRecord(Schema schema) throws IOException {
+    /**
+     * Reads a record of a file, whose values are counted from 0
+     *
+     * @param schema the schema of the records
+     * @param max_values the most values that the record can have within the limit for the whole document: with more, it
+     * exceeds the limit whatever bytes its values take, so they are refused before they are made
+     */
+    Hash readTopRecord(Schema schema, long max_values) throws IOException {
+        this.max_values = max_values;
         items = 0;
         depth = 0;
         Schema actual = schema.getType() == Schema.Type.UNION ? readBranch(schema) : schema;
@@ -191,10 +206,19 @@ final class AvroValueReader {
         }
     }
 
+    /** Returns the exception for a file that exceeds the limit for the whole document */
+    static QoreException sizeError(InputLimits limits) {
+        return InputLimits.limitError(String.format("the blocks of the document expand to more than %d bytes, or "
+            + "have more records or values (max_uncompressed_size)", limits.max_uncompressed_size));
+    }
+
     private void count(long n) {
         if (n > limits.max_items - items) {
             throw InputLimits.limitError(String.format("a record has more than %d fields and items of arrays and maps "
                 + "(max_items)", limits.max_items));
+        }
+        if (n > max_values - items) {
+            throw sizeError(limits);
         }
         items += n;
     }

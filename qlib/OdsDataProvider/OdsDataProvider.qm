@@ -543,6 +543,7 @@ module OdsDataProvider {
     @section OdsDataProvider_v1_5 OdsDataProvider Module Version 1.5
     - spreadsheets with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
       Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
+    - a spreadsheet with a document type declaration, which the format does not allow, is refused
 
     @section OdsDataProvider_v1_4 OdsDataProvider Module Version 1.4
     - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" that is released without a record does not

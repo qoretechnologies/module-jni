@@ -143,7 +143,9 @@ final class AvroContainerReader {
             }
         }
         int start = values.getPosition();
-        Hash rv = values.readTopRecord(schema);
+        // the bytes of the block are counted already
+        Hash rv = values.readTopRecord(schema, limits.max_uncompressed_size - total
+            + Math.max(values.getRemaining(), 1));
         --remaining;
         // the record is counted with its bytes or, if it has none, with its block
         charge(values.getItems() - Math.max(values.getPosition() - start, 1));
@@ -209,8 +211,7 @@ final class AvroContainerReader {
 
     private void checkTotal(long n) {
         if (n > limits.max_uncompressed_size - total) {
-            throw InputLimits.limitError(String.format("the blocks of the document expand to more than %d bytes, or "
-                + "have more records or values (max_uncompressed_size)", limits.max_uncompressed_size));
+            throw AvroValueReader.sizeError(limits);
         }
     }
 

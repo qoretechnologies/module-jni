@@ -313,6 +313,16 @@ public class AvroInputLimitsTest inherits QUnit::Test {
         data = AvroTestHelper::createBlockData(type, 10, binary());
         assertEq(10, read(data, {"max_uncompressed_size": 11100}).size());
         assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", \read(), (data, {"max_uncompressed_size": 11000}));
+        # the limit for the document is checked before the values of a record are made: the data of these arrays ends
+        # after the number of their items, 2,000, which takes two bytes
+        foreach string item in ("\"null\"", "{\"type\":\"record\",\"name\":\"E\",\"fields\":[]}",
+                "{\"type\":\"record\",\"name\":\"F\",\"fields\":[{\"name\":\"n\",\"type\":\"null\"}]}") {
+            data = block("{\"name\":\"a\",\"type\":{\"type\":\"array\",\"items\":" + item + "}}", <a01f>);
+            assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", \read(), (data, {"max_uncompressed_size": 2000}),
+                item);
+            # the record has 2,001 values and 2 bytes: with one byte more in the limit, the end of the data is reached
+            assertThrows("JNI-ERROR", "ends in a value", \read(), (data, {"max_uncompressed_size": 10000}), item);
+        }
     }
 
     depthTest() {

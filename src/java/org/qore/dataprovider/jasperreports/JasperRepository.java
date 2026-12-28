@@ -79,6 +79,8 @@ import org.w3c.dom.Node;
 
 import org.xml.sax.SAXException;
 
+import org.qore.jni.InputLimits;
+
 /**
  * The repository service of JasperReports that decides which resources the reports of one generator load.
  *
@@ -373,11 +375,10 @@ final class JasperRepository implements RepositoryService, ScriptletFactory {
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
             // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
-            // entities such as "&amp;" as well; a DTD is refused, so there are no entities that expand
-            for (String limit : new String[] {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit",
-                    "jdk.xml.entityExpansionLimit"}) {
+            // entities such as "&amp;" as well; a DTD is refused, so there are no others
+            for (String limit : new String[] {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit"}) {
                 try {
-                    factory.setAttribute(limit, "0");
+                    factory.setAttribute(limit, String.valueOf(InputLimits.HARD_MAX_UNCOMPRESSED_SIZE));
                 } catch (IllegalArgumentException e) {
                     // a parser of another library, which does not have the limit
                 }

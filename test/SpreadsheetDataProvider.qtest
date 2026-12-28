@@ -880,19 +880,20 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         assertEq("2025-12-10", rv[0].C.format("YYYY-MM-DD"));
         assertEq(1.5, rv[0].D);
 
-        # each part with each document type declaration: refused or ignored, and nothing is read or connected to
+        # each part that is read, with each document type declaration: refused, and nothing is read or connected to
         list<string> parts = keys xlsxParts();
-        foreach hash<auto> i in (getDoctypes().pairIterator()) {
+        foreach hash<auto> i in ((getDoctypes() + {"no entity": ("<!DOCTYPE r>", "")}).pairIterator()) {
             foreach string part in (parts) {
                 string what = sprintf("xlsx %s in %s", i.key, part);
                 rv = readCrafted(SpreadsheetTestHelper::createZip(xlsxParts({part: i.value[0]},
                     {part: i.value[1]})), what);
-                if (rv.typeCode() == NT_STRING) {
-                    assertRegex("^SPREADSHEET-(FORMAT|READ)-ERROR: ", rv, what);
-                } else {
-                    # an ignored declaration: the record is read without the entity's text
+                if (part == "docProps/core.xml") {
+                    # the properties of the document are not read
                     assertEq("x", rv[0].A, what);
+                    continue;
                 }
+                assertEq(NT_STRING, rv.typeCode(), what);
+                assertRegex("^SPREADSHEET-(FORMAT|READ)-ERROR: ", rv, what);
             }
         }
     }
@@ -901,14 +902,11 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
         prepareExternalTargets();
         auto rv = readCrafted(SpreadsheetTestHelper::createZip(odsParts()), "plain");
         assertEq(({"A": "x", "B": 5},), rv, "plain");
-        foreach hash<auto> i in (getDoctypes().pairIterator()) {
+        foreach hash<auto> i in ((getDoctypes() + {"no entity": ("<!DOCTYPE r>", "")}).pairIterator()) {
             string what = sprintf("ods %s", i.key);
             rv = readCrafted(SpreadsheetTestHelper::createZip(odsParts(i.value[0], i.value[1])), what);
-            if (rv.typeCode() == NT_STRING) {
-                assertRegex("^SPREADSHEET-(FORMAT|READ)-ERROR: ", rv, what);
-            } else {
-                assertEq("x", rv[0].A, what);
-            }
+            assertEq(NT_STRING, rv.typeCode(), what);
+            assertRegex("^SPREADSHEET-(FORMAT|READ)-ERROR: ", rv, what);
         }
         # linked content: a table linked to a file, an object and a hyperlink of a URL, and a formula that refers to
         # another workbook: the cached values are read, and nothing is fetched
@@ -1032,6 +1030,14 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
                 }
                 assertRegex("entity|DOCTYPE", err ?? "no error", what);
                 assertFalse(err =~ /MARKER/, what);
+                # a document type without an entity is refused as well
+                delete err;
+                try {
+                    j.value(create(("h", "ab"), "<!DOCTYPE r>"));
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex.err + ": " + ex.desc;
+                }
+                assertRegex("DOCTYPE", err ?? "no error", what);
             }
             # the limit of the data provider for the size of a part does not depend on the parser
             assertThrows("SPREADSHEET-LIMIT-ERROR", "max_uncompressed_size", sub () {

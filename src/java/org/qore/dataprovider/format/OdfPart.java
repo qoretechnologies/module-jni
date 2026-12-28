@@ -30,6 +30,7 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
+import org.qore.jni.InputLimits;
 import org.qore.jni.QoreException;
 
 /**
@@ -79,13 +80,14 @@ public final class OdfPart implements Closeable {
         FACTORY.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
         FACTORY.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, Boolean.TRUE);
         FACTORY.setProperty(XMLInputFactory.IS_COALESCING, Boolean.FALSE);
-        // the levels are limited by the archive; the defaults of the parser differ between the releases of Java
-        FACTORY.setProperty("jdk.xml.maxElementDepth", "0");
+        // the levels are limited by the archive, before the parser's limit; its defaults differ between the releases of
+        // Java
+        FACTORY.setProperty("jdk.xml.maxElementDepth", String.valueOf(OdfArchive.MAX_DEPTH + 1));
         FACTORY.setProperty("jdk.xml.elementAttributeLimit", "10000");
         // these count character entities such as "&amp;" as well; a document type is refused, so there are no others
-        FACTORY.setProperty("jdk.xml.maxGeneralEntitySizeLimit", "0");
-        FACTORY.setProperty("jdk.xml.totalEntitySizeLimit", "0");
-        FACTORY.setProperty("jdk.xml.entityExpansionLimit", "0");
+        String max_entity_size = String.valueOf(InputLimits.HARD_MAX_UNCOMPRESSED_SIZE);
+        FACTORY.setProperty("jdk.xml.maxGeneralEntitySizeLimit", max_entity_size);
+        FACTORY.setProperty("jdk.xml.totalEntitySizeLimit", max_entity_size);
         FACTORY.setXMLResolver((public_id, system_id, base_uri, namespace) -> {
             throw new XMLStreamException("external entities are not resolved");
         });

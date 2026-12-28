@@ -35,17 +35,15 @@ import javax.xml.stream.XMLStreamWriter;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
 
+import org.qore.dataprovider.format.XmlDocuments;
+
 /**
  * The XML readers and writers of the workbook parts
  *
- * The readers are the JDK's own StAX implementation, which reads a part as a stream, and they read no DTD and resolve
- * no external entity, so a part can make the parser open no file or URL.
+ * The readers are the JDK's own StAX implementation, which reads a part as a stream, and they refuse a document
+ * type declaration and resolve no external entity, so a part can make the parser open no file or URL.
  */
 final class Xml {
-    // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
-    // entities such as "&amp;" as well; no DTD is read, so there are no entities that expand
-    private static final String[] ENTITY_LIMITS = {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit",
-        "jdk.xml.entityExpansionLimit"};
     private static final XMLInputFactory IN;
     private static final XMLOutputFactory OUT;
 
@@ -55,9 +53,7 @@ final class Xml {
         IN.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
         IN.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, Boolean.TRUE);
         IN.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
-        for (String limit : ENTITY_LIMITS) {
-            IN.setProperty(limit, "0");
-        }
+        XmlDocuments.allowCharacterEntities(IN);
         IN.setXMLResolver((publicID, systemID, baseURI, namespace) -> {
             throw new XMLStreamException("external entities are not resolved");
         });
@@ -70,15 +66,15 @@ final class Xml {
     /** Returns a reader of the given stream */
     static XMLStreamReader reader(InputStream in) throws XMLStreamException {
         synchronized (IN) {
-            return IN.createXMLStreamReader(in);
+            return XmlDocuments.reader(IN, in);
         }
     }
 
-    /** Removes the limits of the JDK for text with character entities from a parser that refuses a DTD */
+    /** Sets the limits of a parser for the characters of character entities; see {@link XmlDocuments} */
     static void allowCharacterEntities(XMLReader parser) {
-        for (String limit : ENTITY_LIMITS) {
+        for (String limit : new String[] {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit"}) {
             try {
-                parser.setProperty(limit, "0");
+                parser.setProperty(limit, XmlDocuments.MAX_ENTITY_SIZE);
             } catch (SAXException e) {
                 // a parser of another library, which does not have the limit
             }

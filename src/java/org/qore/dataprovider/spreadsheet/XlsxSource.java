@@ -45,6 +45,8 @@ import org.apache.poi.util.XMLHelper;
 import org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable;
 import org.apache.poi.xssf.eventusermodel.XSSFReader;
 
+import org.qore.dataprovider.format.XmlDocuments;
+
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
@@ -504,8 +506,9 @@ final class XlsxSource extends SheetSource {
         return sb.toString();
     }
 
-    // returns true if the given style is a date format
-    private boolean isDateStyle(String s) {
+    // returns true if the given style is a date format; throws an exception if the styles have a document type
+    // declaration
+    private boolean isDateStyle(String s) throws IOException {
         int idx;
         try {
             idx = Integer.parseInt(s.trim());
@@ -517,14 +520,16 @@ final class XlsxSource extends SheetSource {
             return rv;
         }
         if (!styles_read) {
-            styles_read = true;
             try {
                 readStyles();
+            } catch (XmlDocuments.DocumentTypeException e) {
+                throw new IOException("the styles of the workbook cannot be read: " + e.getMessage(), e);
             } catch (Exception e) {
                 // a workbook whose styles cannot be read has no date formats
                 xf_formats.clear();
                 num_formats.clear();
             }
+            styles_read = true;
         }
         boolean date = false;
         if (idx >= 0 && idx < xf_formats.size()) {

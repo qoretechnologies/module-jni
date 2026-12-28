@@ -49,6 +49,7 @@ import org.apache.poi.xssf.usermodel.XSSFRelation;
 import org.apache.poi.xssf.usermodel.XSSFRichTextString;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
+import org.qore.dataprovider.format.XmlDocuments;
 import org.qore.jni.Hash;
 
 import javax.xml.stream.XMLInputFactory;
@@ -461,7 +462,7 @@ final class XlsxSheetSource implements SheetSource {
 
         ArrayList<String[]> sheets = new ArrayList<String[]>();
         try (InputStream in = info.part.getInputStream()) {
-            XMLStreamReader xr = factory.createXMLStreamReader(in);
+            XMLStreamReader xr = XmlDocuments.reader(factory, in);
             try {
                 int depth = 0;
                 boolean in_sheets = false;
@@ -543,14 +544,7 @@ final class XlsxSheetSource implements SheetSource {
     // the factory of POI, which reads no DTD
     private static XMLInputFactory newXMLInputFactory() {
         XMLInputFactory factory = XMLHelper.newXMLInputFactory();
-        // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
-        // entities such as "&amp;" as well; no DTD is read, so there are no entities that expand
-        for (String limit : new String[] {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit",
-                "jdk.xml.entityExpansionLimit"}) {
-            if (factory.isPropertySupported(limit)) {
-                factory.setProperty(limit, "0");
-            }
-        }
+        XmlDocuments.allowCharacterEntities(factory);
         return factory;
     }
 
@@ -559,7 +553,7 @@ final class XlsxSheetSource implements SheetSource {
      */
     private void readSharedStrings(PackagePart part) throws IOException {
         try (InputStream in = part.getInputStream()) {
-            XMLStreamReader xr = xml_factory.createXMLStreamReader(in);
+            XMLStreamReader xr = XmlDocuments.reader(xml_factory, in);
             try {
                 while (xr.hasNext()) {
                     if (xr.next() == XMLStreamConstants.START_ELEMENT && NS_MAIN.equals(xr.getNamespaceURI())
@@ -957,7 +951,7 @@ final class XlsxSheetSource implements SheetSource {
         XlsxRowReader() throws IOException {
             in = sheet_part.getInputStream();
             try {
-                xr = xml_factory.createXMLStreamReader(in);
+                xr = XmlDocuments.reader(xml_factory, in);
             } catch (XMLStreamException e) {
                 closeInput(e);
                 throw new IOException("invalid worksheet XML: " + e.getMessage(), e);
