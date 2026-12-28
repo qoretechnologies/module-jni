@@ -15,6 +15,8 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires jni
 %requires QUnit
+%requires FsUtil
+%requires Util
 
 %try-module python
 %define NoPython
@@ -29,6 +31,8 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
         addTestCase("a class of a Python module in a package", \packageModuleTest());
         addTestCase("a class of a Python module that does not exist", \missingModuleTest());
         addTestCase("a class that a Python module does not have", \missingClassTest());
+        addTestCase("functions with the names of the methods of java.lang.Object", \objectFunctionNamesTest());
+        addTestCase("methods with the names of the methods of java.lang.Object", \objectMethodNamesTest());
         set_return_value(main());
     }
 
@@ -56,6 +60,14 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
     missingClassTest() {
         checkPython();
     }
+
+    objectFunctionNamesTest() {
+        checkPython();
+    }
+
+    objectMethodNamesTest() {
+        checkPython();
+    }
 %else
     private:internal {
         #! the code of each Program: loads a Java class by its name with the Program's class loader, as a JVM loads
@@ -68,13 +80,30 @@ object sub load_class(string name) {
 ";
     }
 
+    private:internal {
+        #! the names of the methods of java.lang.Object
+        const ObjectMethods = ("clone", "equals", "finalize", "getClass", "hashCode", "notify", "notifyAll",
+            "toString", "wait");
+    }
+
     private {
         #! the Programs that loaded classes: a generated class can be used only while its Program exists
         list<Program> programs();
     }
 
     #! Returns the class of the given name loaded in a new Program
-    private object loadClass(string name) {
+    private object loadClass(string name, *string python_path) {
+        *string old_path = getenv("PYTHONPATH");
+        if (python_path) {
+            setenv("PYTHONPATH", python_path);
+        }
+        on_exit if (python_path) {
+            if (exists old_path) {
+                setenv("PYTHONPATH", old_path);
+            } else {
+                unsetenv("PYTHONPATH");
+            }
+        }
         Program p(PO_NEW_STYLE);
         p.parse(LoaderSource, "loader");
         programs += p;
@@ -123,6 +152,52 @@ object sub load_class(string name) {
         # the module is imported, and the class is not found in it
         assertThrows("JNI-ERROR", "ClassNotFoundException.*pythonmod\\.fractions\\.QoreJniNoSuchClass",
             \loadClass(), "pythonmod.fractions.QoreJniNoSuchClass");
+    }
+
+    #! Writes a Python module to a directory
+    private static writeModule(string dir, string name, string src) {
+        File f();
+        f.open2(dir + DirSep + name + ".py", O_CREAT | O_TRUNC | O_WRONLY);
+        f.write(src);
+    }
+
+    # static methods with the names of the methods of java.lang.Object: the generated class also got the protected
+    # method Object.clone() beside its own static clone(), and the JVM refused it ("Duplicate method name "clone" with
+    # signature "()Ljava.lang.Object;"), as for torch.clone() (qore#10365)
+    objectFunctionNamesTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_object_functions", foldl $1 + $2,
+            (map sprintf("def %s(*args):\n    return ['%s', len(args)]\n", $1, $1), ObjectMethods));
+        object cls = loadClass("pythonmod.qore_jni_object_functions.$Functions", tmp.path);
+        foreach string name in (ObjectMethods) {
+            object method = cls.getMethod(name, Class::forName("[Ljava.lang.Object;"));
+            assertEq((name, 2), method.invoke(NOTHING, varargs((1, 2))), name + " with arguments");
+            method = cls.getDeclaredMethod(name);
+            assertEq((name, 0), method.invoke(NOTHING), name + " without arguments");
+        }
+    }
+
+    objectMethodNamesTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_object_methods", "class Methods:\n    def __init__(self):\n        pass\n"
+            + (foldl $1 + $2, (map sprintf("    def %s(self, *args):\n        return ['%s', len(args)]\n", $1, $1),
+                ObjectMethods))
+            + "class StaticMethods:\n"
+            + (foldl $1 + $2, (map sprintf("    @staticmethod\n    def %s(*args):\n        return ['%s', len(args)]\n",
+                $1, $1), ObjectMethods)));
+        object cls = loadClass("pythonmod.qore_jni_object_methods.Methods", tmp.path);
+        object obj = cls.getConstructor(Class::forName("[Ljava.lang.Object;")).newInstance(varargs(()));
+        foreach string name in (ObjectMethods) {
+            # a method that would replace the final Object.getClass() has another name in Java
+            object method = cls.getMethod(name == "getClass" ? "getQoreClass" : name,
+                Class::forName("[Ljava.lang.Object;"));
+            assertEq((name, 2), method.invoke(obj, varargs((1, 2))), name);
+        }
+        cls = loadClass("pythonmod.qore_jni_object_methods.StaticMethods", tmp.path);
+        foreach string name in (ObjectMethods) {
+            object method = cls.getMethod(name, Class::forName("[Ljava.lang.Object;"));
+            assertEq((name, 2), method.invoke(NOTHING, varargs((1, 2))), "static " + name);
+        }
     }
 %endif
 }
