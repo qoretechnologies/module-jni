@@ -77,6 +77,8 @@
 %requires jni
 %requires JasperReportsDataProvider
 
+%include LentClientCloseTest.qc
+
 %module-cmd(jni) import org.qore.dataprovider.jasperreports.JasperReportTestHelper
 %module-cmd(jni) import java.io.ByteArrayInputStream
 %module-cmd(jni) import java.io.ByteArrayOutputStream
@@ -204,6 +206,7 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         addTestCase("a record added while a report is generated", \testRecordDuringReport());
         addTestCase("restricted code is refused at creation", \testRestrictedCreator());
         addTestCase("a provider lent to restricted code", \testLentProvider());
+        addTestCase("a dropped copy writes no report", \testCopy());
         addTestCase("sandboxes that restrict files", \testSandboxedCreator());
 
         FileLocationHandler::registerHandler(TestScheme, handler);
@@ -272,6 +275,25 @@ public class JasperReportsDataProviderTest inherits QUnit::Test {
         binary pdfData = File::readBinaryFile(path);
         assertGt(0, pdfData.size());
         assertEq(ord("%"), pdfData[0]);
+    }
+
+    # a copy is refused, and does not write the report of the original
+    private testCopy() {
+        string path = test_data_dir + "/test-copy.csv";
+        on_exit unlink(path);
+        JasperReportsDataProvider dp({
+            "template_data": JasperReportTestHelper::getSimpleJrxmlBytes(),
+            "output_format": "csv",
+            "output_path": path,
+        });
+        int records = 0;
+        LentClientCloseTest::checkCopies(self, "report", dp, "JASPERREPORTS-COPY-ERROR", sub (string desc) {
+            dp.createRecord({"name": sprintf("Copy_%d_", ++records), "age": 20, "email": "copy@example.com"});
+            assertFalse(is_file(path), desc + ": nothing is written");
+        });
+        dp.commit();
+        string csv = File::readTextFile(path);
+        map assertRegex(sprintf("Copy_%d_", $1), csv), xrange(1, records + 1);
     }
 
     private testMultipleRecords() {

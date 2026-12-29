@@ -432,6 +432,8 @@ OdtReadDataProvider dp("input.odt", {"max_size": 1024 * 1024, "max_uncompressed_
       - the text of a document with such a table is complete; all of it was missing before
       - rows in row groups are read
       - a damaged document raises \c ODF-FORMAT-ERROR where it is damaged, which can be after some records
+    - a @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" cannot be copied
+      (\c ODT-WRITE-ERROR)
 
     @section OdtDataProvider_v1_2 OdtDataProvider Module Version 1.2
     - a @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" writes its file or stream only with

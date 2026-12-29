@@ -39,7 +39,8 @@ public class JmsSessionPool {
         transient list<Session> available = ();
 
         #! The sessions that the pool created and has not closed, by their unique hash
-        /** Only these are closed as trusted code: release() takes any session, and anyone can create a pool
+        /** Only these are closed as trusted code: release() takes any session, and anyone can create a pool.
+            A session that is never released stays here until the pool is closed or deleted
         */
         transient hash<string, Session> own_sessions();
 
@@ -79,6 +80,13 @@ public class JmsSessionPool {
         self.url = url;
         self.ack_mode = ack_mode;
         self.max_sessions = max_sessions;
+    }
+
+    #! Refused: its sessions have a single owner
+    /** @throw JMS-COPY-ERROR the pool cannot be copied
+    */
+    copy() {
+        throw "JMS-COPY-ERROR", sprintf("a %s cannot be copied: its sessions have a single owner", self.className());
     }
 
     #! Acquires a session from the pool, blocking if necessary

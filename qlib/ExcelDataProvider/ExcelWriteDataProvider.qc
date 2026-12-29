@@ -711,6 +711,14 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         return name;
     }
 
+    private:internal {
+        #! The unique hash of the object that made the output, and reports records that were not written
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Destroys the provider; nothing is written
     /** The file or stream stays as it was, unless commit() or
         @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()" was called
@@ -720,6 +728,9 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         class, nor if an exception raised after the creation of the provider ends its scope
     */
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         if (writer) {
             Priv::JavaObjectCloser::close(writer);
             delete writer;
@@ -727,6 +738,13 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         if (output && Class::getClass(self).getPathName() == "ExcelDataProvider::ExcelWriteDataProvider") {
             output.checkLost("EXCEL-WRITE-ERROR", name);
         }
+    }
+
+    #! Refused: its output has a single owner
+    /** @throw EXCEL-WRITE-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "EXCEL-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner", self.className());
     }
 
     #! Creates a single record in the data provider

@@ -178,6 +178,13 @@ public class EmlWriteDataProvider inherits DataProvider::AbstractDataProvider {
         }
     }
 
+    #! Refused: its output has a single owner
+    /** @throw EML-WRITE-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "EML-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner", self.className());
+    }
+
     #! Creates a single record in the data provider
     /** @param rec the record to create; should contain email fields such as \c from, \c to,
         \c cc, \c bcc, \c subject, \c date, \c body_text, \c body_html, \c attachments,

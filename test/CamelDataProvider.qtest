@@ -88,6 +88,15 @@ public class CamelDataProviderTest inherits QUnit::Test {
                 return 0;
             }
         });
+
+        # a copy uses the context of the original, which closes it
+        CamelDataProvider dp();
+        ctx = member.getValue(dp);
+        LentClientCloseTest::checkCopies(self, "context", dp, NOTHING, sub (string desc) {
+            assertTrue(ctx.isStarted(), desc);
+        });
+        object c = dp.copy();
+        assertEq(dp.getChildProviderNames(), c.getChildProviderNames(), "the copy");
     }
 
     private testFileOptions() {

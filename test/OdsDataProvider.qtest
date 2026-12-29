@@ -82,7 +82,6 @@
 %requires ValueMask
 
 %include write-provider-release.ql
-%include LentClientCloseTest.qc
 
 %exec-class OdsDataProviderTest
 
@@ -340,6 +339,52 @@ public class OdsDataProviderTest inherits QUnit::Test {
         LentClientCloseTest::check(self, "worksheet", AbstractDataProvider sub () {
             return new OdsWorksheetReadDataProvider({"data": data, "header_names": True});
         }, count);
+
+        # a copy has the file together with the original: dropping it leaves the file of the original
+        foreach hash<auto> i in ({
+            "file": AbstractDataProvider sub (hash<auto> opts) { return new OdsReadDataProvider(opts); },
+            "worksheet": AbstractDataProvider sub (hash<auto> opts) { return new OdsWorksheetReadDataProvider(opts); },
+        }.pairIterator()) {
+            int before = count();
+            code read = list<auto> sub (AbstractDataProvider dp) {
+                return map $1, dp.searchRecords();
+            };
+            AbstractDataProvider dp = i.value({"data": data, "header_names": True});
+            list<auto> rec = read(dp);
+            assertGt(1, rec.size());
+            LentClientCloseTest::checkCopies(self, i.key, dp, NOTHING, sub (string desc) {
+                assertEq(rec, read(dp), desc);
+                assertEq(before + 1, count(), desc);
+            });
+            # the copy reads as well, also when the original is gone, and the last one removes the file
+            object c = dp.copy();
+            assertEq(rec, read(c), i.key + ": the copy");
+            assertEq(rec, read(dp), i.key + ": the original after the copy");
+            {
+                # the copy does not move the position of a search of the original
+                AbstractDataProviderRecordIterator it = dp.searchRecords();
+                assertTrue(it.next());
+                object c1 = dp.copy();
+                assertEq(rec, read(c1), i.key + ": a copy during a search");
+                assertTrue(it.next());
+                assertEq(rec[1], it.getValue(), i.key + ": the search of the original goes on");
+            }
+            delete dp;
+            assertEq(rec, read(c), i.key + ": the copy without the original");
+            delete c;
+            assertEq(before, count(), i.key + ": the file is removed");
+            # copied before the original was used
+            foreach hash<auto> opts in ({"data": data}, {"path": get_script_dir() + "/ods-test-data/data-types.ods"}) {
+                string desc = i.key + ": unused original with " + opts.firstKey();
+                AbstractDataProvider dp0 = i.value(opts + {"header_names": True});
+                object c0 = dp0.copy();
+                assertEq(rec, read(c0), desc + ": the copy");
+                delete c0;
+                assertEq(rec, read(dp0), desc);
+                delete dp0;
+                assertEq(before, count(), desc + ": the file is removed");
+            }
+        }
     }
 
     testSetup() {

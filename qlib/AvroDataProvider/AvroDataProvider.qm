@@ -331,6 +331,8 @@ AvroReadDataProvider dp("input.avro", {"max_size": 1024 * 1024, "max_uncompresse
       - an empty block does not end the file
       - the codecs \c snappy, \c xz and \c zstandard are refused; they could be read only if another module had loaded
         their libraries
+    - a @ref AvroDataProvider::AvroWriteDataProvider "AvroWriteDataProvider" cannot be copied
+      (\c AVRO-WRITE-ERROR)
 
     @section AvroDataProvider_v1_2 AvroDataProvider Module Version 1.2
     - a @ref AvroDataProvider::AvroWriteDataProvider "AvroWriteDataProvider" writes its file or stream only with

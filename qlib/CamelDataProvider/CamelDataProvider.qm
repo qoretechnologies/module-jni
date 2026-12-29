@@ -232,6 +232,9 @@ module CamelDataProvider {
       (<a href="https://github.com/qoretechnologies/qore/issues/10125">issue 10125</a>)
     - the Camel context of a provider is stopped also when the last reference to the provider ends in code that it was
       lent to and that a sandbox refuses uncontrolled APIs
+    - a copy of a @ref CamelDataProvider::CamelDataProvider "CamelDataProvider" uses the
+      Camel context of the original, and only the original stops it; before, the deletion of a
+      copy did so too
 
     @section cameldataprovider_v1_1 CamelDataProvider Module Version 1.1
     - uses Apache Camel 4.22.3 LTS and retains the file producer default of \c forceWrites=true

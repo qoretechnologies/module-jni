@@ -793,6 +793,8 @@ workbook may expand to when it is read; all parts read together may expand to fo
     - the errors for a worksheet that cannot be chosen by its name, or without one, list the names of the visible
       worksheets; see @ref spreadsheetdataprovider_strict
       (<a href="https://github.com/qoretechnologies/qore/issues/10417">issue 10417</a>)
+    - a @ref SpreadsheetDataProvider::SpreadsheetWriteDataProvider "SpreadsheetWriteDataProvider" cannot be copied
+      (\c SPREADSHEET-WRITE-ERROR)
 
     @section spreadsheetdataprovider_v1_6 SpreadsheetDataProvider v1.6
     - added @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readStrictSheetGrid() "SpreadsheetProfileDataProvider::readStrictSheetGrid()",

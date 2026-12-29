@@ -187,6 +187,13 @@ public class IcsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         }
     }
 
+    #! Refused: its output has a single owner
+    /** @throw ICS-WRITE-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "ICS-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner", self.className());
+    }
+
     #! Creates a single record (event or todo) in the data provider
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
         writer.writeRecord(rec);

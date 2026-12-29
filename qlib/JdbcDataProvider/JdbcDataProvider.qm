@@ -240,6 +240,9 @@ module JdbcDataProvider {
       auto-commit off for the connection
     - fixed JdbcDataProvider to close its connection also when the last reference to the data provider ends in code that
       it was lent to and that a sandbox refuses uncontrolled APIs
+    - a copy of a @ref JdbcDataProvider::JdbcDataProvider "JdbcDataProvider" uses the
+      connection of the original, and only the original closes it; before, the deletion of a
+      copy did so too
 
     @section jdbcdataprovider_v1_1_1 JdbcDataProvider Module Version 1.1.1
     - the request and response types of the \c query and \c exec data providers have their fields; they were made with a

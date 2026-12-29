@@ -742,6 +742,10 @@ module ExcelDataProvider {
     - .xlsx workbooks with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
       Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
     - an \c .xlsx workbook with a document type declaration, which the format does not allow, is refused
+    - a copy of a @ref ExcelDataProvider::ExcelReadDataProvider "ExcelReadDataProvider" or a
+      @ref ExcelDataProvider::ExcelWorksheetReadDataProvider "ExcelWorksheetReadDataProvider" uses the file of the
+      original, which is deleted with the last of them; before, the deletion of a copy closed the file of the original
+    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" cannot be copied (\c EXCEL-WRITE-ERROR)
 
     @section ExcelDataProvider_v1_6 ExcelDataProvider v1.6
     - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" writes its file or stream only with

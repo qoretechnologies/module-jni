@@ -21,6 +21,8 @@
 %requires SpreadsheetJavaBridge
 %requires FsUtil
 
+%include LentClientCloseTest.qc
+
 # the fixture helper, with the classpath of the module, after the module so that it shares its POI classpath
 %module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-spreadsheet.jar
 %module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-5.5.0.jar
@@ -506,6 +508,17 @@ public class SpreadsheetDataProviderTest inherits QUnit::Test {
             # no columns
             w = new SpreadsheetWriteDataProvider({"format": format});
             assertThrows("SPREADSHEET-WRITE-ERROR", "no columns", \w.finishCreate(), NOTHING, format);
+        }
+        # a copy is refused, and leaves the writer of the original
+        {
+            SpreadsheetWriteDataProvider w({"format": "xlsx"});
+            int records = 0;
+            LentClientCloseTest::checkCopies(self, "writer", w, "SPREADSHEET-WRITE-ERROR", sub (string desc) {
+                # each batch is given to the writer
+                map w.createRecord({"a": $1}), xrange(SpreadsheetWriteDataProvider::BatchSize);
+                records += SpreadsheetWriteDataProvider::BatchSize;
+            });
+            assertEq(records, read(w.finishCreate().data).size(), "all records of the original are written");
         }
         # worksheet names that Excel does not allow
         assertThrows("SPREADSHEET-WRITE-ERROR", "invalid worksheet name", \write(), ("xlsx", ({"a": 1},),

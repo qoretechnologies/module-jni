@@ -14,6 +14,33 @@ sub until_the_time_limit() { object x = remove o; while (True) { int i = 1; ++i;
 sub explicit_delete() { delete o; }
 sub use(string method) { call_object_method(o, method); }";
 
+        #! Code that copies the object that it was lent and drops the copy
+        /** At the stack limit, the call of copy() itself fails: the copy has the members of the original, but its
+            copy() method did not run, and its destructor does
+        */
+        const CopySrc = "our auto o;
+our int calls;
+our int failed;
+sub take(auto x) { o = x; }
+sub copy_and_drop() { auto c = o.copy(); remove c; }
+sub copy_at_the_stack_limit() {
+    try {
+        copy_at_the_stack_limit();
+    } catch (hash<ExceptionInfo> ex) {
+    }
+    # on the way back from the limit
+    if (++calls <= 50) {
+        try {
+            copy_and_drop();
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err == 'STACK-LIMIT-EXCEEDED') {
+                ++failed;
+            }
+        }
+    }
+}
+int sub get_failed() { return failed; }";
+
         #! The restrictions of the Program that the provider is lent to
         const ParseOptions = {
             "no restriction": 0,
@@ -100,6 +127,42 @@ sub use(string method) { call_object_method(o, method); }";
             }
         }
         LentClientCloseTest::checkCancelled(t, label, create, count);
+    }
+
+    #! Code that an object was lent to, and trusted code, copies it and drops the copy: its owner can still use it
+    /** @param t the test
+        @param label the name of the object for the assertions
+        @param o the object
+        @param refused the error of copy(), if the class refuses it
+        @param use called with a description after each copy: checks that the owner can use the object
+        @param restricted the error of copy() in code with a sandbox manager, which refuses uncontrolled APIs, if it is
+        another one
+    */
+    static checkCopies(QUnit::Test t, string label, object o, *string refused, code use, *string restricted) {
+        use(label + ": before the copies");
+        foreach hash<auto> i in (ParseOptions.pairIterator()) {
+            foreach bool manager in ((False, True)) {
+                string desc = sprintf("%s: %s%s: ", label, i.key, manager ? " with a sandbox manager" : "");
+                Program p(PO_NEW_STYLE | i.value);
+                if (manager) {
+                    p.setSandboxManager(new SandboxManager());
+                }
+                p.parse(CopySrc, "restricted");
+                p.callFunction("take", o);
+                *hash<ExceptionInfo> err;
+                try {
+                    p.callFunction("copy_and_drop");
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex;
+                }
+                t.assertEq((manager ? restricted : NOTHING) ?? refused, err.err, desc + "copy()");
+                t.assertNothing(err.next, desc + "the release of the copy raises no error");
+                use(desc + "after a copy");
+                p.callFunction("copy_at_the_stack_limit");
+                t.assertGt(0, p.callFunction("get_failed"), desc + "calls of copy() fail at the stack limit");
+                use(desc + "after a copy that failed at the stack limit");
+            }
+        }
     }
 
     #! Calls the code with Programs whose sandbox refuses uncontrolled APIs

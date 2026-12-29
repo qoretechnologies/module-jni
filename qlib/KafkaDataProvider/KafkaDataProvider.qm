@@ -183,6 +183,8 @@ module KafkaDataProvider {
       ends in a sandboxed %Program that the provider was lent to
     - fixed a bug where the consumer of a deleted data provider was not closed if the time limit of the sandbox that
       governs the calling code had expired, or if the thread was cancelled
+    - a @ref KafkaDataProvider::KafkaConsumerDataProvider "KafkaConsumerDataProvider" cannot be copied
+      (\c KAFKA-COPY-ERROR); before, the deletion of a copy closed the consumer of the original
 
     @section kafkadataprovider_v2_2 KafkaDataProvider v2.2
     - <b>Behavior change</b>: login through an OAuth token service is not supported: the client options

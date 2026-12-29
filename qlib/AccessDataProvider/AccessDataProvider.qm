@@ -218,6 +218,7 @@ module AccessDataProvider {
       (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
     - uses Commons Lang 3.20.0, which has a security fix
       (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
+    - the deletion of a copy of a provider does not remove the temporary file of the original
 
     @section AccessDataProvider_v1_0 AccessDataProvider Module Version 1.0
     - initial release

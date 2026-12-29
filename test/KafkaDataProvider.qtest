@@ -576,6 +576,28 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         };
         LentClientCloseTest::check(self, "consumer", create, count);
         LentClientCloseTest::check(self, "consumer, stopEvents()", create, count, "stopEvents");
+        # a dropped copy leaves the client of the original open, also while the original receives events
+        foreach bool started in ((False, True)) {
+            int before = count();
+            KafkaConsumerDataProvider consumer = create();
+            if (started) {
+                consumer.observersReady();
+            }
+            LentClientCloseTest::checkCopies(self, started ? "started consumer" : "consumer", consumer,
+                "KAFKA-COPY-ERROR", sub (string desc) {
+                    assertEq(before + 1, count(), desc);
+                });
+            delete consumer;
+            assertEq(before, count(), "the original closes the consumer");
+        }
+        {
+            string name = "kafka-producer-network-thread";
+            int before = countKafkaThreads(name);
+            KafkaProducerDataProvider producer(conn);
+            LentClientCloseTest::checkCopies(self, "producer", producer, NOTHING, sub (string desc) {
+                assertEq(before + 1, countKafkaThreads(name), desc);
+            });
+        }
         # the code may not close the consumer, and its owner can still do it; or the code starts the
         # consumer, whose polling thread then runs under the sandbox of the code
         foreach string method in (("stopEvents", "observersReady")) {

@@ -177,7 +177,18 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         logger = prev.logger;
     }
 
+    private:internal {
+        #! The unique hash of the object that made the client, and disconnects it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         if (client) {
             try {
                 # bound the disconnect so a dead server cannot hang object teardown (e.g. monitor
@@ -197,6 +208,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     */
     copy() {
         remove client;
+        # last: from here on, the destructor releases what the copy holds itself
+        owner = self.uniqueHash();
     }
 
     #! Awaits a CompletableFuture with an overall deadline and cooperative cancellation

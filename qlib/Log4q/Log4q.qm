@@ -303,6 +303,11 @@ public namespace Log4q {
     public class Log4qRegistration {
         private:internal {
             *Log4qAttachment attachment;
+
+            #! The unique hash of the object that made the attachment, and closes it
+            /** The destructor also runs for a copy that was refused, which has the members of the original
+            */
+            transient string owner = self.uniqueHash();
         }
 
         /** Attaches the unused registration returned by the application's Log4qAppender.forLogger()
@@ -338,7 +343,9 @@ public namespace Log4q {
             reported to the appender's Log4j error handler.
         */
         destructor() {
-            closeAttachment();
+            if (owner == self.uniqueHash()) {
+                closeAttachment();
+            }
         }
 
         /** Detaches the appender and waits for admitted deliveries, except when called from the delivery itself

@@ -25,7 +25,7 @@
 #! Contains all public definitions in the CamelDataProvider module
 public namespace CamelDataProvider {
 #! Data provider for Apache Camel enterprise integration patterns
-/**
+/** A copy uses the Camel context of the original, which stops it when it is deleted
 */
 public class CamelDataProvider inherits DataProvider::AbstractDataProvider {
     public {
@@ -68,8 +68,19 @@ public class CamelDataProvider inherits DataProvider::AbstractDataProvider {
         ctx.start();
     }
 
+    private:internal {
+        #! The unique hash of the object that made the Camel context, and closes it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Destructor: stops and closes the Camel context
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         Priv::JavaObjectCloser::close(ctx);
     }
 

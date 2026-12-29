@@ -246,6 +246,22 @@ public class MqttDataProviderTest inherits QUnit::Test {
             checked = broker.getConnections();
             return connected ? 1 : 0;
         });
+
+        # a dropped copy leaves the original its client and its callback handler
+        MqttFakeBroker copy_broker(1);
+        on_exit copy_broker.waitDone();
+        MqttDataProvider dp({"url": copy_broker.url, "client_id": "copied", "subscription_topic": "t"});
+        LentObserver observer();
+        dp.registerObserver(observer);
+        dp.observersReady();
+        on_exit dp.stopEvents();
+        copy_broker.waitFor("SUBSCRIBE");
+        LentClientCloseTest::checkCopies(self, "started provider", dp, NOTHING, sub (string desc) {
+            # a message with QoS 0 to the topic "t"
+            copy_broker.deliver(<30050001740030>);
+            assertEq("t", observer.messages.get(30s).topic, desc + ": the original gets the message");
+            assertEq(1, copy_broker.getConnections(), desc);
+        });
     }
 
     eventDataTypeFieldTest() {
@@ -4675,7 +4691,15 @@ components:
 
 #! An observer, which makes a provider connect its client
 class LentObserver inherits Observer {
+    public {
+        #! the messages received
+        Queue messages();
+    }
+
     update(string event_id, hash<auto> data_) {
+        if (event_id == MqttDataProvider::EVENT_MQTT_MESSAGE) {
+            messages.push(data_);
+        }
     }
 }
 

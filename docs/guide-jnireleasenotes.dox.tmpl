@@ -40,6 +40,10 @@
       file or stream as it was, and raises an exception if records were created with it and not given up with
       \c rollback().  The location of the file is checked and bound when the provider is created
       (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: these write data providers, those for spreadsheets and JasperReports reports, a Kafka consumer
+      data provider, a JMS session pool or polling data provider, and an OPC UA connection wrapper or server runtime
+      cannot be copied.  A copy of another data provider no longer closes the connection or the file of the original when it
+      is deleted; see the release notes of the modules
     - The @ref avrodataproviderintro "AvroDataProvider", @ref odpdataproviderintro "OdpDataProvider" and
       @ref odtdataproviderintro "OdtDataProvider" modules have limits for the size of the documents that they read: a
       document of more than 256 MiB, or that expands to more than 1 GiB or has more than 20,000,000 elements, is now

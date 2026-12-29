@@ -41,7 +41,7 @@ public class OdsWorksheetReadDataProvider inherits DataProvider::AbstractDataPro
 
     private {
         #! the spreadsheet file: the file of the parent provider or a copy of the input; no value without input
-        *OdsFile file;
+        *Priv::OdsFileHolder file;
 
         #! the configured iterator of the next search
         /** It is created in advance so that an unknown worksheet or invalid options fail when the provider is
@@ -74,7 +74,7 @@ public class OdsWorksheetReadDataProvider inherits DataProvider::AbstractDataPro
     constructor(InputStream i, string name, string sheet, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(OdsDataProvider::AppName);
-        file = new OdsFile(i);
+        file = new Priv::OdsFileHolder(new OdsFile(i));
         setup(name, sheet, opts);
     }
 
@@ -89,7 +89,7 @@ public class OdsWorksheetReadDataProvider inherits DataProvider::AbstractDataPro
     constructor(string path, string name, string sheet, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(OdsDataProvider::AppName);
-        file = new OdsFile(FileLocationHandler::getBinaryStreamFromLocation(path));
+        file = new Priv::OdsFileHolder(new OdsFile(FileLocationHandler::getBinaryStreamFromLocation(path)));
         setup(name, sheet, opts);
     }
 
@@ -102,16 +102,15 @@ public class OdsWorksheetReadDataProvider inherits DataProvider::AbstractDataPro
     constructor(OdsFile file, string name, string sheet, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(OdsDataProvider::AppName);
-        self.file = file.retain();
+        self.file = new Priv::OdsFileHolder(file.retain());
         setup(name, sheet, opts);
     }
 
-    #! Releases the workbook file, if any
-    destructor() {
-        if (file) {
-            Priv::JavaObjectCloser::close(file);
-        }
+    #! A copy has the file together with the original, and an iterator of its own
+    copy() {
+        remove i;
     }
+
 
     #! Creates the object from constructor options
     /** Without input (\c path, \c stream, or \c data), the provider has no records
@@ -126,37 +125,31 @@ public class OdsWorksheetReadDataProvider inherits DataProvider::AbstractDataPro
                 "given");
         }
         if (copts.path) {
-            file = new OdsFile(FileLocationHandler::getBinaryStreamFromLocation(copts.path));
+            file = new Priv::OdsFileHolder(new OdsFile(FileLocationHandler::getBinaryStreamFromLocation(copts.path)));
         } else if (copts.stream) {
-            file = new OdsFile(copts.stream);
+            file = new Priv::OdsFileHolder(new OdsFile(copts.stream));
         } else if (copts.data) {
-            file = new OdsFile(new BinaryInputStream(copts.data));
+            file = new Priv::OdsFileHolder(new OdsFile(new BinaryInputStream(copts.data)));
         }
         setup(copts.worksheet ?? "", copts.worksheet ?? "", copts - ("stream", "path", "worksheet", "data"));
     }
 
     #! Common constructor code
-    /** Creates the iterator of the first search, which checks the worksheet and the options; the file is released
-        if this fails, as the destructor is not run when a constructor fails
+    /** Creates the iterator of the first search, which checks the worksheet and the options; if this fails, the
+        file is released with the members of the object
     */
     private setup(string name, string sheet, *hash<auto> opts) {
         self.name = name;
         self.sheet = sheet;
         self.opts = opts;
         if (file) {
-            try {
-                i = getIterator();
-            } catch (hash<ExceptionInfo> ex) {
-                file.close();
-                remove file;
-                rethrow;
-            }
+            i = getIterator();
         }
     }
 
     #! Returns a new iterator over the worksheet, configured with the options
     private OdsIterator getIterator() {
-        OdsIterator rv(file.getPath(), sheet);
+        OdsIterator rv(file.getFile().getPath(), sheet);
         try {
             OdsReadDataProvider::configureIterator(rv, opts);
         } catch (hash<ExceptionInfo> ex) {

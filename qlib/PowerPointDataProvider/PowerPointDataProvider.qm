@@ -359,6 +359,8 @@ module PowerPointDataProvider {
       code that creates it, and is opened with them when the data are written; if writing fails, a remote location
       does not get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps
       the part that was written
+    - a @ref PowerPointDataProvider::PowerPointWriteDataProvider "PowerPointWriteDataProvider" cannot be copied
+      (\c POWERPOINT-WRITE-ERROR)
 
     @section PowerPointDataProvider_v1_1 PowerPointDataProvider Module Version 1.1
     - enabled DPQL search expressions for PowerPointReadDataProvider

@@ -71,10 +71,21 @@ public class OpcUaConnectionWrapper {
         self.disconnect_timeout = disconnect_timeout;
     }
 
+    private:internal {
+        #! The unique hash of the object that disconnects the client
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Disconnects the client; bounded by the disconnect deadline, so that a dead server cannot hang the destructor
     /** Errors are ignored, also for a client that never connected
     */
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         # a client that other code gave or assigned is disconnected under the sandbox of the calling code
         if (client && client != own_client) {
             try {
@@ -90,6 +101,13 @@ public class OpcUaConnectionWrapper {
                 # the client is released in any case
             }
         }
+    }
+
+    #! Refused: its client has a single owner
+    /** @throw OPCUA-COPY-ERROR the wrapper cannot be copied
+    */
+    copy() {
+        throw "OPCUA-COPY-ERROR", sprintf("a %s cannot be copied: its client has a single owner", self.className());
     }
 
     #! Redirects method calls to the client

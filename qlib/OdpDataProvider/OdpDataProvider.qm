@@ -456,6 +456,8 @@ OdpReadDataProvider dp("input.odp", {"max_size": 1024 * 1024, "max_uncompressed_
       - the text of a document with such a table is complete; all of it was missing before
       - rows in row groups are read
       - a damaged document raises \c ODF-FORMAT-ERROR where it is damaged, which can be after some records
+    - a @ref OdpDataProvider::OdpWriteDataProvider "OdpWriteDataProvider" cannot be copied
+      (\c ODP-WRITE-ERROR)
 
     @section OdpDataProvider_v1_2 OdpDataProvider Module Version 1.2
     - a @ref OdpDataProvider::OdpWriteDataProvider "OdpWriteDataProvider" writes its file or stream only with

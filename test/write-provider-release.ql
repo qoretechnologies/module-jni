@@ -6,6 +6,8 @@
     released without commit() or finishCreate() leaves its output as it was (qore#10273)
 */
 
+%include LentClientCloseTest.qc
+
 #! Checks what a write data provider does with its output when it is released, committed or finished
 class WriteProviderReleaseChecks {
     public {
@@ -65,6 +67,7 @@ class WriteProviderReleaseChecks {
             checkData(i.key, i.value);
             checkFailure(i.key, i.value);
             checkCreator(i.key, i.value);
+            checkCopies(i.key, i.value);
         }
         checkLost("provider", make, True);
         # a derived class can have written the records itself
@@ -289,6 +292,36 @@ class WriteProviderReleaseChecks {
             t.assertTrue(is_file(path), label + ": " + method + "() of the borrower");
             unlink(path);
         }
+    }
+
+    # returns the error code of the provider for a copy
+    private static string getCopyError(AbstractDataProvider prov) {
+        try {
+            prov.copy();
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err =~ /^[A-Z]+-WRITE-ERROR$/ && ex.desc =~ /cannot be copied/ ? ex.err : "another error: " + ex.err;
+        }
+        return "no error";
+    }
+
+    # a copy would share the output: it is refused, and leaves the output and the records as they are
+    private checkCopies(string label, code make) {
+        string path = dir + "/release-output";
+        on_exit {
+            unlink(path);
+        }
+        writeBefore(path);
+        AbstractDataProvider prov = make({"path": path});
+        int records = 0;
+        LentClientCloseTest::checkCopies(t, label, prov, getCopyError(prov), sub (string desc) {
+            prov.createRecord(rec);
+            ++records;
+            t.assertEq(binary(Before), File::readBinaryFile(path), desc + ": nothing is written");
+        });
+        call_object_method(prov, "commit");
+        t.assertNeq(binary(Before), File::readBinaryFile(path), label + ": the owner writes its records");
+        t.assertGt(1, records);
+        t.assertNothing(getError(sub () { delete prov; }), label);
     }
 
     # makes a provider, calls the code with it, and releases it; the provider must not be referenced any more afterwards

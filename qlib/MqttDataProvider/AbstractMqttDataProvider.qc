@@ -138,8 +138,19 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         logger = prev.logger;
     }
 
+    private:internal {
+        #! The unique hash of the object that holds the share of the client and the callback handler
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Releases the client; it is disconnected when the last provider that shares it releases it (qore#7967)
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         releaseClient();
     }
 
@@ -151,6 +162,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         remove mqtt_callback;
         # the copy has a lock of its own
         cb_lck = new Mutex();
+        # last: from here on, the destructor releases what the copy holds itself
+        owner = self.uniqueHash();
     }
 
     #! Sets the logger; it also logs the disconnect of the shared client, if this provider releases it last

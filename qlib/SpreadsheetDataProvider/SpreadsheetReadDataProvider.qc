@@ -613,8 +613,26 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
         self.log = log;
     }
 
+    private:internal {
+        #! The unique hash of the object that made the reader, and closes it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         close();
+    }
+
+    #! Refused: its reader has a single owner
+    /** @throw ITERATOR-ERROR the iterator cannot be copied
+    */
+    copy() {
+        throw "ITERATOR-ERROR", sprintf("a %s cannot be copied: its reader has a single owner", self.className());
     }
 
     # moves to the next record; returns False at the end of the worksheet

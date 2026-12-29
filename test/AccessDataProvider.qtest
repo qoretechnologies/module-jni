@@ -41,6 +41,8 @@
 %requires jni
 %requires AccessDataProvider
 
+%include LentClientCloseTest.qc
+
 %module-cmd(jni) import org.qore.dataprovider.access.AccessTestHelper
 %module-cmd(jni) import org.qore.dataprovider.access.AccessIterator
 
@@ -436,6 +438,32 @@ int sub child_count(AccessReadDataProvider dp, string name) {
             assertEq(3, p.callFunction("count", dp), "a table provider reads");
         }
         assertEq((), files(), "the temporary file of a table provider is removed with it");
+
+        # a copy uses the temporary file of the original, which removes it; one that the copy makes is its own
+        foreach hash<auto> i in ({
+            "provider": "new_read",
+            "table provider": "new_table",
+        }.pairIterator()) {
+            object dp = p.callFunction(i.value, data, "Users");
+            if (i.key == "provider") {
+                object c = dp.copy();
+                assertEq(3, p.callFunction("count", c), "a copy made before the first use reads");
+                assertEq(1, files().size(), "the copy has a temporary file");
+                delete c;
+                assertEq((), files(), "the copy removes its temporary file");
+            }
+            # a table provider can be read once
+            bool once = i.key == "table provider";
+            LentClientCloseTest::checkCopies(self, i.key, dp, NOTHING, sub (string desc) {
+                if (!once) {
+                    assertEq(3, p.callFunction("count", dp), desc);
+                }
+                assertEq(1, files().size(), desc);
+            });
+            assertEq(3, p.callFunction("count", dp), i.key);
+            delete dp;
+            assertEq((), files(), i.key + ": the original removes its temporary file");
+        }
 
         # negative: a table provider that cannot be created leaves no file
         assertThrows("JNI-ERROR", \p.callFunction(), ("new_table", data, "NoSuchTable"));

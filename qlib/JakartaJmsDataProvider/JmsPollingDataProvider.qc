@@ -175,7 +175,18 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         parent_provider = parent;
     }
 
+    private:internal {
+        #! The unique hash of the object that receives the messages, and stops that
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         # if a cancellation or an expired limit ends the wait for the receive thread, that thread cannot close the
         # resources of an object that no longer exists: they are closed here, which also ends a receive call.  The
         # thread is then given a moment to end; an observer that it is in cannot hold up the deletion longer
@@ -184,6 +195,13 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
             loop_counter.waitForZero(DestructorWaitMs);
         });
         stop();
+    }
+
+    #! Refused: its listener has a single owner
+    /** @throw JMS-COPY-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "JMS-COPY-ERROR", sprintf("a %s cannot be copied: its listener has a single owner", self.className());
     }
 
     string getName() {

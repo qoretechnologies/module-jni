@@ -395,10 +395,28 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         }, copts."bootstrap.servers");
     }
 
+    private:internal {
+        #! The unique hash of the object that made the consumer, and closes it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         if (cons) {
             stopForGood();
         }
+    }
+
+    #! Refused: its consumer has a single owner
+    /** @throw KAFKA-COPY-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "KAFKA-COPY-ERROR", sprintf("a %s cannot be copied: its consumer has a single owner", self.className());
     }
 
     string getName() {

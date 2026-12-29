@@ -229,6 +229,13 @@ public class OdpWriteDataProvider inherits DataProvider::AbstractDataProvider {
         }
     }
 
+    #! Refused: its output has a single owner
+    /** @throw ODP-WRITE-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "ODP-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner", self.className());
+    }
+
     #! Creates a single record in the data provider
     /** @param rec the record to create
         @param create_options no options are currently supported

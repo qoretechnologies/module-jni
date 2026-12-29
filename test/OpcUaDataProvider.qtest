@@ -269,6 +269,15 @@ sub forge(auto w) { OpcUaConnectionWrapper own(w.client, 1, new Priv::ModuleToke
         assertThrows("PERMISSION-DENIED", \p.callFunction(), ("forge", w));
         assertEq(1, runtime.getSessionCount(), "a wrapper with a forged token is refused");
 
+        # a dropped copy leaves the session open
+        LentClientCloseTest::checkCopies(self, "wrapper", w, "OPCUA-COPY-ERROR", sub (string desc) {
+            use(w, desc);
+            assertEq(1, runtime.getSessionCount(), desc);
+        });
+        LentClientCloseTest::checkCopies(self, "server", runtime, "OPCUA-COPY-ERROR", sub (string desc) {
+            use(w, desc);
+        });
+
         # trusted code can give a wrapper a client of its own
         {
             OpcUaConnectionWrapper other(w.client);
@@ -294,6 +303,28 @@ sub forge(auto w) { OpcUaConnectionWrapper own(w.client, 1, new Priv::ModuleToke
             return dp;
         }, int sub () {
             return runtime.getSessionCount();
+        });
+
+        # a dropped copy leaves the original its session and its subscription
+        string node_id = runtime.getSchemaSnapshot().endpoints[0].node_id;
+        OpcUaDataProvider dp({
+            "url": runtime.getEndpointUrl(),
+            "security_policy": "None",
+            "auto_reconnect": False,
+            "monitored_nodes": (node_id,),
+            "publishing_interval": 100,
+            "sampling_interval": 50,
+        });
+        Queue events();
+        dp.registerObserver(new OpcUaTestObserver(events));
+        dp.observersReady();
+        on_exit dp.stopEvents();
+        assertEq(21, events.get(EventTimeoutMs).value);
+        int value = 21;
+        LentClientCloseTest::checkCopies(self, "started provider", dp, NOTHING, sub (string desc) {
+            dp.sendMessage("write-value", {"node_id": node_id, "value": ++value, "data_type": "Int32"});
+            assertEq(value, events.get(EventTimeoutMs).value, desc + ": the original gets the change");
+            assertEq(1, runtime.getSessionCount(), desc);
         });
     }
 

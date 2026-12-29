@@ -641,6 +641,9 @@ OpcUaDataProvider opcua({
     @section opcuadataproviderv1111 OpcUaDataProvider Module Version 1.11.1
     - NodeSet2 files with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
       Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
+    - an @ref OpcUaDataProvider::OpcUaConnectionWrapper "OpcUaConnectionWrapper" and an
+      @ref OpcUaDataProvider::OpcUaServerRuntime "OpcUaServerRuntime" cannot be copied (\c OPCUA-COPY-ERROR); before, the
+      deletion of a copy disconnected the client or stopped the server of the original
 
     @section opcuadataproviderv1110 OpcUaDataProvider Module Version 1.11.0
     - <b>Behavior change</b>: the certificate of the server is verified by default.  \c ssl.truststore.location was

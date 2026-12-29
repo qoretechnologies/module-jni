@@ -376,7 +376,7 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
             and an input stream can only be read once, so it is copied to a file, in bounded memory, and opened from
             there
         */
-        *ExcelFile file;
+        *Priv::ExcelFileHolder file;
 
         #! Serializes copying the input on first use
         Mutex data_lock();
@@ -642,6 +642,11 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
         @return the workbook file
     */
     private ExcelFile getWorkbookFile() {
+        return getFileHolder().getFile();
+    }
+
+    #! Returns the holder of the workbook file, copying the input to the file on first use
+    private:internal Priv::ExcelFileHolder getFileHolder() {
         AutoLock al(data_lock);
         if (!file) {
             if (path_stream) {
@@ -650,17 +655,20 @@ public class ExcelReadDataProvider inherits DataProvider::AbstractDataProvider {
             on_error if (path_stream) {
                 i.unassignThread();
             }
-            file = new ExcelFile(exists data ? new BinaryInputStream(data) : i);
+            file = new Priv::ExcelFileHolder(new ExcelFile(exists data ? new BinaryInputStream(data) : i));
             remove i;
             remove data;
         }
         return file;
     }
 
-    #! Deletes the workbook file once the worksheet providers using it are also destroyed
-    destructor() {
-        if (file) {
-            Priv::JavaObjectCloser::close(file);
+    #! A copy has the file together with the original
+    /** An input stream can only be read once: if it was not read yet, it is copied to the file now, for both
+    */
+    copy(ExcelReadDataProvider old) {
+        if (i) {
+            remove i;
+            file = old.getFileHolder();
         }
     }
 
@@ -949,8 +957,26 @@ class ExcelSearchIterator inherits AbstractIterator {
         self.reader = reader;
     }
 
+    private:internal {
+        #! The unique hash of the object that made the reader, and closes it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         Priv::JavaObjectCloser::close(reader);
+    }
+
+    #! Refused: its reader has a single owner
+    /** @throw ITERATOR-ERROR the iterator cannot be copied
+    */
+    copy() {
+        throw "ITERATOR-ERROR", sprintf("a %s cannot be copied: its reader has a single owner", self.className());
     }
 
     bool next() {

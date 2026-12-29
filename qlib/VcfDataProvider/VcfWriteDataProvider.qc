@@ -178,6 +178,13 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
         }
     }
 
+    #! Refused: its output has a single owner
+    /** @throw VCF-WRITE-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "VCF-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner", self.className());
+    }
+
     #! Creates a single record in the data provider
     /** @param rec the record to create; should contain contact fields such as \c formatted_name,
         \c given_name, \c family_name, \c emails, \c phones, \c addresses, \c organization,
