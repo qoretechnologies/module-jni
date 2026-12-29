@@ -1259,16 +1259,83 @@ public class SpreadsheetStrictSheetGridTest inherits QUnit::Test {
         foreach hash<auto> i in ({"xlsx": (x0, x1, x2), "ods": (o0, o1, o2)}.pairIterator()) {
             assertEq("Data", read(i.value[1]).name, i.key + ": the only visible worksheet");
             assertEq("Data", read(i.value[2], "Data").name, i.key + ": a worksheet by its name");
-            assertEq({"reason": "several_visible_sheets"}, assertRefused("several_visible_sheets", i.value[2], NOTHING,
-                NOTHING, i.key + ": two visible worksheets"), i.key + ": argument");
-            assertEq({"reason": "no_visible_sheet"}, assertRefused("no_visible_sheet", i.value[0], NOTHING, NOTHING,
-                i.key + ": no visible worksheet"), i.key + ": argument");
-            assertEq({"reason": "sheet_hidden", "sheet": "First"}, assertRefused("sheet_hidden", i.value[1], "First",
-                NOTHING, i.key + ": a hidden worksheet"), i.key + ": argument");
-            assertEq({"reason": "sheet_not_found", "sheet": "data"}, assertRefused("sheet_not_found", i.value[1],
-                "data", NOTHING, i.key + ": a name in another case"), i.key + ": argument");
+            hash<auto> two = {"visible_sheets": ("First", "Data"), "more_visible_sheets": False};
+            hash<auto> only = {"visible_sheets": ("Data",), "more_visible_sheets": False};
+            assertEq({"reason": "several_visible_sheets"} + two, assertRefused("several_visible_sheets", i.value[2],
+                NOTHING, NOTHING, i.key + ": two visible worksheets"), i.key + ": argument");
+            assertEq({"reason": "no_visible_sheet", "visible_sheets": (), "more_visible_sheets": False},
+                assertRefused("no_visible_sheet", i.value[0], NOTHING, NOTHING, i.key + ": no visible worksheet"),
+                i.key + ": argument");
+            assertEq({"reason": "sheet_hidden"} + only + {"sheet": "First"}, assertRefused("sheet_hidden", i.value[1],
+                "First", NOTHING, i.key + ": a hidden worksheet"), i.key + ": argument");
+            assertEq({"reason": "sheet_not_found"} + only + {"sheet": "data"}, assertRefused("sheet_not_found",
+                i.value[1], "data", NOTHING, i.key + ": a name in another case"), i.key + ": argument");
         }
-        assertRefused("sheet_hidden", x1, "Last", NOTHING, "xlsx: a very hidden worksheet");
+        assertEq(("Data",), assertRefused("sheet_hidden", x1, "Last", NOTHING,
+            "xlsx: a very hidden worksheet").visible_sheets);
+
+        # at most 50 names; hidden worksheets between them are not counted
+        foreach int count in (50, 51) {
+            hash<auto> sheets = {"Hidden 1": "hidden"};
+            string tables = sprintf(table, "Hidden 1", hidden);
+            list<string> names;
+            for (int i = 1; i <= count; ++i) {
+                string name = sprintf("Sheet %d", i);
+                names += name;
+                sheets{name} = "visible";
+                tables += sprintf(table, name, "");
+            }
+            sheets."Hidden 2" = "hidden";
+            tables += sprintf(table, "Hidden 2", hidden);
+            foreach hash<auto> i in ({
+                "xlsx": xlsx(rows, {"sheets": sheets}),
+                "ods": SpreadsheetTestHelper::createOds(tables, 0),
+            }.pairIterator()) {
+                foreach *string sheet in (NOTHING, "Hidden 2", "none") {
+                    string reason = !sheet ? "several_visible_sheets"
+                        : (sheet == "none" ? "sheet_not_found" : "sheet_hidden");
+                    string msg = sprintf("%s: %d visible worksheets: %s", i.key, count, reason);
+                    hash<auto> arg = assertRefused(reason, i.value, sheet, NOTHING, msg);
+                    assertEq(names[0..49], arg.visible_sheets, msg);
+                    assertEq(count > 50, arg.more_visible_sheets, msg);
+                }
+            }
+        }
+
+        # the names have at most 16 KiB together: one that does not fit is left out, never shortened, and the next ones
+        # that fit follow
+        code get_name = string sub (int i, int size, string c = "x") {
+            string prefix = sprintf("%02d", i);
+            return prefix + strmul(c, (size - 2) / c.size());
+        };
+        foreach hash<auto> c in ((
+            {"text": "1,000 characters", "names": (map get_name($1, 1000), xrange(1, 51)), "listed": xrange(0, 16)},
+            {"text": "100,000 characters", "names": (map get_name($1, 100000), xrange(1, 51)), "listed": ()},
+            {"text": "exactly 16 KiB", "names": (get_name(1, 16000), get_name(2, 384)), "listed": (0, 1),
+                "all": True},
+            {"text": "one byte more", "names": (get_name(1, 16000), get_name(2, 385)), "listed": (0,)},
+            {"text": "two bytes for a character", "names": (get_name(1, 16384, "ä"), get_name(2, 1002, "ä")),
+                "listed": (0,)},
+            {"text": "a short name after a long one", "names": ("First", get_name(1, 20000), "Last"), "listed": (0, 2)},
+        )) {
+            hash<auto> sheets = map {$1: "visible"}, c.names;
+            string tables = foldl $1 + $2, (map sprintf(table, $1, ""), c.names);
+            list<auto> expected = (map c.names[$1], c.listed) ?? ();
+            foreach hash<auto> i in ({
+                "xlsx": xlsx(rows, {"sheets": sheets}),
+                "ods": SpreadsheetTestHelper::createOds(tables, 0),
+            }.pairIterator()) {
+                foreach *string sheet in (NOTHING, "none") {
+                    string msg = sprintf("%s: names: %s", i.key, c.text);
+                    hash<auto> arg = assertRefused(sheet ? "sheet_not_found" : "several_visible_sheets", i.value, sheet,
+                        NOTHING, msg);
+                    # not the names themselves in the output of a failure: they are long
+                    assertEq((map $1.size(), expected) ?? (), (map $1.size(), arg.visible_sheets) ?? (), msg);
+                    assertTrue(expected == arg.visible_sheets, msg);
+                    assertEq(!c.all, arg.more_visible_sheets, msg);
+                }
+            }
+        }
     }
 
     testHeaderRow() {

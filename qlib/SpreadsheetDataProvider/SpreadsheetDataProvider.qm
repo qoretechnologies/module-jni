@@ -35,7 +35,7 @@
 %requires SpreadsheetJavaBridge
 
 module SpreadsheetDataProvider {
-    version = "1.6";
+    version = "1.7";
     desc = "user module providing a sandbox-safe data provider API for reading and writing Excel and OpenDocument "
         "spreadsheets in memory";
     author = "David Nichols <david@qore.org>";
@@ -542,11 +542,17 @@ dates that are not in quotes together with digits or other letters|\c text: the 
     exception is a hash with the \c reason.
 
     |!Reason|!Meaning|!Further keys
-    |\c no_visible_sheet|no name is given and the workbook has no visible worksheet|-
-    |\c several_visible_sheets|no name is given and the workbook has more than one visible worksheet|-
-    |\c sheet_not_found|there is no worksheet with the given name|\c sheet: the name
-    |\c sheet_hidden|the worksheet with the given name is hidden|\c sheet: the name
+    |\c no_visible_sheet|no name is given and the workbook has no visible worksheet|\c visible_sheets, \c more_visible_sheets
+    |\c several_visible_sheets|no name is given and the workbook has more than one visible worksheet|\c visible_sheets, \c more_visible_sheets
+    |\c sheet_not_found|there is no worksheet with the given name|\c sheet: the name, \c visible_sheets, \c more_visible_sheets
+    |\c sheet_hidden|the worksheet with the given name is hidden|\c sheet: the name, \c visible_sheets, \c more_visible_sheets
     |\c limit|the workbook exceeds a limit|\c limit: the name of the limit, \c max: its value
+
+    \c visible_sheets is a list of the names of the visible worksheets in their order, so that a user can choose one.  It
+    ends after 50 names, and its names have at most 16 KiB in UTF-8 together: a name that does not fit is left out, and
+    shorter ones after it can follow.  \c more_visible_sheets is @ref True if there are others that are not in the list.
+    Hidden worksheets are not listed.  The names are content of the file: a program should not write the argument of the
+    error to a log.
 
     A limit can be set with the \a limits argument, up to its maximum; a lower ceiling set with
     @ref SpreadsheetDataProvider::SpreadsheetLimitCeilings::set() "SpreadsheetLimitCeilings::set()" counts as well.
@@ -782,6 +788,11 @@ workbook may expand to when it is read; all parts read together may expand to fo
 */
 
 /** @page spreadsheetdataproviderreleasenotes SpreadsheetDataProvider Release Notes
+
+    @section spreadsheetdataprovider_v1_7 SpreadsheetDataProvider v1.7
+    - the errors for a worksheet that cannot be chosen by its name, or without one, list the names of the visible
+      worksheets; see @ref spreadsheetdataprovider_strict
+      (<a href="https://github.com/qoretechnologies/qore/issues/10417">issue 10417</a>)
 
     @section spreadsheetdataprovider_v1_6 SpreadsheetDataProvider v1.6
     - added @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readStrictSheetGrid() "SpreadsheetProfileDataProvider::readStrictSheetGrid()",

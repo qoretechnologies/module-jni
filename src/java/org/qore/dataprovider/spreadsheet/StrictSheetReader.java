@@ -85,6 +85,10 @@ public final class StrictSheetReader {
     public static final int MAX_WIDTH = 512;
     /** The most entries of each list of a layout, and of the merged ranges of a grid */
     public static final int MAX_RANGES = 1000;
+    /** The most names of worksheets in an error */
+    public static final int MAX_NAMES = 50;
+    /** The greatest size of all names of worksheets in an error together, in bytes in UTF-8 */
+    public static final int MAX_NAMES_SIZE = 16 * 1024;
 
     private static final Comparator<long[]> MERGED_ORDER = Comparator.<long[]>comparingLong(m -> m[0])
         .thenComparingLong(m -> m[2]).thenComparingLong(m -> m[1]).thenComparingLong(m -> m[3]);
@@ -501,6 +505,43 @@ public final class StrictSheetReader {
         return new Refused(STRICT_ERROR, desc, h);
     }
 
+    /*  An error of the choice of a worksheet: {@code sheet} is the name that was given, if any, and
+        {@code visible_sheets} has up to MAX_NAMES names of visible worksheets in their order, with at most
+        MAX_NAMES_SIZE bytes; a name that does not fit is left out, and shorter ones after it can follow;
+        {@code more_visible_sheets} tells if there are others.  A hidden worksheet is never named, except by the caller.
+    */
+    private static Refused sheetError(String reason, String desc, List<SheetSource.SheetInfo> sheets, String sheet) {
+        List<String> names = new ArrayList<String>();
+        boolean more = false;
+        int size = 0;
+        for (SheetSource.SheetInfo si : sheets) {
+            if (si.hidden) {
+                continue;
+            }
+            if (names.size() == MAX_NAMES) {
+                more = true;
+                break;
+            }
+            // the file gives the names, and neither format limits them here; a text has at least one byte for each
+            // character, so that a long one is not converted
+            int left = MAX_NAMES_SIZE - size;
+            int length = si.name.length() > left ? left + 1
+                : si.name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (length > left) {
+                more = true;
+                continue;
+            }
+            size += length;
+            names.add(si.name);
+        }
+        Refused rv = strictError(reason, desc, "visible_sheets", names.toArray(new String[0]), "more_visible_sheets",
+            more);
+        if (sheet != null) {
+            rv.arg.put("sheet", sheet);
+        }
+        return rv;
+    }
+
     private static Refused limitError(String limit, long max) {
         return strictError("limit", String.format("the workbook exceeds the limit \"%s\" (%d)", limit, max),
             "limit", limit, "max", max);
@@ -849,20 +890,20 @@ public final class StrictSheetReader {
                 }
             } else if (si.name.equals(sheet)) {
                 if (si.hidden) {
-                    throw strictError("sheet_hidden", "the worksheet with the given name is hidden", "sheet", sheet);
+                    throw sheetError("sheet_hidden", "the worksheet with the given name is hidden", sheets, sheet);
                 }
                 rv = i;
                 break;
             }
         }
         if (sheet == null && visible > 1) {
-            throw strictError("several_visible_sheets", String.format("the workbook has %d visible worksheets; give "
-                + "the name of one", visible));
+            throw sheetError("several_visible_sheets", String.format("the workbook has %d visible worksheets; give "
+                + "the name of one", visible), sheets, null);
         }
         if (rv < 0) {
             throw sheet == null
-                ? strictError("no_visible_sheet", "the workbook has no visible worksheet")
-                : strictError("sheet_not_found", "the workbook has no worksheet with the given name", "sheet", sheet);
+                ? sheetError("no_visible_sheet", "the workbook has no visible worksheet", sheets, null)
+                : sheetError("sheet_not_found", "the workbook has no worksheet with the given name", sheets, sheet);
         }
         sheet_name = sheets.get(rv).name;
         return rv;
