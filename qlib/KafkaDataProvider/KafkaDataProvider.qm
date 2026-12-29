@@ -185,7 +185,13 @@ module KafkaDataProvider {
       \c rebootstrap instead of \c none, so a client that can reach no known broker connects to the servers of the
       connection again
     - <b>Behavior change</b>: the \c auto.include.jmx.reporter option, which the Kafka client does not have any more,
-      gives a \c KAFKA-OPTION-ERROR; for a client without a JMX reporter, set \c metric.reporters to an empty string
+      gives a \c KAFKA-OPTION-ERROR; for a client without a JMX reporter, set \c metric.reporters to an empty string;
+      with own classes in this option, name \c org.apache.kafka.common.metrics.JmxReporter as well to keep it
+    - <b>Behavior change</b>: if code sets \c max.in.flight.requests.per.connection to more than \c 5 in the options of
+      a connection, creating a producer gives a \c KAFKA-OPTION-ERROR unless \c enable.idempotence is \c false; such a
+      producer was not idempotent before: set \c enable.idempotence to \c false to keep that, or use at most \c 5
+    - <b>Behavior change</b>: the Kafka client does not have the classes \c DefaultPartitioner and
+      \c UniformStickyPartitioner any more; leave out \c partitioner.class for the client's own choice
     - the new options of the Kafka client for a login through an OAuth token service, which is not supported, give a
       \c KAFKA-OPTION-ERROR; see KafkaDataProviderBase::checkSupportedOptions()
 
