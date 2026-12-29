@@ -43,19 +43,20 @@ class JniKafkaLoginOptionsTest inherits QUnit::Test {
         */
         const ReviewedOptions = {
             "class": (
-                "interceptor.classes", "internal.leave.group.on.close",
+                "config.providers", "interceptor.classes",
                 "internal.throw.on.fetch.stable.offset.unsupported", "key.deserializer", "key.serializer",
                 "metric.reporters", "partition.assignment.strategy", "partitioner.class",
                 "sasl.client.callback.handler.class", "sasl.jaas.config", "sasl.login.callback.handler.class",
-                "sasl.login.class", "security.providers", "ssl.engine.factory.class", "value.deserializer",
+                "sasl.login.class", "sasl.oauthbearer.jwt.retriever.class", "sasl.oauthbearer.jwt.validator.class",
+                "security.providers", "ssl.engine.factory.class", "value.deserializer",
                 "value.serializer",
             ),
             "command": (
                 "sasl.kerberos.kinit.cmd",
             ),
             "plain": (
-                "acks", "allow.auto.create.topics", "auto.commit.interval.ms", "auto.include.jmx.reporter",
-                "auto.offset.reset", "batch.size", "bootstrap.controllers", "bootstrap.servers", "buffer.memory",
+                "acks", "allow.auto.create.topics", "auto.commit.interval.ms", "auto.offset.reset",
+                "batch.size", "bootstrap.controllers", "bootstrap.servers", "buffer.memory",
                 "check.crcs", "client.dns.lookup", "client.id", "client.rack", "compression.gzip.level",
                 "compression.lz4.level", "compression.type", "compression.zstd.level", "connections.max.idle.ms",
                 "default.api.timeout.ms", "delivery.timeout.ms", "enable.auto.commit", "enable.idempotence",
@@ -64,7 +65,8 @@ class JniKafkaLoginOptionsTest inherits QUnit::Test {
                 "heartbeat.interval.ms", "isolation.level", "linger.ms", "max.block.ms",
                 "max.in.flight.requests.per.connection", "max.partition.fetch.bytes", "max.poll.interval.ms",
                 "max.poll.records", "max.request.size", "metadata.max.age.ms", "metadata.max.idle.ms",
-                "metadata.recovery.strategy", "metrics.num.samples", "metrics.recording.level",
+                "metadata.recovery.rebootstrap.trigger.ms", "metadata.recovery.strategy", "metrics.num.samples",
+                "metrics.recording.level",
                 "metrics.sample.window.ms", "partitioner.adaptive.partitioning.enable",
                 "partitioner.availability.timeout.ms", "partitioner.ignore.keys", "receive.buffer.bytes",
                 "reconnect.backoff.max.ms", "reconnect.backoff.ms", "request.timeout.ms", "retries",
@@ -79,16 +81,32 @@ class JniKafkaLoginOptionsTest inherits QUnit::Test {
                 "sasl.oauthbearer.jwks.endpoint.refresh.ms", "sasl.oauthbearer.jwks.endpoint.retry.backoff.max.ms",
                 "sasl.oauthbearer.jwks.endpoint.retry.backoff.ms", "sasl.oauthbearer.scope.claim.name",
                 "sasl.oauthbearer.sub.claim.name", "security.protocol", "send.buffer.bytes", "session.timeout.ms",
-                "socket.connection.setup.timeout.max.ms", "socket.connection.setup.timeout.ms", "ssl.cipher.suites",
+                "share.acknowledgement.mode", "share.acquire.mode", "socket.connection.setup.timeout.max.ms",
+                "socket.connection.setup.timeout.ms", "ssl.cipher.suites",
                 "ssl.enabled.protocols", "ssl.endpoint.identification.algorithm", "ssl.key.password",
                 "ssl.keymanager.algorithm", "ssl.keystore.certificate.chain", "ssl.keystore.key",
                 "ssl.keystore.location", "ssl.keystore.password", "ssl.keystore.type", "ssl.protocol", "ssl.provider",
                 "ssl.secure.random.implementation", "ssl.trustmanager.algorithm", "ssl.truststore.certificates",
                 "ssl.truststore.location", "ssl.truststore.password", "ssl.truststore.type", "transaction.timeout.ms",
-                "transactional.id",
+                "transaction.two.phase.commit.enable", "transactional.id",
             ),
             "unsupported": (
-                "sasl.oauthbearer.jwks.endpoint.url", "sasl.oauthbearer.token.endpoint.url",
+                "sasl.oauthbearer.assertion.algorithm",
+                "sasl.oauthbearer.assertion.claim.aud",
+                "sasl.oauthbearer.assertion.claim.exp.seconds",
+                "sasl.oauthbearer.assertion.claim.iss",
+                "sasl.oauthbearer.assertion.claim.jti.include",
+                "sasl.oauthbearer.assertion.claim.nbf.seconds",
+                "sasl.oauthbearer.assertion.claim.sub",
+                "sasl.oauthbearer.assertion.file",
+                "sasl.oauthbearer.assertion.private.key.file",
+                "sasl.oauthbearer.assertion.private.key.passphrase",
+                "sasl.oauthbearer.assertion.template.file",
+                "sasl.oauthbearer.client.credentials.client.id",
+                "sasl.oauthbearer.client.credentials.client.secret",
+                "sasl.oauthbearer.jwks.endpoint.url",
+                "sasl.oauthbearer.scope",
+                "sasl.oauthbearer.token.endpoint.url",
             ),
         };
     }
@@ -189,6 +207,15 @@ class JniKafkaLoginOptionsTest inherits QUnit::Test {
         assertEq((), sort(keys (reviewed - keys found)), "reviewed options that the client does not have");
         foreach hash<auto> i in (found.pairIterator()) {
             assertEq(reviewed{i.key} ?? "not reviewed", getKind(i.key, i.value), "treatment of the option " + i.key);
+        }
+        # an option that the Kafka client does not have any more, and what is used instead
+        foreach string path in ("check", "check-client", "connection", "changed-producer", "deserialized") {
+            assertEq("KAFKA-OPTION-ERROR: the kafka option \"auto.include.jmx.reporter\" is not supported; the Kafka "
+                "client has a JMX reporter unless the option \"metric.reporters\" is set to an empty string",
+                res{"gone:" + path}, "auto.include.jmx.reporter: " + path);
+        }
+        foreach string path in ("check", "check-client") {
+            assertEq("ok", res{"no-reporter:" + path}, "no metric reporter: " + path);
         }
         # the module accepts no plain option that is not reviewed as one
         list<string> plain = map $1.substr(6), keys res, $1 =~ /^plain:/;

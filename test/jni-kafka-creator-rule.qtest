@@ -277,12 +277,12 @@ string sub check(hash<auto> opts) {
 
     #! Returns a regex for the error of the Kafka client that loaded the host's class of the option, if it loads it
     /** \c sasl.jaas.config names a login module, for which the error of the client does not name the class; the
-        connection with a built-in login module gives a client (see hostTest()); the other class options and \c partitioner.class are parsed as classes when the client is created, and the error names
-        the class; the classes of \c interceptor.classes and \c metric.reporters are instantiated when the client is
-        created, which fails with an error of the Kafka client that does not name the class (for
-        \c metric.reporters, the Kafka client (3.9) fails in its own cleanup with a \c NullPointerException, whose text
-        depends on the JVM's execution mode): for them, the error of the Kafka client is compared with the producer of
-        a connection without the option, which is created (see unknownBaseline())
+        connection with a built-in login module gives a client (see hostTest()); the other class options and
+        \c partitioner.class are parsed as classes when the client is created, and the error names the class; the
+        classes of \c interceptor.classes and \c metric.reporters are instantiated when the client is created, which
+        fails with an error of the Kafka client that names the class only in its cause: for them, the error of the
+        Kafka client is compared with the producer of a connection without the option, which is created (see
+        unknownBaseline())
     */
     private static string loaded(string opt) {
         if (opt == "sasl.jaas.config") {

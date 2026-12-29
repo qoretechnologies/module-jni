@@ -462,19 +462,17 @@ Comment: org.jfree:jfreechart:1.5.6
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jfreechart-1.5.6.jar.txt.
 
-Files: qlib/KafkaDataProvider/jar/kafka-clients-3.9.2.jar
-       vendor/poms/kafka-clients-3.9.2.pom
-       vendor/sources/kafka-clients-3.9.2-sources.jar
+Files: qlib/KafkaDataProvider/jar/kafka-clients-4.3.2.jar
+       vendor/poms/kafka-clients-4.3.2.pom
+       vendor/sources/kafka-clients-4.3.2-sources.jar
 Copyright: Copyright (C) 2017-2018 Alexis Seigneurin.
-           Copyright (C) 2018 Lightbend Inc.
+           Copyright (C) 2018 Lightbend Inc. <https://www.lightbend.com>
            Copyright 2026 The Apache Software Foundation.
-           Some portions of this file Copyright (c) 2004-2006 Intel Corporation and
-           Some portions of this file Copyright (c) 2004-2006 Intel Corporation and licensed under the BSD license.
 License: Apache-2.0
-Comment: org.apache.kafka:kafka-clients:3.9.2
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.jar
+Comment: org.apache.kafka:kafka-clients:4.3.2
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/kafka-clients-3.9.2.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/kafka-clients-4.3.2.jar.txt.
 
 Files: qlib/KafkaDataProvider/jar/lz4-java-1.16.0.jar
        vendor/poms/lz4-java-1.16.0.pom

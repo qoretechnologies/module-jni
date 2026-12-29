@@ -136,7 +136,7 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             + (keys KafkaProducerDataProvider::ConstructorOptions) + ("bootstrap.servers",);
 
         #! The Kafka client options that take only plain values and never name a class, as a set; see namesClass()
-        /** The producer, consumer and admin client options of the Kafka client (3.9) whose values are strings,
+        /** The producer, consumer and admin client options of the Kafka client (4.3) whose values are strings,
             numbers, booleans or lists of plain values that the client never loads as classes, so every caller may
             give them in addition to the options of the connection and of the data providers (ex:
             \c "client.id"); a client option that is in neither set is checked as an option that names classes.
@@ -148,9 +148,9 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             @since KafkaDataProvider 2.1
         */
         const PlainClientOptions = map {$1: True}, (
-            "acks", "allow.auto.create.topics", "auto.commit.interval.ms", "auto.include.jmx.reporter",
-            "auto.offset.reset", "batch.size", "bootstrap.controllers", "bootstrap.servers", "buffer.memory",
-            "check.crcs", "client.dns.lookup", "client.id", "client.rack", "compression.gzip.level",
+            "acks", "allow.auto.create.topics", "auto.commit.interval.ms", "auto.offset.reset", "batch.size",
+            "bootstrap.controllers", "bootstrap.servers", "buffer.memory", "check.crcs", "client.dns.lookup",
+            "client.id", "client.rack", "compression.gzip.level",
             "compression.lz4.level", "compression.type", "compression.zstd.level", "connections.max.idle.ms",
             "default.api.timeout.ms", "delivery.timeout.ms", "enable.auto.commit", "enable.idempotence",
             "enable.metrics.push", "exclude.internal.topics", "fetch.max.bytes", "fetch.max.wait.ms",
@@ -158,7 +158,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "heartbeat.interval.ms", "isolation.level", "linger.ms", "max.block.ms",
             "max.in.flight.requests.per.connection", "max.partition.fetch.bytes", "max.poll.interval.ms",
             "max.poll.records", "max.request.size", "metadata.max.age.ms", "metadata.max.idle.ms",
-            "metadata.recovery.strategy", "metrics.num.samples", "metrics.recording.level",
+            "metadata.recovery.rebootstrap.trigger.ms", "metadata.recovery.strategy", "metrics.num.samples",
+            "metrics.recording.level",
             "metrics.sample.window.ms", "partitioner.adaptive.partitioning.enable",
             "partitioner.availability.timeout.ms", "partitioner.ignore.keys", "receive.buffer.bytes",
             "reconnect.backoff.max.ms", "reconnect.backoff.ms", "request.timeout.ms", "retries",
@@ -172,23 +173,53 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
             "sasl.oauthbearer.header.urlencode", "sasl.oauthbearer.jwks.endpoint.refresh.ms",
             "sasl.oauthbearer.jwks.endpoint.retry.backoff.max.ms", "sasl.oauthbearer.jwks.endpoint.retry.backoff.ms",
             "sasl.oauthbearer.scope.claim.name", "sasl.oauthbearer.sub.claim.name", "security.protocol",
-            "send.buffer.bytes", "session.timeout.ms", "socket.connection.setup.timeout.max.ms",
+            "send.buffer.bytes", "session.timeout.ms", "share.acknowledgement.mode", "share.acquire.mode",
+            "socket.connection.setup.timeout.max.ms",
             "socket.connection.setup.timeout.ms", "ssl.cipher.suites", "ssl.enabled.protocols",
             "ssl.endpoint.identification.algorithm", "ssl.key.password", "ssl.keymanager.algorithm",
             "ssl.keystore.certificate.chain", "ssl.keystore.key", "ssl.keystore.location", "ssl.keystore.password",
             "ssl.keystore.type", "ssl.protocol", "ssl.provider", "ssl.secure.random.implementation",
             "ssl.trustmanager.algorithm", "ssl.truststore.certificates", "ssl.truststore.location",
-            "ssl.truststore.password", "ssl.truststore.type", "transaction.timeout.ms", "transactional.id"
+            "ssl.truststore.password", "ssl.truststore.type", "transaction.timeout.ms",
+            "transaction.two.phase.commit.enable", "transactional.id"
         );
 
-        #! The Kafka client options that this module does not support, as a set; see checkSupportedOptions()
-        /** Login through an OAuth token service is not supported
+        #! What to use instead of the options for a login through an OAuth token service; see
+        #! @ref UnsupportedClientOptions
+        /** @since KafkaDataProvider 2.5
+        */
+        const LoginAlternatives = "use another login method (the SASL mechanism \"PLAIN\", \"SCRAM-SHA-256\" or "
+            "\"SCRAM-SHA-512\", or a client certificate) or a login callback handler of your own that an administrator "
+            "allows";
+
+        #! The Kafka client options that this module does not support, with what to use instead; see
+        #! checkSupportedOptions()
+        /** Login through an OAuth token service is not supported; \c auto.include.jmx.reporter is not an option of the
+            Kafka client any more since version 4.0
 
             @since KafkaDataProvider 2.2
+            @since KafkaDataProvider 2.5 the values are the texts for the error; added the options of the Kafka client
+            4.3 for a login through an OAuth token service, and \c auto.include.jmx.reporter
         */
         const UnsupportedClientOptions = {
-            "sasl.oauthbearer.jwks.endpoint.url": True,
-            "sasl.oauthbearer.token.endpoint.url": True,
+            "auto.include.jmx.reporter": "the Kafka client has a JMX reporter unless the option "
+                "\"metric.reporters\" is set to an empty string",
+            "sasl.oauthbearer.assertion.algorithm": LoginAlternatives,
+            "sasl.oauthbearer.assertion.claim.aud": LoginAlternatives,
+            "sasl.oauthbearer.assertion.claim.exp.seconds": LoginAlternatives,
+            "sasl.oauthbearer.assertion.claim.iss": LoginAlternatives,
+            "sasl.oauthbearer.assertion.claim.jti.include": LoginAlternatives,
+            "sasl.oauthbearer.assertion.claim.nbf.seconds": LoginAlternatives,
+            "sasl.oauthbearer.assertion.claim.sub": LoginAlternatives,
+            "sasl.oauthbearer.assertion.file": LoginAlternatives,
+            "sasl.oauthbearer.assertion.private.key.file": LoginAlternatives,
+            "sasl.oauthbearer.assertion.private.key.passphrase": LoginAlternatives,
+            "sasl.oauthbearer.assertion.template.file": LoginAlternatives,
+            "sasl.oauthbearer.client.credentials.client.id": LoginAlternatives,
+            "sasl.oauthbearer.client.credentials.client.secret": LoginAlternatives,
+            "sasl.oauthbearer.jwks.endpoint.url": LoginAlternatives,
+            "sasl.oauthbearer.scope": LoginAlternatives,
+            "sasl.oauthbearer.token.endpoint.url": LoginAlternatives,
         };
 
         #! The values of the \c security.protocol option with TLS
@@ -576,10 +607,8 @@ public class KafkaDataProviderBase inherits AbstractDataProvider {
     */
     static checkSupportedOptions(*hash<auto> opts) {
         foreach string opt in (keys opts) {
-            if (KafkaDataProviderBase::isUnsupportedOption(opt)) {
-                throw "KAFKA-OPTION-ERROR", sprintf("the kafka option %y is not supported; use another login "
-                    "method (the SASL mechanism \"PLAIN\", \"SCRAM-SHA-256\" or \"SCRAM-SHA-512\", or a client "
-                    "certificate) or a login callback handler of your own that an administrator allows", opt);
+            if (*string alternative = KafkaDataProviderBase::getUnsupportedAlternative(opt)) {
+                throw "KAFKA-OPTION-ERROR", sprintf("the kafka option %y is not supported; %s", opt, alternative);
             }
         }
     }
@@ -794,25 +823,29 @@ KafkaDataProviderBase::allowClass("sasl.login.callback.handler.class", "com.exam
         return True;
     }
 
-    #! Returns @ref True if the option is one of @ref UnsupportedClientOptions, also with a prefix before a \c "."
-    private:internal static bool isUnsupportedOption(string key) {
-        if (UnsupportedClientOptions{key}) {
-            return True;
+    #! Returns what to use instead of an option of @ref UnsupportedClientOptions, also with a prefix before a \c "."
+    /** @param key the name of an option
+
+        @return the text for the error, or @ref nothing if the option is not one of these
+    */
+    private:internal static *string getUnsupportedAlternative(string key) {
+        if (*string rv = UnsupportedClientOptions{key}) {
+            return rv;
         }
         foreach string opt in (keys UnsupportedClientOptions) {
             string suffix = "." + opt;
             if (key.length() >= suffix.length() && key.substr(-suffix.length()) == suffix) {
-                return True;
+                return UnsupportedClientOptions{opt};
             }
         }
-        return False;
+        return NOTHING;
     }
 
     #! Returns @ref True if the option can name classes: a class, serializer or JAAS option, or an unknown option
     private:internal static bool isClassOption(string key) {
         return ClassOptions.hasKey(key) || SerdeOptionSet{key} || key == "sasl.jaas.config"
             || (!KnownClientOptions{key} && !PlainClientOptions{key} && !CommandOptions.hasKey(key)
-                && !KafkaDataProviderBase::isUnsupportedOption(key) && regex(key, OptionNameRegex));
+                && !KafkaDataProviderBase::getUnsupportedAlternative(key) && regex(key, OptionNameRegex));
     }
 
     #! Returns the classes that the value of the option names, or @ref nothing if it cannot be checked

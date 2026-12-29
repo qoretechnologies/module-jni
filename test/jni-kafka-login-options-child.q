@@ -235,6 +235,14 @@ switch (mode) {
         foreach string opt in (sort(keys KafkaDataProviderBase::PlainClientOptions)) {
             out("plain:" + opt, True);
         }
+        # an option that the Kafka client does not have any more
+        foreach string path in ("check", "check-client", "connection", "changed-producer", "deserialized") {
+            out("gone:" + path, p.callFunction("path", path, {"auto.include.jmx.reporter": False}));
+        }
+        # what its error names
+        foreach string path in ("check", "check-client") {
+            out("no-reporter:" + path, p.callFunction("path", path, {"metric.reporters": ""}));
+        }
         break;
     }
 

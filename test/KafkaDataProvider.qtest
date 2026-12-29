@@ -307,7 +307,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             assertEq("KafkaConsumerDataProvider", cons.className(), "consumer: " + servers);
         }
 
-        # the client ignores what is before the host since 3.9.2
+        # the client ignores what is before the host since version 3.9.2
         foreach string servers in ((
                 "user:pass@" + server,
                 "user@" + server,

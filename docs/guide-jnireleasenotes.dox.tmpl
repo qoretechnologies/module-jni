@@ -422,9 +422,11 @@
       3.22.0 (AccessDataProvider, AvroDataProvider, ExcelDataProvider and IcsDataProvider) (qore#9745, qore#9752);
       the time zone name \c "Pacific Standard Time" now has the rules of Los Angeles instead of those
       of the Pacific time in Canada
-    - KafkaDataProvider uses the Kafka client 3.9.2 (CVE-2026-35554, CVE-2026-33558), snappy-java
-      1.1.10.13 (CVE-2026-90559, CVE-2026-93451, CVE-2026-108106, CVE-2026-116590) and lz4-java 1.16.0
-      (CVE-2025-66566) from its maintained successor \c at.yawk.lz4 (qore#9752)
+    - KafkaDataProvider uses the Kafka client 4.3.2 (CVE-2026-35554, CVE-2026-33558, CVE-2026-111108,
+      CVE-2026-111115), which connects to brokers of version 2.1 or later and has other defaults for some options
+      (see @ref kafkadataprovider_v2_5 "KafkaDataProvider v2.5"), snappy-java 1.1.10.13
+      (CVE-2026-90559, CVE-2026-93451, CVE-2026-108106, CVE-2026-116590) and lz4-java 1.16.0 (CVE-2025-66566)
+      from its maintained successor \c at.yawk.lz4 (qore#9752)
     - EmailDataProvider uses Angus Mail 2.0.5 (CVE-2025-7962) and Jakarta Mail API 2.1.5
     - OpcUaDataProvider uses Eclipse Milo 1.1.8, which contains Guava 33.7.2 (CVE-2026-102554)
     - with a %Qore library that has \c QoreClassOwnerModuleHelper, the %Qore classes of the Java classes of the JDK,

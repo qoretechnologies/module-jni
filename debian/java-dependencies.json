@@ -2682,8 +2682,8 @@
         "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2.jar"
       }
     },
-    "kafka-clients-3.9.2.jar": {
-      "coordinate": "org.apache.kafka:kafka-clients:3.9.2",
+    "kafka-clients-4.3.2.jar": {
+      "coordinate": "org.apache.kafka:kafka-clients:4.3.2",
       "licenses": [
         {
           "distribution": "repo",
@@ -2692,13 +2692,13 @@
         }
       ],
       "paths": [
-        "qlib/KafkaDataProvider/jar/kafka-clients-3.9.2.jar"
+        "qlib/KafkaDataProvider/jar/kafka-clients-4.3.2.jar"
       ],
-      "sha256": "014b4ef36884478a932641818b080c36a8f8e2e92dc771e800c9d2694f4f83d8",
+      "sha256": "edaf0818414a61a98d1d2e58d6966be8c9f780cef6ded2ffbab10dd841b2bfb8",
       "upstream": {
-        "sha256": "014b4ef36884478a932641818b080c36a8f8e2e92dc771e800c9d2694f4f83d8",
-        "size": 9220052,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.jar"
+        "sha256": "edaf0818414a61a98d1d2e58d6966be8c9f780cef6ded2ffbab10dd841b2bfb8",
+        "size": 10322356,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.jar"
       }
     },
     "log4j-api-2.26.1.jar": {
@@ -4476,10 +4476,10 @@
       "size": 9117,
       "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2.pom"
     },
-    "poms/kafka-clients-3.9.2.pom": {
-      "sha256": "569eaaf13baf0599dc3ba0cba00b625931158569787ad81fa7069dfcd601c119",
-      "size": 1419,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.pom"
+    "poms/kafka-clients-4.3.2.pom": {
+      "sha256": "551964b6ce9e9d8c12f50842feab67a32999f365668c791f10ab98ed58aa4ca2",
+      "size": 1421,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.pom"
     },
     "poms/kotlin-compiler-embeddable-2.3.0.pom": {
       "sha256": "cce9b111f211660c5c45393e748df46950b61c01147e0773b6dc719ee8bb77a8",
@@ -5486,10 +5486,10 @@
       "size": 235883,
       "url": "https://repo.maven.apache.org/maven2/com/github/albfernandez/juniversalchardet/2.5.2/juniversalchardet-2.5.2-sources.jar"
     },
-    "sources/kafka-clients-3.9.2-sources.jar": {
-      "sha256": "7b4d1fd09dbc5c8e4efe4ed3a76d48670528b6f9ac5b3a328f98e088a450aa34",
-      "size": 3669668,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2-sources.jar"
+    "sources/kafka-clients-4.3.2-sources.jar": {
+      "sha256": "167b14e51aa30c52e83815af859c4c4290b1b8d051cfb3d3ad720dfb0aeac419",
+      "size": 4006477,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2-sources.jar"
     },
     "sources/kotlin-compiler-2.3.0-sources.jar": {
       "sha256": "52733cc4e83fc94c71672419666b981f0e5d5b0ac89a50084b36c3db025cf196",
