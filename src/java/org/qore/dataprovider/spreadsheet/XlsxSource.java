@@ -128,7 +128,7 @@ final class XlsxSource extends SheetSource {
      * ZipSecureFile limits (entry size, text size, inflate ratio) apply only to POI's own zip readers, which the module
      * does not use: InMemoryZip applies the module's limits instead.
      */
-    private static synchronized void allowArchiveEntries() {
+    static synchronized void allowArchiveEntries() {
         if (ZipSecureFile.getMaxFileCount() < SpreadsheetLimits.MAX_ARCHIVE_ENTRIES) {
             ZipSecureFile.setMaxFileCount(SpreadsheetLimits.MAX_ARCHIVE_ENTRIES);
         }

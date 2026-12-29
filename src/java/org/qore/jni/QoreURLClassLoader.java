@@ -1394,8 +1394,10 @@ public class QoreURLClassLoader extends URLClassLoader {
                 Class<?> rv = classCache.remove(name);
                 if (rv == null) {
                     ClassLoader parent = getParent();
-                    if (parent != null && (parent instanceof QoreURLClassLoader)) {
-                        rv = ((QoreURLClassLoader)parent).tryGetPendingClass(name);
+                    // a dynamic class of a Program that the calling code cannot reach is not used, as in
+                    // checkLoadedClass()
+                    if (parent instanceof QoreURLClassLoader && (!isDynamic(name) || parentProgramReachable())) {
+                        rv = ((QoreURLClassLoader)parent).getLoadedOrPendingClass(name);
                     }
                 }
                 return rv;
@@ -1405,6 +1407,21 @@ public class QoreURLClassLoader extends URLClassLoader {
         }
         // create the class and return it
         return defineClassIntern(name, byte_code, 0, byte_code.length);
+    }
+
+    //! Returns a class that this class loader has defined, or that it or its parents can define from pending byte code
+    /** For a child class loader, which holds only its own class loading lock: the byte code of a class can still be
+        pending after the class was defined, and another thread can define it now; defining it again would be a
+        LinkageError ("attempted duplicate class definition"; qore#10383).  The locks are taken from the child to the
+        parent, as in the delegation of java.lang.ClassLoader.
+
+        @return the class, or null if there is none
+    */
+    private Class<?> getLoadedOrPendingClass(String name) {
+        synchronized (getClassLoadingLock(name)) {
+            Class<?> rv = findLoadedClass(name);
+            return rv != null ? rv : tryGetPendingClass(name);
+        }
     }
 
     //! Supports generating classes from byte code as well as returning classes built in to the jni module

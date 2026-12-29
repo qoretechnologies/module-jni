@@ -118,6 +118,17 @@ final class InMemoryZip implements ZipEntrySource {
         return new LimitedInputStream(in, entry.getName());
     }
 
+    /**
+     * Returns a stream that inflates the entry as it is read, without any limit, for a caller that counts the bytes
+     * and keeps none
+     */
+    InputStream getRawInputStream(ZipArchiveEntry entry) throws IOException {
+        if (closed) {
+            throw new IOException("the archive is closed");
+        }
+        return zip.getInputStream(entry);
+    }
+
     /** Returns a stream that inflates the named entry, or null if there is no such entry */
     InputStream getInputStream(String name) throws IOException {
         ZipArchiveEntry entry = by_name.get(name);
