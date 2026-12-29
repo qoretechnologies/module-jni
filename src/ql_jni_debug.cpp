@@ -1857,6 +1857,17 @@ static QoreValue f_dbg_jni_recorded_program_sandboxed(const QoreListNode* args, 
         get_param_value(args, 1).getAsBool());
 }
 
+//! Removes the sandbox of its own from a Program, as a host can with the C++ API
+static QoreValue f_dbg_jni_remove_program_sandbox(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    ReferenceHolder<QoreProgram> p(static_cast<QoreProgram*>(const_cast<QoreObject*>(get_param_value(args, 0)
+        .get<const QoreObject>())->getReferencedPrivateData(CID_PROGRAM, xsink)), xsink);
+    if (p) {
+        p->setSandboxManager(nullptr);
+    }
+    return QoreValue();
+}
+
 //! Returns true if the owner that a Java closure would get in a call of the current Program is recorded as code that
 //! runs; the owner is used after the call has ended
 static QoreValue f_dbg_jni_owner_runs(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
@@ -2197,6 +2208,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         bigIntTypeInfo, 1, objectTypeInfo, QoreValue(), "obj");
     ns.addBuiltinVariant("dbg_jni_record_program", f_dbg_jni_record_program, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo, 1, QC_PROGRAM->getOrNothingTypeInfo(), QoreValue(), "pgm");
+    ns.addBuiltinVariant("dbg_jni_remove_program_sandbox", f_dbg_jni_remove_program_sandbox, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo, 1, objectTypeInfo, QORE_PARAM_NO_ARG, "p");
     ns.addBuiltinVariant("dbg_jni_recorded_program_sandboxed", f_dbg_jni_recorded_program_sandboxed, QCF_NO_FLAGS,
         QDOM_DEFAULT, boolTypeInfo, 2, boolTypeInfo, QoreValue(), "running", boolTypeInfo, QoreValue(false), "owner");
     ns.addBuiltinVariant("dbg_jni_owner_runs", f_dbg_jni_owner_runs, QCF_NO_FLAGS, QDOM_DEFAULT, boolTypeInfo);

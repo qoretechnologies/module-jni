@@ -9054,11 +9054,18 @@ public:
         creator = qore_program_get_creator_sandbox(p, &policy);
         creator_policy = policy;
 #endif
+#ifdef _QORE_HAS_PROGRAM_LOST_SANDBOX
+        // asked after the sandboxes were read, so that one that is released meanwhile is found or known to be lost
+        lost = qore_program_lost_sandbox(p);
+#endif
     }
 
-    //! Returns true if one of the sandboxes restricts its code
+    //! Returns true if one of the sandboxes restricts its code, or if the Program had a sandbox and has none any more
+    /** A Program loses its sandboxes in its deletion, in which code of it can still run, or when the host removes its
+        own one: its code was made for a sandbox, and is not taken for that of a Program that never had any
+    */
     DLLLOCAL bool restricted() const {
-        return jni_sandbox_restricts_io(own.get())
+        return lost || jni_sandbox_restricts_io(own.get())
 #ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
             || jni_sandbox_restricts_io(*creator) || jni_sandbox_restricts_io(*creator_policy)
 #endif
@@ -9071,12 +9078,16 @@ private:
     SimpleRefHolder<QoreSandboxManager> creator;
     SimpleRefHolder<QoreSandboxManager> creator_policy;
 #endif
+    //! true if the Program had a sandbox and has none any more; only a Qore library with qore_program_lost_sandbox()
+    //! tells it
+    bool lost = false;
 };
 
 //! Returns true if the Program \a p, whose memory the caller keeps, is sandboxed
 /** A Program is sandboxed if its own sandbox restricts (jni_sandbox_restricts_io()), or if the sandbox of the code
     that created or changed it does (a Program that a tenant created), which only a Qore library with
-    qore_program_get_creator_sandbox() tells (qore#7023, qore#7028)
+    qore_program_get_creator_sandbox() tells (qore#7023, qore#7028).  One that had a sandbox and has none any more is
+    sandboxed as well
 */
 static bool jni_program_sandboxed(QoreProgram* p) {
     return JniProgramSandboxes(p).restricted();
@@ -9105,15 +9116,15 @@ static bool jni_program_ptr_sandboxed(jlong ptr) {
 }
 
 #if defined(_QORE_HAS_PROGRAM_CREATOR_SANDBOX) && defined(_QORE_HAS_EXTERNAL_PROGRAM_HOLD) \
-    && defined(QORE_HAVE_DECLARATION_VALUES_FOR_CHECK)
+    && defined(QORE_HAVE_DECLARATION_VALUES_FOR_CHECK) && defined(_QORE_HAS_PROGRAM_LOST_SANDBOX)
 //! defined if libqore can tell whether the owner of a Java closure is sandboxed (see jni_owner_sandboxed())
 #define JNI_HAVE_OWNER_SANDBOX_CHECK 1
 
 //! Returns true if the owner of a Java closure is sandboxed or was deleted
 /** The closure keeps the memory of the owner.  The hold keeps the sandboxes of the owner against its deletion by
-    another thread.  The thread that deletes the owner takes no hold, and can run code of other Programs in destructors
-    once the sandboxes have been released, while it releases the data of the owner: an owner whose data is being
-    released counts as deleted
+    another thread.  The thread that deletes the owner takes no hold, and runs code in the destructors of the objects
+    that the owner releases: an owner whose data is being released counts as deleted, and one that has lost its
+    sandboxes counts as sandboxed (see JniProgramSandboxes)
 */
 static bool jni_owner_sandboxed(QoreProgram* pgm) {
 #ifdef DEBUG

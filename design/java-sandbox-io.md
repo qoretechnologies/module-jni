@@ -675,10 +675,15 @@ governs as its caller, and for a Java object used as a Qore closure whose owner 
      (`QoreExternalProgramHold`) while its sandboxes are read, which another thread's deletion waits for, and which is
      refused once the deletion has started.  The thread that deletes the owner takes no hold, and can call the closure
      in a destructor: there, an owner whose data is being released counts as deleted
-     (`QoreDeclarationValuesForCheck::holdProgram()`) (`test/jni-sandbox-callback-owner.qtest`);
+     (`QoreDeclarationValuesForCheck::holdProgram()`) (`test/jni-sandbox-callback-owner.qtest`).  This needs a Qore
+     library with `qore_program_lost_sandbox()`; with an older one, an owner without jni data counts as sandboxed;
    - any other record (the Program that library code serves, the Program of an object's origin that no closure keeps), a
      Program that has no references any more, and a Qore library that does not tell the creator's sandbox: a Program
      without jni data counts as sandboxed, as it is not known.
+   Whatever the record, a Program that had a sandbox and has none any more (`qore_program_lost_sandbox()`, asked after
+   its sandboxes have been read) counts as sandboxed: one whose deletion has released its sandboxes, and also a living
+   one from which the host removed its sandbox (`QoreProgram::setSandboxManager(nullptr)` in the C++ API): from then on
+   its callbacks are refused, until it gets another sandbox.
 4. A thread that Java started (attached to Qore by the module, `QoreThreadAttacher`, or registered with
    `QoreJavaApi.registerJavaThread()`), which no Qore code calls: its Qore caller is not known.  It reaches any
    Program until code that a sandbox governs has called Java in the process (`jni_governed_java_used`, set by

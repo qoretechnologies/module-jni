@@ -6,6 +6,7 @@
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %requires QUnit
+%requires FsUtil
 
 %exec-class JniSandboxCallbackOwnerTest
 
@@ -97,6 +98,10 @@ bool sub owner_sandboxed() {
     return jni::dbg_jni_recorded_program_sandboxed(False, True);
 }
 
+sub remove_sandbox(Program p) {
+    jni::dbg_jni_remove_program_sandbox(p);
+}
+
 sub set_gate(*code c, *string point) {
     jni::dbg_jni_set_context_gate(c, point);
 }
@@ -120,6 +125,42 @@ our auto kept;
 
 sub keep(object o) {
     kept = o;
+}
+";
+
+        #! a module that fails to load with an object in its exception, which calls the closure when it is destroyed
+        const FailingModule = "%%modern
+module %s {
+    version = \"1.0\";
+    desc = \"fails\";
+    author = \"test\";
+    url = \"http://localhost\";
+    license = \"MIT\";
+    init = sub () {
+        throw \"TEST-ERROR\", \"desc\", new CallOnDestroy();
+    };
+}
+public class CallOnDestroy {
+    public {
+        code run;
+    }
+    destructor() {
+        run();
+    }
+}
+";
+
+        #! the owner that keeps the exception of the module
+        const FailingOwnerSource = "%%modern
+our object load_arg;
+%%try-module (ex) %s
+    load_arg = ex.arg;
+%%endtry
+sub set_run(code run) {
+    load_arg.run = run;
+}
+code sub get_callback(object o) {
+    return call_object_method(o, \"callback\");
 }
 ";
     }
@@ -154,6 +195,8 @@ sub keep(object o) {
         addTestCase("the owner is deleted during the check", \gateTest());
         addTestCase("a callback is called while another thread deletes its owner", \otherThreadTest());
         addTestCase("a callback is called by the deletion of its owner", \teardownTest());
+        addTestCase("a callback is called by an object in the error of a module of its owner", \moduleErrorTest());
+        addTestCase("the owner has lost its sandbox", \lostTest());
         addTestCase("a callback of a sandboxed Program", \tenantTest());
         set_return_value(main());
     }
@@ -304,6 +347,75 @@ sub keep(object o) {
             delete p;
             assertEq(("JNI-ERROR",), results, label);
             assertThrows("JNI-ERROR", NotGoverned, c, "b", label);
+        }
+    }
+
+    moduleErrorTest() {
+        # the exception of a module that failed to load is a value of the code of the owner, which is released at the
+        # end of the deletion of the owner, after its sandbox had been released with an older Qore library: the callback
+        # of an owner that has or had a sandbox is refused there.  Without a sandbox, it is called if the value is
+        # released with the code; compiled code holds the value too, and is released with the data of the owner, which
+        # counts as deleted then
+        TmpDir dir();
+        foreach bool restricted in (False, True) {
+            # a module that failed is not initialized again in the same process
+            string name = "FailsWithObject" + $#;
+            string path = dir.path + DirSep + name + ".qm";
+            {
+                File f();
+                f.open2(path, O_CREAT | O_TRUNC | O_WRONLY);
+                f.write(sprintf(FailingModule, name));
+            }
+            string label = sprintf("restricted: %y", restricted);
+            list<string> results = ();
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            p.parse(sprintf(FailingOwnerSource, path), "owner");
+            p.run();
+            code c = p.callFunction("get_callback", svc);
+            p.callFunction("set_run", sub () {
+                try {
+                    results += c("a");
+                } catch (hash<ExceptionInfo> ex) {
+                    results += ex.err;
+                }
+            });
+            if (restricted) {
+                # set after the callback was made
+                p.setSandboxManager(getManager(False));
+            }
+            assertEq((), results, label);
+            delete p;
+            assertEq(1, results.size(), label);
+            if (restricted) {
+                assertEq("JNI-ERROR", results[0], label);
+            } else {
+                assertTrue(results[0] == "service: a" || results[0] == "JNI-ERROR", results[0]);
+            }
+            assertThrows("JNI-ERROR", NotGoverned, c, "b", label);
+        }
+    }
+
+    lostTest() {
+        if (!debug) {
+            testSkip("needs a debug build of the module");
+        }
+        # whatever the sandbox was, and whether the owner has jni data or not
+        foreach bool trusted in (True, False) {
+            foreach bool data in (False, True) {
+                string label = sprintf("trusted: %y data: %y", trusted, data);
+                Program p = getOwner();
+                if (data) {
+                    p.loadModule("jni");
+                }
+                code c = p.callFunction("get_callback", svc);
+                assertEq("service: a", c("a"), label);
+                p.setSandboxManager(getManager(trusted));
+                service.callFunction("remove_sandbox", p);
+                assertThrows("JNI-ERROR", NotGoverned, c, "b", label);
+                # with a new sandbox, that one decides
+                p.setSandboxManager(getManager(True));
+                assertEq("service: c", c("c"), label);
+            }
         }
     }
 
