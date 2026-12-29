@@ -242,7 +242,7 @@ module IcsDataProvider {
     rules can give more than 500000 dates together, or one whose definition has more than 500 rules; all time zones of
     Java together have about 30000 changes of the offset.  A calendar is also refused if the iCal4j library would leave
     out dates of a definition: if a part has rules with 1000 dates or more, or with more than about 5000 years, months,
-    weeks, or other periods since its start, or if the parts have 10000 dates or more.
+    weeks, or other periods, from its start to ten years from now, or if the parts have 10000 dates or more.
 
     @par Sandbox access
     The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.

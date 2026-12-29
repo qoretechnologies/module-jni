@@ -1410,6 +1410,13 @@ public class IcsDataProviderTest inherits QUnit::Test {
             # ical4j uses the first 1000 dates
             "weekly since 1990": ("19900101T000000", "RRULE:FREQ=WEEKLY", "1000 dates or more"),
         };
+        # ical4j also uses the dates of the next ten years, for the offset that is valid from now on: such rules reach
+        # its limits only with these years
+        refused += {
+            "monthly for 411 years": ((now() - 411Y).format("YYYY") + "1028T030000", Monthly, "too many steps"),
+            "weekly for 995 weeks": ((now() - days(995 * 7)).format("YYYYMMDD") + "T000000", "RRULE:FREQ=WEEKLY",
+                "1000 dates or more"),
+        };
         foreach hash<auto> i in (refused.pairIterator()) {
             assertThrows("JNI-ERROR", "invalid definition of the time zone \"Our Office\": .*" + i.value[2],
                 \getStarts(), getZoneCalendar("Our Office", Times, getZoneWithRules(i.value[0], i.value[1])), i.key);

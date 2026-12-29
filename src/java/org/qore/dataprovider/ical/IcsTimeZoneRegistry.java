@@ -157,10 +157,13 @@ class IcsTimeZoneRegistry implements TimeZoneRegistry {
             }
             ZoneOffset offset = observance.<TzOffsetFrom>getRequiredProperty(Property.TZOFFSETFROM).getOffset();
             OffsetDateTime start = getStart(observance, offset);
-            // the same time as in ZoneRulesBuilder
-            OffsetDateTime end = LocalDateTime.now().atOffset(offset);
-            if (end.isBefore(start)) {
-                end = start.plusYears(5);
+            // ZoneRulesBuilder uses the dates up to now, or the first five years of rules that start in the future ...
+            OffsetDateTime now = LocalDateTime.now().atOffset(offset);
+            OffsetDateTime used = now.isBefore(start) ? start.plusYears(5) : now;
+            // ... and looks for the part that is valid now with those of the next years, with the same limits
+            OffsetDateTime end = now.plusYears(KEPT_YEARS);
+            if (end.isBefore(used)) {
+                end = used;
             }
             long work = 0;
             for (RRule<?> rule : observance.<RRule<?>>getProperties(Property.RRULE)) {
@@ -179,7 +182,7 @@ class IcsTimeZoneRegistry implements TimeZoneRegistry {
                 throw new IllegalArgumentException(String.format("the rules from %s on give %d dates or more",
                     start.toLocalDate(), Observance.MAX_RECURRENCE_ONSETS));
             }
-            total += count + 1;
+            total += observance.getRecurrenceOnsets(start, used).size() + 1;
             for (RDate<?> rdate : observance.<RDate<?>>getProperties(Property.RDATE)) {
                 total += rdate.getPeriods().isPresent() ? rdate.getPeriods().get().size() : rdate.getDates().size();
             }
