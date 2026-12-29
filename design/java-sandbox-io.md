@@ -649,7 +649,9 @@ method of an object of another Program that has a restricting sandbox of its own
 a host calls, or another tenant's object), which is neither the caller's code nor code that the object's sandbox
 governs as its caller, and for a Java object used as a Qore closure whose owner is not known (below).  An object's
 Program that lost its sandbox (`qore_program_lost_sandbox()`, asked after the sandbox was read) counts as one with a
-restricting sandbox here too (`test/jni-sandbox-callback-owner.qtest`).
+restricting sandbox here too (`test/jni-sandbox-callback-owner.qtest`).  This check reads only the own sandbox of the
+object's Program, while the question covers the creator's sandbox as well: a living Program with only a restricting
+creator is decided by the rules below, and after its deletion the call is refused.
 
 `jni_governed_caller_reaches(pgm)` decides as follows:
 
