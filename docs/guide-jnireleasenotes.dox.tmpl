@@ -130,6 +130,9 @@
       in a child Program, which starts with a copy of its parent's classes (see @ref jni_same_name_classes); an object
       of one could get the %Qore class of the other, and its method calls failed with \c JNI-ERROR
       (<a href="https://github.com/qoretechnologies/qore/issues/8072">qore#8072</a>)
+    - Documented which Java class the code of a child %Program gets for a %Qore class whose path the parent %Program has
+      as well (see @ref jni_child_program_classes)
+      (<a href="https://github.com/qoretechnologies/qore/issues/10387">issue 10387</a>)
     - Fixed: the Java class of a %Python module with a \c clone() function (such as PyTorch), or of a class with a
       static \c clone() method, was refused by the JVM ("Duplicate method name")
       (<a href="https://github.com/qoretechnologies/qore/issues/10365">issue 10365</a>)
