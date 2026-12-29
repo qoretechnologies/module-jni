@@ -67,3 +67,18 @@ if(NOT "$ENV{QORE_GIT_ROOT}" STREQUAL "")
 endif()
 unset(_qore_dir_from_git_root)
 unset(_qore_dir_normalized)
+
+# Prints the directory of the QoreConfig.cmake used, and the commit of its Git checkout if it is in one
+function(qore_jni_report_qore dir)
+    set(commit)
+    find_program(QORE_JNI_GIT_EXECUTABLE git)
+    mark_as_advanced(QORE_JNI_GIT_EXECUTABLE)
+    if(QORE_JNI_GIT_EXECUTABLE)
+        execute_process(COMMAND "${QORE_JNI_GIT_EXECUTABLE}" -C "${dir}" rev-parse HEAD
+            OUTPUT_VARIABLE hash ERROR_QUIET RESULT_VARIABLE rc OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(rc EQUAL 0)
+            set(commit " (commit ${hash})")
+        endif()
+    endif()
+    message(STATUS "Using Qore: ${dir}${commit}")
+endfunction()

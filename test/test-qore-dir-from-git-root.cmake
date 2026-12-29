@@ -7,10 +7,11 @@
 # - it is selected again when QORE_GIT_ROOT names another root, stays when that root has no Qore build tree, with a
 #   warning, and -UQore_DIR clears it
 # - a QORE_GIT_ROOT without a Qore build tree is a warning
+# - each configure names the Qore used, with the commit of a build tree in a Git checkout
 #
 # Run with: cmake -DHELPER=<cmake/QoreDirFromGitRoot.cmake> -DWORK=<scratch dir> [-DCASE=<n>]
 #     -P test-qore-dir-from-git-root.cmake
-# CASE runs only the numbered case (1-7) below, the default all of them.
+# CASE runs only the numbered case (1-8) below, the default all of them.
 #
 # Copyright 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
@@ -53,6 +54,7 @@ file(WRITE "${WORK}/src/CMakeLists.txt"
     "project(QoreDirFromGitRoot NONE)\n"
     "include(\"${HELPER}\")\n"
     "find_package(Qore 3.0 REQUIRED CONFIG)\n"
+    "qore_jni_report_qore(\"\${Qore_DIR}\")\n"
     "file(WRITE \"\${CMAKE_BINARY_DIR}/origin.txt\" \"\${QORE_TEST_ORIGIN}\")\n"
     "file(GLOB _jars CONFIGURE_DEPENDS \"\${CMAKE_SOURCE_DIR}/jar/*.jar\")\n"
     "add_custom_command(OUTPUT \${CMAKE_BINARY_DIR}/out.jar\n"
@@ -133,7 +135,7 @@ function(check_output _when)
     endif()
 endfunction()
 
-foreach(_case RANGE 1 7)
+foreach(_case RANGE 1 8)
     if(NOT DEFINED CASE OR CASE STREQUAL "" OR CASE EQUAL _case)
         set(_run_${_case} TRUE)
     else()
@@ -240,6 +242,34 @@ if(_run_7)
     if(NOT _pos EQUAL -1)
         message(FATAL_ERROR "the relative root was not found in the reconfigure:\n${_out}")
     endif()
+endif()
+
+# 8. each configure names the Qore used: also one that a cached choice selects without a word, and with the commit if
+# the build tree is in a Git checkout
+if(_run_8)
+    # WORK can be in a Git checkout itself: the installed Qore is looked for in none
+    set(ENV{GIT_CEILING_DIRECTORIES} "${WORK}")
+    # these configures search no path of the system: they are given the git to use
+    find_program(_git git)
+    set(_with_git "-DQORE_JNI_GIT_EXECUTABLE=${_git}")
+    configure("configure with an installed Qore" named "" ${_prefix} ${_with_git})
+    check_output("configure with an installed Qore" "Using Qore: ${WORK}/prefix/lib/cmake/Qore ")
+    configure("configure with a root in no checkout" named2 "${WORK}/gitroot2" ${_prefix} ${_with_git})
+    check_output("configure with a root in no checkout" "Using Qore: ${WORK}/gitroot2/qore/build/cmake ")
+    configure("a later configure of the cached choice" named2 "")
+    check_output("a later configure of the cached choice" "Using Qore: ${WORK}/gitroot2/qore/build/cmake ")
+    if(_git)
+        run_step("git init" ${_git} init -q "${WORK}/gitroot2/qore")
+        run_step("git commit" ${_git} -C "${WORK}/gitroot2/qore" -c user.name=test -c user.email=test@example.invalid
+            -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m test)
+        run_step("git rev-parse" ${_git} -C "${WORK}/gitroot2/qore" rev-parse HEAD)
+        string(STRIP "${_out}" _commit)
+        configure("configure with a root in a checkout" named2 "")
+        check_output("configure with a root in a checkout"
+            "Using Qore: ${WORK}/gitroot2/qore/build/cmake (commit ${_commit}) ")
+        file(REMOVE_RECURSE "${WORK}/gitroot2/qore/.git")
+    endif()
+    unset(ENV{GIT_CEILING_DIRECTORIES})
 endif()
 
 message(STATUS "the Qore build tree of QORE_GIT_ROOT is selected as documented")

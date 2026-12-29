@@ -45,6 +45,8 @@ include(${CMAKE_SOURCE_DIR}/cmake/QoreDirFromGitRoot.cmake)
 # accessor-backed static class variables (QoreClass::addBuiltinStaticVarWithAccessors()) and union types are
 # required to mirror mutable Java static fields
 find_package(Qore 3.0 REQUIRED)
+# names the Qore used in each configure: its path, and the commit if it is a build tree in a Git checkout
+qore_jni_report_qore("${Qore_DIR}")
 # Module path for the Qore scripts the build runs (qjava2jar, make-jar, make-inc) and ctests that load Qore modules
 include(${CMAKE_SOURCE_DIR}/cmake/QoreBuildModulePath.cmake)
 # Public Qore indexes used by the Java wrappers and provider documentation.
