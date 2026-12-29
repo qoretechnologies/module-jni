@@ -644,15 +644,6 @@ QoreValue BaseMethod::invokeStatic(const QoreListNode* args, QoreProgram* pgm, i
         &jargs[0]), pgm, jpc->getCompatTypes());
 }
 
-QoreValue BaseMethod::newInstance(const QoreListNode* args, QoreProgram* pgm) {
-    JniContextProgramHolder ctx_holder;
-    JniExternalProgramData* jpc = jni_get_context_unconditional(pgm, ctx_holder);
-    Env env;
-    std::vector<LocalReference<jobject>> refs;
-    std::vector<jvalue> jargs = convertArgs(env, refs, args, 0, jpc);
-    return JavaToQore::convertToQore(env.newObject(cls->getJavaObject(), id, jargs.data()), pgm, jpc->getCompatTypes());
-}
-
 LocalReference<jobject> BaseMethod::newQoreInstance(const QoreListNode* args, JniExternalProgramData* jpc) {
     //printd(5, "BaseMethod::newQoreInstance() this: %p cls: %p id: %p args: %p (%d)\n", this, cls->getJavaObject(), id,
     //    args, args ? (int)args->size() : 0);

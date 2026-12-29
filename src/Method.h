@@ -254,14 +254,6 @@ public:
     QoreValue invokeStatic(const QoreListNode* args, QoreProgram* pgm, int offset = 0) const;
 
     /**
-     * \brief Creates a new object by invoking a constructor.
-     * \param args the arguments
-     * \return the return value
-     * \throws Exception if the arguments do not match the descriptor or if the method throws
-     */
-    QoreValue newInstance(const QoreListNode* args, QoreProgram* pgm);
-
-    /**
      * \brief Creates a new Qore object by invoking a constructor.
      * \param args the arguments
      * \return the return value
@@ -444,7 +436,10 @@ protected:
     }
 
     //! converts Qore args to Java args for a method call
-    /** @param env the JNI environment
+    /** Only for a call of invoke() for a Program without Java data: calls made for Qore code have such a Program and go
+        through the dynamic API, with convertArgsToArray()
+
+        @param env the JNI environment
         @param refs owns the local references of the objects in the return value; it must exist until the call has been
         made, and releases them then: a thread that Java did not start has no Java frame whose end would do that
         @param args the Qore args
