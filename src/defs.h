@@ -813,6 +813,8 @@ struct JniJavaCallerRecord {
     bool deny = false;
     //! the Program of the calling code (nullptr: no Program, which reaches none when a sandbox governs the call)
     QoreProgram* pgm = nullptr;
+    //! true if code of \c pgm runs on the thread as long as the record is used (never in the record of an owner)
+    bool running = false;
 };
 
 //! Returns the record of the code that obtained a value from Java on the thread (qore#7023)
@@ -898,7 +900,9 @@ public:
     enum ClearTag { Clear };
 
     //! Records \a pgm as the Program of the calling code, or, with \a deny, a record that reaches no Program
-    DLLLOCAL explicit JniJavaCallerScope(QoreProgram* pgm, bool deny = false);
+    /** @param running code of \a pgm runs on the thread until the scope ends (see JniJavaCallerRecord::running)
+    */
+    DLLLOCAL explicit JniJavaCallerScope(QoreProgram* pgm, bool deny = false, bool running = false);
 
     //! Records \a rec
     DLLLOCAL explicit JniJavaCallerScope(const JniJavaCallerRecord& rec);

@@ -661,7 +661,17 @@ governs as its caller, and for a Java object used as a Qore closure whose owner 
    (a record with no Program, when the call has no frame, reaches none); without one, the Program context of the call,
    or the current Program without one, as before.
 3. No sandbox governs the thread, and it has a record, or it is a thread of Qore (not attached by the module): any
-   Program, as before.
+   Program, as before, except that once code that a sandbox governs has called Java in the process
+   (`jni_governed_java_used`), a recorded Program other than the target must not be sandboxed
+   (`jni_recorded_program_sandboxed()`):
+   - a record of code that runs until the call ends (`JniJavaCallerRecord::running`, set only for the Program whose
+     code calls Java): the sandbox of the Program and that of its creator decide, also if the Program has no jni data.
+     A Program that never loaded the module, as that of a server that gives it only to the Programs of its services,
+     can call their Java objects.  libqore releases the sandboxes of a Program only after its code has ended, and no
+     creator's sandbox means that code that no sandbox governed created the Program;
+   - any other record (the owner of a Java closure, the Program that library code serves, the Program of an object's
+     origin), a Program that has no references any more, and a Qore library that does not tell the creator's sandbox:
+     a Program without jni data counts as sandboxed, as it is not known.
 4. A thread that Java started (attached to Qore by the module, `QoreThreadAttacher`, or registered with
    `QoreJavaApi.registerJavaThread()`), which no Qore code calls: its Qore caller is not known.  It reaches any
    Program until code that a sandbox governs has called Java in the process (`jni_governed_java_used`, set by
