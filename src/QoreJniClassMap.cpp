@@ -9728,6 +9728,9 @@ JniExternalProgramData::~JniExternalProgramData() {
             // the context class loader of the thread, which its constructor set (qore#8872)
             releaseFailedClassLoader(env);
         } else {
+            // the child Programs check their Java classes, also if the call raises an error, which it does only when
+            // the pointer has been cleared
+            ON_BLOCK_EXIT([] () { deleted_pgm_count.fetch_add(1, std::memory_order_release); });
             env.callVoidMethod(classLoader, Globals::methodQoreURLClassLoaderClearProgramPtr, nullptr);
         }
 #ifdef DEBUG
@@ -9996,6 +9999,31 @@ LocalReference<jclass> JniExternalProgramData::getClassForValue(const QoreObject
     return getJavaClassForQoreClass(env, o->getClass());
 }
 
+std::atomic<uint64_t> JniExternalProgramData::deleted_pgm_count{0};
+
+void JniExternalProgramData::removeDeletedClasses(Env& env, uint64_t pgm_count) {
+    // another thread can have checked the map for a later deletion already
+    if (pgm_count <= checked_pgm_count) {
+        return;
+    }
+    jint parent_count = env.callIntMethod(classLoader, Globals::methodQoreURLClassLoaderGetDeletedParentCount, nullptr);
+    if (parent_count != deleted_parent_count) {
+        for (q2jmap_t::iterator i = q2jmap.begin(); i != q2jmap.end();) {
+            jvalue arg;
+            arg.l = (jclass)i->second;
+            if (env.callStaticBooleanMethod(Globals::classQoreURLClassLoader,
+                Globals::methodQoreURLClassLoaderIsClassOfDeletedProgram, &arg)) {
+                i = q2jmap.erase(i);
+            } else {
+                ++i;
+            }
+        }
+        deleted_parent_count = parent_count;
+    }
+    // only set when the check was complete: it is repeated after an error
+    checked_pgm_count = pgm_count;
+}
+
 LocalReference<jclass> JniExternalProgramData::getJavaClassForQoreClass(Env& env, const QoreClass* qc) {
     // Lock ordering: "Program parse lock -> codeGenLock -> m" (see generateByteCode()/JniClassMapLocker).
     // loadClassWithPtr() below drives byte code generation, which resolves referenced types (taking
@@ -10006,8 +10034,12 @@ LocalReference<jclass> JniExternalProgramData::getJavaClassForQoreClass(Env& env
     // NO jni lock held.  A double-checked insert handles a concurrent generation of the same class
     // (the JVM serializes class definition per name, so both threads produce the same class).
     std::string cls_hash = get_class_hash(*qc);
+    // read before the map is used and before the class is loaded, so that a later deletion is noticed below or by the
+    // next call; the class loader of a Program is cleared before the number is increased
+    uint64_t pgm_count = deleted_pgm_count.load(std::memory_order_acquire);
     {
         CodeGenLocker al(*this);
+        removeDeletedClasses(env, pgm_count);
         q2jmap_t::iterator i = q2jmap.find(cls_hash);
         if (i != q2jmap.end()) {
             return i->second.toLocal();
@@ -10035,6 +10067,11 @@ LocalReference<jclass> JniExternalProgramData::getJavaClassForQoreClass(Env& env
 #endif
     q2jmap_t::iterator i = q2jmap.lower_bound(cls_hash);
     if (i == q2jmap.end() || i->first != cls_hash) {
+        // a Program was deleted while the class was loaded, so the class can be one of that Program: another thread can
+        // have checked the map for this deletion already, so the class is not stored
+        if (deleted_pgm_count.load(std::memory_order_acquire) != pgm_count) {
+            return jcls;
+        }
         i = q2jmap.insert(i, q2jmap_t::value_type(cls_hash, jcls.makeGlobal()));
         //printd(5, "JniExternalProgramData::getJavaClassForQoreClass() generated class for '%s': %p\n",
         //  qc->getName(), (jclass)i->second);

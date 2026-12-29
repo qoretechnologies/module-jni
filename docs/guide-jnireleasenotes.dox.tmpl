@@ -133,6 +133,9 @@
     - Documented which Java class the code of a child %Program gets for a %Qore class whose path the parent %Program has
       as well (see @ref jni_child_program_classes)
       (<a href="https://github.com/qoretechnologies/qore/issues/10387">issue 10387</a>)
+    - Fixed: when a parent %Program was deleted, Java code in a child %Program that has a class of its own at the same
+      path still got the Java class of the deleted %Program, whose use raised a \c JNI-ERROR exception; it now gets the
+      Java class of the child's class (see @ref jni_child_program_classes)
     - Fixed: the Java class of a %Python module with a \c clone() function (such as PyTorch), or of a class with a
       static \c clone() method, was refused by the JVM ("Duplicate method name")
       (<a href="https://github.com/qoretechnologies/qore/issues/10365">issue 10365</a>)

@@ -274,6 +274,8 @@ jmethodID Globals::methodQoreURLClassLoaderGetCurrent;
 jmethodID Globals::methodQoreURLClassLoaderCheckInProgress;
 jmethodID Globals::methodQoreURLClassLoaderClearProgramPtr;
 jmethodID Globals::methodQoreURLClassLoaderClearContext;
+jmethodID Globals::methodQoreURLClassLoaderIsClassOfDeletedProgram;
+jmethodID Globals::methodQoreURLClassLoaderGetDeletedParentCount;
 jmethodID Globals::methodQoreURLClassLoaderRegisterSharedDynamicClass;
 
 GlobalReference<jclass> Globals::classJavaClassBuilder;
@@ -3657,6 +3659,35 @@ static jobject JNICALL qore_url_classloader_get_canonical_loader(JNIEnv* jenv, j
     return loader;
 } JNI_NATIVE_CATCH(jenv, nullptr)
 
+// tells a class loader whether its Program has a Qore class for a Java name; false in case of an error, so that the class
+// of the parent class loader is used
+static jboolean JNICALL qore_url_classloader_has_own_class(JNIEnv* jenv, jobject jthis, jstring jname) try {
+    if (!jname) {
+        return JNI_FALSE;
+    }
+    Env::JniUtfChars utf(jenv, jname);
+    if (!utf.get()) {
+        return JNI_FALSE;
+    }
+    // as in qore_url_classloader_get_canonical_loader()
+    QoreThreadAttachHelper attach_helper;
+    try {
+        attach_helper.attach();
+    } catch (Exception& e) {
+        return JNI_FALSE;
+    }
+    try {
+        Env env(jenv);
+        Env::ModifiedUtf8 name(utf.get());
+        if (!jni_has_nul(name.c_str(), name.size()) && Globals::hasOwnClass(env, jthis, name.c_str())) {
+            return JNI_TRUE;
+        }
+    } catch (...) {
+        // the class of the parent is used
+    }
+    return JNI_FALSE;
+} JNI_NATIVE_CATCH(jenv, JNI_FALSE)
+
 // tells a class loader whether the code that calls it can reach the Program \a ptr, the Program of the class loader
 // or of its parent: for code that a sandbox governs, only if that is the Program of the calling code (qore#6845).  A
 // class load that the calling code did not direct at that Program then makes no native call with its pointer, which
@@ -4402,6 +4433,11 @@ static JNINativeMethod qoreURLClassLoaderNativeMethods[] = {
         const_cast<char*>("(Ljava/lang/String;)Lorg/qore/jni/QoreURLClassLoader;"),
         reinterpret_cast<void*>(qore_url_classloader_get_canonical_loader),
     },
+    {
+        const_cast<char*>("hasOwnClass0"),
+        const_cast<char*>("(Ljava/lang/String;)Z"),
+        reinterpret_cast<void*>(qore_url_classloader_has_own_class),
+    },
 };
 
 static JNINativeMethod javaClassBuilderNativeMethods[] = {
@@ -4790,6 +4826,48 @@ jobject Globals::getCanonicalLoader(Env& env, jobject this_loader, const char* b
     return nullptr;
 }
 
+bool Globals::hasOwnClass(Env& env, jobject this_loader, const char* bin_name) {
+    if (strncmp(bin_name, "qore.", 5)) {
+        return false;
+    }
+    std::string qpath;
+    for (const char* p = bin_name + 5; *p; ++p) {
+        if (*p == '.') {
+            qpath.append("::");
+        } else {
+            qpath.push_back(*p);
+        }
+    }
+
+    std::optional<JniJavaProgramRef> holder;
+    QoreProgram* pgm = getClassLoaderProgram(env, this_loader, holder);
+    if (!pgm) {
+        return false;
+    }
+
+    size_t pos = qpath.rfind("::");
+    std::string name = pos == std::string::npos ? qpath : qpath.substr(pos + 2);
+    bool functions = name == JniImportedFunctionClassName;
+    if (functions || name == JniImportedConstantClassName) {
+        // the functions and constants of the Qore namespace are the same in all Programs
+        if (!qpath.compare(0, 6, "Qore::")) {
+            return false;
+        }
+        const QoreNamespace* ns = pos == std::string::npos
+            ? pgm->getRootNS()
+            : const_cast<const QoreProgram*>(pgm)->findNamespace(QoreString(qpath.substr(0, pos)));
+        if (!ns) {
+            return false;
+        }
+        return functions ? QoreNamespaceFunctionIterator(*ns).next() : QoreNamespaceConstantIterator(*ns).next();
+    }
+
+    ExceptionSink xsink;
+    const QoreClass* cls = pgm->findClass(qpath.c_str(), &xsink);
+    xsink.clear();
+    return cls;
+}
+
 jobject Globals::getModuleClassLoader(const char* name) {
     if (!name || !*name) {
         return nullptr;
@@ -5018,6 +5096,10 @@ void Globals::defineQoreURLClassLoader(Env& env) {
         "(Ljava/lang/String;)Z");
     methodQoreURLClassLoaderClearProgramPtr = env.getMethod(classQoreURLClassLoader, "clearProgramPtrIntern", "()V");
     methodQoreURLClassLoaderClearContext = env.getMethod(classQoreURLClassLoader, "clearContext", "()V");
+    methodQoreURLClassLoaderIsClassOfDeletedProgram = env.getStaticMethod(classQoreURLClassLoader,
+        "isClassOfDeletedProgramIntern", "(Ljava/lang/Class;)Z");
+    methodQoreURLClassLoaderGetDeletedParentCount = env.getMethod(classQoreURLClassLoader,
+        "getDeletedParentCountIntern", "()I");
     methodQoreURLClassLoaderRegisterSharedDynamicClass = env.getMethod(classQoreURLClassLoader,
         "registerSharedDynamicClassIntern", "(Ljava/lang/String;)V");
 

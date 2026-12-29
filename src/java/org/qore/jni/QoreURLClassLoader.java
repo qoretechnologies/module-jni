@@ -1647,9 +1647,57 @@ public class QoreURLClassLoader extends URLClassLoader {
         // a dynamic class that the parent's Program has is not used for code that cannot reach that Program, as for
         // the lookup of loadClass() (parentProgramReachable(), qore#7015, qore#7023)
         if (parent instanceof QoreURLClassLoader && (!isDynamic(bin_name) || parentProgramReachable())) {
-            return ((QoreURLClassLoader)parent).checkLoadedClass(bin_name);
+            rv = ((QoreURLClassLoader)parent).checkLoadedClass(bin_name);
+            return rv != null && replacesDeletedClass(bin_name, rv) ? null : rv;
         }
         return null;
+    }
+
+    //! Returns true if a Java class belongs to a deleted Program and this class loader's Program has a class for it
+    /** The bindings of the Java classes of a Program are deleted with it, so the Java classes cannot be used any more.
+        While the Program exists, there is one Java class for each name in a chain of Programs.
+
+        Module classes (\c qoremod) belong to their module, and Python classes follow the rules of
+        parentImportsPythonModule().
+
+        @note not called with a class loading lock: the lookup can wait for a thread that parses code of the Program
+        and loads classes
+
+        @param bin_name the binary name of the class
+        @param cls the class that a parent class loader returned for the name
+    */
+    private boolean replacesDeletedClass(String bin_name, Class<?> cls) {
+        return isClassOfDeletedProgram(bin_name, cls) && pgm_ptr.get() != 0 && hasOwnClass0(bin_name);
+    }
+
+    //! Returns true if a Java class was made for a Qore class of a Program that has been deleted
+    private static boolean isClassOfDeletedProgram(String bin_name, Class<?> cls) {
+        if (!bin_name.startsWith("qore.") || bin_name.startsWith("qore.Python.")) {
+            return false;
+        }
+        ClassLoader loader = cls.getClassLoader();
+        // a class loader that never had a Program has no classes of one
+        return loader instanceof QoreURLClassLoader && ((QoreURLClassLoader)loader).pgm_cleared.get();
+    }
+
+    //! Returns true if a Java class was made for a Qore class of a Program that has been deleted; called by the module
+    /** @note takes no lock and loads no class: it is called with the code generation lock of a Program
+    */
+    static boolean isClassOfDeletedProgramIntern(Class<?> cls) {
+        return isClassOfDeletedProgram(cls.getName(), cls);
+    }
+
+    //! Returns the number of parent class loaders whose Programs have been deleted; called by the module
+    /** @note takes no lock and loads no class
+    */
+    int getDeletedParentCountIntern() {
+        int rv = 0;
+        for (ClassLoader cl = getParent(); cl != null; cl = cl.getParent()) {
+            if (cl instanceof QoreURLClassLoader && ((QoreURLClassLoader)cl).pgm_cleared.get()) {
+                ++rv;
+            }
+        }
+        return rv;
     }
 
     // NOTE: loadClass(String, boolean) performs synchronization
@@ -1789,11 +1837,15 @@ public class QoreURLClassLoader extends URLClassLoader {
             try {
                 byte[] bytes = generateByteCode(bin_name);
 
+                // have to check if the class was loaded in the meantime
+                rv = checkLoadedClass(bin_name);
+                if (rv != null) {
+                    //System.out.printf("loadClass() %s returning loaded after bytecode generation\n", bin_name);
+                    return rv;
+                }
                 synchronized (getClassLoadingLock(bin_name)) {
-                    // have to check if the class was loaded in the meantime
-                    rv = checkLoadedClass(bin_name);
+                    rv = findLoadedClass(bin_name);
                     if (rv != null) {
-                        //System.out.printf("loadClass() %s returning loaded after bytecode generation\n", bin_name);
                         return rv;
                     }
 
@@ -1883,13 +1935,10 @@ public class QoreURLClassLoader extends URLClassLoader {
             return shared_loader.loadClass(bin_name);
         }
 
-        Class<?> rv;
-        synchronized (getClassLoadingLock(bin_name)) {
-            rv = checkLoadedClass(bin_name);
-            if (rv != null) {
-                //System.out.printf("loadClassWithPtr() %s returning loaded\n", bin_name);
-                return rv;
-            }
+        Class<?> rv = checkLoadedClass(bin_name);
+        if (rv != null) {
+            //System.out.printf("loadClassWithPtr() %s returning loaded\n", bin_name);
+            return rv;
         }
 
         // Canonical routing MUST come before tryGetPendingClass — see loadClass() above.
@@ -1948,11 +1997,15 @@ public class QoreURLClassLoader extends URLClassLoader {
             //    hashCode(), bin_name, bin_name, class_ptr);
             byte[] bytes = generateByteCode(bin_name, class_ptr);
 
+            // have to check if the class was loaded in the meantime
+            rv = checkLoadedClass(bin_name);
+            if (rv != null) {
+                //System.out.printf("loadClassWithPtr() %s returning loaded after bytecode generation\n", bin_name);
+                return rv;
+            }
             synchronized (getClassLoadingLock(bin_name)) {
-                // have to check if the class was loaded in the meantime
-                rv = checkLoadedClass(bin_name);
+                rv = findLoadedClass(bin_name);
                 if (rv != null) {
-                    //System.out.printf("loadClassWithPtr() %s returning loaded after bytecode generation\n", bin_name);
                     return rv;
                 }
 
@@ -3806,4 +3859,7 @@ public class QoreURLClassLoader extends URLClassLoader {
         to local generation.
     */
     private native QoreURLClassLoader getCanonicalLoader0(String bin_name);
+
+    //! returns true if the Program of this class loader has a Qore class for the Java name
+    private native boolean hasOwnClass0(String bin_name);
 }
