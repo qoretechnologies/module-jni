@@ -444,12 +444,15 @@ protected:
     }
 
     //! converts Qore args to Java args for a method call
-    /** @param args the Qore args
+    /** @param env the JNI environment
+        @param refs owns the local references of the objects in the return value; it must exist until the call has been
+        made, and releases them then: a thread that Java did not start has no Java frame whose end would do that
+        @param args the Qore args
         @param arg_offset the offset in args where to start converting arguments
-        @param output_offset the offset in the return value where arguments start
+        @param jpc the Java context of the call, if any
      */
-    DLLLOCAL std::vector<jvalue> convertArgs(Env& env, const QoreListNode* args, size_t arg_offset = 0,
-            JniExternalProgramData* jpc = nullptr) const;
+    DLLLOCAL std::vector<jvalue> convertArgs(Env& env, std::vector<LocalReference<jobject>>& refs,
+            const QoreListNode* args, size_t arg_offset = 0, JniExternalProgramData* jpc = nullptr) const;
 
     //! converts Qore args to Java args for a method call
     /** @param args the Qore args

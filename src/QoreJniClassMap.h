@@ -640,9 +640,9 @@ public:
     DLLLOCAL jarray getJavaArray(const QoreListNode* l, jclass cls, JniExternalProgramData* jpc = nullptr);
 
     // takes an internal name (ex: java/lang/Class)
-    DLLLOCAL jclass findLoadClass(const char* name, QoreProgram* pgm = nullptr);
+    DLLLOCAL LocalReference<jclass> findLoadClass(const char* name, QoreProgram* pgm = nullptr);
     // takes an internal name (ex: java/lang/Class)
-    DLLLOCAL jclass findLoadClass(const QoreString& name, QoreProgram* pgm = nullptr);
+    DLLLOCAL LocalReference<jclass> findLoadClass(const QoreString& name, QoreProgram* pgm = nullptr);
 
     DLLLOCAL JniQoreClass* findCreateQoreClass(Env& env, LocalReference<jclass>& jc, QoreProgram* pgm);
 

@@ -1427,6 +1427,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/B.java
     test/java/src/org/qore/jni/test/C.java
     test/java/src/org/qore/jni/test/QoreJavaApiTest.java
+    test/java/src/org/qore/jni/test/ClosureArguments.java
     test/java/src/org/qore/jni/test/ClosureTest1.java
     test/java/src/org/qore/jni/test/ClosureTest2.java
     test/java/src/org/qore/jni/test/ClosureTest3.java
